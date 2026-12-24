@@ -1414,8 +1414,7 @@ class TestBench(Library):
         was, source = os.stat(theirs), os.path.join(self.folder, self.MODEL_DIR, 'source')
         self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (0, f'{source}/My-Anna-2.glb\nbase: source/My-Anna-2.glb (user)\n', ''))
         self.assertEqual(tree(source)['My-Anna-2.glb'], (None, b'their glb'))
-        self.assertEqual((os.stat(theirs).st_mtime_ns, os.stat(theirs).st_ino), (was.st_mtime_ns, was.st_ino))
-        self.assertNotEqual(os.stat(os.path.join(source, 'My-Anna-2.glb')).st_ino, was.st_ino)
+        self.assertEqual((os.stat(theirs).st_mtime_ns, os.stat(theirs).st_nlink), (was.st_mtime_ns, 1))      # and no link to it
         self.assertEqual(self.based(), {'kind': 'built', 'by': 'modeler', 'base': {'ref': 'source/My-Anna-2.glb', 'provenance': {'kind': 'user', 'file': 'My-Anna-2.glb'}}})
         before = tree(self.folder)
         self.assertEqual(self.run_tool('base', self.ID, '--from', theirs)[0], 0)
@@ -1450,6 +1449,35 @@ class TestBench(Library):
         self.sheet(1)
         self.assertEqual(self.run_tool('hand-in', self.ID)[0], 0)
         self.assertEqual(self.run_tool('base', self.ID, '--from', theirs), (1, '', 'refused: v1 is handed in already and waits for the owner\'s review\n'))
+
+    def test_base_from_a_generated_file(self):
+        """A generated file changed by hand, and one another model's bench paid for: built on a generated model, with its cost and
+        its picture; the receipt stays where it was, so the import does not call the result generated"""
+        self.new()
+        self.bench()
+        source, there = os.path.join(self.folder, self.MODEL_DIR, 'source'), os.path.join(self.d, 'old', 'bench', 'cast', 'C01-old', 'model')
+        receipt = {**{k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}, 'quote': 'C01-model-1', 'inputs': ['cast/C01-old/model/source/front.png']}
+        self.write(os.path.join(there, 'source', 'tripo-1.glb'), 'glb')
+        self.write(os.path.join(there, 'source', 'tripo-1.fal.json'), receipt)
+        picture = self.write(os.path.join(there, 'source', 'front.png'), 'the picture')
+        self.write(os.path.join(source, 'front.png'), 'another')
+        self.assertEqual(self.run_tool('base', self.ID, '--from', os.path.join(there, 'source', 'tripo-1.glb')),
+                         (0, f'{source}/tripo-1.glb\nbase: source/tripo-1.glb (generated)\n', ''))
+        name = 'front-' + model.file_sum(picture)[7:15] + '.png'
+        want = {'kind': 'generated', **{k: receipt[k] for k in ('service', 'endpoint', 'job_id', 'cost')}, 'images': [f'source/{name}']}
+        self.assertEqual(self.based()['base'], {'ref': 'source/tripo-1.glb', 'provenance': want})
+        self.assertEqual((tree(source)[name], 'tripo-1.fal.json' in os.listdir(source)), ((None, b'the picture'), False))
+        self.bench_version(1, provenance=self.based())
+        self.imported(1, f'{self.ID}-built-r1.blend', 'with a cap')
+        self.assertEqual(self.run_tool('publish', self.ID, '--bench-version', '1')[0], 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, 'source'))), sorted([name, f'{self.ID}-built-r1.blend', 'tripo-1.glb']))
+        os.remove(picture)
+        self.assertIn('is not there any more', self.run_tool('base', self.ID, '--from', os.path.join(there, 'source', 'tripo-1.glb'))[2])
+        # its own bench's
+        self.write(os.path.join(source, 'tripo-2.glb'), 'glb 2')
+        self.write(os.path.join(source, 'tripo-2.fal.json'), {**receipt, 'inputs': ['cast/C01-grumpy-baker/model/source/front.png']})
+        self.assertEqual(self.run_tool('base', self.ID, '--from', os.path.join(source, 'tripo-2.glb'))[0], 0)
+        self.assertEqual(self.based()['base']['provenance']['images'], ['source/front.png'])
 
     def other(self, provenance, name, content, k=1, **files):
         """Another library model's v<k>, handed in, with the original it was made from in its source/"""

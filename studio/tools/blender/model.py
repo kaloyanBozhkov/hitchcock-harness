@@ -1784,7 +1784,8 @@ def base_from(folder, ref, provenance=None):
     """A model that starts from another one (refine, #115): the file copied into the bench's source/ and <id>-base.json written
     beside it, the built provenance import_model.py takes, as (the copy, the provenance). ref: library:<id>@v<n> (the
     original that version was made from, as <id>-v<n>-<name>; the model's own version: its name as it is) or a model file
-    anywhere, only read; provenance: a file's own, an asset's say (default: the user's). The copy has no fal receipt beside
+    anywhere, only read; provenance: a file's own, an asset's say (default: its fal receipt's when it has one beside it, with
+    the pictures it was made from copied too; else the user's). The copy has no fal receipt beside
     it, since a receipt would make the import call the result generated. Refused, with nothing written, as the
     docstring at the top says. NoModel, ModelError."""
     meta, state, _ = _library(folder)
@@ -1809,7 +1810,8 @@ def base_from(folder, ref, provenance=None):
             raise ModelError(f'refused: {os.path.basename(path)}: a model starts from one whole file ({", ".join(FILES)}); a .gltf or an '
                              '.obj keeps its colours in other files: export it as .glb')
         name = (re.sub(r'[^A-Za-z0-9._-]+', '-', stem).strip('-.') or 'model') + ext.lower()
-        p = {'kind': 'user'} if provenance is None else provenance
+        receipt = os.path.splitext(path)[0] + '.fal.json'          # beside a generated file, in the bench that made it
+        p = provenance if provenance is not None else provenance_from_receipt(receipt) if os.path.isfile(receipt) else {'kind': 'user'}
         if isinstance(p, dict) and p.get('kind') == 'user':
             p = dict(p, file=name)
         block = {'kind': 'built', 'by': 'modeler', 'base': {'ref': f'source/{name}', 'provenance': p}}
@@ -1817,6 +1819,14 @@ def base_from(folder, ref, provenance=None):
                                   'style': {'id': meta['style'], 'version': 1}}) if x.startswith('provenance')]
     if probs:
         raise ModelError('\n'.join(f'refused: {x}' for x in probs))
+    pictures = [] if os.path.dirname(path) == source or FROM.fullmatch(ref) else _pictures(os.path.dirname(os.path.dirname(path)), {'provenance': block})
+    copies = [(path, name)]
+    for _, given, p in pictures:                                  # another bench's: they come along, by their names here
+        have = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(path)), given))
+        if not os.path.isfile(have):
+            raise ModelError(f'refused: {given}, the picture {os.path.basename(path)} was generated from, is not there any more')
+        copies.append((have, _picture_name(have, [os.path.join(x, 'source', os.path.basename(have)) for x in (d, folder)])))
+        p['images'] = [f'source/{copies[-1][1]}' if x == given else x for x in p['images']]
     dest = os.path.join(source, name)
     if not _unlinked(folder, dest):
         raise ModelError(f'refused: {rel(dest, folder)} is reached through a symbolic link; a bench holds its own files')
@@ -1824,11 +1834,13 @@ def base_from(folder, ref, provenance=None):
         if os.path.lexists(have) and not (os.path.isfile(have) and file_sum(have) == file_sum(path)):
             raise ModelError(f'refused: {rel(have, folder)} is there already, with other content; copy the file under another name and give that')
     try:
-        if not os.path.lexists(dest):
-            part = f'{dest}.part-{os.getpid()}'
+        for have, to in ((have, os.path.join(source, n_)) for have, n_ in copies):
+            if os.path.lexists(to):
+                continue
+            part = f'{to}.part-{os.getpid()}'
             try:
-                shutil.copyfile(path, part)
-                os.rename(part, dest)
+                shutil.copyfile(have, part)
+                os.rename(part, to)
             finally:
                 if os.path.lexists(part):
                     os.remove(part)
@@ -1891,6 +1903,16 @@ def _pictures(d, record):
     return [(f'{at}.images', x, p) for x in p.get('images') or []] if p.get('kind') == 'generated' else []
 
 
+def _picture_name(path, others):
+    """A picture's name in a source/ where others are, or would be: its own, or with its sum when one of them has that name and
+    other content"""
+    name = os.path.basename(path)
+    if all(not os.path.isfile(o) or file_sum(o) == file_sum(path) for o in others if os.path.basename(o) == name):
+        return name
+    stem, ext = os.path.splitext(name)
+    return f'{stem}-{file_sum(path)[7:15]}{ext}'
+
+
 def _to_keep(folder, d, src, data):
     """What publish copies from the bench into the model's source/ so that the version can be made again without its bench,
     as [(key, the bench's file, its name in source/)], and the record with its pictures' paths as they are there
@@ -1918,11 +1940,7 @@ def _to_keep(folder, d, src, data):
             continue                                              # an earlier version's, as its own publish left it
         if os.path.isabs(given) or not path.startswith(bench + os.sep) or not os.path.isfile(path):
             raise ModelError(f'refused: {given} ({key}) is not a file of the bench; the model was made from that picture: put it back')
-        name = os.path.basename(path)
-        taken = next((have for _, have, n_ in keep if n_ == name and have != path), os.path.join(folder, 'source', name))
-        if os.path.isfile(taken) and file_sum(taken) != file_sum(path):         # another picture of that name
-            stem, ext = os.path.splitext(name)
-            name = f'{stem}-{file_sum(path)[7:15]}{ext}'
+        name = _picture_name(path, [have for _, have, _ in keep] + [os.path.join(folder, 'source', os.path.basename(path))])
         keep.append((key, path, name))
         block['images'] = [f'source/{name}' if x == given else x for x in block['images']]
     seen = {name: (key, have, name) for key, have, name in reversed(keep)}      # each once, by its first key
