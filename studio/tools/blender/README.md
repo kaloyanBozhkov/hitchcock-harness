@@ -2015,10 +2015,10 @@ frame at 24 fps is 42.
 - Loudness cannot tell sounds apart: it also shuts the mouth on many an s, f, t or k.
 - **A breath put before each of 90 sentences** opened the mouth early in none of them up to 25 dB under the voice, though the
   record's own `speech` began on it in 8. At 20 dB under, when it runs straight into the word, 5 of 90; at 16 dB, 18.
-- These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine,
-  and are themselves some 10 to 20 ms rough. Whether it looks right is the eye's to say, on a rendered clip.
+- These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine;
+  how far off those are was not measured. Whether it looks right is the eye's to say, on a rendered clip.
 
 To run it again: `.venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py` (`--no-rhubarb` for loudness alone, a
-few minutes). It downloads the speech, about 20 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
+few minutes). It downloads the speech, about 8 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
 CMU ARCTIC (festvox.org/cmu_arctic), Copyright (c) 2003 Carnegie Mellon University: free to use, copy and change for any
 purpose, as long as its copyright notice, conditions and disclaimer are kept with it.
