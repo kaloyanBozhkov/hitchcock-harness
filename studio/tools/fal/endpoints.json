@@ -42,7 +42,7 @@
    "fields": { "model": "model_url" },
    "defaults": { "geometry_file_format": "glb", "skinning_method": "shell", "in_place": true },
    "output": "model_mesh", "ext": ".glb", "keep": ["animations.*.action_id"],
-   "price": { "usd": 0.20, "unit": "request", "note": "any skeleton (bone_template auto, human, quadruped, bird, dragon, kaiju or custom), with up to 10 stock clips (animation_presets) or none; the page shows no add-on for clips (its billing record says $0.40 a unit, so a quote with a key, fal's estimate, is the price to trust); model_mesh is the rigged file with every clip; the stock clips' ids are listed by hyper3d/rigging/animations, free (rig_hyper3d.py clips)", "checked": "2026-12-24", "page": "https://fal.ai/models/hyper3d/rigging" }
+   "price": { "usd": 0.20, "unit": "request", "note": "any skeleton (bone_template auto, human, quadruped, bird, dragon, kaiju or custom), with up to 10 stock clips (animation_presets) or none; the page shows no add-on for clips; fal's estimate does not price it yet (not_supported, 2026-12-24), so a quote uses this price, and settle reads what fal billed; model_mesh is the rigged file with every clip; the stock clips' ids are listed by hyper3d/rigging/animations, free (rig_hyper3d.py clips)", "checked": "2026-12-24", "page": "https://fal.ai/models/hyper3d/rigging" }
   },
   "fal-ai/flux-2": {
    "label": "FLUX.2 text-to-image", "kind": "image", "on": true, "default_for": "image",

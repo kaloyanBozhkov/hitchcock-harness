@@ -94,8 +94,8 @@ The catalogue pins a GLB out (`geometry_file_format`), `shell` skinning, and `in
 without root motion). Its file is `model_mesh`, the rigged model with every clip, and the receipt keeps each clip's
 action name (`animations.*.action_id`). Hyper3D's stock clip ids come from a second endpoint,
 `hyper3d/rigging/animations`, which is free: `rig_hyper3d.py clips [--category canine]` lists them. Its page shows
-$0.20 a request with no add-on for clips, but its billing record says $0.40 a unit, so a quote made with a key (fal's
-estimate) is the price to trust.
+$0.20 a request with no add-on for clips. fal's estimate does not price it yet ("not supported", 2026-12-24), so its
+quote uses the catalogue's price, and `settle` reads what fal billed.
 
 ## The film's cap
 
