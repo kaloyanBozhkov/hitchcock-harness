@@ -366,6 +366,7 @@ async function main(): Promise<void> {
   await until(() => !picked.busy);
   await picked.send(`#limit:${far}`);
   await until(() => said().at(-1)!.startsWith('Both accounts are at their limit') && !picked.alive);
+  await sleep(1000); // the line has its time to the second: a person's two picks, a limit between them, are further apart
   await picked.setModel('opus');
   await until(() => !picked.busy);
   const shown = mergeEvents((await readHistory(repo, SID, acc.claudeHome('picked-film'))).events, picked.liveEvents());
