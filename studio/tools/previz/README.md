@@ -323,19 +323,21 @@ talk(baker, LINES)                                              # the list run(l
   such a shot is down when it starts. `talk()` checks the rule on every close-up and prints a `WARN` with the time.
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
-- **Two who talk to each other.** Stand them half turned to each other and half to the camera (facing 315 and 225, about
-  0.55 m apart at 1 m tall), make the shots, then `talk()` for each with the scene's whole list:
+- **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
-  two_shot(baker, guest, 0.0, 3.6, id='1')                      # both whole across in the upright frame
-  close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the camera goes round until the other is out of the frame
+  stand_together(baker, guest, facing=270)                      # close, half turned to each other, the shorter a step in front
+  two_shot(baker, guest, 0.0, 3.6, id='1')                      # both faces, down to the thighs
+  close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the guest alone: the baker is left out of this shot
   for who in (baker, guest): talk(who, LINES)
   ```
-  Each looks at whoever speaks, at most 26 degrees off the lens in a shot of its own and 40 in a shared one (`CHEAT`), so the
-  faces stay readable and who looks left stays looking left across a cut. The listener leans in, nods as the phrases end,
-  draws back a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the
-  other's body. `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The blinks and the mouths are the
-  beauty run's (`kit/faces.py`), for both. In a 9:16 two-shot the figures take about half the frame's height: the width
-  decides it, so keep the lines that need a face for the singles.
+  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot), so the faces stay
+  readable and who looks left goes on looking left across a cut. The listener leans in, nods as the phrases end, draws back
+  a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the other's body.
+  `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
+- **`two_shot()`** is as near as an upright frame lets two faces in: their heads fill its width, so big heads show the body to
+  the thighs and small ones to the waist; both faces stay above the subtitles and no foot shows (a picture background has no
+  floor). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
+  frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two). `tools/blender/talk_check.py` measures every
   gesture on the real mesh of a pinned model.
 
@@ -442,7 +444,7 @@ the size from how many frame heights the subject's height makes, the lens apart)
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
-`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above).
+`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above). `stand_together(a, b, t, loc, facing=270)` places them for it.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
 ## A scene script (complete minimal example)

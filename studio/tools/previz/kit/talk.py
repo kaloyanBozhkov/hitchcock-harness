@@ -29,7 +29,7 @@ REST_PAUSE = 0.45             # s of silence the hands go back to rest in
 PREP, BACK = 0.48, 0.66       # s a hand takes to its gesture, and back to rest
 HOLD = (0.55, 2.0)            # s a gesture is held: at least, at most
 LONG = 3.0                    # a line past 6 s gets one more gesture for every LONG s
-CHEAT = (26, 40)              # deg: the farthest off the lens a figure looks at the one it talks to, alone in the shot and with others
+CHEAT = (26, 30)              # deg: the farthest off the lens a figure looks at the one it talks to, alone in the shot and with others
 GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in a pause goes
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
@@ -628,7 +628,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
         return None
     P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
-    P = dict(P, others=[(q.x, q.y, r_ + 0.05) for q, r_ in near if q.xy.length < 2.5])                   # (they sway a little too)
+    P = dict(P, others=[(q.x, q.y, 0.85 * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
     said = mine + heard; recs = _recorded(said); by_ear = 0
     for i, l in enumerate(said):
         snd, stt = _sound(l, recs[i]) if i in recs else (None, None); by_ear += snd is not None and l['who'] == key; l['words'] = hear(l.get('text'), l['t'], snd, stt)
@@ -654,7 +654,8 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         a_ = _fig(n)[0]; Q = _body(a_); eyes_of[n] = _world_at(a_, f0) @ (Vector(body.bones(Q)['head'][0]) + Vector((0, -Q['eyes'][1], Q['eyes'][0])))
     turns = [(l['t'][0], l['who']) for l in sorted(heard, key=lambda l: l['t'][0])] or [(t0, n) for n in others[:1]]
     turns = turns[:1] + [(t, n) for (t, n), (_, was_) in zip(turns[1:], turns) if n != was_]
-    if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False] for s in 'LR'}
+    if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False and (len(q['close_up']) == 1 or (
+        inside(s, q['t0'], S_['rest'][s][0]) < abs(S_['rest'][s][0][0]) and not any(o[0] * S_['rest'][s][0][0] > 0 for o in P['others'])))] for s in 'LR'}      # (in a shot of two, never a hand toward the other)
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
     base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
@@ -710,7 +711,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     for g in S_['gestures']:
         if not can(P, g['name']): print('previz kit: WARN %s\'s arms are too short for %s at %.2fs: the hand stops before it (another gesture reads better)' % (key, g['name'], g['hit']))
         for s, h in g['hands'].items():
-            if h['off'] > 0.02: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
+            if h['off'] > 0.02: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body or the other\'s' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
     for s in SHOTS:
         if key in s.get('close_up', ()): framing(s, key)
     return S_
@@ -744,8 +745,9 @@ def framing(shot, fig=None, every=3):
             x, y, z = project(s_, sec(f), M @ Vector(p))
             for k, v, sign in (('top', y, 1),) if what == 'top' else (('chin', y, -1),) if what == 'chin' else (('left', x, 1), ('right', x, -1)):
                 if k not in worst or v * sign < worst[k][0] * sign: worst[k] = (v, sec(f))
+    edge = 0.05 if len(s_['close_up']) > 1 else 0.0           # (two in a frame: the back of a head may touch its side)
     for k, lim, sign, say in (('top', TOP, 1, 'the head\'s top is %.0f %% down the frame (at least 8)'), ('chin', CHIN, -1, 'the chin is %.0f %% down the frame (at most 65: the subtitles)'),
-                              ('left', 0.0, 1, 'the head leaves the frame (%.0f %% across)'), ('right', 1.0, -1, 'the head leaves the frame (%.0f %% across)')):
+                              ('left', -edge, 1, 'the head leaves the frame (%.0f %% across)'), ('right', 1.0 + edge, -1, 'the head leaves the frame (%.0f %% across)')):
         if (worst[k][0] - lim) * sign < 0: print('previz kit: WARN shot %s at %.2fs: %s' % (s_['id'], worst[k][1], say % (100 * worst[k][0])))
     return {k: round(v[0], 4) for k, v in worst.items()}
 
@@ -755,12 +757,12 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it. size:
     'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
     hands that hang there. side: the camera this many degrees to the figure's left (- to its right); up: this many above its
-    eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone: with
-    others near it, the camera goes round it as little as it must until none of them is in the frame, never past the one it
-    faces (so who looks left stays looking left). The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
-    from .core import S, F, ring, compass
+    eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone:
+    the others who stand in the scene are left out of this shot (hidden while it is on: they stand close for the shot of both),
+    and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
+    from .core import S, F, ring, compass, heading
     from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, facing_now
-    from .cameras import shot, SHOTS, vfov, hfov, lens_mm
+    from .cameras import shot, SHOTS, vfov
     from mathutils import Vector
     if _clips.is_own(fig): return _clips.refuse(fig, 'close_up')
     if size not in CLOSE: sys.exit('previz kit: close_up() has no size %r (%s)' % (size, ', '.join(CLOSE)))
@@ -783,22 +785,11 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
     c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))
     ang = facing_now(arm, t0) + side; at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
-    if alone:
-        face = facing_now(arm, t0); turn = lambda a: (a + 180) % 360 - 180
-        def crowded(a):
-            """who else a camera at compass a would show"""
-            for n, (p, r) in rest_:
-                for d in (D, D / (1 - push)):
-                    v = ring(c, a, d); to_c, to_p = (c - v).xy, (p - v).xy
-                    if to_p.length < 1.5 * r: return n                                                    # the camera stands in it
-                    off = abs(math.degrees(to_c.angle_signed(to_p))) - math.degrees(math.asin(min(1.0, r / to_p.length)))
-                    if off < hfov(diag) / 2: return n
-            return None
-        ways = [ang + x * q for x in range(0, 61, 4) for q in ((1,) if not x else (1, -1))]
-        ways = [a for a in ways if all(abs(turn(compass(p - c) - face)) < 5 or turn(compass(p - c) - a) * turn(compass(p - c) - face) > 0 for _, (p, _) in rest_)]
-        free = next((a for a in ways if not crowded(a)), None)
-        if free is None and rest_: print('previz kit: WARN shot %s: %s stands too near %s for a shot of its own: move them apart' % (id, crowded(ang), arm.name))
-        elif free is not None: ang = free
+    if rest_:                                                 # the one it faces off the lens as far as it looks there, on the side it stood in the shot of both
+        turn = lambda a: (a + 180) % 360 - 180; q = min((q for _, (q, _) in rest_), key=lambda q: (q - c).length); b = compass(q - c); n = min(rest_, key=lambda x: (x[1][0] - c).length)[0]
+        front = compass(heading(facing_now(arm, t0)) + heading(facing_now(n, t0))); x = 1 if turn(b - front) > 0 else -1
+        if turn(b - ang) * x < CHEAT[0]: ang = b - x * CHEAT[0]
+        for n, _ in rest_: _out(n, t0, t1)
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, diag, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [arm.name]), fy=1 - 2 * by, focus=arm.name, fstop=stop,
                move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
@@ -806,29 +797,79 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     return sid
 
 
-def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.05, lens=40, up=0.0, **more):
-    """a shot() of two figures who talk to each other, side by side in the upright frame, both whole across with their hands: as
-    near as that allows, the camera square to the line between them on the side they face (side: this many degrees round
-    them from there; up: above their eyes). The framing rule holds for both heads. The rest as close_up()'s"""
-    from .core import S, F, ring, compass
+def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=30, front=None, hands='side'):
+    """two figures standing close for an upright two_shot(): a on the left of the picture, b on the right, each turned `turn`
+    degrees to the other from `facing` (the camera's way), their heads side by side and one a step before the other, as an
+    upright frame needs (front: which; default the shorter)"""
+    from .core import heading
+    from .figures import _fig, _body, _clips, FIGS, stand
+    from mathutils import Vector
+    for f in (a, b):
+        if _clips.is_own(f): return _clips.refuse(f, 'stand_together')
+        stand(f, t, loc=loc, facing=facing, hands=hands)
+    who = [_fig(f)[0].name for f in (a, b)]; near = min(who, key=lambda n: FIGS[n]['height']) if front is None else _fig(front)[0].name
+    heads = [_head_half(_body(n)) * FIGS[n]['arm'].scale[0] for n in who]
+    apart = 0.9 * sum(_stands(n, t)[1] for n in who); wide = max(sum(heads) - 0.12 * min(heads), 0.6 * apart); deep = math.sqrt(max(0.0, apart ** 2 - wide ** 2))
+    for n, x in zip(who, (-1, 1)):
+        at = Vector((*loc[:2], 0.0)) + heading(facing + 90) * (x * wide / 2) + heading(facing) * (deep / 2 if n == near else -deep / 2)
+        stand(n, t, loc=(at.x, at.y, loc[2] if len(loc) > 2 else 0.0), facing=facing - x * turn, hands=hands)
+
+
+def _head_half(P):
+    """half a head's width as an upright frame of two sees it, half turned (a cube shows its side too)"""
+    x, y = head_box(P)[:2]; half = (x[1] - x[0]) / 2; return 0.9 * half + 0.35 * (y[1] - y[0]) / 2 if P.get('rigid') else half
+
+
+SHARE = 0.15                  # a head under this much of the frame's height is too small to read on a phone
+def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.04, lens=40, up=0.0, **more):
+    """a shot() of two figures who talk to each other, as near as the upright frame lets both faces in: their heads fill its
+    width, it ends above the knees when the heads allow, and the framing rule holds for both. stand_together() puts them
+    close enough for it; two who stand farther apart come out smaller. When their heights are so unlike that a head would be
+    under SHARE of the frame, a WARN says the pair does not fit: give each a close_up(). side: this many degrees round them
+    from their front. The rest as close_up()'s"""
+    from .core import S, F, ring, compass, heading
     from .figures import _fig, _body, _clips, facing_now, _world_at
     from .cameras import shot, SHOTS, vfov
     from mathutils import Vector
     for f in (a, b):
         if _clips.is_own(f): return _clips.refuse(f, 'two_shot')
     t1 = S.dur if t1 is None else t1; who = [_fig(f)[0] for f in (a, b)]; ratio = S.aspect[0] / S.aspect[1]
-    (pa, ra), (pb, rb) = (_stands(f.name, t0) for f in who); line = (pb - pa).xy
-    fronts = [compass(line) + 90, compass(line) - 90]; faces = [math.radians(facing_now(f, t0)) for f in who]
-    front = max(fronts, key=lambda g: sum(math.cos(math.radians(g) - x) for x in faces))
-    heads = [(_world_at(f, F(t0)) @ Vector((0, 0, head_box(_body(f))[3]))).z for f in who]; eyes = [(_world_at(f, F(t0)) @ Vector((0, 0, body.bones(_body(f))['head'][0][2] + _body(f)['eyes'][0]))).z for f in who]
-    foot = min(pa.z, pb.z); tall = max(heads) - foot; high = max((line.length + ra + rb) / (0.94 * ratio), max(h - e for h, e in zip(heads, eyes)) * 2 / HEAD)
-    top = max(0.13, min(0.24, 0.55 * (1 - tall / high))); eye = sum(eyes) / 2; by = top + (max(heads) - eye) / high
-    n = (pb - pa).normalized(); c = Vector((*((pa - n * ra) + (pb + n * rb)).xy / 2, eye)); D = high / (2 * math.tan(math.radians(vfov(lens) / 2)))
-    at = lambda d: ring(c, front + side, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
-    sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, lens, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [f.name for f in who]), fy=1 - 2 * by, focus=more.pop('focus', tuple(c)),
-               fstop=more.pop('fstop', None) or _stop(lens, D, D - max(ra, rb) - 0.5 * line.length * abs(math.sin(math.radians(side)))), move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
-    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = True; _late(sid)
+    ang = compass(sum((heading(facing_now(f, t0)) for f in who), Vector())) + side; ahead, right = heading(ang), heading(ang + 90); tan = math.tan(math.radians(vfov(lens) / 2)); H = []
+    for f in who:                                             # each head: its middle, how far it goes to a side, its top, chin and eyes, where the picture may end
+        P = _body(f); k = f.scale[0]; M = _world_at(f, F(t0)); x, y, lo, hi = head_box(P); z = M.translation.z; half = _head_half(P)
+        H.append(dict(at=M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], 0)), half=half * k, top=z + hi * k, chin=z + lo * k, eye=z + (body.bones(P)['head'][0][2] + P['eyes'][0]) * k,
+                      cut=z + (0.6 * P['knee_h'] + 0.4 * P['hip_h']) * k, foot=z + 1.8 * P['ankle_h'] * k))
+    mid = sum((h['at'] for h in H), Vector()) / 2; eye = sum(h['eye'] for h in H) / 2; D = 3.0
+    for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
+        z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half'] * q) for h, q in zip(H, z) for e in (-1, 1)]
+        tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
+        high = max((max(xs) - min(xs)) / (0.97 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+    span = (max(tops) - min(chins)) / high; low = max([min(h['cut'] for h in H)] + [eye + (h['foot'] - eye) * q for h, q in zip(H, z)])       # above the knees, and above the feet of the one behind
+    top = _clip(1 - (max(tops) + eye - low) / high, 0.11, max(0.11, min(0.30, 0.60 - span))); by = top + max(tops) / high
+    small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
+    if small < SHARE:
+        print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.0f %% of its height (at least %.0f). Give each a close_up()%s' % (
+            name, who[0].name, who[1].name, 100 * small, 100 * SHARE, '' if max(h['eye'] for h in H) - min(h['eye'] for h in H) > 0.35 else ', or stand them closer (stand_together())'))
+    at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up))); near = max((h['at'] - mid).dot(ahead) + h['half'] for h in H)
+    sid = shot(name, t0, t1, lens, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [f.name for f in who]), fy=1 - 2 * by, focus=more.pop('focus', tuple(c)),
+               fstop=more.pop('fstop', None) or _stop(lens, D, D - near), move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
+    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = False; _late(sid)
     return sid
+
+
+def _out(n, t0, t1):
+    """figure n and what it holds hidden from t0 to t1 (its meshes only: its rig goes on moving)"""
+    from .core import F, fcurve
+    from .figures import FIGS
+    import bpy
+    held = [o for o in bpy.data.objects if o.get('fig') == n]
+    for o in [o for r_ in [FIGS[n]['arm']] + held for o in [r_] + list(r_.children_recursive)]:
+        if o.type not in ('MESH', 'CURVE') or o.get('beauty_hidden'): continue
+        fc = fcurve(o, 'hide_render'); after = bool(fc.evaluate(F(t1))) if fc else o.hide_render; keyed = fc is not None and any(int(round(kp.co.x)) == F(t1) for kp in fc.keyframe_points)
+        if fc is None and F(t0) > 1: o.keyframe_insert('hide_render', frame=1)
+        for f, v in ((F(t0), True),) + (() if keyed else ((F(t1), after),)): o.hide_render = v; o.keyframe_insert('hide_render', frame=f)
+        for kp in fcurve(o, 'hide_render').keyframe_points: kp.interpolation = 'CONSTANT'
+        o.hide_render = after
 
 
 def _stands(n, t):
