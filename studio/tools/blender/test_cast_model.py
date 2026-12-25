@@ -156,6 +156,21 @@ class TestCast(Case):
         self.assertEqual((cast['C09'], cast['C03']['fal']['settings']), ({'name': 'Rex'}, {'stability': 0.5}))
         self.assertTrue(os.path.isfile(os.path.join(self.film, cast['C03']['preview'])))
 
+    def test_two_characters_in_one_film(self):
+        """The second changes nothing of the first: not a file, not a pin, a height or a voice"""
+        self.put('singer', 'Singer', height=1.4)
+        self.cast('C01', voice=self.voice('C01'))
+        first = tree(self.film)
+        with open(os.path.join(self.film, 'voices', 'cast.json')) as fh:
+            voices = fh.read()
+        self.cast('C02', 'library:singer@v1', voice=self.voice('C02', was=voices, row={'voice_id': 'fal:e#Aria', 'preview': 'voices/options/C02-grumpy-baker-library-v.mp3', 'fal': {'voice': 'Aria'}}))
+        now, shared = tree(self.film), {C.FILM_JSON, C.CAST_JSON, C.VOICES_JSON}
+        self.assertEqual({k: v for k, v in now.items() if k in first and k not in shared}, {k: v for k, v in first.items() if k not in shared})
+        for name, keys in ((C.FILM_JSON, 'cast'), (C.CAST_JSON, 'cast'), (C.VOICES_JSON, None)):
+            was, is_ = (json.loads(t[name][1]) for t in (first, now))
+            was, is_ = (was[keys], is_[keys]) if keys else (was, is_)
+            self.assertEqual((len(is_), {k: v for k, v in is_.items() if k in was}), (2, was))
+
     def test_the_voice_refused(self):
         self.write(os.path.join(self.film, 'voices', 'cast.json'), '{"C09": {}}')
         self.refused('voices changed', voice=self.voice())

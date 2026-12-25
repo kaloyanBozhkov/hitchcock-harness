@@ -78,12 +78,13 @@ async function main(): Promise<void> {
   const film = (slug: string, video: string) => { const dir = path.join(films, slug); put(path.join(dir, 'brief.md'), `# ${slug}\n\nStarted 2026-12-24. Aspect ratio 9:16.\n\n${video}\n`); put(path.join(dir, 'script.md'), SCRIPT); put(path.join(dir, 'cast', 'C01-bruno', 'notes.md')); return dir; };
   const reel = film('reel', '- Video: Blender, style cute');
   film('old', '');
-  put(path.join(studio, 'films.txt'), 'reel\nold\n');
+  const duo = film('duo', '- Video: Blender, style cute');
+  put(path.join(studio, 'films.txt'), 'reel\nold\nduo\n');
   put(path.join(reel, 'previz', 'film.json'), { cast: { BRUNO: { height: 1.7, name: 'Bruno' } } });
   spawnSync(python, [path.join(studio, 'tools', 'blender', 'style.py'), 'copy', '--film', reel, 'cute'], { cwd: studio, env: process.env });
 
   /** A character handed in, and approved with the page's own press; `voice`: its default voice, chosen the same way. */
-  const model = async (id: string, name: string, o: { style?: string; version?: number; approve?: boolean; voice?: boolean; height?: number } = {}) => {
+  const model = async (id: string, name: string, o: { style?: string; version?: number; approve?: boolean; voice?: string; height?: number } = {}) => {
     const dir = path.join(library, 'models', id);
     const style = o.style ?? 'cute';
     for (const a of [['new', id, '--name', name, '--type', 'character', '--style', style, '--asked', 'A baker'], ['bench', id, '--height', '1.0'], ['next', id]]) { const r = py(...a); if (r.code !== 0) throw new Error(r.out); }
@@ -93,8 +94,8 @@ async function main(): Promise<void> {
     const h = py('hand-in', id, '--no-sheet', 'a test');
     if (h.code !== 0) throw new Error(h.out);
     if (o.voice) {
-      put(path.join(dir, 'bench', 'voices', 'options', 'C01-r1-1.mp3'), 'a recording');
-      put(path.join(dir, 'bench', 'voices', 'options.json'), { C01: { name, options: [{ option: 1, round: 'r1', kind: 'fal', file: 'voices/options/C01-r1-1.mp3', f0: 112.4, seconds: 3, fal: { endpoint: 'elevenlabs/tts/eleven-v4', voice: 'Roger', settings: { stability: 0.5 } } }] } });
+      put(path.join(dir, 'bench', 'voices', 'options', 'C01-r1-1.mp3'), o.voice === 'Roger' ? 'a recording' : `a recording of ${o.voice}`);
+      put(path.join(dir, 'bench', 'voices', 'options.json'), { C01: { name, options: [{ option: 1, round: 'r1', kind: 'fal', file: 'voices/options/C01-r1-1.mp3', f0: 112.4, seconds: 3, fal: { endpoint: 'elevenlabs/tts/eleven-v4', voice: o.voice, settings: { stability: 0.5 } } }] } });
       const v = (await workshopView(id))!.voice!.rounds[0].options[0];
       const r = await button(id, 'voice', { key: v.key, of: v.of });
       if (r.status !== 200) throw new Error(r.body.error);
@@ -102,8 +103,9 @@ async function main(): Promise<void> {
     if (o.approve !== false) { const v = (await workshopView(id))!.versions[0]; const r = await button(id, 'approve', { v: 1, files: v.files }); if (r.status !== 200) throw new Error(r.body.error); }
     return dir;
   };
-  const baker = await model('baker', 'Grumpy baker', { voice: true });
+  const baker = await model('baker', 'Grumpy baker', { voice: 'Roger' });
   await model('quiet', 'Quiet one', { height: 1.2 });
+  await model('singer', 'Singer', { height: 1.4, voice: 'Aria' });
   await model('waits', 'Still waiting', { approve: false });
   await model('square', 'Square man', { style: 'blocky' });
   await model('early', 'Early one', { version: 1 });
@@ -114,7 +116,7 @@ async function main(): Promise<void> {
   // ---- what is offered
   let r = await list();
   const of = (id: string) => r.body.models.find((m) => m.id === id)!;
-  check('the characters that can be cast come first, with their voice, height and picture', r.status === 200 && r.body.models.slice(0, 2).every((m) => !m.cannot) && 'name' in of('baker').voice && (of('baker').voice as { name: string }).name === 'Roger' && of('baker').height === 1 && of('baker').v === 1 && of('baker').picture === 'v1/turntable.png', r.body);
+  check('the characters that can be cast come first, with their voice, height and picture', r.status === 200 && r.body.models.slice(0, 3).every((m) => !m.cannot) && 'name' in of('baker').voice && (of('baker').voice as { name: string }).name === 'Roger' && of('baker').height === 1 && of('baker').v === 1 && of('baker').picture === 'v1/turntable.png', r.body);
   check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /^It is made in version 1 of the style Cute, and this film uses version 2/.test(of('early').cannot ?? '') && /no click of yours/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
   check('…and one without a voice says so', 'why' in of('quiet').voice);
   check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex' }]) && r.body.free === 'C03', r.body);
@@ -191,6 +193,20 @@ async function main(): Promise<void> {
   x = await press('baker', go('baker', { cid: 'C03', name: 'Twin' }));
   check('…cast as someone new without it', x.body.done?.name === 'Twin' && x.body.done.voice === 'none' && !json<object>(path.join(reel, 'voices', 'cast.json')).hasOwnProperty('C03') && /normal voice round/.test((await heard(4)).at(-1)!.text) && /C03 is new in this film/.test(told().at(-1)!.text), x);
   put(metaFile, good);
+
+  // ---- two characters in one film, each with its own voice
+  x = await press('baker', go('baker', { film: 'duo' }));
+  const files = (dir: string) => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(path.join(dir, f)).isFile()).map((f) => [f, readFileSync(path.join(dir, f), 'base64')]));
+  type Rows = Record<string, { voice_id: string; preview: string }>;
+  const [one, rowOf] = [files(duo), (cid: string) => json<Rows>(path.join(duo, 'voices', 'cast.json'))[cid]];
+  const his = JSON.stringify(rowOf('C01'));
+  const SHARED = ['blender/cast.json', 'previz/film.json', 'voices/cast.json'];
+  x = await press('singer', go('singer', { film: 'duo', cid: 'C02' }));
+  const both = files(duo);
+  check('a second character into the same film: every file of the first is as it was', x.body.done?.voiceName === 'Aria' && Object.keys(one).length > 8 && Object.entries(one).every(([f, was]) => SHARED.includes(f) || both[f] === was), x);
+  check('…each has their own voice, recording, pin and height', JSON.stringify(rowOf('C01')) === his && rowOf('C02').voice_id.endsWith('#Aria') && readFileSync(path.join(duo, rowOf('C01').preview), 'utf8') === 'a recording' && readFileSync(path.join(duo, rowOf('C02').preview), 'utf8') === 'a recording of Aria'
+    && JSON.stringify(json(path.join(duo, 'blender', 'cast.json'))) === JSON.stringify({ cast: { BRUNO: { cid: 'C01', version: 1, from: 'library:baker@v1' }, REX: { cid: 'C02', version: 1, from: 'library:singer@v1' } } })
+    && JSON.stringify(json(path.join(duo, 'previz', 'film.json'))) === JSON.stringify({ cast: { BRUNO: { name: 'Bruno', height: 1 }, REX: { name: 'Rex', height: 1.4 } } }) && py('check', '--film', duo).code === 0, both);
 
   // ---- two at once, and one cut off
   put(`${blender}.wait`);
