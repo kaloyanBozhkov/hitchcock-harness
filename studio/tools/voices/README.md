@@ -96,11 +96,12 @@ can have an AI voice.
   `hf_candidates.py add`, `element_line.py` and `takes.py`. Only on a Blender film: on Higgsfield the video model speaks the
   lines, and the recording would have to be sent to it.
 - **Back to an AI voice:** pick one as ever (`pick.py C01 3`). The recordings stay, and the row keeps the change in `history`.
-- **Another language than English:** `LANGUAGE = 'bg'` in `voices/spec.py`, or per character (`{'C01': 'bg', 'default': 'en'}`).
-  Whisper then uses a model of many languages, `large-v3-turbo`, which the first such run downloads (about 1.6 GB; free, on this
-  Mac). In a trial with eight Bulgarian lines in a
-  computer voice it wrote five exactly and one word wrong in each of the others, so expect to use `--said` now and then. A recording holds one language: with characters in two, name one (`--character`). `lipsync.py` follows the
-  sounds of another alphabet by itself; for a Latin one give it `--phonetic`.
+- **Another language than English:** `LANGUAGE = 'bg'` in `voices/spec.py`, or per character (`{'C01': 'bg', 'default':
+  'en'}`). Whisper then uses a model of many languages, `large-v3-turbo`, which the first such run downloads (about 1.6
+  GB; free, on this Mac). In a trial with eight Bulgarian lines in a computer voice it wrote five exactly and one word
+  wrong or split in each of the others (`medium` got four, `small` two), so expect to use `--said` now and then. A
+  recording holds one language: with characters in two, name one (`--character`). `lipsync.py` follows the sounds of
+  another alphabet by itself; for a Latin one give it `--phonetic`.
 - Whose voice it is matters: record yourself, or someone who has said yes to it. No copy of a person's voice is made.
 
 ## Where a line's words start and end

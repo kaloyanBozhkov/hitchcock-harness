@@ -161,6 +161,9 @@ class Own(unittest.TestCase):
         code, out, _ = self.tool('own_voice.py', *lamb, '--said', 'V04')
         self.assertEqual(code, 1); self.assertIn('nothing was shown for it yet', out)
         self.assertEqual(self.tool('own_voice.py', *lamb, '--lines', 'V04')[0], 1)
+        self.put('voices/spec.py', SPEC.replace('has not gone out.', 'is out.'))          # the script changed after it was shown
+        self.assertEqual(self.tool('own_voice.py', *lamb, '--said', 'V04')[0], 1)
+        self.put('voices/spec.py', SPEC)
         self.ok('own_voice.py', *lamb, '--said', 'V04')
         self.assertTrue(self.lines()['V04']['verified'])
         self.put('voices/spec.py', SPEC.replace('has not gone out.', 'has not come out.'))
