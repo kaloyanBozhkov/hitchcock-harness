@@ -34,6 +34,7 @@ STEADY = 0.6                  # the head's share of the torso's sway it takes ba
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
 SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
+STRAIGHT = (0.97, 1.02)       # how much of the arm a hanging hand is from its shoulder at most (a cube arm all of it, and a little: it stays straight as it sways)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
@@ -321,7 +322,8 @@ def at_rest(P, rest):
     if not hang: return dict(rest), False
     bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A); out = {}
     for s in 'LR':
-        tip, pole = reach(P, s, _add(rest[s][0], bend), 0.97), rest[s][1]
+        tip, pole = reach(P, s, _add(rest[s][0], bend), STRAIGHT[bool(P.get('rigid'))]), rest[s][1]
+        if P.get('rigid'): sh = body.shoulder(P, s); tip = _add(sh, _mul(_unit(_sub(tip, sh)), STRAIGHT[1] * A))       # (a cube arm hangs straight: its parts come apart at a bent elbow)
         out[s] = next(((q, pole) for a in range(0, SWING + 1, 3) for q in [swung(P, s, tip, a)] if within(P, s, q, pole, SNUG[bool(P.get('rigid'))]) < 1e-3), (swung(P, s, tip, SWING), pole))
     return out, True
 
@@ -544,7 +546,7 @@ def _hand(S_, s, t):
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
     if w > 1e-3:
         out = settle(P, s, tip, pole, wrist, 6, 0.97); k = ease(w / 0.8); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
-    return reach(P, s, tip, 0.97), pole, palm, wrist
+    return reach(P, s, tip, STRAIGHT[bool(P.get('rigid'))]), pole, palm, wrist
 
 
 def frame(S_, t):
@@ -687,15 +689,19 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     on = lambda t: next((s for s in SHOTS if F(s['t0']) <= F(t) < F(s['t1']) and key in s['in_frame']), None)      # by frames, as the cut is made: a cut between two
     cut = lambda t: sec(F(t))
     def border(s_):
-        """(which side of the picture this figure has, 1 the left, and where the other's begins): in a shot of two, its body's near edge (halfway, where one
-        body is before the other)"""
+        """in a shot of two: (which side of the picture this figure has, 1 the left; where the other's body begins, halfway where
+        one is before the other; and for the one behind, the hand that hangs before it: its edge and its top)"""
         two = s_.get('close_up') or (); n = next((n for n in two if n != key), None)
         if n is None or key not in two: return None
+        at = lambda m, p: project(s_, s_['t1'], _world_at(_fig(m)[0], f0) @ Vector(p))
         def edges(m):
-            a_ = _fig(m)[0]; R = regions(_body(a_))[0]; M = _world_at(a_, f0); xs = [project(s_, s_['t1'], M @ Vector((R['c'][0] + R['half'][0] * math.cos(a), R['c'][1] + R['half'][1] * math.sin(a), R['c'][2])))[0] for a in (i * math.tau / 16 for i in range(16))]
+            R = regions(_body(_fig(m)[0]))[0]; xs = [at(m, (R['c'][0] + R['half'][0] * math.cos(a), R['c'][1] + R['half'][1] * math.sin(a), R['c'][2]))[0] for a in (i * math.tau / 16 for i in range(16))]
             return min(xs), max(xs)
-        me, other = edges(key), edges(n)
-        return (1, max(other[0], (me[1] + other[0]) / 2)) if sum(me) < sum(other) else (-1, min(other[1], (me[0] + other[1]) / 2))
+        me, other = edges(key), edges(n); x = 1 if sum(me) < sum(other) else -1; edge = max(other[0], (me[1] + other[0]) / 2) if x > 0 else min(other[1], (me[0] + other[1]) / 2)
+        if s_.get('front') != n: return x, edge, edge, 1.0
+        Q = _body(_fig(n)[0]); E = _fig(n)[1]; h = at_rest(Q, {s: (tuple(_loc_at(E['hand.' + s], f0)), tuple(_loc_at(E['elbow.' + s], f0))) for s in 'LR'})[0]; r_ = thick(Q, 'hand')
+        near_ = [at(n, (v[0][0] + k * r_, v[0][1], v[0][2] + 2 * r_)) for v in h.values() for k in (-1, 1)]; hand = (min if x > 0 else max)(near_, key=lambda p: p[0])
+        return x, edge, min(edge, hand[0]) if x > 0 else max(edge, hand[0]), hand[1]
     borders = {}
     def inside(side, t, tip):
         """how far across the hand may be for the shot that is on at t to hold it whole, to its end, and in a shot of two
@@ -705,7 +711,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         own = s_ is not None and borders[s_['id']]
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.02 < v[0] < 0.98 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
+            if all(v[2] > 0 and 0.02 < v[0] < 0.98 and v[1] < 0.98 and (not own or own[0] * (own[2 if v[1] > own[3] else 1] - v[0]) > 0) for v in at): break
             room -= 0.01
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]; home, hang = at_rest(P, rest)
@@ -934,10 +940,10 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
         return dict(high=high, q=q, chin=top_ + tall / high, feet=any(project(q, t, p)[1] < 1.01 for t in (t0, t1) for p in feet), cost=abs(math.log(high / want)) + 2 * more_top)
     tries = [f for high in [want] + [tight * 1.03 ** i for i in range(40)] for j in range(8) for f in [framed(high, 0.02 * j)] if j == 0 or f['chin'] <= CHIN - 0.03]
     clear = [f for f in tries if not f['feet']]; got = None; alone_ = dict(P, others=[] if alone else [(q_.x, q_.y, 0.9 * r / k) for n in FIGS if n != arm.name for w, r in [_stands(n, t0)] for q_ in [W.inverted() @ w] if q_.xy.length < 2.5])
-    for f in sorted(clear or tries, key=lambda f: f['cost']):       # the one nearest to the size that has each hand whole in or out, as it hangs or with its arm tucked a little
+    for f in sorted(clear or tries, key=lambda f: f['cost']):       # the one nearest to the size that has each hand whole in or out, as it hangs or with its arm tucked a little (past 30 degrees it looks held out)
         if got and f['cost'] >= got['cost']: break
         hands_ = [_tuck(f['q'], W, alone_, s, home[s], hang, False, None) for s in 'LR']; seen = [h and shown(f['q'], W, P, s, *h) for s, h in zip('LR', hands_)]
-        f.update(hands=seen, cost=f['cost'] + sum(1.0 if h is None else 0.6 * math.dist(h[0], home[s][0]) / P['arm'] for s, h in zip('LR', hands_)) + (0.3 if size == 'medium' and hang and not all(seen) else 0.0) + 0.1 * (seen[0] != seen[1]))
+        f.update(hands=seen, cost=f['cost'] + sum(1.0 if h is None else 0.6 * math.dist(h[0], home[s][0]) / P['arm'] + 0.5 * (abs(h[0][0]) - P['shoulder_x'] > 0.58 * (P['shoulder_h'] - h[0][2]) and h != home[s]) for s, h in zip('LR', hands_)) + (0.3 if size == 'medium' and hang and not all(seen) else 0.0) + 0.1 * (seen[0] != seen[1]))
         if got is None or f['cost'] < got['cost']: got = f
     name = id if id is not None else str(len(SHOTS) + 1)
     if not clear: print('previz kit: WARN shot %s shows %s\'s feet: its head is too big for its body to leave them out of any close-up' % (name, arm.name))

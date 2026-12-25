@@ -1,6 +1,6 @@
 """Two characters talking to each other: 9:16, 14 s, both in one frame, then each alone, then both (kit/talk.py:
 stand_together(), two_shot(), close_up(), and talk() for each). While one speaks the other listens: looks at it, leans in, nods.
-    .venv/bin/python tools/previz/blender_run.py tools/previz/examples/talking/g_two.py -- --film <film> [--beauty draft]
+    .venv/bin/python tools/previz/blender_run.py tools/previz/examples/talking/g_two.py -- --film <film> [--behind mint] [--beauty draft]
 The film: film.json beside this script (BAKER and GUEST are mannequins until blender/cast.json pins their models)."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))); from kit import *
 
@@ -20,5 +20,7 @@ two_shot(baker, guest, 0.0, 3.6, id='1')
 close_up(guest, 'medium close-up', 3.6, 6.9, id='2')
 close_up(baker, 'close-up', 6.9, 9.1, id='3')
 two_shot(baker, guest, 9.1, 14.0, id='4')
+if arg('--behind'):                                            # a place's picture in the film folder, or a colour (after the last shot)
+    p = arg('--behind'); backdrop(**({'picture': os.path.relpath(p, S.film_dir) if os.path.isabs(p) else p} if '.' in p else {'colours': p}))
 for who in (baker, guest): talk(who, LINES, seed=int(arg('--seed', 1)))
 run(lines=LINES)

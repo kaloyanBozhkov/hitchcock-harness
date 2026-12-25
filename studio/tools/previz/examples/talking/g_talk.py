@@ -1,5 +1,5 @@
 """One character talking to the lens: 9:16, 15 s, four close-ups in one scene (kit/talk.py: close_up() and talk()).
-    .venv/bin/python tools/previz/blender_run.py tools/previz/examples/talking/g_talk.py -- --film <film> [--height <m>] [--beauty draft]
+    .venv/bin/python tools/previz/blender_run.py tools/previz/examples/talking/g_talk.py -- --film <film> [--height <m>] [--behind mint] [--beauty draft]
 The film: film.json beside this script (the BAKER is a mannequin until blender/cast.json pins a model). With the lines recorded
 (audio/lines.json) the gestures land on the loud syllables; without, on the words the text stresses."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))); from kit import *
@@ -22,5 +22,7 @@ close_up(baker, 'medium', 0.0, 3.55, id='1')
 close_up(baker, 'medium close-up', 3.55, 7.75, id='2', side=18)
 close_up(baker, 'close-up', 7.75, 11.3, id='3', side=-8)
 close_up(baker, 'medium', 11.3, 15.4, id='4', side=-20)
+if arg('--behind'):                                            # a place's picture in the film folder, or a colour (after the last shot)
+    p = arg('--behind'); backdrop(**({'picture': os.path.relpath(p, S.film_dir) if os.path.isabs(p) else p} if '.' in p else {'colours': p}))
 talk(baker, LINES, energy=float(arg('--energy', 1)), seed=int(arg('--seed', 1)))
 run(lines=LINES)
