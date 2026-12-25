@@ -258,7 +258,8 @@ def apply(B):
     if spec['flip']: img = img[:, ::-1]
     img = pictures.blurred(img, blur * share * img.shape[0])
     said = path and (spec['light'] or pictures.marked(path))
-    if said: side = LOPSIDED / 2 * (-1 if (said == 'left') != spec['flip'] else 1)
+    if not path: said = 'right'                                  # a colour's glow is no lamp, and always left of the head: the key comes from the other
+    if said: side = LOPSIDED / 2 * (-1 if (said == 'left') != spec['flip'] else 1)     # side, never measured, and sets off the head's shadow side
     else: side = pictures.look(img)['side']                      # (the whole picture's: the shots' crop must not turn it)
     if path and not said and abs(side) < UNCLEAR:
         print('previz kit: backdrop: %s has no clear bright side; the key light from the %s is a guess. Say light=\'left\' or \'right\'' % (
@@ -266,8 +267,7 @@ def apply(B):
     if path: img = pictures.deepened(img, DEEP[soft])
     h, w = img.shape[:2]; l, r, lo, hi = min(b[0] for b in boxes), max(b[1] for b in boxes), min(b[2] for b in boxes), max(b[3] for b in boxes)
     seen = img[max(0, int(lo * h)):math.ceil(hi * h), max(0, int(l * w)):math.ceil(r * w)]        # what the shots show of it
-    light = pictures.look(seen, side); light.pop('side')
-    if not path: side = -side                                    # a colour's glow is no lamp: it stands behind the head's shadow side
+    light = pictures.look(seen, side if path else -side); light.pop('side')          # (a colour's light has the glow's own tint)
     _plane(o, place); o.data.materials.append(_painted(img, B.style['render']['view_transform']))
     out = dict(kind='picture' if path else 'colour', blur=blur, flip=spec['flip'], size=[round(s, 3) for s in place['size']], light=dict(compass=key_compass(place['looks'], side), **light))
     if path:
