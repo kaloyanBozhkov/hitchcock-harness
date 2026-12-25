@@ -25,7 +25,7 @@ Alma reads this file before she plans, casts, stages or renders anything on a fi
 | 5 Background | `place.py`, or `photo.py`, or a colour | picks the picture on the Locations page | 0; painted ones on a card |
 | 6 Previz | the scene script, `--check`, the previz take, `take.py --look` | nothing yet | 0 |
 | 7 The yes | `take.py --quote`, one card | watches it with sound and says yes | 0 |
-| 8 The take | `take.py` | sees it land on the Edit page | 0, some minutes of their Mac |
+| 8 The take | `take.py`, then the judge | sees it land on the Edit page, hears the grade | 0, some minutes of their Mac |
 | 9 Changes | the scene script, then 6 and 8 again | says what to change | 0; a line said again a cent or so |
 | 10 The end | subtitles, music, the master | **Create subtitles**, **Render master** | 0 |
 
@@ -33,7 +33,7 @@ Every command runs from the studio folder, with `FILM=$PWD/assets/films/<film>`.
 
 ## 1. Make it a Blender film
 
-The New film form has no choice for it, so the user says it in the idea (the first message then sends you here) or in the chat. Before the story:
+The New film form has no choice for it, so the user says it in the idea (the first message then points here, and you judge what they mean) or in the chat. Before the story:
 
 1. **The style.** Theirs when they name one. Else the style of the character they name (`style` in `<library>/models/<id>/meta.json`). Else ask once: *cute* (round, soft, drawn outlines) or *blocky* (cubes, pixels). Everyone in a film is in its one style. `.venv/bin/python tools/blender/style.py list` has them all, the user's own too.
 2. **The brief's line, by hand,** right under `- Aspect ratio:`: `- Video: Blender, style cute`. Under `- Budget:` add `- fal budget: €10 (the setup default)`, and take the Higgsfield words out of the `- Setup defaults:` line.
@@ -47,7 +47,7 @@ The flow note 1 Setup and story, with these in mind:
 
 - **15 to 30 seconds is one scene, `S1`.** Longer is more scenes, each 4 to 30 s, each through steps 6 to 8.
 - **It lives on talk.** Short lines, turn and turn about; what happens is said or shown on a face. Two in a scene read best; a third gets singles of their own.
-- Give every line its id (`V01`, `V02`…) and every character theirs (`C01`, `C02`…). With a plain colour behind them the script has no location: leave `L01` out of it, and the app says "a plain colour" and waits for no picture.
+- Give every line its id (`V01`, `V02`…) and every character theirs (`C01`, `C02`…). A place gets its id too (`L01`), in the ID table and in each scene's heading; without it the app takes the film for one before a plain colour. With a plain colour behind them the script has no location: leave `L01` out of it, and the app says "a plain colour" and waits for no picture.
 
 ## 3. The characters
 

@@ -17,7 +17,7 @@ import { CODE_RE, RATIOS, RESERVED_SLUGS, codeOf, setupLine, slugOf, SETUP_DEFAU
 import { defuse } from '@/lib/defuse';
 import { flowNoteOf } from '@/lib/flow-version';
 import { liveFlowSync } from '../flow';
-import { asksForBlender } from '@/lib/video';
+import { namesBlenderAtAll } from '@/lib/video';
 import { RECIPES } from '../recipes';
 import { DRIVE_MISSING, driveConnected, showPathFor } from './film';
 import { Writer } from './writes';
@@ -161,7 +161,7 @@ export function firstMessage(slug: string, title: string, setup: NewFilmSetup, i
   const named = titleMade ? `The user left the title empty, so the harness made this one from the idea; say it back to the user first, so they can change it early. ` : '';
   return `<harness-action kind="new-film" slug="${slug}"/> ` + defuse(
     `A new film: ${title}. ${named}The folder was made with new_film.py (output below). Start stage 1 with the studio-film skill (the one in this studio's .claude/skills; never a skill named plain film), which loads the card (flow/${flowNoteOf(v, 'Card')}.md) and the index (flow/Film Flow v${v}.md) and nothing more; then the setup and story row of the index and ${flowNoteOf(v, '1 Setup and story')}, by the section each step needs; the story comes first, as story/v1.md, for the user to read and edit before any script. ` +
-    (asksForBlender(idea) ? `The user asks for a Blender film: read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. ` : '') +
+    (namesBlenderAtAll(idea) ? `The idea names Blender. If the user wants the film made in the program Blender, in any language, read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. If it is a kitchen blender, or they say not Blender, go on as usual. ` : '') +
     `Setup defaults are taken at face value: ${setupLine(setup)}. The idea, in the user's words:\n\n` +
     `${idea || '(the user gave no idea text yet)'}\n\n${attached}${output}`);
 }

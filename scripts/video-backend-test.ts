@@ -218,19 +218,17 @@ async function main(): Promise<void> {
   }
 
   // what an idea says: the New film form has no Blender choice, so the words are all there is
-  const asks = ['A Blender film, cute style. A 20-second reel: a grumpy baker complains about flour.', 'Two penguins argue. Made in Blender.', 'a short film, animated in blender, about rain', 'BLENDER FILM about a lost sock', 'Blender, blocky style: a knight', 'A cat learns to fly (use Blender for it)', 'a blender reel about tea', 'Video: Blender',
-    'Блендър филм, сладък стил: сърдит пекар се оплаква от брашното.', 'Искам филм в Blender за две пингвинчета', 'Кратко видео, направено на блендър, за дъжда', 'Направи го в Blender', 'Blender анимационен филм за изгубен чорап', 'блендерски филм за котка', 'Blender, сладък стил. Един рицар и дракон.', 'Клипче на блендър за чай'];
-  const kitchen = ['A smoothie goes wrong when the blender explodes.', 'In the kitchen a blender falls in love with a toaster.', 'He drops his phone in the blender', 'The blender has style, the toaster does not', 'A blender short circuits and the lights go out', 'The blender films everyone in secret', 'Not a Blender film, please: real people', 'She sells blenders', 'A baker and his flour', '',
-    'Блендерът се влюбва в тостера.', 'Филм за готвач, който прави смути с блендър', 'Искам филм с блендър и тостер, които се карат', 'Той изпуска телефона си в блендера', 'Филм за смути в блендер и един сърдит готвач', 'Не искам Blender филм, искам истински хора', 'Без блендър филми, моля', 'Един пекар и неговото брашно'];
-  check('an idea that asks for a Blender film is read as one', asks.every(V.asksForBlender), asks.filter((x) => !V.asksForBlender(x)));
-  check('…a kitchen blender is not, nor a film that is not to be one', !kitchen.some(V.asksForBlender), kitchen.filter(V.asksForBlender));
+  const names = ['A Blender film, cute style. A 20-second reel: a grumpy baker complains about flour.', 'Blender: a grumpy baker', 'Блендър филм за сърдит пекар', 'Направи го в блендър', 'Искам филм в Blender за пекар', 'блендерски филм за котка',
+    'No voice-over in this Blender film', 'A silent film with no words in Blender', 'A smoothie goes wrong when the blender explodes.'];
+  const others = ['A baker and his flour', 'Един пекар и неговото брашно', ''];
+  check('an idea with the word Blender in it, in either alphabet', names.every(V.namesBlenderAtAll) && !others.some(V.namesBlenderAtAll), names.filter((x) => !V.namesBlenderAtAll(x)));
   const { firstMessage } = await import('../src/server/actions/newFilm');
   const { RECIPES } = await import('../src/server/recipes');
   const { SETUP_DEFAULTS } = await import('../src/lib/newFilm');
   const said = (idea: string) => firstMessage('reel', 'Reel', { ...SETUP_DEFAULTS, code: 'RL' } as never, idea, 'made: story');
-  const line = `The user asks for a Blender film: read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. `;
-  check('Alma\'s first message for such an idea sends her to the recipe, once and before the setup defaults', said(asks[0]).split(line).length === 2 && said(asks[0]).indexOf(line) < said(asks[0]).indexOf('Setup defaults') && said(asks[0]).endsWith(`${asks[0]}\n\nmade: story`), said(asks[0]));
-  check('…and any other idea\'s is as it was', kitchen.every((x) => !said(x).includes('Blender film: read')) && said(asks[0]).replace(line, '').replace(asks[0], 'X') === said('X'));
+  const line = `The idea names Blender. If the user wants the film made in the program Blender, in any language, read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. If it is a kitchen blender, or they say not Blender, go on as usual. `;
+  check('Alma\'s first message for each of them names the recipe and leaves the judging to her, once and before the setup defaults', names.every((x) => said(x).split(line).length === 2 && said(x).indexOf(line) < said(x).indexOf('Setup defaults') && said(x).endsWith(`${x}\n\nmade: story`)), said(names[0]));
+  check('…and any other idea\'s is as it was', others.every((x) => !said(x).includes('Blender')) && said(names[0]).replace(line, '').replace(names[0], 'X') === said('X'));
   console.log(`\nvideo-backend · ${checks} checks passed`);
 }
 

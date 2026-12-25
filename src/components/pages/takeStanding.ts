@@ -30,8 +30,9 @@ const noTakeYet = (onBlender: boolean): string => (onBlender
   ? 'No take yet. First you see a quick version with its sound; Blender makes the take once you say yes to it.'
   : 'No take yet. The prompt and the quote come first; nothing runs until you say go.');
 
-/** The scene page's words for this scene: Alma's (none: the step's own), what stands where no take is, and a take's standing. */
-export function sceneWords(s: Pick<FilmState, 'video'>, scene: string): { onBlender: boolean; intro?: string; none: string; standing: (t: TakeRef) => ReturnType<typeof takeStanding> } {
+/** The scene page's words for this scene: Alma's (none: the step's own), what stands where no take is (in the player,
+ *  and in the list of takes below it), and a take's standing. */
+export function sceneWords(s: Pick<FilmState, 'video'>, scene: string): { onBlender: boolean; intro?: string; none: string; noneBelow: string; standing: (t: TakeRef) => ReturnType<typeof takeStanding> } {
   const onBlender = videoOf(s, scene).backend === 'blender';
-  return { onBlender, ...(onBlender ? { intro: BLENDER_INTROS.scene } : {}), none: noTakeYet(onBlender), standing: (t) => takeStanding(t, onBlender) };
+  return { onBlender, ...(onBlender ? { intro: BLENDER_INTROS.scene } : {}), none: noTakeYet(onBlender), noneBelow: noTakeYet(onBlender).replace(/^No take yet/, 'No takes yet'), standing: (t) => takeStanding(t, onBlender) };
 }

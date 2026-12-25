@@ -68,9 +68,9 @@ ok('…and no step shows it what it does not have', (Object.keys(INTROS) as Intr
 ok('a Higgsfield film: each step says its own words', (Object.keys(BLENDER_INTROS) as IntroKey[]).every((k) => introSay(base, k) === undefined));
 // …and a take's standing: nothing was sent anywhere, and no prompt comes first
 const take = (more: Partial<TakeRef> = {}): TakeRef => ({ id: 'take1', kind: 'take', ...more }) as TakeRef;
-const said = (b: boolean) => { const w = sceneWords(b ? bl : base, 'S1'); return [w.standing(take()).detail, w.standing(take({ stopped: 'failed', stoppedWhy: 'no room' })).detail, w.none].join(' | '); };
+const said = (b: boolean) => { const w = sceneWords(b ? bl : base, 'S1'); return [w.standing(take()).detail, w.standing(take({ stopped: 'failed', stoppedWhy: 'no room' })).detail, w.none, w.noneBelow].join(' | '); };
 ok('a take on Blender: made on this computer, never sent, no prompt', !/video service|prompt/.test(said(true)) && /on your own computer/.test(said(true)) && /no room/.test(said(true)), said(true));
-ok('a take on Higgsfield: the words as they were', said(false) === 'Sent to the video service. The clip appears here when it lands. If it has been more than a few minutes, ask Alma what became of it. | The video service failed on this take, so no clip was made. What it said: no room. | No take yet. The prompt and the quote come first; nothing runs until you say go.', said(false));
+ok('a take on Higgsfield: the words as they were', said(false) === 'Sent to the video service. The clip appears here when it lands. If it has been more than a few minutes, ask Alma what became of it. | The video service failed on this take, so no clip was made. What it said: no room. | No take yet. The prompt and the quote come first; nothing runs until you say go. | No takes yet. The prompt and the quote come first; nothing runs until you say go.', said(false));
 
 // Previz from each scene's previz
 const pv = clone(base);

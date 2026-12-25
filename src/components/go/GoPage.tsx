@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { sceneLabel } from '@/lib/scene-id';
+import { filmVideo } from '@/lib/video';
 import { oneApproval } from '@/lib/flow-version';
 
 /** On the phone the thread is a panel fixed at the bottom of the screen: the footer sits right above it. The page's
@@ -75,9 +76,9 @@ export function GoPage() {
   // only Blender renders listed (then the quote is minutes, at 0 credits): the scenes shown, else the film's
   const rendersOnly = onlyRenders(shown.length ? shown : review?.scenes ?? []);
   usePage(state && review ? (shown.length ? `${name} · ${goSummary(ready, rendersOnly)}` : `${name} · every scene has a take`) : undefined,
-    info ? 'Tell Alma what to change in a prompt…' : 'Say go, or tell Alma what to change first…', ready.length ? (info ? ['What changed since the last prompts?'] : [`Quote the go exactly`, 'What changed since the last prompts?']) : []);
+    rendersOnly ? 'Tell Alma what to change in a scene…' : info ? 'Tell Alma what to change in a prompt…' : 'Say go, or tell Alma what to change first…', rendersOnly ? [] : ready.length ? (info ? ['What changed since the last prompts?'] : [`Quote the go exactly`, 'What changed since the last prompts?']) : []);
   if (!state) return <Loading error={error} />;
-  if (!review) return <Loading error={goError ?? 'Reading the prompts, media lists and checks…'} />;
+  if (!review) return <Loading error={goError ?? (filmVideo(state).backend === 'blender' ? 'Reading the scenes and their quotes…' : 'Reading the prompts, media lists and checks…')} />;
 
   const balance = review.balance ?? threadBalance(events) ?? threadFacts?.balance;
   const after = balance ? Math.round((balance.credits - total) * 100) / 100 : undefined;
@@ -143,7 +144,7 @@ export function GoPage() {
             <span className="text-[15px] font-medium">{review.scenes.length ? 'Every scene already has a take' : 'No scenes yet'}</span>
             <span className="text-[13px] leading-normal text-sub">
               {review.scenes.length
-                ? <>The first go is behind this film. For a re-run, turn on “Include scenes that already have takes”: each scene shows its newest prompt and media list. Redos and pick-ups keep their own quote and go on the <Link href={`${base}/scenes`} className="text-ink">Scene pages</Link>.</>
+                ? <>The first go is behind this film. For a re-run, turn on “Include scenes that already have takes”: {rendersOnly ? 'each scene shows its shots and how long it takes to render. Another take is free: ask for it on the' : 'each scene shows its newest prompt and media list. Redos and pick-ups keep their own quote and go on the'} <Link href={`${base}/scenes`} className="text-ink">Scene pages</Link>.</>
                 : 'The scenes come from the script; the prompts from the previz.'}
             </span>
           </div>

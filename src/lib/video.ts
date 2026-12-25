@@ -33,37 +33,9 @@ export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const namesBlender = (markdown: string): boolean =>
   /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender\b/im.test(markdown);
 
-/** The ways an idea says that the film is to be made in Blender, the program: "a Blender film", "Blender, cute style", "made in
- *  Blender", "use Blender". The word alone is not enough: a kitchen blender has an article before it ("in the blender") or does
- *  something ("the blender films everyone"). */
-const BLENDER_FILM = [
-  /\bblender[ -]+(?:made[ -]+)?(?:3d[ -]+)?(?:animated[ -]+)?(?:film|movie|reel|video|animation|cartoon|short[ -]+film|style)\b/i,
-  /\bblender[ ]*[,:(–-][ ]*(?:in[ ]+)?(?:the[ ]+|a[ ]+)?[\w-]+[ ]+(?:style|look)\b/i,
-  /\bvideo:[ *]*blender\b/i,
-  // the name with its capital, right after the word: no article
-  /\b(?:in|with|on|by|using|use|uses|via)[ ]+(?:Blender|BLENDER)\b/,
-  // the same in small letters, when it is a film that is made
-  /\b(?:film|movie|reel|video|cartoon|3d|animat\w*|render\w*|mak(?:e|ing) (?:it|this|that))\b[^.!?\n]{0,30}\b(?:in|with|using)[ ]+blender\b/i,
-];
-/** The same in Bulgarian, the program's name in either alphabet: "блендър филм", "филм в Blender", "видео, направено на
- *  блендър". The kitchen's has its article ("блендерът", "в блендера") or is what somebody cooks or argues with ("с блендър"). */
-const BG_NAME = String.raw`(?:blender|бленд[еъ]р(?:ск\p{L}+)?)(?!\p{L})`;
-const BG_FILM = String.raw`(?:филм(?:че|а|ът)?|видео(?:то|клип)?|клип(?:че)?|анимация(?:та)?|мултфилм(?:че)?|рийлс?|рилс?|film|movie|reel|video)(?!\p{L})`;
-const BG_MADE = String.raw`(?:напра\p{L}+|прав\p{L}+|рендер\p{L}+|аним\p{L}+|създад\p{L}+|изработ\p{L}+)`;
-const BLENDER_FILM_BG = [
-  String.raw`(?<!\p{L})${BG_NAME}[ -]+(?:3[dд][ -]+)?(?:(?:анимацион|кратк|къс|кратък)\p{L}*[ ]+)?${BG_FILM}`,
-  String.raw`(?<!\p{L})${BG_FILM}[ ]+(?:в|във|на|чрез)[ ]+${BG_NAME}`,
-  String.raw`(?<!\p{L})${BG_FILM},?[ ]+(?:\p{L}+[ ]+)?${BG_MADE}[ ]+(?:\p{L}+[ ]+)?(?:в|във|на|с|със|чрез)[ ]+${BG_NAME}`,
-  String.raw`(?<!\p{L})${BG_MADE}[ ]+(?:(?:го|я|ми|ни|това|филма|видеото|изцяло)[ ]+)+(?:в|във|на)[ ]+${BG_NAME}`,
-  String.raw`(?<!\p{L})(?:в|във|на|с|със|чрез|през|използвай|ползвай)[ ]+blender(?!\p{L})`,
-  String.raw`(?<!\p{L})${BG_NAME}[ ]*[,:(–-][ ]*(?:\p{L}+[ ]+стил|стил[ ]+\p{L}+)`,
-].map((re) => new RegExp(re, 'iu'));
-const BG_NOT = new RegExp(String.raw`(?<!\p{L})(?:не|без|вместо|никакъв)(?!\p{L})[^.,;:!?\n]{0,24}${BG_NAME}[^.,;:!?\n]*`, 'giu');
-/** Whether an idea asks for a film made in Blender (newFilm.ts firstMessage), in English or Bulgarian. "Not a Blender film" does not. */
-export const asksForBlender = (idea: string): boolean => {
-  const said = idea.replace(/\b(?:not|no|never|without|instead of|isn['’]t|don['’]t)\b[^.,;:!?\n]{0,24}\bblender\b[^.,;:!?\n]*/gi, '').replace(BG_NOT, '');
-  return [...BLENDER_FILM, ...BLENDER_FILM_BG].some((re) => re.test(said));
-};
+/** Whether an idea has the word Blender in it, in either alphabet, whatever it means by it: the New film form has no Blender
+ *  choice, so Alma reads the idea and judges (newFilm.ts firstMessage). No `\b`: it does not know Cyrillic letters. */
+export const namesBlenderAtAll = (idea: string): boolean => /blender|бленд[ъе]р/i.test(idea);
 
 /** The words after a line that starts as a Video line but is not one. */
 const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';

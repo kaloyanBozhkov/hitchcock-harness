@@ -393,7 +393,7 @@ export function ScenePage() {
               <SentPanel key={take.id} state={state} take={take} onBlender={words.onBlender} />
             </div>
           ) : (
-            <p className="m-0 px-6 py-5 text-[13px] text-sub">{words.none}</p>
+            <p className="m-0 px-6 py-5 text-[13px] text-sub">{words.noneBelow}</p>
           )}
 
           <div className="px-6 pb-6 empty:hidden max-[760px]:px-4"><OtherClips scene={sc.id} /></div>
