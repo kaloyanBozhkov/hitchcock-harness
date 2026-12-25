@@ -310,7 +310,7 @@ def aim(P, side, name, vary=(0.0, 0.0, 0.0), inside=None):
 
 def held(P, side, tip, pole, wrist, inside):
     """whether the shot holds the hand whole, its wrist too (inside: aim()'s)"""
-    return all(inside(p) >= abs(p[0]) - 0.005 for p in (tip, arm(P, side, tip, pole, wrist)[1]))
+    return all(inside(p) >= abs(p[0]) - 0.01 for p in (tip, arm(P, side, tip, pole, wrist)[1]))
 
 
 def at_rest(P, rest):
@@ -700,13 +700,13 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     def inside(side, t, tip):
         """how far across the hand may be for the shot that is on at t to hold it whole, to its end, and in a shot of two
         on its own side of the picture (a hand before the other's body reads as laid on it), its sway counted; below 0: nowhere there"""
-        s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand') + 0.03
+        s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = 0.85 * thick(P, 'hand') + 0.005 if P.get('rigid') else thick(P, 'hand') + 0.02      # (a cube's radius takes in its corners)
         if s_ is not None and s_['id'] not in borders: borders[s_['id']] = border(s_)
         own = s_ is not None and borders[s_['id']]
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.03 < v[0] < 0.97 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
-            room -= 0.02
+            if all(v[2] > 0 and 0.02 < v[0] < 0.98 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
+            room -= 0.01
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]; home, hang = at_rest(P, rest)
     def rests():
