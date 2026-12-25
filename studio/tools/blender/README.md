@@ -68,6 +68,9 @@ from the studio folder with `.venv/bin/python`.
 - `take.py`: a scene's take in one command: its sound and mouth cues, the 1080p render, the clip, and the landing in the app
   (Takes, below). `take.py --film <film> --id <G> [--quote | --look]`. Tested by `test_take.py` and the app's
   `scripts/blender-take-test.ts`.
+- `judge_pack.py`: the pictures the judge of a finished take looks at (The judge's pictures, below).
+  `judge_pack.py --film <film> --id <G> --take <N> [--frames 81,82 [--crop face:<TAG> | x,y,w,h]]`. Tested by
+  `test_judge_pack.py` and the app's `scripts/blender-judge-pack-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -90,7 +93,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -2246,3 +2249,51 @@ measured, not planned:
 
 Measured on the cute baker at 64 samples, with no look yet: 4 s in two shots took 143 s in Blender, then, with a mouth that
 moves, 99 s; the quote made between the two said 2 to 5 min.
+
+## The judge's pictures
+
+A finished take can be looked at by a judge, a sub-agent that goes through the list of known faults (`take-faults.md` and
+`take-faults-owner.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
+`judge_pack.py` makes pictures for it, in `$FILM/scratch.nosync/judge/<G>-take<N>/`, in a few seconds and at no cost:
+
+```bash
+.venv/bin/python tools/blender/judge_pack.py --film $FILM --id S1 --take 2
+.venv/bin/python tools/blender/judge_pack.py --film $FILM --id S1 --take 2 --frames 81,82 --crop face:ANNA    # up to 4 more
+```
+
+| Picture | What is on it |
+|---|---|
+| `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
+| `full-<frame>.jpg` | each shot's first, last and middle frame as rendered; 12 at most, the middles are left out first |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, the longest still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes. At least one a shot, six for 15 s, ten at most |
+| `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
+| `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
+
+- **Frames are counted from 1,** as Blender does: frame f is on screen from second (f - 1) / fps. Each is taken by counting the decoded
+  frames from the start. The number stands over its tile, never on the picture.
+- **The shots are the scene's own,** from the render's record. A cut between two alike shots can't be missed, and a flash is no cut.
+- **A mouth's tile is wide.** The facts measure the heads at each shot's start, middle and end and at the previz panels only, so one
+  tile takes in all of those places with room to spare. On the six talking clips of 25 Dec 2026 (two styles, one and two
+  characters, with push-ins) every third tile was looked at, 541 of them: the whole mouth was in each.
+- **A still stretch** is 12 frames or more in which under 3 % of the picture's cells change; a mouth that moves alone doesn't break it,
+  a sway of the body does.
+- **`pack.json`** holds each tile's frame, second, shot, line, cue and word, the shots, the lines, the picture tokens, and `missing`: a
+  transcript (then the words are spread over their lines by their letters), a cue file, the facts, the render's record, or a
+  scene built again since this take. The tool makes what it can without them.
+- It only reads the take's folder. A new pack takes the place of the old one's pictures and leaves anything else in the folder.
+
+**What it costs.** A picture costs a Claude model one token for each square of 28 pixels, width and height rounded up. Measured on
+25 Dec 2026:
+
+| Clip, 1080 x 1920 | Pictures | Picture tokens |
+|---|---|---|
+| 4 s, 2 shots, one character | 15 | 29,220 |
+| 14 s, 4 shots, two characters (a 480p clip made larger) | 34 | 69,660 |
+| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 35 | 70,990 |
+| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 64 | 95,248 |
+
+- **One real look** (the 4 s clip, a judge on Opus 5.6): reading the 15 pictures added 29,805 tokens, 2 % over the count above. The
+  whole look added about 70,000 to the judge's 24,000 at its start: the pictures, 4 more full frames (10,764), the brief,
+  the list and the records, and its own 12,300 tokens of thinking and writing. It took just under two minutes.
+- **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
+  eighth frame, then there are six movement strips at most, one step at a time; the list says which. A take that is still over is refused.
