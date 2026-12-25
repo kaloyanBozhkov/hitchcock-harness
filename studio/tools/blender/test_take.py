@@ -34,7 +34,7 @@ subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=%%
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', mp4], check=True)
 open(mp4[:-4] + '.blend', 'w').close()
 T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast={t: dict(p, rig='auto_weights') for t, p in json.load(open(F + '/blender/cast.json'))['cast'].items()}, background=None,
-                   look=None, lipsync=dict(mode='none', cues=[]), samples=style['render']['samples_final'], size=size, render_s=T['frames'] * 2.0,
+                   look=None, lipsync=dict(mode='visemes', cues=sorted(os.path.relpath(p, F) for p in glob.glob(F + '/generations/' + G + '/blender/' + G + '-mouth-*.json'))), samples=style['render']['samples_final'], size=size, render_s=T['frames'] * 2.0,
                    blend=os.path.relpath(mp4[:-4] + '.blend', F))
 json.dump(T, open(mp4[:-4] + '.json', 'w'))
 print('WROTE /somewhere/else' + mp4)
@@ -159,6 +159,7 @@ class Film(unittest.TestCase):
         d = self.folder(1); clip = os.path.join(d, 'S1-take1-480p.mp4')
         self.assertEqual([n for n in self.names(1) if not n.startswith('check')], ['S1-take1-480p.mp4', 'S1-take1-action.txt', 'S1-take1-render.json',
                          'S1-take1-run.json', 'S1-take1-sent.json', 'S1-take1.jobid', 'cuts.json'])
+        self.assertEqual(rjson(os.path.join(d, 'S1-take1-run.json'))['cues_sha1'], {'generations/S1/blender/S1-mouth-C01.json': take.filehash.sha1(self.at('generations/S1/blender/S1-mouth-C01.json'))})      # (judge_pack.py: whose letters)
         s = {x['codec_type']: x for x in json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', clip], capture_output=True).stdout)['streams']}
         v, a = s['video'], s['audio']
         self.assertEqual((v['codec_name'], v['pix_fmt'], v['width'], v['height'], v['nb_frames'], a['codec_name']), ('h264', 'yuv420p', 1080, 1920, '48', 'aac'))
