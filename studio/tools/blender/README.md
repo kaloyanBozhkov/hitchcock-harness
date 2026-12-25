@@ -2432,7 +2432,9 @@ remembers:
 ```bash
 .venv/bin/python tools/blender/judge_redo.py next --film $FILM                    # a line a scene (--id S1 for one, --json)
 .venv/bin/python tools/blender/judge_redo.py start --film $FILM --id S1 --change "she waves on 'me'"
-.venv/bin/python tools/blender/take.py --film $FILM --id S1 --redo-of 1           # after the change and a new previz
+.venv/bin/python tools/blender/judge_redo.py changed --film $FILM --id S1         # right after the scene script was changed for it
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --redo-of 1           # after a new previz
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --user-asked          # a new take the user asked for: the count starts again
 .venv/bin/python tools/blender/judge_redo.py hold --film $FILM --id S1 --words "leave it like this"
 ```
 
@@ -2440,22 +2442,28 @@ remembers:
 |---|---|
 | `judge` | the newest take has no report |
 | `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
-| `ask` | two redos were made; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); or the fault a redo was made for could not be checked |
-| `nothing` | fine, small things, a render is running, or the user's own work comes first |
+| `ask` | two redos were made, or one was and its folder is gone; two changes missed the fault; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); the fault a redo was made for could not be checked; or the scene's records or its report can't be read (the other scenes are still told) |
+| `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
 
 - **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
-  background picture or `film.json` changed; when the user decided on it on the New takes page; when its clip in the cut was
-  trimmed, split or moved, or a step of the user's in the cut names the scene; when a newer take has landed; or after `hold`. `take.py --redo-of`
-  asks all of this once more before it renders. What only Alma can see: that the user has written about the scene since, or asked for a
+  background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
+  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted), or a step of the user's in the cut names the
+  scene; when its clip was deleted; when a newer take has landed; or after `hold`. The takes it was made again from count too. `take.py --redo-of`
+  asks all of this once more before it renders, and again after its 480p look. What only Alma can see: that the user has written about the scene since, or asked for a
   take that waits.
-- **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders, so nobody has to remember. A third is refused by
-  `take.py` itself. A take the user asked for has no such file, and the count starts again.
+- **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders (`replaces`, `number`; also in `-run.json`), so nobody has
+  to remember, and a clip or a folder deleted for room loses nothing. A third is refused by `take.py --redo-of` itself. A plain `take.py` on a take the
+  judge found really bad is not refused: it says so in a line and is counted as the next one. Only `--user-asked` starts the count again.
 - **`start`** keeps the script take N was rendered from, `<G>-take<N>-scene.py` beside it, and writes `blender/<G>/<G>-redo.json`. The same change
   as last time is refused. Stopped half way, `next` goes on from there.
+- **`changed`** writes down the scene script as it is once the redo's change is in it. An edit after that is the user's, and stops the redo; so does a
+  script that was changed and never written down.
+- **Take N's `--phonetic` and `--method` go on** in the redo, so that a second one doesn't undo what the first mended; another `--method` takes its place.
 - **Something has to change.** `--redo-of` is refused in this order, each time with nothing landed:
   1. the previz has other shots, times or words: the scene keeps its place in the cut;
-  2. nothing went in that take N didn't have (script, characters, style, background, mouth cues, sound, kit): before any render;
-  3. a 480p look shows take N again on the fault's own frames: before the 1080p render.
+  2. nothing went in that take N didn't have (script, characters, style, background, mouth cues, kit): before any render;
+  3. a 480p look shows take N again on the fault's own frames: before the 1080p render. The look is then `blender/<G>/<G>-look-missed.mp4`, and
+     `start` with other words says what is tried instead. After the second such look the user decides.
 - **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
   judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
   with the cute baker and with the blocky one, plain background:
@@ -2466,8 +2474,11 @@ remembers:
   | its 480p look | 3.4 (cute), 3.3 (blocky) |
   | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
 
-  A detailed background and a moving camera were not measured.
+  Measured in the sandbox's Blender, not on the Mac, with a very detailed, sharp background and the camera pushing in: the 480p look against the
+  1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
+  small character in a wide shot, where a change of the mouth alone may stay under 8.
+  A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
 - **When a fault has a number of its own** in the scene file (`take_check.py`, #155 J5, not there yet), it is to be measured on the look's
   scene file at the same point (`look_shows_it()`), and has to hold.
-- A redo costs nothing but time, and neither tool can start a paid job (a test holds that). It never takes the older take's place in the
-  cut, and never writes over one.
+- A redo costs nothing but time, and neither tool can start a paid job (a test holds that). It is never put on the timeline, not even where the
+  scene's boards stand: the user does that. It never writes over a take.
