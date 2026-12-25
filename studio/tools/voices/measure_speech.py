@@ -1,21 +1,22 @@
 """Write speech_start / speech_end (seconds inside the clip) for every line in audio/lines.json, so shot timing can be
 planned word to word: 0.5 s from the last word of one line to the first word of the next.
-Energy threshold in 10 ms frames; a frame counts as speech above -38 dBFS, and runs under 40 ms are ignored. File paths
-in lines.json may be relative to the film root or to audio/. record.py already writes these fields for new takes; run
-this after editing files by hand, and to report each character's level and pitch (outliers are worth a listen).
+Measured by the line's own loudness and room (tools/lib/speech.py); a line recorded before #147 keeps the rule it was made
+with (10 ms frames above -38 dBFS, runs under 40 ms ignored), so an old film's timing does not move. File paths in
+lines.json may be relative to the film root or to audio/. record.py already writes these fields for new takes; run this
+after editing files by hand, and to report each character's level and pitch (outliers are worth a listen).
     FILM=<film> .venv/bin/python tools/voices/measure_speech.py"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import film
-from measure import speech_edges, loud, f0
+from measure import line_edges, loud, f0
 
 if __name__ == '__main__':
     F = film.film_root(); L = film.load_lines(F); by = {}
     for l in L:
         if not l.get('file'): continue
         p = film.path_of(F, l['file'])
-        s0, s1 = speech_edges(p)
+        s0, s1 = line_edges(l, p)
         l['speech_start'], l['speech_end'] = s0, s1
         l['mean_db'] = loud(p)
         if 'f0' not in l: l['f0'] = f0(p)

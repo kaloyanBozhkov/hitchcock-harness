@@ -9,7 +9,7 @@ in voices/spec.py so lines recorded later match. Then run pad_short.py and recor
 import os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film
-from measure import dur, f0, speech_edges
+from measure import dur, f0, line_edges
 
 F = film.film_root(); S_ = film.load_spec(F, required=False); EQ = getattr(S_, 'EQUIV', {}) if S_ else {}
 a = sys.argv[1:]
@@ -19,7 +19,10 @@ every = '--all' in a; verify = '--no-verify' not in a
 if every and (target is not None or factor0 is None): sys.exit('--all takes --factor only')
 L = film.load_lines(F); key = lambda x: x.get('id') or f"{x.get('shot')}-{x.get('idx')}"
 todo = [l for l in L if l.get('file')] if every else [next(x for x in L if key(x) == a[0])]
-for l in todo:
+own = [key(l) for l in todo if l.get('own')]
+if own: print('left as they are, a person\'s own recordings are never sped up:', ' '.join(own))
+if own and not every: sys.exit(1)
+for l in [l for l in todo if not l.get('own')]:
     src = film.path_of(F, l['file']); d = dur(src); factor = factor0
     if factor is None:
         if target is None: sys.exit('give --factor or --target')
@@ -28,7 +31,7 @@ for l in todo:
     kept = film.keep_previous(F, src)
     tmp = src + '.tempo' + os.path.splitext(src)[1]; film.atempo(src, tmp, factor); shutil.move(tmp, src)
     l['seconds'] = round(dur(src), 2); l['tempo'] = round(l.get('tempo', 1.0) * factor, 4)
-    l['speech_start'], l['speech_end'] = speech_edges(src); l['f0'] = f0(src)
+    l['speech_start'], l['speech_end'] = line_edges(l, src); l['f0'] = f0(src)
     l['previous'] = list(l.get('previous', [])) + [kept]
     l['note'] = (l.get('note', '') + ' ' if l.get('note') else '') + f'Sped up x{factor:.2f} (atempo, pitch kept); original kept as {kept}.'
     if not verify:

@@ -11,7 +11,7 @@ How a line's cues are made follows the character's face (its pinned model's face
 --method picks one for every line. Either way the mouth is at rest (X) outside the line's sound and in every silence of
 PAUSE or more; where Rhubarb rests in the middle of sound, the loudness fills in; a shape shorter than CRUMB joins its
 neighbour. The line's sound is its speech (the track's), and up to REACH more on either side where a soft first or last
-sound runs on from it. A breath, a click and the room's noise are none of it (quiet() and heard() say how they are told).
+sound runs on from it. A breath, a click and the room's noise are none of it (quiet() and heard() in lib/speech.py say how they are told).
 Rhubarb is RHUBARB_BIN (the environment, else the app's .env.local; a line says so when it names no program here, as a Mac's
 path does in the sandbox), else the one setup.sh installed, else rhubarb on the PATH, else the Mac's job runner (scripts/blender-runner/submit.py: from the sandbox, for a film in the repo folder). With
 none of them, when it fails on a line, or once it has not answered in time, the loudness is used and one line says so.
@@ -31,6 +31,7 @@ import numpy as np
 import filehash, filmpath, scene_id
 import model as models, style as styles
 from dialogue import RATE, Refused, decode, out_dir
+from speech import PAUSE, empty, heard, joined, level, runs, silences
 
 ABOUT = ('One character\'s mouth cues in a scene (tools/blender/lipsync.py), in scene seconds. '
          'Read by the kit\'s faces and take.py.')
@@ -40,20 +41,10 @@ NOT_RUN = 200                            # submit.py's own exit codes start here
 RETURNED = 8192                          # and it gives back only this much of the end of what Rhubarb printed
 TIMED_OUT = (143, 137)                   # and its codes for a job stopped at its time limit
 PATIENCE = (60, 15)                      # Rhubarb's time limit: s, and s for each s of the line (a busy Mac took 9)
-# times are whole milliseconds; the levels were set on 90 lines of three speakers with phone times. After a change to any of
-# them, run fixtures/mouth-cues/measure_cues.py: the tests do not hold them all (README, How well it is timed)
-HOP, WINDOW = 10, 30                     # the loudness is measured over WINDOW, every HOP
-PAUSE = 150                              # the shortest silence that rests the mouth: a p, t or k is shut for less
+# times are whole milliseconds. What counts as sound is lib/speech.py's; after a change to any of these, run
+# fixtures/mouth-cues/measure_cues.py: the tests do not hold them all (README, How well it is timed)
 CRUMB = 40                               # a shorter shape is not seen (a frame at 24 fps is 42)
-SILENT = -35                             # dB under the line's loud parts, and at least FLOOR over its background
-FLOOR, SILENT_MOST = 6, -25              # (a noisy recording), but never nearer the loud parts than SILENT_MOST
-BREATH = -14                             # dB: sound on its own that never gets this loud is a breath or a click, no word
-REACH = 100                              # how far a line's sound may go past its speech
-FADED = 40                               # a line file fades in and out (voices/film.py's trim): nothing starts in there
 BAND = (300, 3000)                       # Hz: strong in open vowels, weak in m, b, p, s and f
-FULL = 90.3                              # level() of the loudest sound there is, 0 dBFS
-NOTHING = -62                            # dBFS: a recording whose loud parts are under this has no voice in it,
-HISS, FLAT = -50, 10                     # nor one under HISS whose loud parts are less than FLAT dB over its background
 LOUD, SHUT = -8, -16                     # dB under the band's loud parts: D above LOUD, A below SHUT, else B
 
 
@@ -78,15 +69,6 @@ def over(under, top):
     return sorted(minus(under, [p[:2] for p in top]) + top)
 
 
-def joined(pieces):
-    """Pieces that touch and show the same letter as one."""
-    out = []
-    for a, b, v in pieces:
-        if out and out[-1][1] == a and out[-1][2] == v: out[-1] = (out[-1][0], b, v)
-        else: out.append((a, b, v))
-    return out
-
-
 def tidy(pieces):
     """No piece shorter than CRUMB: the shortest first, each joins the longer neighbour it touches (none: it goes)."""
     pieces = joined(pieces)
@@ -103,44 +85,13 @@ def tidy(pieces):
     return pieces
 
 
-def runs(letters):
-    """One letter each HOP as pieces, each hop's time in the middle of its share."""
-    half = HOP // 2
-    return joined([(max(0, k * HOP - half), k * HOP + half, v) for k, v in enumerate(letters)])
-
-
 # ---- the line's sound ----
-
-def level(x):
-    """The loudness in dB over WINDOW, around every HOP."""
-    n, h = RATE * WINDOW // 1000, RATE * HOP // 1000
-    total = np.concatenate([[0.0], np.cumsum(np.pad(x, (n // 2, n)) ** 2)])
-    at = np.arange(0, len(x), h)
-    return 10 * np.log10((total[at + n] - total[at]) / n + 1e-3)
-
 
 def band(x):
     """Only the sound inside BAND."""
     f = np.fft.rfft(x); hz = np.fft.rfftfreq(len(x), 1 / RATE)
     f[(hz < BAND[0]) | (hz > BAND[1])] = 0
     return np.fft.irfft(f, len(x))
-
-
-def empty(x):
-    """Whether there is no voice in the line's samples: nothing at all, or only the room (a voice turned far down is one)."""
-    if not len(x): return True
-    loud, low = np.percentile(level(x) - FULL, (95, 3))
-    return loud < NOTHING or (loud < HISS and loud - low < FLAT)
-
-
-def quiet(e):
-    """The silences, as pieces, from the levels e (0 is the line's loud parts): under the line's own threshold, or in a
-    breath or a click, a sound between two silences, one of them a PAUSE or the file's edge, that never gets as loud as
-    BREATH (every word has a vowel, and a vowel does)."""
-    sounds = runs((e < min(max(SILENT, np.percentile(e, 3) + FLOOR), SILENT_MOST)).tolist())
-    wide = lambda k: not 0 <= k < len(sounds) or sounds[k][1] - sounds[k][0] >= PAUSE or k in (0, len(sounds) - 1)
-    return [(a, b, True) for k, (a, b, hush) in enumerate(sounds)
-            if hush or ((wide(k - 1) or wide(k + 1)) and max(e[(a + HOP - 1) // HOP:b // HOP + 1]) < BREATH)]
 
 
 def hear(samples):
@@ -150,23 +101,7 @@ def hear(samples):
     if empty(x): return [], []
     e, b = level(x), level(band(x))
     e -= np.percentile(e, 95); b -= np.percentile(b, 95)
-    return (runs('D' if v > LOUD else 'A' if v < SHUT else 'B' for v in b), [p[:2] for p in joined(quiet(e))])
-
-
-def heard(silences, speech, length):
-    """The line's sound: its speech, moved to where the sound that is there at its start began and the one at its end stops.
-    Up to REACH further out: a sound that goes on past that, or into the file's fade, is a breath or the room, and moves
-    nothing. Further in when the speech starts or ends in silence (the record took a breath for a word)."""
-    a, b = speech
-    start = next((q for p, q in silences if p <= a < q), None)
-    stop = next((p for p, q in silences if p < b <= q), None)
-    if start is None:
-        start = max((q for _, q in silences if q <= a), default=0)
-        start = start if start >= max(a - REACH, FADED) else a
-    if stop is None:
-        stop = min((p for p, _ in silences if p >= b), default=length)
-        stop = stop if stop <= min(b + REACH, length - FADED) else b
-    return (start, stop) if start < stop else (a, b)
+    return (runs('D' if v > LOUD else 'A' if v < SHUT else 'B' for v in b), silences(e))
 
 
 # ---- Rhubarb ----
