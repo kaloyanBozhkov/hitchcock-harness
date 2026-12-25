@@ -132,8 +132,8 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > | | Then |
 > |---|---|
 > | The number fails and you saw it | your grade stays |
-> | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `small`, never `really bad` |
-> | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins: `hand_depth` and `prop_depth` under 0 mean outside the body, that many metres off at the nearest, and the tool refuses `really bad` where they hold |
+> | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `fine`, with a `note` that names the number and says that nothing is seen; `small` when you aren't sure; never `really bad` |
+> | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins: `hand_depth` and `prop_depth` under 0 mean outside the body, that many metres off at the nearest, and the tool refuses `really bad` where all of an entry was measured and holds |
 > | The check didn't run | the picture decides, and `note` says so. Can't you tell a hand in front of a body from one in it: `small`, with "depth not measured" |
 > | The mouth on screen isn't the one its letter names | grade what a viewer sees, by the entry. If it differs for three frames or more, add a line at the end of what you send back: a redo may repeat it |
 >

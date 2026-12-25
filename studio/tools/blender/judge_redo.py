@@ -336,15 +336,31 @@ def difference(old, new, frames=None):
     return most
 
 
-def past(numbers, faults):
-    """{(name, who): the number} of what is past its limit, of the faults that a number settles"""
-    settled = {k for k, e in fault_list()[0].items() if e['Settled by'].startswith('number')} & set(faults)
-    return {(x['name'], x['who']): x for x in (numbers or {}).get('numbers') or [] if not x['ok'] and x['fault'] in settled}
+def past(numbers, faults, frames=None):
+    """({(name, who): (the worst value, its frame, the limit)} of what is past its limit on one of the frames (None: on any), the same elsewhere), of the
+    faults that a number settles. A value that speaks for a whole stretch counts on every frame of it"""
+    settled = {k for k, e in fault_list()[0].items() if e['Settled by'].startswith('number')} & set(faults); here_, other = {}, {}
+    for x in (numbers or {}).get('numbers') or []:
+        for (a, b), v in zip(x['frames'], x.get('values') or [x['value']] * len(x['frames'])) if not x['ok'] and x['fault'] in settled else ():
+            on = [(v, next((f for f in range(a, b + 1) if frames is None or f in frames), a))] if not isinstance(v, list) else [(y, f) for f, y in enumerate(v, a) if y > x['limit']]
+            for y, f in on:
+                into = here_ if frames is None or f in frames else other; k = x['name'], x['who']
+                if y > into.get(k, (0,))[0]: into[k] = (y, f, x['limit'])
+    return here_, other
+
+
+def not_mended(old, new, faults, frames):
+    """what the look's numbers (new) say against a redo, in words: a number that settles the fault is still past its limit on the judge's frames, or got
+    worse on the others than in take N (old), by more than a tenth"""
+    (there, elsewhere), was = past(new, faults, frames), past(old, faults, frames)[1]
+    worse = {k: v for k, v in elsewhere.items() if v[0] > 1.1 * was.get(k, (v[2],))[0]}
+    return [f'{name} of {who} is {v:g} at frame {f} (limit {lim:g}){more}' for got, more in ((there, ''), (worse, ', and was better there')) for (name, who), (v, f, lim) in got.items()]
 
 
 def look_shows_it(F, G, n, P, look, count=lambda F, G, look: None):
     """the change in the 480p look against take n, in words. Refused when the change missed the fault: the look is the same picture on the fault's own
-    frames, or a number that settles the fault and was past its limit in take n still is (count: take.look_count(), asked only then)"""
+    frames, or a number that settles the fault and was past its limit in take n still is on them, or got worse elsewhere (count: take.look_count(), asked
+    only then). A number that is past its limit somewhere else, as in take n, was not what the judge asked for"""
     folder = takes(os.path.join(F, 'generations', G))[n]; R = load(os.path.join(F, P.get('report') or '')) or {}
     frames = sorted({f for a in R.get('answers') or [] if a['fault'] in (P.get('faults') or ()) for f in a['frames']}) or None
     T = load(os.path.join(F, load(journal_of(folder))['beauty'][:-4] + '.json')); at = [round(s['t0'] * T['fps']) + 1 for s in T['shot_plan']] + [T['frames'] + 1]
@@ -353,15 +369,15 @@ def look_shows_it(F, G, n, P, look, count=lambda F, G, look: None):
         mine = [f for f in frames if a <= f < b]
         if mine: frames = sorted(set(frames) | set(range(max(a, mine[0] - ROUND), min(b - 1, mine[-1] + ROUND) + 1)))
     d = difference(clip_of(folder), look, frames)
-    was = past(load(os.path.join(folder, stem(folder) + '-numbers.json')), P.get('faults') or ()) if d >= SAME else {}
-    got = count(F, G, look) if was else None; still = [x for k, x in past(got, P.get('faults') or ()).items() if k in was]
+    old = load(os.path.join(folder, stem(folder) + '-numbers.json')); got = count(F, G, look) if d >= SAME and past(old, P.get('faults') or ())[0] else None
+    still = not_mended(old, got, P.get('faults') or (), frames)
     if d < SAME or still:
         look_was = os.path.join(F, 'blender', G, f'{G}-look-missed.mp4'); os.replace(look, look_was)         # (one file, however often)
         S = started(F, G, n); write(pending_of(F, G), dict(S, missed=[*(S.get('missed') or []), P.get('change')]))
         why = f'the 480p look shows take {n} again on the fault\'s frames ({f"{len(frames)} from {frames[0]} to {frames[-1]}" if frames else "all of them"}; the largest difference is {d:.1f} of 255, {SAME:g} is the least that counts)' if d < SAME \
-            else 'the picture changed, but the number is still past its limit in the 480p look: ' + '; '.join(f'{x["name"]} of {x["who"]}, {x["value"]:g} at frame {x["frame"]} (limit {x["limit"]:g})' for x in still)
+            else 'the picture changed, but by the numbers of the 480p look ' + '; '.join(still)
         raise Refused(1, f'{G}: {why}: the change missed the fault ({os.path.relpath(look_was, F)}). Nothing was rendered at 1080p')
-    return f'the 480p look differs from take {n} by {d:.0f} of 255 on the fault\'s frames' + (', and its numbers hold' if got else '')
+    return f'the 480p look differs from take {n} by {d:.0f} of 255 on the fault\'s frames' + (', and its numbers hold there' if got else '')
 
 
 # ---- the two small files

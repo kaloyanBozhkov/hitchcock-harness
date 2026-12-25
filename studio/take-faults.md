@@ -10,12 +10,12 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## hand-through-body · A hand or a thing goes through a body
 - Looks like: a hand, a sleeve or a held thing disappears into a chest, a belly, a head or another character.
-- Spot it: movement strips; then, wherever the overview shows a hand near a body and no strip does, extra frames of that moment. Look for the body's surface closing over the fingers. Measured: deeper than 0.02 m on a body 1.70 m tall\*.
+- Spot it: movement strips; then, wherever the overview shows a hand near a body and no strip does, extra frames of that moment. Look for the body's surface closing over the fingers. Measured: deeper than 0.02 m on a body 1.70 m tall\*, or than 0.04 m on any body where the hand lies still on it.
 - Really bad when: it can be seen on two neighbouring frames.
 - Small when: only a sleeve's edge goes in, or less than a finger's width.
-- Settled by: number (hand_depth, prop_depth); the picture when it did not run.
+- Settled by: number (hand_depth, hand_rests, prop_depth); the picture when it did not run.
 - Redo: movement.
-- Not a fault when: the hand lies on the body, or passes in front of it with its whole outline in sight.
+- Not a fault when: the hand lies on the body (on the hips, round somebody, on a thigh) and only presses into it a little, or passes in front of it with its whole outline in sight.
 - From: the user's list, 25 Dec 2026.
 
 ## covers-the-other · One character covers the other
@@ -50,7 +50,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## jerky · A jump in a movement
 - Looks like: a limb or a head is somewhere else from one frame to the next, with no cut between.
-- Spot it: movement strips at the largest changes inside a shot; for the frame the list names, and for the next largest changes it names, ask for the frames right before and after. Measured (jump): a hand's or a head's speed changes by more than 0.055 m from one frame to the next, on a body 1.70 m tall\*.
+- Spot it: movement strips at the largest changes inside a shot; for the frame the list names, and for the next largest changes it names, ask for the frames right before and after. Measured (jump): a hand's or a head's speed against the body changes by more than 0.055 m from one frame to the next, on a body 1.70 m tall\*.
 - Really bad when: the jump would be seen at normal speed.
 - Small when: a movement only starts or stops a little hard.
 - Settled by: picture.

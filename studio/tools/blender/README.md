@@ -2381,11 +2381,12 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 
 | Number | Says | Past its limit when |
 |---|---|---|
-| `hand_depth`, `prop_depth` | how deep a hand, or a thing held in one, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
+| `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
+| `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
-| `foot_slide` | how far a body that stands glides in one go; a step, or a turn on one foot, is none | over 0.05 m * |
-| `foot_height` | how far its lowest part is above what is under it, or a foot below it | over 0.03 m * for 3 frames or more |
-| `jump` | the change of a hand's or a head's speed from one frame to the next, cuts left out | over 0.055 m * |
+| `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
+| `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |
+| `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
 | `nobody_moves`, `talks_still` | for how many frames no head and no hand moves; and only the speaker's, in their own line, whatever the others do | 24 frames or more (the take's last second aside) |
 | `looks` | how far a face is off the lens, off another one's eyes and off all that lies between | over 26 degrees alone, 30 with others |
 | `framing` | the chin's and the head's top's place in a close shot | chin under 65 % of the height, top over 8 %: a fault only when something is cut |
@@ -2394,28 +2395,37 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 
 \* on a body 1.70 m tall; a smaller one has a smaller limit.
 
-- **Only what the picture shows counts.** A hand out of the frame is in nobody's body, and a place nobody can see is no fault.
+- **Only what the picture shows counts.** A hand out of the frame is in nobody's body, and a place nobody can see by the scene file is no fault. Such a place is
+  noted (`unseen`), and then the numbers don't stand in the judge's way.
+- **How deep** is measured to the body's outside, not to a face between two of its parts (two blocks that meet, a shirt under a coat).
+- **Never another scene's:** `take.py` notes the hash of the scene file in `-run.json` (`blend_sha1`), and a file that was changed since is refused.
+- **It holds nothing up for long.** On the Mac itself it doesn't wait for the renders, and after 10 minutes `take.py` stops it and says "not measured". From a
+  sandbox it is a job of the Mac's runner, which stands in the renders' line like any other, within the same 10 minutes.
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
 - **Not measured, and said so:** an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
-- **A redo for a fault that a number settles** has to bring that number within its limit in the 480p look, or no 1080p is rendered (Made again after the judge).
+- **A redo for a fault that a number settles** has to bring that number within its limit on the judge's own frames in the 480p look, or no 1080p is rendered (Made again after
+  the judge).
 
 Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 
 - **The scene file gives the take's picture back.** Two frames of a take from the Mac, rendered again from its file: 2.2 of 255 in the largest cell. The
   same scene at 480p differs by 3.4.
-- **Through and in front.** A hand 1 to 6 cm in a chest or a belly fails, on one's own body and on the other's; one 1 to 2 cm in front holds. A held rod that
-  goes into the body fails, one that passes in front holds.
+- **Through and in front.** A hand 6 cm in a chest fails, on one's own body and on the other's, and so does a forearm that goes through while the hand comes out at the back; a
+  hand 2 cm in front holds. A held rod that goes through the body fails, one that stands before it holds. These and the other planted faults are a scene of
+  their own (`fixtures/take_check_scene.py`), which the test builds and measures where there is a Blender.
+- **Ordinary poses hold:** standing, hands on the hips (2 to 4 cm in), kneeling, walking and running on five characters, and an embrace of two. But the blocky baker's arms are
+  twisted by 76 degrees with the hands on its hips, and look it; and the Mixamo fixture's right hand is 6 cm in its thigh, also as it stands.
 - **It agrees with `talk_check.py`,** which uses the same functions: the same numbers as before on the cute baker and on a pair, in under half the time.
 - **An arm that looks broken:** the blocky baker's, 52 to 74 degrees while it rests in a medium close-up; 41 at most with the arm's fix, 37 as `stand()` leaves it. Other
   characters: 37 at most. A blocky arm that swings in a walk passes 52 for ten frames, which nobody sees: hence the 12 frames.
-- **Feet:** four walks slide 0.01 to 0.03 m in all; a body moved without steps 0.60 m.
+- **Feet:** in ten walks and runs a foot slides 0.03 m at most; a body moved without steps 0.60 m.
+- **Running** goes up and down with every step, so a hand's speed is taken against the hips'. There it changes by 0.046 m at most; the two hands that jump, by 0.08 to 0.14.
 - **A statue** beside one who moves: 60 frames of its line. The one frozen clip: 34 frames of its line in the first shot, and the second shot, 41 frames, which the
   picture alone had taken for movement because the camera pushes in.
-- **What it found by itself:** a hand that jumps beside the face within one frame, in a two-character scene and in the VRM fixture's talk; a hand 6 cm in the thigh of the
-  Mixamo fixture as it walks.
+- **What it found by itself:** a hand that jumps beside the face within one frame, in a two-character scene and in the VRM fixture's talk.
 - **How long:** on the Mac 34 s for a 15 s scene with two characters in four shots, 8 s for a 4 s take; in the sandbox 5 to 16 s for scenes of 4 to 15 s. The Mac and the
   sandbox gave the same 21 numbers, to the last digit.
 
@@ -2507,7 +2517,7 @@ remembers:
     when nobody speaks (or no speaker is seen), and faults the user added. And more than a third of the list `missing`, faults the user added counted whatever their reason;
   - `frozen` as `fine` when the pack measured 24 frames or more in which nobody moves, not only in the last second, unless its note says
     "the scene asks for it" (the user's own entry for it isn't held to that);
-  - `hand-through-body` or `feet-slide-or-float` as `really bad` when the take was measured and every number of it holds (the user's own entries aren't held to that);
+  - `hand-through-body` or `feet-slide-or-float` as `really bad` when everything the entry speaks of was measured and holds (the user's own entries aren't held to that);
   - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
     (`answers-r<n>.json`), so none is handed in twice.
 - **The grade is the worst of this take's own answers,** never another take's, and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
@@ -2575,7 +2585,8 @@ remembers:
   1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
   small character in a wide shot, where a change of the mouth alone may stay under 8.
   A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
-- **When a number settles the fault** and was past its limit in take N (The take's own numbers, above), it is measured on the look's scene file too. Still past it: refused, and
-  counted like a look that shows nothing new.
+- **When a number settles the fault** and was past its limit in take N (The take's own numbers, above), it is measured on the look's scene file too. Still past it on the judge's
+  frames and six on either side, or worse elsewhere than in take N by more than a tenth: refused, and counted like a look that shows nothing new. A number that is past
+  its limit elsewhere, as it was in take N, holds nothing up.
 - A redo costs nothing but time, and neither tool can start a paid job (a test holds that). It is never put on the timeline, not even where the
   scene's boards stand: the user does that. It never writes over a take.

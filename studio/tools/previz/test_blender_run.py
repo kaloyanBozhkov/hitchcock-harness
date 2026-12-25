@@ -9,6 +9,7 @@ args, sleeps STANDIN_SECONDS and exits with STANDIN_EXIT (with STANDIN_RAISE, as
 0, or the --python-exit-code given before -P). Every file of the line (BLENDER_RUN_PREFIX, BLENDER_RUN_LOG)
 lives in that temp folder, so the real line is never touched; the folder is removed after."""
 import fcntl, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -123,6 +124,8 @@ class LaneChoice(Line):
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--res', '540']), 'render')
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--check']), 'render')
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--beautyful']), 'render')
+        for env, script, lane in (({'BLENDER_RUN_LANE': 'fast'}, 'tools/blender/take_check.py', 'fast'), ({}, 'tools/blender/take_check.py', 'render'), ({'BLENDER_RUN_LANE': 'fast'}, 'S1.py', 'render')):      # nobody else can ask for it
+            with mock.patch.dict(os.environ, env): self.assertEqual(br.lane_of(script, ['--film', 'F']), lane)
         for flags, lane in ((['--size', '2'], 'beauty'), (['--wide', '2.5', '--size', '1.5'], 'beauty'), (['--size', '1'], 'render'), (['--wide', '3'], 'render'), (['--size', 'big'], 'render'), (['--size'], 'render')):
             self.assertEqual(br.lane_of('bakery.py', ['--film', 'F', '--location', 'L01'] + flags), lane, flags)      # a large place takes a beauty render's memory
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--size', '2']), 'render')

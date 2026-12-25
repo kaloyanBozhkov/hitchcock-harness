@@ -1,16 +1,19 @@
 """Tests of the numbers from a take's own scene file (take_check.py, measures.py), the parts that are plain Python: what is in a body and what is in
 front of it, an arm turned about itself, who stands still and for how long, a body that slides, a jump, a mouth that isn't its cues', and how
-a number says which frames are past its limit. What needs Blender was run on built scenes (README, The take's own numbers).
+a number says which frames are past its limit. And, where there is a Blender (BLENDER_BIN, the Mac's own, or one on the PATH), all of it on
+fixtures/take_check_scene.py: planted faults and good poses, a shot each, about 15 s; nothing is rendered.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_take_check.py [-v]"""
-import math, os, sys, unittest
+import json, math, os, shutil, subprocess, sys, tempfile, unittest
 from types import SimpleNamespace
 from unittest import mock
 import numpy as np
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.join(HERE, 'fixtures')]
 import measures as m, take_check as tc
 from kit import beauty, faces
+from take_check_scene import CASES
+BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
 
 
 def box(lo, hi):
@@ -63,7 +66,7 @@ class Bodies(unittest.TestCase):
 class Moving(unittest.TestCase):
     def test_a_number_and_its_frames(self):
         each = [(v, f, f'w{f}') for f, v in enumerate((1, 9, 1, 6, 7, 6, 1), 1)]
-        N = tc.number('x', 'A', 'k', each, 5, ''); self.assertEqual((N['value'], N['frame'], N['frames'], N['ok'], N['note']), (9, 2, [[2, 2], [4, 6]], False, 'w2'))
+        N = tc.number('x', 'A', 'k', each, 5, ''); self.assertEqual((N['value'], N['frame'], N['frames'], N['ok'], N['note']), (9, 2, [[2, 2], [4, 6]], False, 'w2')); self.assertEqual(N['values'], [[9], [6, 7, 6]])
         N = tc.number('x', 'A', 'k', each, 5, '', least=3); self.assertEqual((N['value'], N['frame'], N['frames'], N['ok']), (7, 5, [[4, 6]], False))       # one frame past it is none, and isn't the worst
         N = tc.number('x', 'A', 'k', each, 5, '', least=4); self.assertEqual((N['value'], N['frames'], N['ok']), (9, [], True))
         N = tc.number('x', 'A', 'k', [(0.2, 1, None), (0.05, 2, None)], 0.08, '', ok=lambda v, lim: v >= lim, worst=min); self.assertEqual((N['value'], N['frame'], N['ok']), (0.05, 2, False)); self.assertNotIn('note', N)
@@ -73,6 +76,14 @@ class Moving(unittest.TestCase):
     def test_a_jump_and_a_cut(self):
         way = {f: np.array([0.01 * f + (0.2 if f >= 6 else 0) + (0.5 if f >= 11 else 0), 0, 0]) for f in range(1, 21) if f != 15}      # it jumps at 6; a cut at 11; out of the picture at 15
         got = {f: round(d, 3) for d, f in tc.jumps(way, [1, 11])}; self.assertEqual({f for f, d in got.items() if d > 0.055}, {5, 6}); self.assertFalse({10, 11, 14, 15, 16} & set(got))
+        run = {f: np.array([0.08 * f, 0, 0.05 * abs(math.sin(f * 0.8))]) for f in range(1, 21)}; hand = {f: p + [0.3, 0, 0.5 + (0.1 if f >= 9 else 0)] for f, p in run.items()}      # a run goes up and down with each step
+        self.assertEqual({f for d, f in tc.jumps(hand, [1], run) if d > 0.055}, {8, 9}); self.assertGreater(max(d for d, _ in tc.jumps(run, [1])), 0); self.assertLess(max(d for d, _ in tc.jumps(run, [1])), 0.055)
+        self.assertGreater(max(d for d, _ in tc.jumps({f: np.array([0.1 if f >= 9 else 0.0, 0, 0]) for f in range(1, 21)}, [1])), 0.055)                                    # a whole body that jumps
+
+    def test_a_hand_at_rest(self):
+        """judged apart: on the hips it presses in farther than one that goes through; across a cut it is nowhere it was"""
+        each = [(0.03, f, 'w', 'L', np.array([0.1, 0, 0]) if f <= 12 else np.array([0.1 + 0.03 * (f - 12), 0, 0]) if f <= 24 else np.array([0.9, 0, 0])) for f in range(1, 37)]
+        moving, still = tc.resting(each, lambda f: f > 24); self.assertEqual(([f for _, f, _ in still], [f for _, f, _ in moving]), ([*range(1, 11), *range(25, 37)], [*range(11, 25)]))
 
     def still(self, n, moves=(), size=0.02): w = np.zeros((n, 1, 2)); w[list(moves), 0, 0] = size; return w
     def test_who_stands_still(self):
@@ -98,6 +109,30 @@ class Moving(unittest.TestCase):
         (N,), _ = ask(right); self.assertTrue(N['ok']); late = right[:1] * 2 + right[:-2]; self.assertTrue(ask(late)[0][0]['ok'])
         (N,), _ = ask(['x'] * 24); self.assertEqual((N['ok'], N['fault'], N['value'], N['frames']), (False, None, 24, [[1, 24]])); self.assertIn('a fault of the tools', N['note'])
         got, missing = ask(right, dict(cues_sha1={'gone.json': 'x'})); self.assertEqual(got, []); self.assertIn('gone.json was made again since', missing[0])       # another run's cues would call a right mouth wrong
+
+
+@unittest.skipUnless(BLENDER, 'no Blender here')
+class InBlender(unittest.TestCase):
+    def test_every_case_of_the_built_scene(self):
+        """each planted fault in its own shot, by its own number and no other; and none for a good pose"""
+        scratch = os.path.join(os.path.dirname(os.path.dirname(HERE)), 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); d = tempfile.mkdtemp(prefix='take-check-', dir=scratch); self.addCleanup(shutil.rmtree, d, True)
+        def put(rel, words):
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            with open(os.path.join(d, rel), 'w') as fh: fh.write(words)
+        put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n'); put('previz/film.json', '{"cast": {}}'); put('x.mp4', 'no clip'); at = lambda x: os.path.join(d, x)
+        def run(script, *more, code=0):
+            r = subprocess.run([BLENDER, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', script, '--', '--film', d, *more], env=dict(os.environ, PREVIZ_SLOT='1', PYTHONDONTWRITEBYTECODE='1'), capture_output=True, text=True); self.assertEqual(r.returncode, code, r.stdout[-2000:] + r.stderr[-2000:]); return r.stdout + r.stderr
+        run(os.path.join(HERE, 'fixtures', 'take_check_scene.py'), '--save', at('x.blend'))
+        with open(at('x.blend'), 'rb') as fh: before = fh.read()
+        run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--blend', at('x.blend'), '--clip', at('x.mp4'), '--out', at('x-numbers.json'))
+        with open(at('x-numbers.json')) as fh: A = json.load(fh)
+        with open(at('x.blend'), 'rb') as fh: self.assertEqual(before, fh.read())                                   # the scene file is as it was
+        for i, (case, want) in enumerate(CASES):
+            shot = range(24 * i + 1, 24 * i + 25); got = {n['name'] for n in A['numbers'] if n['name'] != 'nobody_moves' for a, b in n['frames'] if a in shot or b in shot}
+            with self.subTest(case): self.assertEqual(got, set(want))
+        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['the light on the faces: the clip can\'t be read']))              # the hand behind BEN
+        put('generations/S1/takes/take1/S1-take1-run.json', json.dumps(dict(beauty='x.mp4', blend_sha1='of the file as it was')))
+        self.assertIn('x.blend was changed since the take was rendered from it', run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--take', '1', code=1))
 
 
 if __name__ == '__main__': unittest.main()

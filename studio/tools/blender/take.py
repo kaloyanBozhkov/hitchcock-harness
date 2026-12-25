@@ -33,7 +33,7 @@ When only the landing failed or was stopped, the next run lands that render inst
 changed since.
 Exit codes: 0 done, 1 refused or failed, 2 no film, no such scene id or no previz take, 3 landed, but not on the timeline
 (land.py's reason is printed). ffmpeg and ffprobe on the PATH. Tested by tools/blender/test_take.py."""
-import argparse, contextlib, datetime, fcntl, glob, hashlib, itertools, json, math, os, re, shutil, signal, socket, subprocess, sys, time, uuid
+import argparse, contextlib, datetime, fcntl, glob, hashlib, itertools, json, math, os, re, shutil, signal, socket, subprocess, sys, threading, time, uuid
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,6 +55,7 @@ RECORD, VERIFY = (os.path.join(TOOLS, 'takes', f) for f in ('record_sent.py', 'v
 NUMBERS = os.path.join(HERE, 'take_check.py')
 LAND = os.path.join(TOOLS, 'film', 'land.py')
 HOUR = 3600                              # s: the longest job the Mac's runner takes
+COUNTING = 600                           # s for a take's numbers, the wait for Blender in it: a check that hangs holds nothing up
 QUEUE = 4 * HOUR                         # s to wait there for the jobs before ours
 BUSY = 9                                 # s a busy Mac's Rhubarb took for each second of a line (lipsync.py's PATIENCE)
 LOAD = 1.9                               # a busy Mac over a quiet one: the same 1080p frames took 0.76 to 1.40 s each within ten minutes (2026-12-24)
@@ -92,17 +93,26 @@ def say(text):
 def now(): return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-def run(cmd, quiet=False):
-    """(exit code, its lines) of a program, shown as they come. It gets a process group of its own, stopped with this run"""
+def run(cmd, quiet=False, limit=None, **env):
+    """(exit code, its lines) of a program, shown as they come. It gets a process group of its own, stopped with this run, or after limit seconds
+    (then Refused); env: more for its environment"""
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         errors='replace', start_new_session=True)
-    lines = []
+                         errors='replace', start_new_session=True, env=dict(os.environ, **env))
+    lines, late = [], threading.Event()
+    def stop():
+        late.set()
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired): os.killpg(p.pid, sig); p.wait(10); break
+    timer = threading.Timer(limit, stop) if limit else None
     try:
         guard.tell(p.pid)
+        if timer: timer.daemon = True; timer.start()
         for l in p.stdout:
             lines.append(l.rstrip())
             if not quiet: say(lines[-1])
-        return p.wait(), lines
+        code = p.wait()
+        if late.is_set(): raise Refused(1, f'stopped after {limit / 60:g} minutes')
+        return code, lines
     except BaseException:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
@@ -112,6 +122,7 @@ def run(cmd, quiet=False):
             if m and submit: submit.take_back(os.path.join(submit.JOBS, 'inbox', m.group(1) + '.json'))
         raise
     finally:
+        if timer: timer.cancel()
         guard.tell(0)
 
 
@@ -303,9 +314,9 @@ def scene_script(F, G, previz, given):
 def on_runner(): return not os.path.isfile(blender_run.BLENDER) and not shutil.which(blender_run.BLENDER)
 
 
-def blender_job(script):
-    """the program that runs a script in Blender: the slot wrapper, or the Mac's runner from a sandbox"""
-    return [RENDER, script] if not on_runner() else [submit.__file__, 'blender', '--script', script, '--timeout', str(HOUR), '--wait', str(HOUR + QUEUE)]
+def blender_job(script, most=HOUR, queue=QUEUE):
+    """the program that runs a script in Blender, most seconds at the longest: the slot wrapper, or the Mac's runner from a sandbox"""
+    return [RENDER, script] if not on_runner() else [submit.__file__, 'blender', '--script', script, '--timeout', str(most), '--wait', str(most + queue)]
 
 
 def render(F, G, script, *flags):
@@ -448,8 +459,11 @@ def verify(F, folder):
 
 
 def count(F, G, out, *which):
-    """take_check.py's numbers (which: its flags) as it wrote them to out; None, with the reason said, when it could not"""
-    code, lines = run([sys.executable, *blender_job(NUMBERS), '--', '--film', F, '--id', G, *which], quiet=True); A = load(out) if not code else None
+    """take_check.py's numbers (which: its flags) as it wrote them to out; None, with the reason said, when it could not, or not within COUNTING.
+    It renders nothing, so it doesn't wait for the renders (on the Mac itself; a job of its runner stands in their line)"""
+    try: code, lines = run([sys.executable, *blender_job(NUMBERS, COUNTING, 0), '--', '--film', F, '--id', G, *which], quiet=True, limit=COUNTING, BLENDER_RUN_LANE='fast')
+    except Refused as e: say(f'numbers: not measured ({e})'); return None
+    A = load(out) if not code else None
     if A: bad = [n for n in A['numbers'] if not n['ok']]; say(f'numbers: {len(A["numbers"]) - len(bad)} hold' + (f', {len(bad)} past their limit: ' + ', '.join(f'{n["name"]} ({n["who"]}, frame {n["frame"]})' for n in bad) if bad else ''))
     else: say('numbers: not measured (' + next((l.strip() for l in reversed(lines) if re.search(r'take_check: |Error|submit: ', l)), f'exit {code}') + ')')
     return A
@@ -543,7 +557,7 @@ def make(F, G, gd, script, more, redo_of=None, asked=False):
                                'purpose': f'{G}, {"first take" if first else again if redo else "rendered again"}', "the user's go": go})
         say(f'{G} take {n} is under way (job {job}){"; about %s" % minutes_words(q) if q else ""}')
         mp4, build_s = beauty(F, G, script, 'final')
-        note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')),
+        note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, **scene_file(F, mp4), wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')),
              cues_sha1={p: filehash.sha1(os.path.join(F, p)) for p in load(mp4[:-4] + '.json')['beauty']['lipsync']['cues'] if os.path.isfile(os.path.join(F, p))})
         return finish(F, G, n, folder)
     return guarded(folder, work)
@@ -566,6 +580,11 @@ def guarded(folder, work):
             J = load(journal_of(folder)) or {}
             fail(folder, why); note(folder, why=why, failed=J.get('failed', 0) + (bool(J.get('beauty')) and not isinstance(e, Stopped)))
         raise
+
+
+def scene_file(F, mp4):
+    """{blend_sha1}: the hash of the scene file a render came from, so that its numbers are never another's; {} without one"""
+    p = os.path.join(F, load(mp4[:-4] + '.json')['beauty'].get('blend') or ''); return dict(blend_sha1=filehash.sha1(p)) if os.path.isfile(p) else {}
 
 
 def look_count(F, G, small):

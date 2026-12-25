@@ -199,6 +199,8 @@ class Pack(unittest.TestCase):
         self.assertIn('ANNA speaks and does not move: frames 14 to 40', self.out); self.assertNotIn('foot_slide', self.out)                       # (what the numbers say is for after the pictures)
         with open(os.path.join(self.folder, 'numbers.txt'), encoding='utf-8') as fh: words = fh.read()
         self.assertIn('foot_slide · ANNA · 0.05 m at frame 37 (limit 0.02): past it in frames 30 to 37', words); self.assertIn("not measured: BEN's feet", words)
+        feet = [number('foot_height', 'feet-slide-or-float', True, 1, [])]; ruled = lambda more, **k: jp.holds(dict(N, numbers=N['numbers'][:1] + more, **k))        # what nobody measured isn't ruled out
+        self.assertEqual(ruled(feet), ['hand-through-body']); self.assertEqual(ruled(feet + [number('foot_slide', 'feet-slide-or-float', True, 1, [])]), ['hand-through-body', 'feet-slide-or-float']); self.assertEqual(ruled(feet, unseen=['hand-through-body']), [])
         self.json(self.take + '-numbers.json', dict(N, clip_sha1='another')); J = self.pack(); self.assertEqual((J['numbers'], J['holds'], J['camera_moves']), (None, [], ['1'])); self.assertFalse(os.path.exists(os.path.join(self.folder, 'numbers.txt')))      # another clip's numbers
 
     def test_letters_and_listeners_only_from_this_takes_own_run(self):

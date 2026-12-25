@@ -5,14 +5,15 @@ both. Lengths in metres, points in the world's; a limit that is for a body 1.70 
                                             posed at the scene's frame, the triangles (these need Blender)
     inside(tri, p)                          which points lie in the triangles: the winding number
     skin(v, tris, most)                     points spread over a mesh's faces, the same on every frame: a rod has corners at its ends alone
-    solid(v, tris)                          a body to ask: how far a point is from it, and whether it is in it (needs Blender)
-    depth(body, pts)                        how deep the deepest point is in a body; none in it: minus the nearest one's distance to it
+    outside(v, tris)                        which triangles are its outside, and not between two of its parts
+    solid(v, tris, skin)                    a body to ask: how far a point is from it, and whether it is in it (needs Blender)
+    depth(body, pts), deepest(body, pts)    how deep the deepest point is in a body; none in it: minus the nearest one's distance to it. And which one
     along(v, a, b)                          how far along a bone each point is, 0 its head, 1 its tail
     twist(q, axis)                          how far a turn goes round an axis (deg), -180 to 180
     off(face, lens, others)                 degrees a face looks past the lens and past the others
     runs(frames)                            [(first, last)] of the frames that follow one another
     longest_still(way, most)                (first, last) of the longest stretch in which no point goes farther than most
-    slides(still, at)                       what a body that stands slid, a stretch at a time
+    slides(steps)                           what a foot on the floor slid, a stretch at a time
 The rest is plain Python: tools/blender/test_take_check.py."""
 import math
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ ZONES = meshfit.ZONES
 TALL = 1.70
 # the limits both hold to
 INSIDE = 0.02            # m, a hand or a held thing in a body
+RESTS = 0.04             # m on any body, big or small: a hand that lies still on one (on the hips, round somebody) presses in as far
 JUMP = 0.055             # m a frame, the change of a fingertip's speed from one frame to the next
 LOOKS = (26, 30)         # degrees off the lens: alone, and with others in the shot
 
@@ -74,8 +76,15 @@ def skin(v, tris, most=300):
 WAYS = ((0.31, 0.52, 0.79), (-0.83, 0.21, -0.52), (0.44, -0.87, 0.23))      # three ways out of a body, none of them along an axis
 
 
-def solid(v, tris):
-    """a posed body to ask (depth()): far(p) its distance to p; holds(p) whether p is in it, None when that can't be told quickly: along a ray the
+def outside(v, tris):
+    """(m,): which triangles are a body's outside: a point just before their face is in none of its parts. Where two blocks meet, or a shirt lies under a
+    coat, the faces between them are none, and a hand near one is no less deep"""
+    body = solid(v, tris); a, b, c = (v[tris[:, k]] for k in range(3)); n = np.cross(b - a, c - a); long_ = np.linalg.norm(n, axis=1, keepdims=True)
+    at = (a + b + c) / 3 + n / np.maximum(long_, 1e-12) * 1e-3; return np.array([not body.holds(p) for p in at], bool)
+
+
+def solid(v, tris, skin=None):
+    """a posed body to ask (depth()): far(p) the distance from p to its surface (skin: which triangles that is, all of them without it); holds(p) whether p is in it, None when that can't be told quickly: along a ray the
     surfaces passed outward less those passed inward are the winding number of a closed mesh, and a ray that leaves through a hole disagrees"""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -88,7 +97,8 @@ def solid(v, tris):
             n += 1 if normal.dot(d) > 0 else -1; o = q + d * 1e-5
     def holds(p):
         got = {count(p, d) for d in ways}; return None if len(got) > 1 or None in got else got != {0}
-    return SimpleNamespace(tri=v[tris], far=lambda p: tree.find_nearest(p)[3], holds=holds)
+    out = tree if skin is None or skin.all() or not skin.any() else BVHTree.FromPolygons(v.tolist(), tris[skin].tolist())
+    return SimpleNamespace(tri=v[tris], far=lambda p: out.find_nearest(p)[3], holds=holds)
 
 
 # ---- through a body, or in front of it
@@ -108,12 +118,16 @@ def inside(tri, p):
 
 
 def depth(body, pts):
-    """how deep the deepest of pts is in the body (solid()); none inside: minus the nearest one's distance to it"""
+    return deepest(body, pts)[0]
+
+
+def deepest(body, pts):
+    """(how deep the deepest of pts is in the body (solid()), which one it is); none inside: minus the nearest one's distance to it"""
     d = np.array([body.far(p) for p in pts]); lo, hi = body.tri.min((0, 1)), body.tri.max((0, 1))
     for i in sorted(np.nonzero(((pts >= lo) & (pts <= hi)).all(1))[0], key=lambda i: -d[i]):      # (a point outside the mesh's box is outside it; the deepest first)
         got = body.holds(pts[i])
-        if inside(body.tri, pts[i:i + 1])[0] if got is None else got: return float(d[i])
-    return -float(d.min())
+        if inside(body.tri, pts[i:i + 1])[0] if got is None else got: return float(d[i]), i
+    return -float(d.min()), int(d.argmin())
 
 
 # ---- how a limb is turned
@@ -154,7 +168,7 @@ def longest_still(way, most):
 
 
 def slides(steps):
-    """[(first, last, m)] of the stretches in which a body that stands on its feet slid. steps: {frame: how far the foot that moved least of those
-    that touch the floor went since the frame before}; under half a millimetre is none"""
+    """[(first, last, m)] of the stretches in which a foot that touches the floor slid. steps: {frame: how far that part of its sole that moved least
+    went since the frame before}; under half a millimetre is none"""
     moving = {f: d for f, d in steps.items() if d > 5e-4}
     return [(a, b, sum(moving[f] for f in range(a, b + 1))) for a, b in runs(moving)]

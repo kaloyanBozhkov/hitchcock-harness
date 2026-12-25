@@ -20,6 +20,8 @@ import glob, json, os, subprocess, sys, time
 a = sys.argv; F = a[a.index('--film') + 1]; script = a[a.index('-P') + 1]
 if os.path.basename(script) == 'take_check.py':        # (the numbers of the scene file)
     do = json.load(open(F + '/previz/stand-in.json')); g = a[a.index('--id') + 1]
+    if os.environ.get('BLENDER_RUN_LANE') != 'fast': print('take_check: in the line of the renders'); sys.exit(1)
+    if do.get('slow_numbers'): open(F + '/previz/pid', 'w').write(str(os.getpid())); time.sleep(do['slow_numbers'])
     if do.get('no_numbers'): print('take_check: the scene file is gone'); sys.exit(1)
     out = a[a.index('--out') + 1] if '--out' in a else '%%s/generations/%%s/takes/take%%s/%%s-take%%s-numbers.json' %% (F, g, a[a.index('--take') + 1], g, a[a.index('--take') + 1])
     json.dump({'numbers': do.get('numbers', [])}, open(out, 'w')); open(F + '/previz/counted', 'a').write(' '.join(a[a.index('--id'):]) + '\\n'); sys.exit(0)
@@ -235,10 +237,17 @@ class Film(unittest.TestCase):
         self.stand_in(numbers=[self.HAND, dict(self.HAND, name='jump', ok=True)]); out = self.ok().strip().splitlines(); self.assertEqual((out[-2:], self.takes()), (['numbers: 1 hold, 1 past their limit: hand_depth (ANNA, frame 9)', 'judge due: S1 take 1'], ['take1']))
         R = dict(take=1, grade='really bad', inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(1), 'S1-take1-480p.mp4')))], misses=[dict(id='h', fault='hand-through-body', where='shot 1', title='Her hand goes in.', fix='Another.', open=True, severity='really bad')], answers=[dict(fault='hand-through-body', grade='really bad', frames=[8, 9])])
         self.put('qc/take-S1-r1.json', R); self.assertEqual(self.redo('start', '--change', 'the hand higher').returncode, 0); self.put('previz/scenes/S1.py', '# higher\n'); self.redo('changed'); self.previz(n=2)
-        self.stand_in(color='olive', numbers=[self.HAND]); code, out = self.take('--redo-of', '1'); self.assertEqual((code, self.takes()), (1, ['take1']), out); self.assertIn('the number is still past its limit in the 480p look: hand_depth of ANNA, 0.05 at frame 9 (limit 0.02): the change missed the fault', out)
+        self.stand_in(color='olive', numbers=[self.HAND]); code, out = self.take('--redo-of', '1'); self.assertEqual((code, self.takes()), (1, ['take1']), out); self.assertIn('the picture changed, but by the numbers of the 480p look hand_depth of ANNA is 0.05 at frame 8 (limit 0.02): the change missed the fault', out)
         with open(self.at('previz/counted')) as fh: self.assertIn('--blend', fh.read().splitlines()[-1])
-        self.assertEqual(self.redo('start', '--change', 'no hand at all').returncode, 0); self.stand_in(color='olive', numbers=[dict(self.HAND, ok=True)]); self.assertIn('and its numbers hold', self.ok('--redo-of', '1')); self.assertFalse(os.path.exists(self.at('blender/S1/S1-look-numbers.json')))
+        self.assertEqual(self.redo('start', '--change', 'no hand at all').returncode, 0); self.stand_in(color='olive', numbers=[dict(self.HAND, value=0.02, frames=[[30, 34]])]); self.assertIn('and its numbers hold there', self.ok('--redo-of', '1')); self.assertFalse(os.path.exists(self.at('blender/S1/S1-look-numbers.json')))
+        self.assertEqual(rjson(os.path.join(self.folder(2), 'S1-take2-run.json'))['blend_sha1'], take.filehash.sha1(self.at(rjson(self.at(rjson(os.path.join(self.folder(2), 'S1-take2-run.json'))['beauty'][:-4] + '.json'))['beauty']['blend'])))      # (whose scene file it is)
         self.stand_in(no_numbers=True); out = self.ok('--user-asked'); self.assertIn('numbers: not measured (take_check: the scene file is gone)', out); self.assertIn('S1 take 3 landed', out)
+
+    def test_numbers_that_never_come(self):
+        """a check that hangs is stopped, the take has landed, and the judge is due"""
+        self.patch = 'take.COUNTING = 1.5'; self.stand_in(slow_numbers=60); t = time.time(); out = self.ok(); self.assertLess(time.time() - t, 45)
+        self.assertIn('numbers: not measured (stopped after 0.025 minutes)', out); self.assertEqual(out.strip().splitlines()[-1], 'judge due: S1 take 1')
+        with open(self.at('previz/pid')) as fh: self.gone(int(fh.read()))
 
     def test_the_sound_is_in_step(self):
         self.ok()

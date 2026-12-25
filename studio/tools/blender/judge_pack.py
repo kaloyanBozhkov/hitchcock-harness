@@ -49,7 +49,7 @@ STILL = 12               # frames: a shorter stretch without a change is no stil
 CELL, CHANGED, FEW = 10, 1.0, 0.03     # still: under FEW of the picture's cells (CELL px of a 160 px picture) change by more than CHANGED of 255 from
                          # one frame to the next. A mouth that moves alone is under it, a breath or a sway is not (measured on 12 clips)
 STAYS = 0.005            # of the picture's height: a head or a hand that moves less stays where it is (a starting value: it rests on one frozen clip)
-ASKS = ('hand_depth', 'prop_depth', 'arm_twist', 'foot_slide', 'foot_height', 'jump', 'talks_still')      # the numbers past whose limit a movement strip shows the worst frame
+ASKS = ('hand_depth', 'hand_rests', 'prop_depth', 'arm_twist', 'foot_slide', 'foot_height', 'jump', 'talks_still')      # the numbers past whose limit a movement strip shows the worst frame
 EARLY = 2                # frames of a mouth before its line and after it: whether it opens late or stays open
 MOUTH = (240, 148)       # px of a mouth's tile
 ROOM = 0.06              # of the head's height (its hat too): the room over and under every place the facts give for a face; at its sides twice that
@@ -485,9 +485,11 @@ def as_moved(T, s):
 
 
 def holds(counted):
-    """the faults of depth and contact that the numbers rule out: measured, and nothing past a limit (a flat picture can't show them, judge_report.py)"""
-    if not counted or any('its body is too open' in x or 'not measured' in x or 'no body' in x or 'scene file is from' in x for x in counted['not_measured']): return []
-    of = lambda k: [x['ok'] for x in counted['numbers'] if x['fault'] == k]; return [k for k in ('hand-through-body', 'feet-slide-or-float') if of(k) and all(of(k))]
+    """the faults of depth and contact that the numbers rule out (a flat picture can't show them, judge_report.py): everything the entry speaks of was
+    measured, nothing is past a limit, and nothing was deep in a body where the scene file says that the picture can't show it"""
+    if not counted or any('its body is too open' in x or 'not measured' in x or 'no body' in x or 'scene file is' in x for x in counted['not_measured']): return []
+    of = lambda k: [x['ok'] for x in counted['numbers'] if x['fault'] == k]; who = lambda name: {x['who'] for x in counted['numbers'] if x['name'] == name}
+    return [k for k in ('hand-through-body', 'feet-slide-or-float') if of(k) and all(of(k)) and k not in (counted.get('unseen') or []) and (k != 'feet-slide-or-float' or who('foot_slide') == who('foot_height'))]
 
 
 def keep(folder, J):
