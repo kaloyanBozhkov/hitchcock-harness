@@ -36,7 +36,6 @@ MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
 SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
 SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is smoothed over; how many times a second it is asked for
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
-STRAIGHT = (0.97, 1.02)       # how much of the arm a hanging hand is from its shoulder at most (a cube arm all of it, and a little: it stays straight as it sways)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
@@ -318,16 +317,15 @@ def held(P, side, tip, pole, wrist, inside):
 
 def at_rest(P, rest):
     """(home, hang): the resting hands {side: (tip, pole)} as talk() holds them, and whether they hang. Hanging ones get a little
-    bend in the arm (rigid parts none), and an arm that hangs in a wide body is swung out about its shoulder until it lies
-    against it, SWING deg at most, so it still hangs; hands on a lap or a table stay there"""
-    A = P['arm']; hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
+    bend in the arm, a cube body's none: its parts stand right only as stand() puts them. An arm that hangs in a wide body is
+    swung out about its shoulder until it lies against it, SWING deg at most, so it still hangs; hands on a lap or a table stay there"""
+    A = P['arm']; cube = bool(P.get('rigid')); hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
     if not hang: return dict(rest), False
-    bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A); out = {}
+    out = {}
     for s in 'LR':
-        tip, pole = reach(P, s, _add(rest[s][0], bend), STRAIGHT[bool(P.get('rigid'))]), rest[s][1]
-        if P.get('rigid'): sh = body.shoulder(P, s); tip = _add(sh, _mul(_unit(_sub(tip, sh)), STRAIGHT[1] * A))       # (a cube arm hangs straight: its parts come apart at a bent elbow)
-        at = [(swung(P, s, tip, a), swung(P, s, pole, a)) for a in range(0, SWING + 1, 3)]
-        out[s] = next((q for q in at if within(P, s, *q, SNUG[bool(P.get('rigid'))]) < 1e-3), at[-1])
+        tip, pole = rest[s] if cube else (reach(P, s, _add(rest[s][0], (0.0, -0.09 * A, 0.04 * A)), 0.97), rest[s][1])
+        at = [(swung(P, s, tip, a), swung(P, s, pole, a)) if a else (tip, pole) for a in range(0, SWING + 1, 3)]
+        out[s] = next((q for q in at if within(P, s, *q, SNUG[cube]) < 1e-3), at[-1])
     return out, True
 
 
@@ -546,19 +544,19 @@ def _path(S_, s, t):
         if g['back'] is None and t > g['off'] + late:
             u = ease((t - g['off'] - late) / g['down']); at = to(at, home, u); w *= 1 - u; on = u < 1
     tip, pole, palm, wrist = at; amp = (0.012 + 0.022 * w) * A * (0.5 + S_['idle'])
-    sway = [drift(S_, s + k, t) for k in 'xyz']
+    sway = [drift(S_, s + k, t) for k in 'xyz']; loose = w if P.get('rigid') else 1.0          # (a cube arm at rest moves with the body alone)
     if S_['hang']: sway[0] += (1 - w) * (x - sway[0]) / 2                  # (a hanging hand sways out from where it lies clear of the body, not in)
-    tip = _add(tip, _mul(sway, amp))
-    if w < 1:                                                # at rest the arm still gives a little on the accents
+    tip = _add(tip, _mul(sway, amp * loose))
+    if w < 1 and not P.get('rigid'):                          # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
-    k = 1.0 if S_['clear'][s] and home[0] == S_['rest'][s][0] else ease(w / 0.8)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
+    k = 1.0 if S_['clear'][s] and not P.get('rigid') and home[0] == S_['rest'][s][0] else ease(w / 0.8)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
     return tip, pole, palm, wrist, k
 
 
 def _clear(S_, s, i):
     """how far hand s's (tip, pole) are moved out of the body and the one beside it, at the i-th step of SETTLED; kept in the score"""
     if (s, i) not in S_['moved']:
-        tip, pole, _, wrist, k = _path(S_, s, i / SETTLED); out = settle(S_['P'], s, tip, pole, wrist, 6, STRAIGHT[bool(S_['P'].get('rigid'))]) if k > 1e-4 else (tip, pole)
+        tip, pole, _, wrist, k = _path(S_, s, i / SETTLED); out = settle(S_['P'], s, tip, pole, wrist, 6, 0.97) if k > 1e-4 else (tip, pole)
         S_['moved'][s, i] = _mul(_sub(out[0], tip), k), _mul(_sub(out[1], pole), k)
     return S_['moved'][s, i]
 
@@ -571,7 +569,7 @@ def _hand(S_, s, t):
     near = [(i, hump(i / SETTLED, t, SMOOTH)) for i in range(math.ceil((t - SMOOTH) * SETTLED), math.floor((t + SMOOTH) * SETTLED) + 1) if lo - 1e-6 <= i / SETTLED < hi - 1e-6]
     if all_ := sum(k for _, k in near):
         for i, k in near: a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k / all_)), _add(pole, _mul(b, k / all_))
-    return reach(S_['P'], s, tip, STRAIGHT[bool(S_['P'].get('rigid'))]), pole, palm, wrist
+    return reach(S_['P'], s, tip, 0.99 if S_['P'].get('rigid') else 0.97), pole, palm, wrist
 
 
 def frame(S_, t):
@@ -847,7 +845,7 @@ def shown(q, M, P, side, tip, pole, room=0.03):
     from .core import S
     from .cameras import project
     from mathutils import Vector
-    up = Vector((0, 0, (thick(P, 'hand') + room) * M.to_scale().x)); wr = arm(P, side, tip, pole)[1]; got = set()
+    up = Vector((0, 0, (0.85 * thick(P, 'hand') if P.get('rigid') else thick(P, 'hand') + room) * M.to_scale().x)); wr = arm(P, side, tip, pole)[1]; got = set()
     for t in (q['t0'], q['t1']):
         ps = [(project(q, t, p), project(q, t, p + up)) for p in (M @ Vector(wr), M @ Vector(tip))]
         ys = [a[1] + k * abs(a[1] - b[1]) for a, b in ps for k in (-1, 1)]; xs = [a[0] + k * abs(a[1] - b[1]) * S.aspect[1] / S.aspect[0] for a, b in ps for k in (-1, 1)]
@@ -858,14 +856,16 @@ def shown(q, M, P, side, tip, pole, room=0.03):
 
 def _tuck(q, M, P, side, home, hang, over, inside):
     """where a hand rests in the shot q: home when that is whole in the frame or whole out of it; else its arm swung out
-    (45 degrees from straight down at most), back or forward as little as makes it so; else on its own front. over: at home it would lie before the figure beside it.
-    None when nothing does"""
+    (45 degrees from straight down at most), back or forward as little as makes it so; else on its own front. A cube arm swings
+    out only, as stand() bends it: turned back or bent otherwise, its parts come apart. over: at home it would lie before the
+    figure beside it. None when nothing does"""
     if not over and shown(q, M, P, side, *home) is not None: return home
     if not hang: return None
-    aside = any(o[0] * home[0][0] > 0 for o in P.get('others', ()))
-    fold = lambda: None if inside is None else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
+    if over and P.get('rigid'): return home      # (a cube arm hangs, stand_together() left it the room)
+    cube = bool(P.get('rigid')); aside = any(o[0] * home[0][0] > 0 for o in P.get('others', ()))
+    fold = lambda: None if inside is None or cube else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
     if over and (got := fold()): return got
-    for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in range(-33, 43, 3)), key=lambda v: v[0] + 0.8 * abs(v[1])):
+    for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in ((0,) if cube else range(-33, 43, 3))), key=lambda v: v[0] + 0.8 * abs(v[1])):
         got = swung(P, side, home[0], a, b), swung(P, side, home[1], a, b); d = _sub(got[0], body.shoulder(P, side))
         if (a or b) and abs(d[0]) <= max(-d[2], 0.0) + 1e-6 and shown(q, M, P, side, *got) is not None and within(P, side, *got, 0.6) < 0.01: return got
     return fold()
