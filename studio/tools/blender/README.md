@@ -71,6 +71,10 @@ from the studio folder with `.venv/bin/python`.
 - `judge_pack.py`: the pictures the judge of a finished take looks at (The judge's pictures, below).
   `judge_pack.py --film <film> --id <G> --take <N> [--frames 81,82 [--crop face:<TAG> | x,y,w,h]]`. Tested by
   `test_judge_pack.py` and the app's `scripts/blender-judge-pack-test.ts`.
+- `judge_report.py`: the judge's answers checked, graded and written where the app reads them (The judge's report, below).
+  `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
+  `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
+  (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -93,7 +97,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -2297,3 +2301,27 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
   the list and the records, and its own 12,300 tokens of thinking and writing. It took just under two minutes.
 - **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
   eighth frame, then there are six movement strips at most, one step at a time; the list says which. A take that is still over is refused.
+
+## The judge's report
+
+The judge writes what it saw to `answers.json`, beside its pictures. The rest is worked out, so a grade never depends on what it
+remembers:
+
+```bash
+.venv/bin/python tools/blender/judge_report.py --film $FILM --id S1 --take 2    # answers.json → qc/take-S1-r<n>.json
+.venv/bin/python tools/blender/judge_report.py --faults                         # the fault list alone: is every entry whole?
+```
+
+- **Refused, with every reason at once and nothing written:** a fault of the list with no answer, one that isn't on it, a frame the
+  take doesn't have, a small or really bad one that no miss tells, a picture that isn't there, a part that isn't the entry's, a
+  grade the entry says is never given, really bad without two neighbouring frames (unless the entry says one is enough, or it is
+  settled by the transcript), and a pack made from another clip.
+- **The grade is the worst open fault,** and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
+  `really bad` 4.0. The pages show the grade in words.
+- **From look to look:** a fault keeps its id. One that was open in the last report and is answered `fine` now is written as
+  fixed in this take; one that is `not checked` now stays open. A check from before this judge is left as it is.
+- **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
+  `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take the user asked for has none and starts again at look 1.
+  Nothing writes that file yet: no redo starts by itself.
+- **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
+  `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
