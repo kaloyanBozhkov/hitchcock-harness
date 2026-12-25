@@ -36,9 +36,9 @@ def painted(name, image=None, rgb=(0.8, 0.5, 0.3), alpha=1.0, tint=None):
 def holes(name, size, share):
     """a picture whose top rows, that share of it, are clear"""
     im = picture(name, size, (0.93, 0.70, 0.55, 1)); px = np.empty(size * size * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(size, size, 4); px[size - round(size * share):, :, 3] = 0; im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); return im
-def mouths_atlas():
-    """two of face.py's own mouth images, x and d, over a chin nearly as red as the tongue"""
-    px = np.concatenate([mouths.draw(n, 'smooth', (0.88, 0.53, 0.35), (0.12, 0.08, 0.10)) for n in 'xd'], axis=1)[::-1].astype(np.float32); im = bpy.data.images.new('mouths', px.shape[1], px.shape[0], alpha=True); im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); return im
+def mouths_atlas(art='smooth'):
+    """two of face.py's own mouth images, a closed and an open one, over a chin nearly as red as the tongue"""
+    px = np.concatenate([mouths.draw(n, art, (0.88, 0.53, 0.35), (0.12, 0.08, 0.10)) for n in (('closed', 'open') if art == 'pixel' else 'xd')], axis=1)[::-1].astype(np.float32); im = bpy.data.images.new('mouths', px.shape[1], px.shape[0], alpha=True); im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); return im
 def face_card(name, part, spots, size, on, atlas, body):
     """a face mesh as tools/blender/face.py builds it, small: a grid of 12 x 6 quads at each spot (x, z), laid on the surface y = on(x, z)"""
     co, quads, uv = [], [], []; at = lambda r, c: r * 13 + c
@@ -77,7 +77,8 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
             for x_, z_ in T.eyes: bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=48, radius=1, matrix=Matrix.Translation((x_, on(x_, z_ + 0.032) - 0.012, z_ + 0.032)) @ Matrix.Diagonal((0.026, 0.02, 0.006, 1)))
             for f in list(bm.faces)[n:]: f.material_index = len(o.data.materials) - 1            # a finely made brow right over each eye, that stands out
             bm.to_mesh(o.data); bm.free()
-            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas(), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
+            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas('pixel' if face == 'pixel' else 'smooth'), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
+    for o in (T.mouth, T.lids) if face == 'pixel' else (): nodes(o.material_slots[0].material, 'TEX_IMAGE')[0].interpolation = 'Closest'       # (as face.py makes a blocky character's)
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
     models = {t: dict(cid='C01', version=1, rig='auto_weights', dir='', data=dict(height=1.6), meshes=[o for o in S.sc.objects if o.get('character') == t]) for t in ('ANNA', 'BEN')}
@@ -161,6 +162,12 @@ def face(style, name):
     check(name + ': a moulded eye sinks with the blink', proud[0] > 0.006 and proud[1] < 0.002, 'it stands %.1f mm out, then %.1f' % (1000 * proud[0], 1000 * proud[1]))
 
 
+def guest(style, name):
+    """a character whose face is drawn in pixels, in a film of a soft style (#172)"""
+    rec, T, _ = scene(style, face='pixel'); got = [nodes(o.material_slots[0].material, 'TEX_IMAGE')[0].interpolation for o in (T.mouth, T.lids)]
+    check(name + ': no round lights on its eyes', rec['characters']['ANNA']['glints'] == 0, rec['characters']['ANNA']['glints']); check(name + ': its mouth and lids keep their pixels', got == ['Closest'] * 2, got)
+
+
 def main():
     if bpy.app.background and not os.environ.get('PREVIZ_SLOT'): sys.exit('style_check: run it through the slot wrapper')
     scratch = os.path.join(STUDIO, 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); film = tempfile.mkdtemp(prefix='style-check-', dir=scratch); os.makedirs(os.path.join(film, 'previz'))
@@ -175,7 +182,7 @@ def main():
         return s
     try:
         for n in ([arg_style] if arg_style else ['cute', 'blocky']): read(styles.load(n), n)
-        cute = styles.load('cute'); face(cute, 'the face')
+        cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest')
         read(but(cute, render__motion_blur=True, render__filter_px=0.7, render__view_transform='AgX', render__look='AgX - Punchy', lighting__shadows='hard', materials__saturation=0.4, materials__outline__width_px=6, materials__toon__bands=3, materials__toon__rim=0, lighting__world=[0.2, 0.3, 0.5]), 'changed')
         read(but(cute, materials__shader='principled', materials__texture_filter='Closest', materials__outline__on=False, lighting__rig='three_point'), 'principled')
         read(but(styles.load('blocky'), lighting__key_power=0.8, lighting__fill_ratio=0.3), 'flat')

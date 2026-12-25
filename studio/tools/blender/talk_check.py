@@ -21,6 +21,8 @@ The measures (world metres; a limit times height / 1.70 where it says so):
   cut                  how far the face turns from a shot's first frame to its second: <= 4 degrees (it is on the new lens at once)
   waist                a rigid-parts body only: how far the edges that meet across its waist at rest come apart: <= 0.005
                        (talk() leans such a body whole, about the hips; a bent waist opens a crack across it)
+  neck                 a rigid-parts body only: how far the under side of its head comes off the neck it stands on, at its highest corner:
+                       <= 0.005 (talk() lets a tilted head sink by as much; 0.008 before it did)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
   rest.bend            a rigid-parts body only: how much otherwise its elbows and wrists are bent at rest than the scene left them, the
@@ -227,6 +229,7 @@ if P.get('rigid'):                                            # the vertices tha
     up, low = (np.nonzero(W[:, Z.index(b)] > 0.5)[0] for b in ('spine', 'hips')); rest = np.vstack([np.array([(o.matrix_basis @ q.co)[:] for q in o.data.vertices]) for o in body_]); tree = KDTree(len(low))
     for i in low: tree.insert(rest[i], int(i))
     tree.balance(); near = [(int(i), tree.find(rest[i])) for i in up]; waist = [(i, q[1]) for i, q in near if q[2] < 2e-3]; opened = (0.0, None)
+    head_ = np.nonzero(W[:, Z.index('head')] > 0.5)[0]; under = head_[rest[head_][:, 2] < rest[head_][:, 2].min() + 0.01 * s]; on_neck = lambda v_: (v_[under] - np.array(arm.matrix_world @ arm.pose.bones['neck'].head)) @ np.array((arm.matrix_world.to_3x3() @ arm.pose.bones['neck'].matrix.to_3x3() @ arm.data.bones['neck'].matrix_local.to_3x3().inverted() @ Vector((0, 0, 1))).normalized()); flat = on_neck(v); off_neck = (0.0, None)
 worst = {}; moved = bent = (0.0, None); lens = []; cut_ = {s['id']: 0 for s in SHOTS[1:]}; feet = {s['id']: 9.0 for s in SHOTS[1:]}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
 for sd in 'LR':
     h, f = Z.index('hand.' + sd), Z.index('farm.' + sd); limb[sd] = (np.nonzero(W[:, h] > 0.5)[0], np.nonzero(W[:, f] > 0.5)[0])
@@ -245,6 +248,7 @@ for fr in range(1, S.nf + 1):
         feet[sh['id']] = min([feet[sh['id']]] + [project(sh, t, arm.matrix_world @ arm.pose.bones['foot.' + sd].head)[1] for sd in 'LR'])
     v = measures.points(body_); solid = measures.solid(v, BODY)
     if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
+    if waist: off_neck = max(off_neck, (float((on_neck(v) - flat).max()), 'at %.2fs' % t))
     for sd in 'LR':
         g = next((g['name'] for g in score['gestures'] if sd in g['hands'] and g['on'] <= t <= g['off'] + g['down']), 'rest')
         hand, fore = limb[sd]; fore = fore[fore_part(v[fore], sd) > 0.5]; pts = v[np.concatenate([hand, fore])][::4]; d = measures.depth(solid, pts)
@@ -257,7 +261,7 @@ measure('gestures_played', len(PLAYED) - len(short), 'all %d its arms make' % le
 measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
 cut = lambda f: any(abs(f - F(x['t0'])) <= 1 for x in SHOTS)                       # (the shot changes there: the hands may be elsewhere)
 acc = max((float(a), '%s hand at %.2fs' % (sd, sec(i + 2))) for sd, p in tips.items() for i, a in enumerate(np.linalg.norm(np.diff(np.array(p), 2, axis=0), axis=1)) if not cut(i + 2))
-if waist: measure('waist', opened[0], '<= 0.005', opened[0] <= 0.005, opened[1])
+if waist: measure('waist', opened[0], '<= 0.005', opened[0] <= 0.005, opened[1]); measure('neck', off_neck[0], '<= 0.005', off_neck[0] <= 0.005, off_neck[1])
 lim = measures.scaled(measures.JUMP, HT); measure('jump', acc[0], '<= %.3f' % lim, acc[0] <= lim, acc[1])
 def face(f): S.sc.frame_set(f); return (arm.matrix_world @ arm.pose.bones['head'].matrix).to_3x3() @ Vector((0, 0, 1))
 turned = max((math.degrees(face(F(x['t0'])).angle(face(F(x['t0']) + 1))), 'shot ' + x['id']) for x in SHOTS[1:])
