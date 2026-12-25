@@ -165,8 +165,9 @@ def _plane(o, place):
 
 
 def _there():
+    """backdrop()'s plane: its words are on it (a check's own stand-in for a background is only marked True)"""
     from .core import S
-    return next((o for o in S.sc.objects if o.get('hh_backdrop')), None) if S.sc is not None else None
+    return next((o for o in S.sc.objects if isinstance(o.get('hh_backdrop'), str)), None) if S.sc is not None else None
 
 
 def late(id):

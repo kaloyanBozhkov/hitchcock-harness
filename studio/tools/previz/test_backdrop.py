@@ -297,6 +297,11 @@ class Scene(unittest.TestCase):
         with self.assertRaisesRegex(Exception, 'backdrop: the picture is too small: 270x480 px') as e: self.run_scene(picture='p.png', between=lambda b: self.png(size=(270, 480)))
         self.assertEqual(type(e.exception).__name__, 'Refused')
 
+    def test_a_background_that_is_not_backdrops_is_left_alone(self):
+        with self.blender() as b, contextlib.redirect_stdout(io.StringIO()):
+            b.S.sc.objects.append(Thing(hh_backdrop=True)); s = self.LINE[0]; b.cameras.shot(s['id'], 0, 4, 47, s['pos'], s['pt'])      # as style_check.py does
+            self.assertIsNone(b.mod.apply(NS(style={}, size=(54, 96))))
+
     def test_a_shot_after_the_backdrop_is_refused(self):
         late = lambda b: b.cameras.shot('9', 6, 8, 47, (1.2, 0, 0.8), AIM)
         with self.assertRaisesRegex(SystemExit, r'shot 9 comes after backdrop\(\)'): self.run_scene(colours='mint', between=late)
