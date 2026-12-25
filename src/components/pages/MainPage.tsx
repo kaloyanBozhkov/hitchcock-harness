@@ -38,6 +38,7 @@ import { castByKind, KINDS, type CastByKind, type CastKind } from '@/components/
 import { CastTab, castTabLine } from '@/components/cast/CastTab';
 import { repoPath } from '@/components/lib/format';
 import { useFilmPage, filmMeta, filmMetaText } from './common';
+import { locSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 
 /** The flow board's node for each stage number. */
@@ -143,7 +144,7 @@ export function MainPage() {
           right={place || open === 'gate' || castOpen ? undefined : <NodeRight s={state} n={n} base={base} />}
           back={place ? `Back to ${n.name}` : undefined} backPhoneOnly onBack={() => goBack(router, `${pathname}?open=${open}`)} onWaiting={() => onOpen('gate')} />
         {castOpen && <StepIntro key="cast" step="cast" className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
-        {open !== 'gate' && <StepIntro key={open} step={open} className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
+        {open !== 'gate' && <StepIntro key={open} step={open} say={open === 'loc' ? locSay(state) : undefined} className="duration-200 animate-in fade-in-0 motion-reduce:animate-none" />}
         {/* a new step or place fades in; the flow above stays where it is */}
         <div key={`${castOpen ? 'cast' : open}:${place?.id ?? ''}`} data-step-view={castOpen ? 'cast' : open} aria-label={castOpen ? 'Cast' : open === 'gate' ? 'Your picks' : n.name} role="region"
           className="flex flex-col gap-5 duration-200 ease-out animate-in fade-in-0 motion-reduce:animate-none">

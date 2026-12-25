@@ -3,6 +3,7 @@
 // brief, a little playful. A word of the app that must appear (previz, sheet, element, take) is explained in passing.
 // The facts follow GUIDE.md and the stage notes in studio/flow/. A text may hold links written [label](https://…);
 // they open in a new tab.
+import { filmVideo, type FilmVideo } from '@/lib/video';
 
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
@@ -20,6 +21,11 @@ export interface Intro {
   /** What she says instead on the phone, where the page can do less; '' says nothing there (no intro, no mark). */
   phone?: string;
 }
+
+/** The Locations step's words on a Blender film: the picked picture is the background itself, and no room is built from it. */
+export const LOC_BLENDER = 'Pick a picture for each place. It stands behind your characters just as it is, a little out of focus. If none feels right, tell me what to change, or ask for a plain colour.';
+/** Those words for this film, or none: the step's own. */
+export const locSay = (s: { video?: FilmVideo }): string | undefined => (filmVideo(s).backend === 'blender' ? LOC_BLENDER : undefined);
 
 /** The scene page's words for a scene Blender renders: another take has no price, only the time it takes. */
 export const SCENE_BLENDER = 'Watch this scene’s takes and pick the keeper. Each take is a separate try; tell me what’s wrong in plain words (“he looks into the camera”). Another take is free: Blender makes it on your own computer, in some minutes.';

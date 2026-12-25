@@ -7,7 +7,9 @@ import { castSampleState } from '../src/fixtures/cast';
 import { BOX_OF, defaultOpen, flowOf, ORDER, PEOPLE, PLACES, THEN, type Flow } from '../src/components/lib/flow';
 import { castBoxLines, castLine } from '../src/components/characters/Cards';
 import { castByKind } from '../src/components/lib/castKinds';
-import type { FeedCard, FilmState } from '../src/server/types';
+import { locSay } from '../src/components/intro/intros';
+import { noTakeYet, takeStanding } from '../src/components/pages/takeStanding';
+import type { FeedCard, FilmState, TakeRef } from '../src/server/types';
 import { masterYesOf } from '../src/server/films/read/master';
 import { cardsOf, CARD_TYPES } from '../src/server/films/read/feed';
 
@@ -34,6 +36,13 @@ bl.video = { backend: 'blender', style: 'cute', scenes: {} };
 bl.locations = bl.locations.map((l) => ({ ...l, views: undefined }));
 const fb = flowOf(bl, []);
 ok('a Blender film: Locations, Shots, Previz, with no Views', fb.places.join() === 'loc,shots,previz' && fb.nodes.views.state === 'done', [fb.places, fb.nodes.views.state]);
+
+// …the Locations step's own words there, and a take's standing: nothing was sent anywhere, and no prompt comes first
+ok('Locations on a Blender film: no 3D room; a Higgsfield film: the step\'s own words', !/3D room/.test(locSay(bl) ?? '3D room') && locSay(base) === undefined);
+const take = (more: Partial<TakeRef> = {}): TakeRef => ({ id: 'take1', kind: 'take', ...more }) as TakeRef;
+const said = (b: boolean) => [takeStanding(take(), b).detail, takeStanding(take({ stopped: 'failed', stoppedWhy: 'no room' }), b).detail, noTakeYet(b)].join(' | ');
+ok('a take on Blender: made on this computer, never sent, no prompt', !/video service|prompt/.test(said(true)) && /on your own computer/.test(said(true)) && /no room/.test(said(true)), said(true));
+ok('a take on Higgsfield: the words as they were', said(false) === 'Sent to the video service. The clip appears here when it lands. If it has been more than a few minutes, ask Alma what became of it. | The video service failed on this take, so no clip was made. What it said: no room. | No take yet. The prompt and the quote come first; nothing runs until you say go.', said(false));
 
 // Previz from each scene's previz
 const pv = clone(base);
