@@ -181,7 +181,7 @@ export default [
   { file: 'scripts/under-shots-test.ts', tier: 'quick', covers: ['src/components/edit/underShots.ts'], secs: 1 },
   { file: 'scripts/unsaved-send-test.ts', tier: 'quick', covers: ['src/components/data/unsavedEdits.ts', 'src/server/context.ts'], secs: 1 },
   { file: 'scripts/variation-shots-test.ts', tier: 'quick', covers: ['src/components/edit/variedShots.ts', 'src/server/edit/shots.ts', 'src/fixtures/shots.ts'], secs: 1 },
-  { file: 'scripts/video-backend-test.ts', tier: 'quick', covers: ['src/lib/video.ts', 'src/server/films/read/brief.ts', 'src/server/films/state.ts', 'studio/tools/blender/**', 'studio/tools/film/new_film.py', 'studio/templates/brief.md'], secs: 2 },
+  { file: 'scripts/video-backend-test.ts', tier: 'quick', covers: ['src/lib/video.ts', 'src/server/actions/newFilm.ts', 'src/server/films/read/brief.ts', 'src/server/films/state.ts', 'studio/tools/blender/**', 'studio/tools/film/new_film.py', 'studio/templates/brief.md'], secs: 2 },
   { file: 'scripts/viewer-width-test.ts', tier: 'quick', covers: ['src/components/edit/viewerWidth.ts', 'src/components/edit/ViewerEdge.tsx'], secs: 1 },
   { file: 'scripts/waitlist-test.ts', tier: 'quick', covers: ['src/components/flow/waitList.ts', 'src/components/edit/left.ts', 'src/components/lib/flow.ts', 'src/components/lib/derive.ts', 'src/fixtures/day1.ts', 'src/fixtures/index.ts'], secs: 1 },
   { file: 'scripts/watch-guard-test.ts', tier: 'slow', covers: ['src/server/films/watcher.ts', 'src/server/films/state.ts', 'src/app/api/films/[film]/state/route.ts'], secs: 8 },

@@ -203,6 +203,19 @@ async function main(): Promise<void> {
       check(`${what} · ${g}: the same route, answer and warnings`, same(got, { video: ts.video ?? null, of: V.videoOf({ video: ts.video }, g), warnings: ts.warnings }), { py: got, ts: { video: ts.video, of: V.videoOf({ video: ts.video }, g), warnings: ts.warnings } });
     }
   }
+
+  // what an idea says: the New film form has no Blender choice, so the words are all there is
+  const asks = ['A Blender film, cute style. A 20-second reel: a grumpy baker complains about flour.', 'Two penguins argue. Made in Blender.', 'a short film, animated in blender, about rain', 'BLENDER FILM about a lost sock', 'Blender, blocky style: a knight', 'A cat learns to fly (use Blender for it)', 'a blender reel about tea', 'Video: Blender'];
+  const kitchen = ['A smoothie goes wrong when the blender explodes.', 'In the kitchen a blender falls in love with a toaster.', 'He drops his phone in the blender', 'The blender has style, the toaster does not', 'A blender short circuits and the lights go out', 'The blender films everyone in secret', 'Not a Blender film, please: real people', 'She sells blenders', 'A baker and his flour', ''];
+  check('an idea that asks for a Blender film is read as one', asks.every(V.asksForBlender), asks.filter((x) => !V.asksForBlender(x)));
+  check('…a kitchen blender is not, nor a film that is not to be one', !kitchen.some(V.asksForBlender), kitchen.filter(V.asksForBlender));
+  const { firstMessage } = await import('../src/server/actions/newFilm');
+  const { RECIPES } = await import('../src/server/recipes');
+  const { SETUP_DEFAULTS } = await import('../src/lib/newFilm');
+  const said = (idea: string) => firstMessage('reel', 'Reel', { ratio: '9:16', code: 'RL', budgetCredits: null, ...SETUP_DEFAULTS } as never, idea, 'made: story');
+  const line = `The user asks for a Blender film: read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. `;
+  check('Alma\'s first message for such an idea sends her to the recipe, once and before the setup defaults', said(asks[0]).split(line).length === 2 && said(asks[0]).indexOf(line) < said(asks[0]).indexOf('Setup defaults') && said(asks[0]).endsWith(`${asks[0]}\n\nmade: story`), said(asks[0]));
+  check('…and any other idea\'s is as it was', kitchen.every((x) => !said(x).includes('Blender film: read')) && said(asks[0]).replace(line, '').replace(asks[0], 'X') === said('X'));
   console.log(`\nvideo-backend · ${checks} checks passed`);
 }
 

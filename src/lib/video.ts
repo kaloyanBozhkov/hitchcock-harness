@@ -33,6 +33,24 @@ export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const namesBlender = (markdown: string): boolean =>
   /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender\b/im.test(markdown);
 
+/** The ways an idea says that the film is to be made in Blender, the program: "a Blender film", "Blender, cute style", "made in
+ *  Blender", "use Blender". The word alone is not enough: a kitchen blender has an article before it ("in the blender") or does
+ *  something ("the blender films everyone"). */
+const BLENDER_FILM = [
+  /\bblender[ -]+(?:made[ -]+)?(?:3d[ -]+)?(?:animated[ -]+)?(?:film|movie|reel|video|animation|cartoon|short[ -]+film|style)\b/i,
+  /\bblender[ ]*[,:(–-][ ]*(?:in[ ]+)?(?:the[ ]+|a[ ]+)?[\w-]+[ ]+(?:style|look)\b/i,
+  /\bvideo:[ *]*blender\b/i,
+  // the name with its capital, right after the word: no article
+  /\b(?:in|with|on|by|using|use|uses|via)[ ]+(?:Blender|BLENDER)\b/,
+  // the same in small letters, when it is a film that is made
+  /\b(?:film|movie|reel|video|cartoon|3d|animat\w*|render\w*|mak(?:e|ing) (?:it|this|that))\b[^.!?\n]{0,30}\b(?:in|with|using)[ ]+blender\b/i,
+];
+/** Whether an idea asks for a film made in Blender (newFilm.ts firstMessage). "Not a Blender film" does not. */
+export const asksForBlender = (idea: string): boolean => {
+  const said = idea.replace(/\b(?:not|no|never|without|instead of|isn['’]t|don['’]t)\b[^.,;:!?\n]{0,24}\bblender\b[^.,;:!?\n]*/gi, '');
+  return BLENDER_FILM.some((re) => re.test(said));
+};
+
 /** The words after a line that starts as a Video line but is not one. */
 const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';
 
