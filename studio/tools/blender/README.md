@@ -77,6 +77,9 @@ from the studio folder with `.venv/bin/python`.
 - `dialogue.py`: a scene's dialogue track, the film's recorded lines at the previz times (Dialogue track, below).
   `dialogue.py --film <film> --id <G> [--take N | --from <take json>] [--json]`. Tested by `test_dialogue.py` and the
   app's `scripts/blender-dialogue-test.ts`.
+- `lipsync.py`: each speaking character's mouth cues, from the dialogue track (Mouth cues, below).
+  `lipsync.py --film <film> --id <G> [--method rhubarb|loudness] [--phonetic] [--json]`. Tested by `test_lipsync.py` and the app's
+  `scripts/blender-lipsync-test.ts`; `fixtures/mouth-cues/measure_cues.py` measures its timing.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -99,7 +102,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -136,7 +139,7 @@ A refusal names the rule and the line; rewrite the code and send it again.
 
 A film's look is data. A style is one JSON file that says how its models are prompted, how their surfaces, light and
 render look, how they move, which rig path a new model tries first, and how mouths speak. Nothing in Blender reads it
-yet: the kit's beauty mode, import, animation and lip-sync do, in later milestones.
+yet but lip-sync (`lipsync.py`): the kit's beauty mode, import and animation do, in later milestones.
 
 ### Where styles live
 
@@ -1353,7 +1356,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **The sheet**, `mouth-sheet.png`: a column per image, its letters (`C D -> open`) under the front tile, then `blink`
   (`hh_blink` keyed to 1) when there are lids, front over three-quarter, 384 px each, the model's own materials under
   the turntable's neutral light (#17 brings the style's look). Each tile is made by keying `hh_mouth` (and `hh_blink`)
-  as #22 keys them. `face.sheet()` is the same render for #37.
+  as `kit/faces.py` keys them. `face.sheet()` is the same render for #37.
 - **Refused**, one line each, nothing written: a prop; a locked library version (or one whose `meta.json` cannot be
   read; `face.py` reaches versions through `--film` only, and a film's versions are never locked, so this guards a
   library model's folder handed in another way); an unrigged version ("rig it first");
@@ -1367,18 +1370,18 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   the eyes; a malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
 
-**The contract** (#22 keys it, #17 shades it, #37 renders it, #76 reuses it):
+**The contract** (`kit/faces.py` keys it, #17 shades it, #37 renders it, #76 reuses it):
 
 | What | Where | Meaning |
 |---|---|---|
-| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` (path C: the rig's own head bone, `face.json`'s `head_bone`) at 1.0 on every vertex, so `kit/cast.py` `swap()` (path C: `swap_rig()`) binds it and it rides the head. After it, the mesh is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): #22 finds it by `hh_face`, not by its name |
+| `<CID>-mouth` | a mesh in the version's `.blend` | Vertex group `head` (path C: the rig's own head bone, `face.json`'s `head_bone`) at 1.0 on every vertex, so `kit/cast.py` `swap()` (path C: `swap_rig()`) binds it and it rides the head. After it, the mesh is `<KEY>.model.<CID>-mouth` (`BAKER.model.C01-mouth`): `kit/faces.py` finds it by `hh_face`, not by its name |
 | `<CID>-lids` | a mesh in the version's `.blend` | The blink, when `face.blink` is `texture`: the card's vertex group at 1.0, its basis hidden inside the head, its `closed` shape key over the eyes, driven by `hh_blink` |
 | `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
-| `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). #22 keys it `CONSTANT` |
+| `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). `kit/faces.py` keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
-| `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. #22 keys it `CONSTANT` |
-| the body's shape keys | `face.mouth: shape_keys` | #22 keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
-| motion blur | on every `hh_face` mesh | #22 and #17 turn it off on these meshes: the lids open and close by a shape key in one frame, so blurred they would streak from inside the head |
+| `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. `kit/faces.py` keys it `CONSTANT` |
+| the body's shape keys | `face.mouth: shape_keys` | `kit/faces.py` keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
+| motion blur | on every `hh_face` mesh | The lids open and close by a shape key from one frame to the next, so blurred they would streak from inside the head. EEVEE cannot turn motion blur off for one mesh, so `kit/faces.py` sets each key half a frame early, outside the shutter: nothing moves while it is open |
 | the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter` (the lids' UVs name their own cells). #17 shades it like the model's surfaces, with no outline |
 
 `figure_check.py --model C01@N` binds the card and the lids with the body and adds `face.follows_head`: their four
@@ -1585,6 +1588,7 @@ models/<id>/
   meta.json        the model: name, type, style, its rounds and approvals
   start.json       a start from a file, the app's: the file, and where the user says it is from ({file, from})
   source/          the files as received, for every version, and what each version was made from (publish, below)
+  voice/           the recordings its default voices need (The default voice, below); written by the app only
   bench/           the model's working film (The bench, below): never a version, never cast, never listed
   v1/              <id>-model-v1.blend, model.json, notes-v1.md, review/ (The review sheet, below), check/ (bench.json,
                    extents.json ...)
@@ -1618,6 +1622,7 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `made` | `YYYY-MM-DD` |
 | `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?, no_sheet?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. `no_sheet` (1–4000 characters) is why it was handed in without a review sheet: a page shows it in the sheet's place. Only the last round may be open |
 | `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+| `voice`, `voices` | optional, a character's only: its default voice, and the ones before it, the latest last (The default voice, below) |
 
 Times never go backwards: each round's `at` and `handed` come after the ones before, and so do the approvals'.
 | `tags`, `note` | optional, as other library entries |
@@ -1659,6 +1664,81 @@ app's word (`castReady` in `src/server/workshop/ready.ts`: the owner's last clic
 those files, and they are as they were handed in).
 **Discard** hides a model from the Workshop's list by the tag `discarded` in its `meta.json` and deletes nothing; only a
 discarded model that was never approved can then be deleted, whole, on a second confirm.
+
+#### The default voice
+
+A character can have a default voice, so that it sounds the same in every film. It belongs to the model and to no
+version: choosing one makes no version, and approving one touches no voice. Only the app writes it (`setVoice`), behind
+the owner's click on the Workshop; there is no command for it. The voice it replaces goes to the end of `voices`.
+
+```json
+"voice": {
+ "voice_id": "fal:elevenlabs/tts/eleven-v4#Roger", "voice_type": "fal", "model": "ElevenLabs v4",
+ "fal": {"endpoint": "elevenlabs/tts/eleven-v4", "voice": "Roger", "settings": {"stability": 0.5}},
+ "preview": "voice/grumpy-baker-voice-1.mp3", "f0": 112.4, "seconds": 13.1,
+ "source": "Workshop voice round r1, option 2", "at": "2026-12-24T10:00:00Z", "by": "owner"
+},
+"voices": []
+```
+
+| Key | Rule |
+|---|---|
+| `voice_id` | `fal:<endpoint>#<voice>`, always what the `fal` block says; `voice_type` is `fal` |
+| `model` | the service's label, as `voices/cast.json` has it |
+| `fal.voice` | a preset's name; a clone's id; or `ref:voice/<file>`, the recording Chatterbox copies |
+| `fal.settings` | plain values under the service's own keys (`tools/voices/fal_voices.json`), `{}` for its defaults |
+| `fal.clone_of` | a clone's only: the clip it was made from. fal deletes a clone 7 days after its last use, and then it is cloned again from this |
+| `preview` | its recording |
+| `f0`, `seconds` | its pitch in Hz and its length, or `null` |
+| `source`, `at`, `by` | where it came from, when it was chosen (UTC), `owner` |
+| `note` | optional: the owner's words |
+
+Every file is a path from the model's folder, in `voice/`, named `<id>-voice-<k>` with `-copied` or `-cloned` for the
+other two; none is ever overwritten or deleted, and a number in `meta.json` is never given out again. Which voices may be one: a preset of a service that is on, a copied
+recording, and a clone that has its clip (`src/server/workshop/voice.ts`). `check` holds the shape and wants the files
+there; `fixtures/model-states.json` has it for both languages.
+
+**What a film gets** is `preset_of` here and `presetOf` in the app, the same object, `null` until a version is approved:
+
+```json
+{"v": 3, "style": {"id": "cute", "version": 2}, "height": 1.1, "rig": {"kind": "auto_weights", "map": null},
+ "face": {"mouth": "texture", "blink": "texture"}, "voice": {"voice_id": "…"}, "castable": true}
+```
+
+It says what the files say. Whether they may be used is the app's `castReady(id)` (`src/server/workshop/ready.ts`), which
+whatever casts a model (#39) asks first:
+
+```json
+{"v": 3, "ready": true, "voice": {"value": {"voice_id": "…"}, "use": false, "noClick": true, "why": "This is not the voice you chose last with your own click."}}
+```
+
+- `ready` is about the version alone. `voice.use` is about the voice alone: `true` only when the owner's last click was for
+  this voice, its settings and its recordings as they are now, and its service is on.
+- `ready` and not `voice.use`: cast the version and give the film no voice; it runs its own voice round. `voice.why` is the
+  line to show, `voice.value` is `null` when there is no voice at all.
+- With `voice.use`, `giveVoice` (`src/server/workshop/voice.ts`) puts the voice into the film; the model's own bench gets it
+  the same way. It copies the recordings into the film's `voices/options/` and writes the character's row in
+  `voices/cast.json`, which `fal_tts.py record` speaks from for each kind of voice:
+
+  ```json
+  "C01": {"name": "Grumpy Baker", "voice_id": "fal:<endpoint>#<voice>", "voice_type": "fal", "model": "ElevenLabs v4",
+          "source": "library: model grumpy-baker v3, its default voice",
+          "preview": "voices/options/C01-grumpy-baker-library-grumpy-baker-voice-1.mp3",
+          "fal": {"endpoint": "<endpoint>", "voice": "<voice>", "settings": {}}, "at": "2026-12-24T10:00:00Z"}
+  ```
+
+  - a preset: `fal.voice` as it is;
+  - a copied recording: `fal.voice` is `ref:` and the film's own copy of it (`…-voice-1-copied.mp3`), and `voice_id` ends the same;
+  - a clone: `fal.voice` is its id, and `fal.clone_of` the film's copy of its clip (`…-voice-1-cloned.mp3`). When fal has
+    deleted the clone, `fal_tts.py clone quote <CID> --from <that file>` makes it again, on its own price and go.
+
+  Two things `fal_tts.py` checks hold it together: `source` starts with `library:`, and each copy is named
+  `<CID>-<slug>-library-<the file's name here>`. The model's own `source` is not taken over: "option 2" in it would be read
+  as the film's. From then on the voice is the film's own, and an override of one film or scene (#117) changes nothing here.
+  A default chosen later has another `at` than the row.
+- A voice that cannot be read (an unknown key, a missing one) stops no round and no approval: `check` names it, the page
+  shows it as not used, and the owner's next choice takes its place. It goes to `voices` when it can be mended, else into
+  the app's `writes.log` as it was.
 
 #### The review sheet
 
@@ -1746,7 +1826,7 @@ external rig's own weights, a hand that cannot reach) or `reported` (held to no 
 joint, at rest and in the joint test. Names are the same in every version, so two versions compare by `name`.
 
 **The talking test** (`review/talk.mp4`: one line in the model's default voice, its mouth moving) waits for lip-sync (#21,
-#22) and the default voice. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
+#22); the voice is `meta.json`'s `voice`. `review_sheet.py`'s `talk()` is its place; its item is in every index already.
 
 #### The bench
 
@@ -1778,7 +1858,7 @@ as `kind: character`, so publish refuses a prop's.
   answer (`src/server/workshop/jobs.ts`); the tool that runs the job reads it first.
 
   The bench is never in `films.txt`, the Films page or the Library page, never cast and never released; `model.py
-  check <id>` leaves it out (it checks the `v<N>/` folders), and the app neither lists nor serves its files. A bench
+  check <id>` leaves it out (it checks the `v<N>/` folders), and the app shows of it only the paid jobs that wait for a go and the voices of its voice rounds. A bench
   that is a symbolic link, or a file, is refused: it lives inside the model's folder. Blender MCP's guard lets the
   library thread use it (its folders are `studio/scratch.nosync/` and `<library>/models/`).
 - `model.py base <id> --from <a model file | library:<other>@v<n>> [--provenance <json>]`: makes ready a model that starts
@@ -1956,8 +2036,8 @@ checks that each one stops at someone else's file.
 ## Dialogue track
 
 A Blender take's sound is its scene's recorded lines on the previz clock, so the take's audio, its cuts and its mouth
-shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `take.py` calls it for every take, and
-`lipsync.py` reads its JSON (later milestones).
+shapes keep one timeline. `dialogue.py --film <film> --id <G>` makes it; `lipsync.py` reads its JSON (Mouth cues, below),
+and `take.py` calls it for every take (a later milestone).
 
 - **The plan:** the scene's previz take JSON, `previz/<G>/<G>-previz-take-N.json` (`--take N`, else the newest), or any
   take JSON of that shape (`--from`, such as a beauty run's `previz/<G>/beauty/<G>-beauty-<n>.json`, which keeps the previz `lines`). Its `fps`,
@@ -2000,3 +2080,121 @@ end cut off it. `spans` lists each character's speech, sorted. `from` with `from
 whether its track is older than the plan or a line re-recorded since; running `dialogue.py` again is always safe.
 Both files are written whole, the JSON last, and a write that fails leaves no part file. Exit codes: 0 written, 1 a
 line or a file refused (or the write failed), 2 no film, no such scene id, or no take JSON (or one with no frames).
+
+## Mouth cues
+
+`lipsync.py --film <film> --id <G>` reads the scene's `<G>-dialogue.json` (Dialogue track, above) and writes, beside it,
+one file for each character who speaks: `blender/<G>-mouth-<CID>.json`. The kit's faces (#22) read it in a beauty render.
+A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01.json`.
+
+```json
+{"about": "...", "generation": "S1", "character": "C01",
+ "wav": "S1-dialogue.wav", "wav_sha1": "<the track's>", "fps": 24, "frames": 115, "duration": 4.792,
+ "mode": "visemes", "method": "rhubarb",
+ "lines": [{"id": "V01", "spoken": "Who left flour all over my counter? Not again.", "sha1": "<the line file's>",
+            "speech": [1.0, 3.81], "sound": [1.0, 3.825], "method": "rhubarb"}],
+ "cues": [{"start": 0.0, "end": 1.0, "value": "X"}, {"start": 1.0, "end": 1.1, "value": "F"}, ...],
+ "warnings": []}
+```
+
+- **`cues`** are in scene seconds, sorted, and cover the whole scene with no gap and no overlap: the first starts at 0,
+  each starts where the one before it ends, the last ends at `duration` (`frames / fps`), and two in a row never have the
+  same `value`. So every moment of the scene has exactly one cue.
+- **`value`** is one of Rhubarb's letters, `A B C D E F G H X`, always: a reader maps it through the model's own
+  `face.shapes`. `X` is the mouth at rest: outside the lines' `sound`, and in their pauses. `A` is lips pressed together
+  inside speech. Loudness (below) only ever gives `X A B D`.
+- **`lines[].speech`** is the dialogue track's: the first and last word as `record.py` measured them. **`lines[].sound`** is
+  where the line is really heard, and what the cues follow: a reader or a check that wants the mouth shut looks outside
+  `sound`, not `speech`. It reaches at most 0.1 s outside `speech` (How they are made, below).
+- **Times are not on frames.** A shape lasts 0.04 s or more, which can still be under a frame; a rest (`X`) between two lines
+  can be shorter than that. Frame `f` (1 is the first) shows the cue at its middle, so a cue that starts at `t` first shows on frame `round(t x fps) + 1`. The style's `min_hold_frames` is the
+  reader's to keep.
+- **`mode`** is the face's `lipsync` (`visemes`, `shapes` or `open_close`), `method` how the cues were made (`rhubarb` or
+  `loudness`; each line has its own, and the file's is `mixed` when they differ).
+- **`wav_sha1`** is the sum of the track the cues belong to: a reader refuses cues whose track has changed since.
+- A character with no line in the scene has no file, and an old one is removed.
+- **`take.py` always runs `dialogue.py` and then `lipsync.py`,** and never keeps cues because their `wav_sha1` still matches:
+  when a line moves to another character the track sounds the same, so the old character's file matches until `lipsync.py`
+  has run again.
+
+### How they are made
+
+| The face's `lipsync` | How | Shapes |
+|---|---|---|
+| `visemes` | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
+| `shapes`, `open_close` | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
+
+- **The face** is the character's pinned model's (`blender/cast.json`), by how many different mouths its `face.shapes`
+  names: 2, 3 to 5, or more. A character with no pinned model, or a model with no face yet, has the film's style's `lipsync`.
+  `--method` picks one way for every line.
+- **Each line is heard in its own file,** so another character talking over it does not move this mouth. When a
+  character's own lines overlap, the later one has the mouth.
+- **Rest:** a silence of 0.15 s or more is `X`, whatever Rhubarb says: it keeps the mouth open in a pause. A shorter one is
+  the shut part of a p, t or k. Where Rhubarb rests in the middle of sound, the loudness fills in.
+- **Where a line's sound starts and ends:** `record.py`'s `speech` starts at -38 dBFS, which is after a soft first h, f or
+  th, so the mouth would open late. The sound that is there when the speech starts is followed back to where it began, and
+  the last one on to where it stops, at most 0.1 s, never out of the line's own file or the scene, nor into another line of
+  the same character.
+- **A breath, a click or the room's noise does not open the mouth:**
+  - sound that goes on past that 0.1 s, or into the file's 0.04 s fade, is no first sound: the start stays at `speech`;
+  - only sound that touches the speech counts, so a click or a breath with a gap after it is left out;
+  - a sound of its own next to a pause or the line's edge that never comes within 14 dB of the line's loud parts is a breath,
+    in a pause too, and also when `record.py` took it for the first word (every word has a vowel, and a vowel is louder);
+  - silence is 35 dB under the loud parts, or 6 dB over the recording's own background when that is higher.
+- **With music or a loud room behind the voice, pauses stop resting the mouth:** from about 25 dB under the voice, the
+  background counts as sound, so the mouth keeps moving through a pause. Lines are recorded clean; use the clean one.
+- **A recording with no voice in it** (its loud parts under -62 dBFS, or under -50 dBFS and nearly as even as the room) leaves
+  the mouth at rest, with a `WARN` that names the file. A voice turned down by 40 dB still works.
+- **Shapes shorter than 0.04 s** join the longer shape they touch.
+- **Rhubarb** is `RHUBARB_BIN` (the environment, else the app's `.env.local`, read as `setup.sh` reads it), else the
+  one `setup.sh` installed, else `rhubarb` on the PATH, else the Mac's job runner (`scripts/blender-runner/submit.py rhubarb`,
+  from a sandbox, for a film in the repo folder). With none of them, or when it fails on a line, the loudness is used instead and one `WARN` line says so, also in `warnings`. A run may take 60 s and 15 s
+  for each second of the line. When it takes longer, or the job runner stopped it, it is not asked for the lines after it.
+  When `RHUBARB_BIN` names no program on this machine, as the Mac's path in a sandbox, a `WARN` line says so and the others are
+  tried. Through the job runner, only the last 8 KB of its answer comes back, about 2 minutes of speech: a longer line goes
+  by loudness.
+- **Other languages:** Rhubarb's word recogniser knows English only. Words with a letter outside the Latin alphabet (Cyrillic,
+  Greek, Chinese) are left to its sound-by-sound mode (`-r phonetic`), which does not look at the words, and a `WARN` line says
+  so. Spanish, Italian and others in Latin letters cannot be told from English: give `--phonetic`, or they are heard as
+  English words. Loudness does not depend on the language.
+- **Refused, nothing written:** a line file changed since the track was made (its `sha1`) or missing, a changed previz take,
+  a missing track. Run `dialogue.py` again. The same track always gives the same files, byte for byte. Exit codes: 0
+  written, 1 refused, 2 no film, no such scene id or no dialogue track.
+
+### How well it is timed
+
+Measured on 2026-12-25 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
+with a written `(beat)` of 0.2 to 0.8 s. None of them was used to set the levels or the rules. In milliseconds, + is late; a
+frame at 24 fps is 42.
+
+| | Error, median | 9 in 10 within | Within 1 frame | Within 2 frames |
+|---|---|---|---|---|
+| The mouth opens at the line's start | +15 | 55 | 85 % | 96 % |
+| It shuts at the line's end | +15 | 90 | 67 % | 86 % |
+| It rests when a pause starts (19) | +24 | 153 | 47 % | 74 % |
+| It opens when the pause ends (19) | +36 | 153 | 58 % | 84 % |
+| Shift that fits the whole line best, loudness | 0 | 20 | 98 % | 99 % |
+| Shift that fits the whole line best, Rhubarb | -20 | 60 | 84 % | 98 % |
+
+| | Loudness | Rhubarb |
+|---|---|---|
+| Open vowels that show an open mouth (`C`, `D`) | 94 % | 76 % |
+| m, b and p that show a shut one (`A`, `X`), give or take a frame | 89 % | 99 % |
+| Vowels that show a shut mouth at their middle (wrong) | 4 % | 3 % |
+
+- The ends and the pauses are the same in both ways, as both follow the line's sound.
+- All 12 written beats were found. The misses are the speakers' own short breaks: one under about 0.2 s may not rest the mouth.
+- Loudness cannot tell sounds apart: it also shuts the mouth on many an s, f, t or k.
+- **Rhubarb's sound-by-sound mode** was measured against its word mode on 27 of these lines, in English. The best shift was -10 ms
+  in both, 9 in 10 lines within 58 ms (with the words, 24), and m, b and p shut in 81 % (with the words, 100 %). It was not
+  measured on another language.
+- **A breath put before each of 90 sentences** opened the mouth early in none of them up to 20 dB under the voice, though the
+  record's own `speech` began on it in 79 of them at 20 dB. At 16 dB under, it did in 1 of 90, with a gap before the word.
+  (A made-up breath: shaped noise, 0.3 s long. On sentences 91 to 150, which chose this rule, 4 of 540 at 16 dB.)
+- These are studio recordings in English. The times they are held to come from aligning the words to the sound by machine;
+  how far off those are was not measured. Whether it looks right is the eye's to say, on a rendered clip.
+
+To run it again: `.venv/bin/python tools/blender/fixtures/mouth-cues/measure_cues.py` (`--no-rhubarb` for loudness alone, a
+few minutes; `--phonetic` for the sound-by-sound mode). It downloads the speech, about 8 MB, into `scratch.nosync/arctic/`; no recording is in the repo. It is
+CMU ARCTIC (festvox.org/cmu_arctic), Copyright (c) 2003 Carnegie Mellon University: free to use, copy and change for any
+purpose, as long as its copyright notice, conditions and disclaimer are kept with it.

@@ -163,6 +163,6 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   model: {
     name: 'a model',
-    text: 'Turn it, look at how it stands, bends and speaks, and read the checks: they say plainly what failed. Tell me what to change and I make the next version beside this one, or approve it. That click is always yours, never mine.',
+    text: 'Turn it, look at how it stands, bends and speaks, and read the checks: they say plainly what failed. Tell me what to change and I make the next version beside this one, or approve it. It can have a voice of its own as well: you hear a few and choose. Those clicks are always yours, never mine.',
   },
 };

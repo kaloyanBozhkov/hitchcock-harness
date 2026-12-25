@@ -1106,7 +1106,7 @@ class TestLibraryModel(Library):
             approvals=[{'v': 3, 'at': '2026-12-21T12:00:40Z', 'by': 'alma'}, {'v': 3, 'at': '2026-12-21T12:00:41Z', 'by': 'owner'}])
         self.assertEqual(model.meta_problems(bad), [
             'kind: one of model (got "face")',
-            'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, tags, note)',
+            'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, tags, note, voice, voices)',
             'rounds.0.at: a UTC time, YYYY-MM-DDTHH:MM:SSZ (got "2026-12-21 10:02")', 'rounds.0.by: one of owner, alma (got "me")',
             'rounds.0.n: 2 but it is round 1 (rounds run 1, 2, 3 ... in order)',
             'rounds.0.handed: missing (hand-in sets v, handed and sums together)',
@@ -1135,6 +1135,59 @@ class TestLibraryModel(Library):
             self.assertEqual(model.model_state(row['meta'], row['versions']), row['want'], row['name'])
             self.assertEqual(model.meta_problems(dict(row['meta'], id=self.ID, kind='model', name='B', type='prop', style='cute',
                                                       made='2026-12-21')), [], row['name'])
+
+    def test_voice_and_preset_fixture(self):
+        """The same file's voices and presets (#116): the keys a wrong voice is named by, and what a film gets, as the
+        app's voiceProblems and presetOf say; a list of earlier voices is held to the same rule, and a prop has none."""
+        with open(os.path.join(HERE, 'fixtures', 'model-states.json'), encoding='utf-8') as fh:
+            fixture = json.load(fh)
+        base = dict(id=self.ID, kind='model', name='B', type='character', style='cute', made='2026-12-21')
+        good = dict(base, rounds=[{'n': 1, 'at': '2026-12-21T10:02:11Z', 'by': 'owner', 'asked': 'x'}], approvals=[])
+        keys = lambda meta: [p.split(':')[0] for p in model.meta_problems(meta)]
+        for row in fixture['voices']:
+            self.assertEqual(sorted(keys(dict(good, voice=row['voice']))), sorted(row['problems']), row['name'])
+            self.assertEqual(sorted(keys(dict(good, voices=[row['voice']]))), sorted('voices.0' + k[len('voice'):] for k in row['problems']), row['name'])
+        self.assertEqual(model.meta_problems(dict(good, type='prop', voice=fixture['voices'][0]['voice'])), ['voice: a prop has no voice'])
+        for row in fixture['presets']:
+            meta = dict(base, **row['meta'])
+            self.assertEqual(model.meta_problems(meta), [], row['name'])
+            state = model.model_state(meta, [int(k) for k in row['records']])
+            self.assertEqual(model.preset_of(meta, state, row['records'].get(str(state['approved']), {})), row['want'], row['name'])
+
+    def test_check_wants_the_voices_files(self):
+        """check names a recording the default voice needs that is gone, or is a link; new, next and hand-in keep the voice."""
+        with open(os.path.join(HERE, 'fixtures', 'model-states.json'), encoding='utf-8') as fh:
+            voices = {row['name']: row['voice'] for row in json.load(fh)['voices']}
+        self.assertEqual(self.run_tool('new', self.ID, '--name', 'Baker', '--type', 'character', '--style', 'cute', '--asked', 'x')[0], 0)
+        path = os.path.join(self.folder, 'meta.json')
+        with open(path) as fh:
+            meta = json.load(fh)
+        meta.update(voice=voices['a copied recording'], voices=[voices['a clone with its clip']])
+        with open(path, 'w') as fh:
+            json.dump(meta, fh)
+        os.makedirs(os.path.join(self.folder, 'voice'))
+        for name in ('baker-voice-3.wav', 'baker-voice-3-copied.mp3', 'baker-voice-4.mp3', 'baker-voice-4-cloned.mp3'):
+            with open(os.path.join(self.folder, 'voice', name), 'w') as fh:
+                fh.write('x')
+        self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        os.unlink(os.path.join(self.folder, 'voice', 'baker-voice-4-cloned.mp3'))
+        os.unlink(os.path.join(self.folder, 'voice', 'baker-voice-3.wav'))
+        os.symlink('baker-voice-4.mp3', os.path.join(self.folder, 'voice', 'baker-voice-3.wav'))
+        say = 'missing, or a symbolic link (a voice in meta.json needs it)'
+        self.assertEqual(self.run_tool('check', self.ID)[:2], (1, f'voice/baker-voice-3.wav: {say}\nvoice/baker-voice-4-cloned.mp3: {say}\n'))
+        self.assertEqual(self.run_tool('next', self.ID)[0], 0)
+        with open(path) as fh:
+            self.assertEqual(json.load(fh)['voice'], voices['a copied recording'])
+        meta['voice'] = broken = dict(voices['a copied recording'], speed=1.2)       # check names it; the round goes on
+        with open(path, 'w') as fh:
+            json.dump(meta, fh)
+        code, out, _ = self.run_tool('check', self.ID)
+        self.assertEqual((code, out.split(' (')[0]), (1, 'meta.json: voice.speed: not a voice key'))
+        self.assertEqual(self.run_tool('next', self.ID)[0], 0)
+        self.version(1)
+        self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'x')[:1], (0,))
+        with open(path) as fh:
+            self.assertEqual(json.load(fh)['voice'], broken)
 
 
 def tree(top):

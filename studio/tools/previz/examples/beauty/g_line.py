@@ -1,14 +1,16 @@
 """The smallest scene that runs as a previz and as a beauty run: one character says a line, two shots, 1 s. Any Blender film
 with a character pinned in blender/cast.json and its style frozen will do:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/beauty/g_line.py -- --film <film> \\
-        --tag BAKER [--id S1] [--beauty draft|final] [--check | --res 270] [--grey-room]
+        --tag BAKER --id S99 [--beauty draft|final] [--check | --res 270] [--grey-room]
+--id: a scene id the film does not use, for this writes that scene's previz.
 --grey-room adds a grey room, a grey box and a figure with no model: a previz shows them, a beauty run refuses them by name."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); from kit import *
 from kit.core import arg as _arg, has
 
-setup(_arg('--id') or 'S1', 1.0, title='A line')
+if not _arg('--id'): sys.exit('g_line: give --id, a scene id the film does not use (S99): this makes a scene of its own')
+setup(_arg('--id'), 1.0, title='A line')
 if has('--grey-room'):
     room({'floor': [0, 0, 4, 3], 'height': 2.6}, name='L01')
     prop_box('CASE', (0.2, 0.2, 0.2), at=(2.5, 1.5, 0.1))
