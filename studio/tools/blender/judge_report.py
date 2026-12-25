@@ -17,7 +17,8 @@ Answers that are not whole are refused with every reason, and nothing is written
 
 The faults are studio/take-faults.md (the app's) with studio/take-faults-owner.md (the user's own) on top: an entry there with an
 id of the first takes its place. Which look it is: a take that the judge had made again has <G>-take<N>-redo.json in its folder,
-{"replaces": <the take it was made for>}; the looks are counted back along these (a take that failed isn't one), and a take the user asked for starts again.
+{"replaces": <the take it was made for>, "number": <which redo in a row>}; the looks are counted back along these (a take that failed isn't one, one whose
+clip was deleted since is), and a take the user asked for starts again.
 Exit codes: 0 written (or the list is whole), 1 refused, 2 no film, no such scene id, take or pack. Standard library only.
 Tested by tools/blender/test_judge_report.py."""
 import argparse, datetime, hashlib, json, os, re, sys
@@ -29,7 +30,7 @@ sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('lib',
 import filehash, filmpath, scene_id
 from dialogue import Refused
 from kit.film import Film
-from take import clip_of, load, stem, takes, write
+from take import clip_of, landed, load, stem, takes, write
 
 LISTS = ('take-faults.md', 'take-faults-owner.md')
 START = 'The entries, from here on:'          # in the user's own file: what stands under it is entries and nothing else
@@ -173,16 +174,33 @@ def check(A, faults, pack):
 
 # ---- the report
 
+def redo_of(folder):
+    """{replaces, number, ...} of a take that was made again, {} of any other: its redo record, or what its run wrote down of it"""
+    return next((R for R in (load(os.path.join(folder, stem(folder) + '-redo.json')), (load(os.path.join(folder, stem(folder) + '-run.json')) or {}).get('redo')) if isinstance(R, dict)), {})
+
+
+def finished(folder):
+    """whether a take was one to look at: it has its clip, or it landed and the clip was deleted since"""
+    return os.path.isfile(clip_of(folder)) or landed(folder)
+
+
 def chain(folders, n):
     """the takes this one was made again from, by the judge, the newest first: [] for a first take and for one the user asked for. A take
-    that failed (no clip) stands in the chain and isn't counted: nobody looked at it"""
+    that failed stands in the chain and isn't counted: nobody looked at it"""
     out = []
     while n in folders:
-        old = (load(os.path.join(folders[n], stem(folders[n]) + '-redo.json')) or {}).get('replaces')
+        old = redo_of(folders[n]).get('replaces')
         if type(old) is not int or old >= n: break          # (always back to an older one, so it ends)
-        if old in folders and os.path.isfile(clip_of(folders[old])): out.append(old)
+        if old in folders and finished(folders[old]): out.append(old)
         n = old
     return out
+
+
+def redo_number(folders, n):
+    """how many redos in a row take n is the last of, 0 for a first take: as it was written down, or as its chain says where that is more (a
+    take's folder may have gone since)"""
+    k = redo_of(folders[n]).get('number') if n in folders else None
+    return max(k if type(k) is int else 0, len(chain(folders, n)))
 
 
 def older(qc, G):
@@ -236,7 +254,7 @@ def report(film, gid, n, folder=STUDIO):
     if wrong: raise Refused(1, '\n  '.join([f'the answers are not whole ({len(wrong)}):'] + wrong))
 
     label = f'{G} take {n}'; got = {a['fault']: a for a in A['answers']}; rel = lambda p: os.path.relpath(os.path.join(here, p), F); notes = []
-    qc = os.path.join(F, 'qc'); past = older(qc, G); r = past[-1][0] + 1 if past else 1; was = chain(folders, n); last = None; newest = n
+    qc = os.path.join(F, 'qc'); past = older(qc, G); r = past[-1][0] + 1 if past else 1; was, count = chain(folders, n), redo_number(folders, n); last = None; newest = n
     for i, p in past:                                           # the last look at this take, or at one it was made again from: no other take's
         old = load(p); shape = isinstance(old, dict)
         if not shape or (isinstance(old.get('answers'), list) and old.get('grade') not in [t[0] for t in TAKE.values()]): notes.append(f'{os.path.basename(p)} wasn\'t written by this tool: it is left as it is, and its faults are not followed'); continue
@@ -253,10 +271,10 @@ def report(film, gid, n, folder=STUDIO):
         elif m['open']: m = {**{k: v for k, v in m.items() if k not in ('unchecked', 'was')}, 'open': False, 'fixedIn': label + (', looked at again' if last['take'] == n else '')}
         misses.append(m)
     worst, score = graded(A['answers'], any(m['open'] and m.get('was') == 'really bad' for m in misses))
-    if len(was) > 2: notes.append(f'{label} is the redo number {len(was)} in a row, and the judge gets two: the user decides from here')
+    if count > 2: notes.append(f'{label} is the redo number {count} in a row, and the judge gets two: the user decides from here')
     if newest > n: notes.append(f'take {newest} was looked at too: the page goes on showing that one')
     path = os.path.join(qc, f'take-{G}-r{r}.json')
-    R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=min(len(was), 2), faults=sums, model='opus',
+    R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=min(count, 2), faults=sums, model='opus',
              at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), inputs=[dict(path=os.path.relpath(clip, F), sha1=sha1)],
              answers=[dict(fault=k, name=faults[k]['title'], grade=got[k]['grade'], frames=got[k].get('frames') or [], **({'note': str(got[k]['note'])} if got[k].get('note') else {})) for k in faults],
              misses=[dict(id=m['id'], **{k: v for k, v in m.items() if k != 'id'}) for m in misses], next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()))
