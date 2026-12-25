@@ -1,7 +1,9 @@
-"""Acting while talking, and the close-up (#19, story R6): a standing or seated figure plays its lines to the lens.
+"""Acting while talking, and its shots (#19, story R6): a standing or seated figure plays its lines to the lens, or two play
+theirs to each other.
 
     close_up('BAKER', 'medium close-up', 0.0, 4.0, id='1')     the 9:16 shot (cameras.shot()): the lens, the place, the focus
-    talk('BAKER', lines)                                       every line of the scene the figure says, after its shots
+    two_shot('BAKER', 'GUEST', 4.0, 7.0, id='2')               both in one upright frame
+    talk('BAKER', lines); talk('GUEST', lines)                 each its own lines, after the shots; while one speaks the other listens
 
 talk() has three steps, the first two plain Python (tools/previz/test_talk.py runs them outside Blender):
   1. hear(): when each word of a line is spoken and how strongly. A recorded line (audio/lines.json, found as
@@ -27,6 +29,7 @@ REST_PAUSE = 0.45             # s of silence the hands go back to rest in
 PREP, BACK = 0.48, 0.66       # s a hand takes to its gesture, and back to rest
 HOLD = (0.55, 2.0)            # s a gesture is held: at least, at most
 LONG = 3.0                    # a line past 6 s gets one more gesture for every LONG s
+CHEAT = (26, 40)              # deg: the farthest off the lens a figure looks at the one it talks to, alone in the shot and with others
 GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in a pause goes
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
@@ -265,7 +268,7 @@ def reach(P, side, p, most=IN_REACH):
 
 def settle(P, side, tip, pole, wrist=0.0, passes=16, most=IN_REACH, snug=1.0):
     """(tip, pole, off): a hand's target and its elbow's pole moved until the hand, the wrist and the forearm are out of the
-    torso, the legs and the head, inside the arm's reach (most of it; snug: this much of the arm's thickness kept off them); off: how deep the worst of them still is (body units, 0 when it is clear)"""
+    torso, the legs and the head, and away from P's others (x, y, radius: who stands near), inside the arm's reach (most of it; snug: this much of the arm's thickness kept off them); off: how deep the worst of them still is (body units, 0 when it is clear)"""
     torso, legs, head = regions(P); rh, rf = snug * thick(P, 'hand'), snug * thick(P, 'farm'); x = 1 if side == 'L' else -1; off = 0.0
     for _ in range(passes):
         tip = reach(P, side, tip, most); el, wr = arm(P, side, tip, pole, wrist); off = 0.0; move = (0.0, 0.0, 0.0)
@@ -273,6 +276,9 @@ def settle(P, side, tip, pole, wrist=0.0, passes=16, most=IN_REACH, snug=1.0):
             for R, flat in ((torso, True), (legs, True), (head, False)):
                 m = push(R, p, r, flat)
                 if not flat: m = (0.35 * m[0], 1.4 * m[1], 1.4 * m[2])          # down from under a head and forward, not out of the frame
+                if _len(m) > _len(move): move = m
+            for ox, oy, or_ in P.get('others', ()):               # and off whoever stands beside it: round them, as round a post
+                dx, dy = p[0] - ox, p[1] - oy; gap = math.hypot(dx, dy); m = _mul((dx, dy, 0.0), (or_ + r - gap) / max(gap, 1e-6)) if gap < or_ + r else (0.0, 0.0, 0.0)
                 if _len(m) > _len(move): move = m
         off = _len(move)
         if off < 1e-4: return tip, pole, 0.0
@@ -354,12 +360,13 @@ def _strokes(line):
     return out or [max(ws, key=lambda w: w['s'])]
 
 
-def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None, cuts=()):
+def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None, cuts=(), heard=()):
     """the score of a figure's lines [{text, words: hear()'s[, gestures]}, ...] between t0 and t1: a dict frame() plays.
     rest: {side: (tip, pole)}, the hands before and between the gestures (default the 'side' preset's). inside(side, t, tip): how far from its
     middle a hand may be there to stay in the shot that is on (None: no limit); a gesture the shot cannot hold is the body's
     and the head's alone (its hands {}). cuts: when
-    the shot changes: a hand still up that the next shot cannot hold is down when it starts. One seed, one score"""
+    the shot changes: a hand still up that the next shot cannot hold is down when it starts. heard: the others' lines
+    [{words}, ...] it listens to: it leans in as each begins and nods as its phrases end. One seed, one score"""
     R = random.Random('talk %s' % seed); A = P['arm']; dirs = {'L': 1, 'R': -1}
     rest = rest or {s: (body.hand(P, 'side', x, body.HANDS['side'](x)[0]), body.elbow(P, 'side', x, body.HANDS['side'](x)[1])) for s, x in dirs.items()}
     lines = sorted((dict(l, accents=accents(l['words'])) for l in lines if l['words']), key=lambda l: l['words'][0]['t0'])
@@ -385,10 +392,11 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
             if G and hit - G[-1]['hit'] < PREP + 0.25: continue               # (two lines close together)
             if R.random() < (0.35 if run_ == 0 else 0.8): hand = 'LR'[hand == 'L']; run_ = 0
             else: run_ += 1
-            asks = bool(name); name = name or _pick(R, l, w, cant + (last,)); hs = play(name, hand, hit, asks); tried = cant + (last, name)
+            either = lambda n, h_, a_, first=hand: play(n, first, h_, a_) or play(n, 'LR'[first == 'L'], h_, a_)      # the hand the shot can hold
+            asks = bool(name); name = name or _pick(R, l, w, cant + (last,)); hs = either(name, hit, asks); tried = cant + (last, name)
             while not hs and not asks and set(tried) < set(GESTURES):         # the shot cannot hold it: one it can
-                other = _pick(R, l, w, tried); tried += (other,); hs = play(other, hand, hit, False); name = other if hs else name
-            last = name
+                other = _pick(R, l, w, tried); tried += (other,); hs = either(other, hit, False); name = other if hs else name
+            last = name; hand = next(iter(hs), hand)
             far = max((_len(_sub(h['tip'], home[q][0])) + (TUCK * A if inside and inside(q, hit, home[q][0]) < abs(home[q][0][0]) else 0.0) for q, h in hs.items()), default=0.0)       # a longer way takes longer, from past the frame's edge too
             prep = min(PREP * _clip(math.sqrt(far / (0.65 * A)), 0.85, 1.45) * R.uniform(0.9, 1.12), hit - t0)
             G.append(dict(name=name, word=w['text'], hit=hit, on=hit - prep, hands=hs, side=hand, big=R.uniform(0.9, 1.05)))
@@ -432,6 +440,23 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
         for w in l['accents']:
             kind = 'no' if w['text'].lower().replace('’', "'") in NO else 'nod' if R.random() < 0.85 else 'lift'
             beats.append(dict(at=w['at'], s=w['s'] * R.uniform(0.75, 1.15), kind=kind, side=R.choice((-1, 1)) * R.uniform(0.2, 1.0)))
+    # listening: in as the other begins, small nods as a phrase ends, back from a no, the head to one side at a question
+    quiet = lambda t: t0 < t < t1 and not any(w['t0'] - 0.5 < t < w['t1'] + 0.35 for w in words)
+    for l in sorted((l for l in heard if l['words']), key=lambda l: l['words'][0]['t0']):
+        ws = l['words']; a, b = ws[0]['t0'] + R.uniform(0.2, 0.45), ws[-1]['t1']; lean = R.uniform(2.0, 4.0) * energy; tilt = R.choice((-1, 1)) * R.uniform(3.0, 6.5) * energy
+        if quiet(a): posture['lean'].append((a, 0.9, lean)); posture['tilt'].append((a + 0.1, 0.8, tilt)); posture['nod'].append((a, 0.7, R.uniform(-1.0, 1.0)))
+        for w in accents(ws):
+            if w['s'] > 0.6 and R.random() < 0.3 and quiet(w['at'] + 0.25): beats.append(dict(at=w['at'] + R.uniform(0.2, 0.35), s=R.uniform(0.3, 0.5), kind='nod', side=R.uniform(-0.6, 0.6)))
+            if w['text'].lower().replace('’', "'") in NO and quiet(w['at'] + 0.3): posture['lean'] += [(w['at'] + 0.18, 0.4, lean - 3.5 * energy), (w['at'] + 1.3, 0.9, lean)]
+        for i, p in enumerate(phrases(ws)):
+            at = p[-1]['t1'] + R.uniform(-0.05, 0.22)
+            if p[-1]['end'] == '?' and quiet(at): posture['tilt'].append((at - 0.1, 0.5, -tilt * 1.4)); posture['nod'].append((at, 0.5, -2.5 * energy)); continue
+            if not quiet(at) or R.random() > 0.8: continue
+            beats.append(dict(at=at, s=R.uniform(0.6, 0.95), kind='nod', side=R.uniform(-0.6, 0.6)))
+            if R.random() < 0.45 and quiet(at + 0.36): beats.append(dict(beats[-1], at=at + 0.36, s=0.6 * beats[-1]['s']))
+        if quiet(b + 0.6):
+            for k in ('lean', 'tilt', 'nod'): posture[k].append((b + 0.45, 1.0, 0.0))
+    for k in posture: posture[k].sort(key=lambda m: m[0])
     breaths = [(p[0]['t0'], min(1.0, 0.5 + (p[0]['t0'] - (ph[i - 1][-1]['t1'] if i else t0)) / 1.2)) for i, p in enumerate(ph)
                if not i or p[0]['t0'] - ph[i - 1][-1]['t1'] > 0.25]
     return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=home, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
@@ -553,7 +578,7 @@ def _recorded(lines):
     D = importlib.util.module_from_spec(spec); was = list(sys.path); spec.loader.exec_module(D); sys.path[:] = was
     cast = _json(os.path.join(S.film_dir, 'voices', 'cast.json')) or {}; out = {}
     for i in sorted(range(len(lines)), key=lambda i: (not lines[i].get('id'), lines[i]['t'][0])):
-        try: r = D.match(S.gen, [lines[i]], records, cast)[0][1]
+        try: r = D.match(S.gen, [dict(lines[i], who=lines[i]['name'])], records, cast)[0][1]
         except D.Refused: continue
         out[i] = dict(r, path=D.voices.path_of(S.film_dir, r['file'])); records = [x for x in records if x is not r]
     return out
@@ -578,27 +603,35 @@ def _sound(line, rec):
     return dict(db=level(x, rate), hop=0.01, start=line['t'][0] - float(rec.get('speech_start') or 0.0)), stt
 
 
-def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
+def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, to=None):
     """the figure says its lines to the lens between t0 and t1 (default the whole scene): run()'s own list
-    [{who, text, t: [first word, last word]}, ...], the others' lines left out. Call it after the figure's pose (stand, sit:
-    its hands there are the rest the gestures come from and go back to) and after its shots: the face is on the lens of
+    [{who, text, t: [first word, last word]}, ...]. Call it after the figure's pose (stand, sit: its hands there are the rest
+    the gestures come from and go back to) and after its shots. When others standing in the scene say some of the lines too,
+    they talk to each other: call it for each, once all stand. A figure looks at whoever speaks (to: at this one; 'LENS': at
+    the lens all the same), never more than CHEAT off the lens, so the face stays readable, and while another speaks it
+    listens: leans in, nods as the phrases end, looks; one with no line only listens. Alone, the face is on the lens of
     whichever shot is on, a cut included; look: a world point instead. After a move (t0 > 0) it takes over from the pose there
     in half a second. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
     its number: a name of GESTURES). Another seed is another performance. An own rig (an animal) plays
     its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
-    from .figures import _fig, _body, _loc_at, _clips, _world_at
+    from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
     arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
-    mine = [dict(l, t=[float(v) for v in l['t']], who=key) for l in lines if str(l.get('who', '')).upper() == key and t0 <= float(l['t'][0]) < t1]
-    if not mine: sys.exit('previz kit: talk(): %s has no line between %.2f and %.2f s' % (key, t0, t1))
+    tag = lambda l: str(l.get('who', '')).upper().replace(' ', '_')
+    all_ = [dict(l, t=[float(v) for v in l['t']], name=str(l.get('who', '')).upper()) for l in lines if t0 <= float(l['t'][0]) < t1]; mine = [dict(l, who=key) for l in all_ if tag(l) == key]
+    others = [] if str(to).upper() == 'LENS' else [fig_name(to)] if to is not None else list(dict.fromkeys(tag(l) for l in all_ if tag(l) != key and tag(l) in FIGS))
+    heard = [dict(l, who=tag(l)) for l in all_ if tag(l) in others]
+    if not mine and not heard: sys.exit('previz kit: talk(): %s says and hears no line between %.2f and %.2f s' % (key, t0, t1))
     if _clips.is_own(fig):
         for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
         return None
-    P = _body(arm); recs = _recorded(mine); heard = 0
-    for i, l in enumerate(mine):
-        snd, stt = _sound(l, recs[i]) if i in recs else (None, None); heard += snd is not None; l['words'] = hear(l.get('text'), l['t'], snd, stt)
+    P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
+    P = dict(P, others=[(q.x, q.y, r_ + 0.05) for q, r_ in near if q.xy.length < 2.5])                   # (they sway a little too)
+    said = mine + heard; recs = _recorded(said); by_ear = 0
+    for i, l in enumerate(said):
+        snd, stt = _sound(l, recs[i]) if i in recs else (None, None); by_ear += snd is not None and l['who'] == key; l['words'] = hear(l.get('text'), l['t'], snd, stt)
     idle = _style_idle() if idle is None else float(idle)
     rest = {s: (tuple(_loc_at(T['hand.' + s], f0)), tuple(_loc_at(T['elbow.' + s], f0))) for s in 'LR'}
     on = lambda t: next((s for s in SHOTS if F(s['t0']) <= F(t) < F(s['t1']) and key in s['in_frame']), None)      # by frames, as the cut is made: a cut between two
@@ -612,8 +645,15 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
             room -= 0.02
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
-    try: S_ = plan(P, mine, t0, t1, energy, idle, seed, rest, inside, [cut(s['t0']) for s in shots if s['t0'] > t0])
+    try: S_ = plan(P, mine, t0, t1, energy, idle, '%s %s' % (key, seed), rest, inside, [cut(s['t0']) for s in shots if s['t0'] > t0], heard)
     except ValueError as e: sys.exit('previz kit: talk(): %s: %s' % (key, e))
+    # whom it looks at: whoever speaks, and while it speaks itself the one who spoke last (or will); where their eyes stand at rest
+    eyes_of = {}
+    for n in others:
+        if _clips.is_own(n): eyes_of[n] = eyes_world(n, t0); continue
+        a_ = _fig(n)[0]; Q = _body(a_); eyes_of[n] = _world_at(a_, f0) @ (Vector(body.bones(Q)['head'][0]) + Vector((0, -Q['eyes'][1], Q['eyes'][0])))
+    turns = [(l['t'][0], l['who']) for l in sorted(heard, key=lambda l: l['t'][0])] or [(t0, n) for n in others[:1]]
+    turns = turns[:1] + [(t, n) for (t, n), (_, was_) in zip(turns[1:], turns) if n != was_]
     if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False] for s in 'LR'}
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
@@ -634,10 +674,15 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
         pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
         carry = lambda p: at_spine + hips + D @ (Vector(p) - at_spine)
         s_ = on(t) or next((s for s in reversed(SHOTS) if F(s['t1']) <= f and key in s['in_frame']), None)
-        if look is None and s_ is None: yaw = pitch = 0.0                                                   # no shot: straight ahead
-        else:
-            v = _world_at(arm, f).inverted() @ Vector(look if look is not None else cam_state(s_, t)[0]) - carry(eyes)
-            yaw, pitch = math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y))); far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
+        toward = lambda p: (lambda v: (math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y)))))(_world_at(arm, f).inverted() @ Vector(p) - carry(eyes))
+        lens = toward(cam_state(s_, t)[0]) if s_ is not None else None
+        if look is not None: yaw, pitch = toward(look)
+        elif turns:
+            yaw, pitch = toward(eyes_of[turns[0][1]])
+            for at_, n in turns[1:]: yaw, pitch = _mix((yaw, pitch), toward(eyes_of[n]), ease((t - at_ - 0.1) / 0.45))
+            if lens: c = CHEAT[sum(n in FIGS for n in s_['in_frame']) > 1]; yaw, pitch = lens[0] + _clip(yaw - lens[0], -c, c), lens[1] + _clip(pitch - lens[1], -c / 3, c / 3)
+        else: yaw, pitch = lens or (0.0, 0.0)                                                                # no shot: straight ahead
+        far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
         yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
         want = q.slerp(I, STEADY) @ Quaternion(ez, r(yaw + X['turn'])) @ Quaternion(ex, r(pitch + X['nod'])) @ Quaternion(ey, r(X['tilt']))
         rel = q.inverted() @ want; n = I.slerp(rel, NECK)
@@ -658,16 +703,16 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None):
                 for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
         for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
         pb['hips'].keyframe_insert('location', frame=f)
-    if far > 0: print('previz kit: WARN %s talks to a lens %.0f deg past its neck\'s turn: turn its body toward the camera' % (key, far))
+    if far > 0: print('previz kit: WARN %s looks %.0f deg past its neck\'s turn: turn its body toward the camera or the one it talks to' % (key, far))
     TALKS.setdefault(key, []).append((t0, t1))
-    print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), heard, len(mine) - heard,
-          sum(len(l['accents']) for l in S_['lines']), ', '.join('%s%s on "%s" %.2f' % (g['name'], '' if g['hands'] else ' (its hands out of the shot)', g['word'], g['hit']) for g in S_['gestures']) + '; %d glances aside' % len(S_['glances'])))
+    print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents%s; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), by_ear, len(mine) - by_ear,
+          sum(len(l['accents']) for l in S_['lines']), ', listens to %s' % ', '.join(sorted({l['who'] for l in heard})) if heard else '', ', '.join('%s%s on "%s" %.2f' % (g['name'], '' if g['hands'] else ' (its hands out of the shot)', g['word'], g['hit']) for g in S_['gestures']) + '; %d glances aside' % len(S_['glances'])))
     for g in S_['gestures']:
         if not can(P, g['name']): print('previz kit: WARN %s\'s arms are too short for %s at %.2fs: the hand stops before it (another gesture reads better)' % (key, g['name'], g['hit']))
         for s, h in g['hands'].items():
             if h['off'] > 0.02: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
     for s in SHOTS:
-        if s.get('close_up') == key: framing(s)
+        if key in s.get('close_up', ()): framing(s, key)
     return S_
 
 
@@ -685,14 +730,14 @@ def _head_points(P):
     return out + [('side', (a, my, (lo + hi) / 2)) for a in x]
 
 
-def framing(shot, every=3):
+def framing(shot, fig=None, every=3):
     """the framing rule on a close-up, every few frames of it: the head's top below TOP, the chin above CHIN (what subtitles
-    need), its sides in frame. A WARN with the worst of what breaks. Returns {top, chin, left, right}: the closest each comes"""
+    need), its sides in frame, for one figure of it (default its first). A WARN with the worst of what breaks. Returns {top, chin, left, right}: the closest each comes"""
     from .core import F, sec
     from .figures import _fig, _body, _rig
     from .cameras import project, _shot
     from mathutils import Vector
-    s_ = _shot(shot); arm = _fig(s_['close_up'])[0]; P = _body(arm); pts = _head_points(P); inv = arm.data.bones['head'].matrix_local.inverted(); worst = {}
+    s_ = _shot(shot); arm = _fig(fig or s_['close_up'][0])[0]; P = _body(arm); pts = _head_points(P); inv = arm.data.bones['head'].matrix_local.inverted(); worst = {}
     for f in range(F(s_['t0']), F(s_['t1']), every):
         e = _rig(arm, f); M = e.matrix_world @ e.pose.bones['head'].matrix @ inv
         for what, p in pts:
@@ -705,23 +750,25 @@ def framing(shot, every=3):
     return {k: round(v[0], 4) for k, v in worst.items()}
 
 
-def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, **more):
+def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, alone=True, **more):
     """a shot() of one figure talking to the lens, whatever its height and however big its head: the head clear of the frame's
     top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it. size:
     'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
     hands that hang there. side: the camera this many degrees to the figure's left (- to its right); up: this many above its
-    eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). The face is in focus,
-    and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
-    from .core import S, F, ring
-    from .figures import _fig, _body, _rig, _clips, _loc_at, facing_now
-    from .cameras import shot, SHOTS, vfov, lens_mm
+    eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone: with
+    others near it, the camera goes round it as little as it must until none of them is in the frame, never past the one it
+    faces (so who looks left stays looking left). The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
+    from .core import S, F, ring, compass
+    from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, facing_now
+    from .cameras import shot, SHOTS, vfov, hfov, lens_mm
     from mathutils import Vector
     if _clips.is_own(fig): return _clips.refuse(fig, 'close_up')
     if size not in CLOSE: sys.exit('previz kit: close_up() has no size %r (%s)' % (size, ', '.join(CLOSE)))
     arm, T = _fig(fig); P = _body(arm); k = arm.scale[0]; t1 = S.dur if t1 is None else t1; diag = lens or CLOSE[size]
     x, y, lo, hi = head_box(P); e = _rig(arm, F(t0)); M = e.matrix_world @ e.pose.bones['head'].matrix @ arm.data.bones['head'].matrix_local.inverted()
     tall, wide = hi - lo, x[1] - x[0]; ratio = S.aspect[0] / S.aspect[1]; hip = P['hip_h']; top = 0.12
-    if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.32 * tall                    # a cube's corners swing out as it tilts
+    rest_ = [(n, _stands(n, t0)) for n in FIGS if n != arm.name] if alone else []
+    if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.32 * tall + (0.12 * (y[1] - y[0]) if rest_ else 0.0)   # a cube's corners swing out as it tilts, and as it looks at another
     # (body units) high: the frame's height at the head, when the shot ends; it shows the body down to hi - (1 - top) * high
     down = lambda z: (hi - z) / (1 - top); tight = high = max(tall / HEAD, wide / (WIDE * ratio))
     tips = [Vector(v[0]) for v in at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'})[0].values()]; r_ = 1.15 * thick(P, 'hand'); L_ = _len(_sub(*body.bones(P)['hand.L'][:2]))
@@ -736,11 +783,75 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
     c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))
     ang = facing_now(arm, t0) + side; at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
-    f_ = lens_mm(diag); near = D - 0.9 * P['arm'] * k                                                     # sharp from the hands before the face to its ears
-    stop = more.pop('fstop', None) or round(max(2.8, f_ * f_ / (D * 1000) * (D - near) / near / (0.006 * 24)), 1)
+    if alone:
+        face = facing_now(arm, t0); turn = lambda a: (a + 180) % 360 - 180
+        def crowded(a):
+            """who else a camera at compass a would show"""
+            for n, (p, r) in rest_:
+                for d in (D, D / (1 - push)):
+                    v = ring(c, a, d); to_c, to_p = (c - v).xy, (p - v).xy
+                    if to_p.length < 1.5 * r: return n                                                    # the camera stands in it
+                    off = abs(math.degrees(to_c.angle_signed(to_p))) - math.degrees(math.asin(min(1.0, r / to_p.length)))
+                    if off < hfov(diag) / 2: return n
+            return None
+        ways = [ang + x * q for x in range(0, 61, 4) for q in ((1,) if not x else (1, -1))]
+        ways = [a for a in ways if all(abs(turn(compass(p - c) - face)) < 5 or turn(compass(p - c) - a) * turn(compass(p - c) - face) > 0 for _, (p, _) in rest_)]
+        free = next((a for a in ways if not crowded(a)), None)
+        if free is None and rest_: print('previz kit: WARN shot %s: %s stands too near %s for a shot of its own: move them apart' % (id, crowded(ang), arm.name))
+        elif free is not None: ang = free
+    stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, diag, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [arm.name]), fy=1 - 2 * by, focus=arm.name, fstop=stop,
                move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
-    SHOTS[-1]['close_up'] = arm.name; SHOTS[-1]['holds'] = holds
-    if any(a < t1 and b > t0 for a, b in TALKS.get(arm.name, [])):
-        print('previz kit: WARN shot %s is made after %s\'s talk(): its face is not on this lens (make the shots first)' % (sid, arm.name)); framing(sid)
+    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['holds'] = holds; _late(sid)
     return sid
+
+
+def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.05, lens=40, up=0.0, **more):
+    """a shot() of two figures who talk to each other, side by side in the upright frame, both whole across with their hands: as
+    near as that allows, the camera square to the line between them on the side they face (side: this many degrees round
+    them from there; up: above their eyes). The framing rule holds for both heads. The rest as close_up()'s"""
+    from .core import S, F, ring, compass
+    from .figures import _fig, _body, _clips, facing_now, _world_at
+    from .cameras import shot, SHOTS, vfov
+    from mathutils import Vector
+    for f in (a, b):
+        if _clips.is_own(f): return _clips.refuse(f, 'two_shot')
+    t1 = S.dur if t1 is None else t1; who = [_fig(f)[0] for f in (a, b)]; ratio = S.aspect[0] / S.aspect[1]
+    (pa, ra), (pb, rb) = (_stands(f.name, t0) for f in who); line = (pb - pa).xy
+    fronts = [compass(line) + 90, compass(line) - 90]; faces = [math.radians(facing_now(f, t0)) for f in who]
+    front = max(fronts, key=lambda g: sum(math.cos(math.radians(g) - x) for x in faces))
+    heads = [(_world_at(f, F(t0)) @ Vector((0, 0, head_box(_body(f))[3]))).z for f in who]; eyes = [(_world_at(f, F(t0)) @ Vector((0, 0, body.bones(_body(f))['head'][0][2] + _body(f)['eyes'][0]))).z for f in who]
+    foot = min(pa.z, pb.z); tall = max(heads) - foot; high = max((line.length + ra + rb) / (0.94 * ratio), max(h - e for h, e in zip(heads, eyes)) * 2 / HEAD)
+    top = max(0.13, min(0.24, 0.55 * (1 - tall / high))); eye = sum(eyes) / 2; by = top + (max(heads) - eye) / high
+    n = (pb - pa).normalized(); c = Vector((*((pa - n * ra) + (pb + n * rb)).xy / 2, eye)); D = high / (2 * math.tan(math.radians(vfov(lens) / 2)))
+    at = lambda d: ring(c, front + side, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
+    sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, lens, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [f.name for f in who]), fy=1 - 2 * by, focus=more.pop('focus', tuple(c)),
+               fstop=more.pop('fstop', None) or _stop(lens, D, D - max(ra, rb) - 0.5 * line.length * abs(math.sin(math.radians(side)))), move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
+    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = True; _late(sid)
+    return sid
+
+
+def _stands(n, t):
+    """(where figure n's middle is, how far its arms reach to each side at rest) at t, in the world"""
+    from .core import F
+    from .figures import FIGS, _fig, _body, _clips, _world_at, _loc_at
+    from mathutils import Vector
+    if _clips.is_own(n): q = _clips.points(n, t); return Vector(q['body']), 0.5 * q['length']
+    arm, T = _fig(n); P = _body(arm); f = F(t); M = _world_at(arm, f); x = head_box(P)[0]
+    rest = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], f)), tuple(_loc_at(T['elbow.' + s], f))) for s in 'LR'})[0]
+    return M.translation.copy(), arm.scale[0] * max([abs(v[0][0]) + thick(P, 'hand') for v in rest.values()] + [P['shoulder_x'] + thick(P, 'farm'), -x[0], x[1]])
+
+
+def _stop(diag, D, near):
+    """the aperture that keeps what is near m from the lens as sharp as a viewer needs, the face D m away in focus"""
+    from .cameras import lens_mm
+    f = lens_mm(diag); return round(max(2.8, f * f / (D * 1000) * (D - near) / near / (0.006 * 24)), 1)
+
+
+def _late(sid):
+    """a WARN for a shot made after its figures' talk(): their faces are not on its lens"""
+    from .cameras import _shot
+    s = _shot(sid)
+    for n in s['close_up']:
+        if any(a < s['t1'] and b > s['t0'] for a, b in TALKS.get(n, [])):
+            print('previz kit: WARN shot %s is made after %s\'s talk(): its face is not on this lens (make the shots first)' % (sid, n)); framing(sid, n)

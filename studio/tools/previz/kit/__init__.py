@@ -18,7 +18,7 @@ if bpy is not None:
     from .shared import location
     from .backdrop import *
     from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk
-    from .talk import talk, close_up      # (after the module's own import above: kit.talk is the function from here on)
+    from .talk import talk, close_up, two_shot      # (after the module's own import above: kit.talk is the function from here on)
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk):
         if _m._reset not in _core.RESET: _core.RESET.append(_m._reset)

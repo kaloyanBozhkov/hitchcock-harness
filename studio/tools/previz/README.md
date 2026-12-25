@@ -281,7 +281,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
-| `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None)` | it says its lines to the lens: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
+| `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -323,7 +323,20 @@ talk(baker, LINES)                                              # the list run(l
   such a shot is down when it starts. `talk()` checks the rule on every close-up and prints a `WARN` with the time.
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
-- The example is `examples/talking/` (9:16, 15 s, four shots; `--height <m>`). `tools/blender/talk_check.py` measures every
+- **Two who talk to each other.** Stand them half turned to each other and half to the camera (facing 315 and 225, about
+  0.55 m apart at 1 m tall), make the shots, then `talk()` for each with the scene's whole list:
+  ```python
+  two_shot(baker, guest, 0.0, 3.6, id='1')                      # both whole across in the upright frame
+  close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the camera goes round until the other is out of the frame
+  for who in (baker, guest): talk(who, LINES)
+  ```
+  Each looks at whoever speaks, at most 26 degrees off the lens in a shot of its own and 40 in a shared one (`CHEAT`), so the
+  faces stay readable and who looks left stays looking left across a cut. The listener leans in, nods as the phrases end,
+  draws back a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the
+  other's body. `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The blinks and the mouths are the
+  beauty run's (`kit/faces.py`), for both. In a 9:16 two-shot the figures take about half the frame's height: the width
+  decides it, so keep the lines that need a face for the singles.
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two). `tools/blender/talk_check.py` measures every
   gesture on the real mesh of a pinned model.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
@@ -429,7 +442,7 @@ the size from how many frame heights the subject's height makes, the lens apart)
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
-`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking to the lens (Talking, above).
+`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above).
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
 ## A scene script (complete minimal example)

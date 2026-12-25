@@ -2,7 +2,8 @@
 or read from its text; the gestures (on a stressed word, one or two a line, never the same twice in a row, back to rest in
 the pauses, chosen by the words or asked for by the script); one seed, one performance; no part of it twice; no jump; the
 hands in reach and out of the body and the head on the mannequin and on the two test bakers' proportions
-(fixtures/talking/: a big round head on short arms, a cube one); a cut and a tight shot take the hands away whole.
+(fixtures/talking/: a big round head on short arms, a cube one); a cut and a tight shot take the hands away whole; and listening: nods and a lean when the other speaks, none of it
+over its own words.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_talk.py [-v]
 No Blender: the same on the real meshes is tools/blender/talk_check.py's, with close_up()'s framing."""
 import json, math, os, sys, unittest
@@ -116,6 +117,29 @@ class Score(unittest.TestCase):
         move = lambda S: sum(abs(a - b) for i in range(200) for a, b in zip(numbers(K.frame(S, i / 24))[:8], numbers(K.frame(S, (i + 1) / 24))[:8]))
         self.assertLess(move(score(energy=0.5)), 0.75 * move(score(energy=1.0)))
         S = score(idle=0.0); self.assertLess(max(abs(v) for v in numbers(K.frame(S, 0.05))[:8] if v != -0.004), 0.05)
+
+
+class Listening(unittest.TestCase):
+    heard = lambda s, *L: [dict(words=K.hear(x, t)) for x, t in L]
+
+    def test_a_listener_nods_in_the_others_pauses_and_rests_its_hands(self):
+        for seed in range(12):
+            S = K.plan(body.MANNEQUIN, [], 0.0, END, seed=seed, heard=self.heard(*TEXT)); self.assertFalse(S['gestures'] or S['phrases'])
+            self.assertTrue(S['beats']); self.assertTrue(all(b['kind'] == 'nod' for b in S['beats']))
+            self.assertLess(max(K.frame(S, i / 6)['w'] for i in range(80)), 1e-6)
+            self.assertGreater(max(K.frame(S, i / 6)['lean'] for i in range(6, 20)), K.frame(S, 0.1)['lean'] + 0.8, 'it leans in')
+
+    def test_it_does_not_react_while_it_speaks(self):
+        mine = [dict(text=TEXT[0][0], words=K.hear(*TEXT[0]))]
+        for seed in range(12):
+            alone, both = (K.plan(body.MANNEQUIN, mine, 0.0, END, seed=seed, heard=h) for h in ((), self.heard((TEXT[1][0], (0.8, 3.2)), TEXT[2])))
+            n = len(alone['beats']); self.assertEqual(alone['beats'], both['beats'][:n]); self.assertEqual(alone['gestures'], both['gestures'])
+            self.assertTrue(all(b['at'] > TEXT[0][1][1] + 0.3 for b in both['beats'][n:]))
+
+    def test_hands_go_round_who_stands_beside_it(self):
+        P = dict(body.MANNEQUIN, others=[(0.35, -0.5, 0.25)])
+        for g in K.GESTURES:
+            tip, _, off = K.aim(P, 'L', g); self.assertLess(off, 0.004, g); self.assertGreaterEqual(math.hypot(tip[0] - 0.35, tip[1] + 0.5), 0.25, g)
 
 
 class Body(unittest.TestCase):
