@@ -60,7 +60,7 @@ HAND = {
     'off': _point(None, 1.0, 'arm lengths from the place it is on'),
     'with': one_of('palm', 'palm', 'fingers', 'prop'),              # what of it touches: a cup's rim, not the hand, gets to the mouth
     'elbow': _point(None, 2.0, 'arm lengths from the shoulder, where the elbow points'),
-    'palm': number(0, -180, 180),                                   # the hand's turn about itself: + the palm in and down
+    'palm': _point(None, 1.0, 'the way the palm faces'),            # left out: as the arm turns it
     'wrist': number(0, 0, 2),                                       # 0 as the arm bends it, 1 the fingers up
     'tip': number(0, -180, 180),                                    # a held thing stays upright: this far tipped to the face
 }

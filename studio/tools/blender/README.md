@@ -347,7 +347,7 @@ it, and `use` refuses one that differs (`--replace` takes it; then render the pr
  "name": "wave", "version": 1, "words": ["hello", "bye"],
  "length": 2.2, "loop": [0.6, 1.1], "in": 0.6, "out": 0.6, "body": "upper",
  "moments": [
-  {"t": 0.6, "hand": {"at": [0.36, 0.22, 0.42], "elbow": [0.4, 0, -1], "wrist": 0.3}, "head": {"tilt": 4}},
+  {"t": 0.6, "hand": {"at": [0.36, 0.22, 0.42], "elbow": [0.4, 0.1, -1], "palm": [0, 1, 0]}, "head": {"tilt": 4}},
   {"t": 0.85, "hand": {"at": [0.08, 0.26, 0.48]}},
   {"t": 1.1, "hand": {"at": [0.36, 0.22, 0.42]}}
  ],
@@ -372,7 +372,7 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 
 | Part | Keys |
 |---|---|
-| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the hand's turn about itself (+ the palm in and down). `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
+| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the way the palm faces, `[outward, forward, up]`, as far as the hand turns on its arm (80 degrees); left out, it stays as the arm turns it. `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
 | `spine` | `lean` (+ forward), `turn` (+ toward the hand), `tilt` (+ toward the hand) |
 | `head` | `nod` (+ down), `turn`, `tilt`; `own`: true lets go of what the person looks at |
 | `hips` | `at` in leg lengths from where they were, and `lean`, `turn`, `tilt` of the whole body |

@@ -21,7 +21,7 @@ def rest(P):
 
 
 def hands(P, S, s, t0, t1):
-    """each frame's (tip, pole, palm, wrist, w) of hand s"""
+    """each frame's (tip, pole, wrist, its turn, w) of hand s"""
     moved = {}; under = rest(P); return [V.hand(S, s, t0 + i / FPS, under, moved) for i in range(round((t1 - t0) * FPS) + 1)]
 
 
@@ -58,7 +58,7 @@ class Played(unittest.TestCase):
                 for shift in (V.AS_IS, (0.24, 0.16, 1.0)):
                     S = V.plan(P, d, s, 0.0, size); under = rest(P); moved = {}
                     for i in range(int(S['t1'] * FPS)):
-                        tip, pole, _, wrist, w = V.hand(S, s, i / FPS, under, moved, shift)
+                        tip, pole, wrist, _, w = V.hand(S, s, i / FPS, under, moved, shift)
                         if w > 0.8:
                             for q in (tip, K.arm(P, s, tip, pole, wrist)[1]):
                                 for R in (torso, head): self.assertLess(math.hypot(*K.push(R, q, r, R is torso)), 0.02, (n, b, s, size, i / FPS))
@@ -72,6 +72,13 @@ class Played(unittest.TestCase):
     def test_a_cube_arm_stays_straight(self):
         P = BODIES['blocky']; far = lambda x: math.dist(x[0], body.shoulder(P, 'R')) / P['arm']
         for d in PLAYS.values(): self.assertTrue(all(far(x) > 0.97 for x in hands(P, V.plan(P, d, 'R', 0.0), 'R', 0.0, 2.0)))
+
+    def test_a_palm_faces_where_it_is_told(self):
+        """an arm hanging with its elbow back has its palm inward: a quarter turn, one way or the other, and it faces forward or back"""
+        P = body.MANNEQUIN
+        for s, x in (('L', 1), ('R', -1)):
+            tip, pole = (x * 0.19, 0.0, 0.7), (x * 0.19, 0.6, 1.1); turn = lambda *way: V.facing(P, s, tip, pole, 0.0, way)
+            self.assertAlmostEqual(turn(-x, 0, 0), 0, delta=8); self.assertAlmostEqual(turn(0, -1, 0), -x * V.PALM, delta=8); self.assertAlmostEqual(turn(0, 1, 0), x * V.PALM, delta=8); self.assertEqual(turn(0, 0, 0), 0)
 
     def test_a_wave_goes_from_side_to_side_and_a_small_one_less(self):
         for b, P in BODIES.items():
