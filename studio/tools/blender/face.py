@@ -481,6 +481,13 @@ def over_eyes(x, z, w, h, eyes):
     return max([0.0] + [round(z + h / 2 - e['z0'], 5) for e in eyes or () if e['x0'] < x + w / 2 - 1e-6 and e['x1'] > x - w / 2 + 1e-6 and e['z1'] > z - h / 2])
 
 
+def held_eyes(x, z, w, h, eyes):
+    """over_eyes() of the eyes whose size is known: those found, and those given by hand where one was found (given_eyes()). None
+    when it is clear of them and there is an eye of a guessed size, which nothing can be held against"""
+    known = [e for e in eyes or () if e.get('measured', True)]
+    return over_eyes(x, z, w, h, known) or (0.0 if len(known) == len(eyes or ()) else None)
+
+
 def corner_ids(count):
     """A face mesh's four corners, of its count vertices (the lids': the first eye's first two, the last eye's last)"""
     return [0, COLS, count - 1, count - 1 - COLS]
@@ -1430,8 +1437,7 @@ def run(A):
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
                      'mouth_depth_m': depth, 'nose': nose}
-    known = [e for e in eyes or () if e.get('measured', True)]      # an eye given by hand where none was found has a guessed size
-    over_e = over_eyes(mx, mz, w, h, known) or (0.0 if len(known) == len(eyes or ()) else None)
+    over_e = held_eyes(mx, mz, w, h, eyes)
     if over_e is None:
         info['warnings'].append('the size of an eye given by hand is a guess, so nothing checks that the mouth is clear of it: look at mouth-sheet.png')
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': size_by,

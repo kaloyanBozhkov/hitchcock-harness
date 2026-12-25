@@ -628,6 +628,18 @@ class TestRules(unittest.TestCase):
         self.assertEqual({(x, z) for x, z, _ in by_hand}, {at}); self.assertAlmostEqual(by_hand[0][2], 0.29 * head)
         self.assertEqual(face.places(CUTE, at, head, 2.0, eyes, nose, line, given_w=0.05)[1], 'given')
         self.assertEqual([w for *_, w in face.places(CUTE, at, head, 2.0, eyes, None, line, given_w=0.05)[0]], [0.05])
+        close = (0, 0.11)                                                    # right under the eyes, where a wide card would reach over them
+        self.assertEqual({(x, z) for x, z, _ in face.places(CUTE, close, head, 2.0, eyes, None, None, given=True)[0]}, {close})
+        self.assertEqual([w for *_, w in face.places(CUTE, close, head, 2.0, eyes, None, None, given_w=0.09)[0]], [0.09])
+        self.assertEqual(face.places(CUTE, close, head, 2.0, eyes, None, None, given=True, given_w=0.09)[0], [(*close, 0.09)])
+
+    def test_which_eyes_the_card_is_held_against(self):
+        """Those found, and those given by hand that are the found ones; a guessed size gives no number, never 0"""
+        found = [dict(x0=0.03, x1=0.06, z0=0.09, z1=0.13), dict(x0=-0.06, x1=-0.03, z0=0.09, z1=0.13)]
+        given = [[dict(e, measured=m) for e in found] for m in (True, False)]; mixed = [given[0][0], given[1][1]]
+        over, clear = (0, 0.08, 0.1, 0.05), (0, 0.05, 0.1, 0.05)
+        for eyes, at_over, at_clear in ((found, 0.015, 0.0), (given[0], 0.015, 0.0), (given[1], None, None), (mixed, 0.015, None), (None, 0.0, 0.0)):
+            self.assertEqual((face.held_eyes(*over, eyes), face.held_eyes(*clear, eyes)), (at_over, at_clear))
 
     def test_a_wide_head_gets_a_narrower_mouth(self):
         """The first width the check itself passes: a wide head's holds at rest and stands off in a nod, and a width between may fail
