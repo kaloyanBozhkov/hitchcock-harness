@@ -282,6 +282,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
+| `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); returns when it ends |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -349,6 +350,29 @@ talk(baker, LINES)                                              # the list run(l
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
   gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
+
+**A movement by name (#175: `kit/movements.py`).** A movement is a small file in the film, `$FILM/previz/movements/<name>.json`. Copy one in with
+`.venv/bin/python tools/blender/movement.py use wave --film $FILM`, or write one there (its file: `tools/blender/README.md`, Movements).
+```python
+stand(baker, 0.0, loc=(0, 0), facing=270); close_up(baker, 'medium', 0.0, 7.0); talk(baker, LINES)
+play(baker, 0.4, 'wave')                                        # last of all: after the poses, the shots and the talk
+play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand, a smaller wave, again and again until about 7 s
+```
+- **It plays over what is there.** It reads the pose the scene has on each frame, eases the movement in over it and back out, and writes those
+  frames again. What the file doesn't name stays: a walk keeps its legs, its path and its other arm. The spine's and the head's angles
+  are added to the person's own, so a talking face stays on the lens; the hand is the movement's, over a gesture that falls there.
+- **Last.** `talk()` written after a `play()` it would run over stops and says to swap them. A pose keyed into it later shows for a frame, with a `WARN`. A later
+  `play()` on the same hand takes over; two at once need different hands.
+- **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes; past 1 it also takes longer.
+  **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much. **`until`:** for a movement with a loop.
+- **In the picture.** Where the shot would cut the hand, the hand is drawn in a little, in front of the body and never before the face. When that is not enough, the movement plays as it
+  is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does. An upright frame is narrow: a cube body's wave needs about 1.3 times a `medium`'s distance.
+- **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm, since its parts come apart at a bent elbow.
+  An own rig (an animal) plays its clip of that name, or stops with the ones it has.
+- **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which.
+- The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,
+  `speed` (as played), `touches`, `air` (when no foot is meant to be on the floor). A movement's file is in `built_from`, so `take.py` asks for a new previz once it changes.
+- The example is `examples/movements/g_wave.py`: a wave as someone stands, and one as they talk.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
 `own` (`tools/blender/import_model.py --own`) is no mannequin: `figure('DOG')` appends the version's `<CID>-root`, its

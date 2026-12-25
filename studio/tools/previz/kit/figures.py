@@ -278,9 +278,12 @@ def pose_bone(fig, b, f, rx=0, ry=0, rz=0):
     _clips.own_note(fig, "pose_bone() keys a kit bone; an own rig plays its clips (act())")
     arm = _fig(fig)[0]; pb = arm.pose.bones[b]; _talked(arm, b, f); pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz)); pb.keyframe_insert('rotation_euler', frame=f)
 def _talked(arm, what, f):
-    """a WARN, once a figure and time, for a pose keyed into a stretch talk() has keyed on every frame: it shows for one frame"""
+    """a WARN, once a figure and time, for a pose keyed into a stretch talk() or play() has keyed on every frame: it shows for one frame"""
     from .talk import TALKS, KEYED, WARNED
+    from .movements import during
     if arm is None or what.split('.')[0] not in KEYED or (arm.name, f) in WARNED: return
+    p = during(arm.name, sec(f), sec(f + 1))
+    if p: WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, while it plays %s: the pose shows for one frame (play() comes after the poses)' % (arm.name, sec(f), p['name'])); return
     if any(F(a) <= f < F(b) for a, b in TALKS.get(arm.name, ())):
         WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, inside its talk(): the pose shows for one frame (pose it before the talk, or end the talk there)' % (arm.name, sec(f)))
 def tgt(T, key, f, loc):

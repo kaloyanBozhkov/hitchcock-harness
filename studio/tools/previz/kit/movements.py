@@ -72,9 +72,9 @@ def _values(P, part, side, m, size):
     return (size * m['nod' if part == 'head' else 'lean'], size * x * m['turn'], -size * x * m['tilt']) + own      # (+ forward, to its left, to its right: the kit's)
 
 
-def plan(P, data, side, t0, size=1.0, speed=1.0, until=None):
+def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=()):
     """a movement on the body P, with the hand side, from t0: {t0, t1, parts: {'spine' | 'head' | 'L' | 'R': its stretches}}. A stretch:
-    (ts, its track's values and slopes a number, on: when it begins and is all there, off: when it begins to go and is gone)"""
+    (ts, its track's values and slopes a number, on: when it begins and is all there, off: when it begins to go and is gone). cuts: when the shot changes"""
     loop = data.get('loop'); length = data['length']; times = 1; speed /= math.sqrt(max(1.0, size))      # (a longer way takes longer: the hand is as quick)
     if until is not None: times = max(1, round(1 + ((until - t0) * speed - length) / (loop[1] - loop[0])))
     moments, late = unrolled(data['moments'], loop, times); clock = lambda t: t0 + t / speed; t1 = clock(length + late)
@@ -93,7 +93,7 @@ def plan(P, data, side, t0, size=1.0, speed=1.0, until=None):
             said.update(m[name]); run.append((clock(m['t']), _values(P, part, key if part == 'hand' else side, said, size)))
         close()
         if out: parts[key] = out
-    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, parts=parts)
+    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, cuts=tuple(cuts), parts=parts)
 
 
 def part_at(stretches, t):
@@ -128,7 +128,7 @@ def _clear(P, s, tip, pole, wrist):
     """(tip, pole) out of the body (talk.py's settle()); a straight arm stays straight, so it is turned out of it, a little at a time"""
     far = _len(_sub(tip, body.shoulder(P, s)))
     if not P.get('rigid'): return K.settle(P, s, tip, pole, wrist, 6, max(0.97, far / P['arm']))[:2]
-    for _ in range(4): tip, pole, off = K.settle(P, s, tip, pole, wrist, 6, far / P['arm'], 1.15); tip = _stretched(P, s, tip, far)
+    for _ in range(4): tip, pole, _ = K.settle(P, s, tip, pole, wrist, 6, far / P['arm'], 1.15); tip = _stretched(P, s, tip, far)
     return tip, pole
 
 
@@ -138,7 +138,7 @@ def hand(plan_, s, t, under, moved, shift=AS_IS):
     P = plan_['P']; sh = body.shoulder(P, s); tip, pole, palm, wrist, w = way(plan_, s, t, under(s, t), shift)
     if w <= 0: return tip, pole, palm, wrist, w
     far = _len(_sub(tip, sh))
-    for i, share in K.steps(t):
+    for i, share in K.steps(t, plan_['cuts']):
         if (s, i) not in moved:
             q, r, _, bent, on = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift); k = ease(on / 0.8); out = _clear(P, s, q, r, bent) if k > 1e-4 else (q, r)
             moved[s, i] = _mul(_sub(out[0], q), k), _mul(_sub(out[1], r), k)
@@ -186,7 +186,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
     Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s)"""
     from .core import S, F, sec
-    from .figures import FIGS, _fig, _body, _clips, _world_at
+    from .figures import _fig, _body, _clips
     from .cameras import SHOTS
     stop = lambda why: sys.exit('previz kit: play(): %s' % why)
     if isinstance(who, (tuple, list)) and not (len(who) == 2 and isinstance(who[1], dict)): stop('two people in one movement can\'t be played yet: one play() for each')
@@ -200,11 +200,11 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     if (part == 'upper' and data['body'] == 'whole'): stop('%s moves the whole body, and has no upper half to play alone' % n)
     lacks = 'the legs' if part == 'whole' else missing(data)
     if lacks: stop('%s needs %s, which play() can\'t do yet' % (n, lacks))
-    t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]
+    t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]; cuts = [sec(F(s['t0'])) for s in shots]
     free = lambda s: (any(p['t1'] > t and s in p['hands'] for p in PLAYED.get(key, ())) or _holding(arm, s, F(t)), any(o[0] * (1 if s == 'L' else -1) > 0 for o in P['others']), s == 'L')
     best = None
     for s in ([side] if side else sorted('RL', key=free)):
-        plan_ = plan(P, data, s, t, size, speed, until)
+        plan_ = plan(P, data, s, t, size, speed, until, cuts)
         for shift in SHIFTS:
             moved = {}; cut = _cut(B, plan_, shots, moved, shift)
             if best is None or len(cut) < len(best[0]): best = cut, plan_, shift, moved
@@ -213,14 +213,13 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     cut, plan_, shift, moved = best; s = plan_['side']
     if cut: shift, moved = AS_IS, {}; cut = _cut(B, plan_, shots, moved, shift)      # nowhere does: as the file has it, with a WARN
     asked = plan_['speed']
-    while B.jump(plan_, moved, shift) > JUMP and plan_['speed'] > 0.5 * asked: plan_ = plan(P, data, s, t, size, speed * 0.95 * plan_['speed'] / asked, until); moved = {}
-    f0, f1 = F(t), F(plan_['t1']); B.write(plan_, moved, shift, f0, f1)
+    while B.jump(plan_, moved, shift) > JUMP and plan_['speed'] > 0.5 * asked: plan_ = plan(P, data, s, t, size, speed * 0.95 * plan_['speed'] / asked, until, cuts); moved = {}
+    if cut: q, h, at = cut[0]; cut = 'shot %s cuts %s\'s %s hand as it plays %s at %.2fs: %s' % (q['id'], key, 'left' if h == 'L' else 'right', n, at, _holds(who, q, B, plan_))
+    B.write(plan_, moved, shift, F(t), F(plan_['t1']))
     hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], name=n, hands=hands, file=path))
-    S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]') if S.sc.get(NOTED) else [], key, data, plan_, size))
+    S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]'), key, data, plan_, size))
     print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
-    if cut:
-        q, h, at = cut[0]
-        print('previz kit: WARN shot %s cuts %s\'s %s hand as it plays %s at %.2fs: %s' % (q['id'], key, 'left' if h == 'L' else 'right', n, at, _holds(who, q, B, plan_)))
+    if cut: print('previz kit: WARN %s' % cut)
     return plan_['t1']
 
 
@@ -296,7 +295,6 @@ class _Body:
     def __init__(self, arm, P, f0):
         from .core import fcurve
         from .figures import _fig
-        from mathutils import Vector
         self.arm, self.P, T = arm, P, _fig(arm)[1]; self.whole = bool(P.get('rigid')); self.lean = 'hips' if self.whole else 'spine'; b = arm.data.bones
         self.B = {n: b[n].matrix_local.to_3x3() for n in ('hips', 'spine', 'neck', 'head')}; self.at = {n: b[n].head_local.copy() for n in ('hips', 'spine')}; turn = 'pose.bones["%s"].rotation_euler'
         self.on = {n: (arm, turn % n) for n in ('hips', 'spine', 'neck', 'head', 'hand.L', 'hand.R')} | {'shift': (arm, 'pose.bones["hips"].location')}
@@ -358,15 +356,15 @@ class _Body:
     def jump(self, plan_, moved, shift):
         """the most a hand of the movement's changes its speed by from one frame to the next, more than the scene has it do anyway (body units)"""
         from .core import F
-        fs = range(F(plan_['t0']) - 1, F(plan_['t1']) + 2); change = lambda w: [(a - 2 * b + c).length for a, b, c in zip(w, w[1:], w[2:])]; most = 0.0
         from mathutils import Vector
+        fs = range(F(plan_['t0']) - 1, F(plan_['t1']) + 2); change = lambda w: [(a - 2 * b + c).length for a, b, c in zip(w, w[1:], w[2:])]; most = 0.0
         for s in (s for s in 'LR' if s in plan_['parts']):
             had = change([Vector(self.has('tip.' + s, f)) for f in fs]); most = max(most, max(v if v > JUMP >= u else 0.0 for u, v in zip(had, change([self.pose(plan_, f, moved, shift)['targets'][s][0] for f in fs]))))
         return most
 
     def write(self, plan_, moved, shift, f0, f1):
         """the keys from frame f0 to f1: the first and the last are the scene's own"""
-        from mathutils import Euler, Quaternion
+        from mathutils import Euler
         X = {f: self.pose(plan_, f, moved, shift) for f in range(f0 + 1, f1)}; leans = 'spine' in plan_['parts']; head = leans or 'head' in plan_['parts']; new = {}
         for k in ([self.lean] if leans else []) + (['neck', 'head'] if head else []) + ['hand.' + s for s in 'LR' if s in plan_['parts']]:
             last = Euler(self.has(k, f0)); new[k] = {}
