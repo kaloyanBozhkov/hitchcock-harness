@@ -7,6 +7,8 @@ status: live
 
 **Purpose.** Design every location and prop in the locked script. From the user's pick of one picture per location, build the location's grey 3D room, the single source of where everything is, and make from it the plan, shown to the user as a few simple pictures, step by step, which the user says yes to before anything is painted, then the dressing, which the user also says yes to, then the master and the empty views: one for every shot whose background a shared view does not show well, since a view is cheap and a take is not; the previz stages its scenes in the same room. Make an approved reference for every prop.
 
+**On a Blender film** a talking scene's place is one background picture or a colour; no plates or painted views.
+
 ## Inputs
 - The locked script and the brief: `$FILM/script.md` and `$FILM/brief.md` (the locations, the props, the aspect ratio, the look). `$FILM` is the full path to the film folder, in every path and command.
 - The approved character sheets, `$FILM/cast/C0N-<name>/`, for the scale of every prop and for any prop state a sheet never shows.

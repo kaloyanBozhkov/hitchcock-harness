@@ -7,6 +7,8 @@ status: live
 
 **Purpose.** For every character in the cast: a locked reference set (the picked face, the sheet with its head-to-toe view, any extra views) on one light and neutral colour, registered as a Higgsfield image element.
 
+**On a Blender film** a character is cast from the library; the face and sheet rounds are skipped.
+
 ## Inputs
 - `$FILM`, the full path to the film folder. Every path below is under it.
 - The locked `script.md` and the cast list in `brief.md` (the `## Cast` entries of `templates/brief.md`): per character the age, the build, what the story needs the face to say, the wardrobe.
