@@ -23,8 +23,10 @@ export function toWire<T extends FilmState>(s: T): T {
   if (s.qc) {
     const qc: Record<string, QCEntry> = {};
     for (const [k, e] of Object.entries(s.qc)) {
+      // (a take's newest report that can't be read says nothing: the one before it is shown, so it keeps its findings)
       const last = e.history.length - 1;
-      const history = e.history.map((r, i): QCReport => ({ ...r, inputs: [], misses: i === last ? r.misses : [], ...(r.answers && i !== last ? { answers: [] } : {}) }));
+      const whole = (i: number): boolean => i === last || (!!e.history[last].unread && i === e.history.findLastIndex((r) => !r.unread));
+      const history = e.history.map((r, i): QCReport => ({ ...r, inputs: [], misses: whole(i) ? r.misses : [], ...(r.answers && !whole(i) ? { answers: [] } : {}) }));
       // `latest` is history's last: left out, linked again by fromWire
       qc[k] = { key: e.key, stage: e.stage, target: e.target, history } as QCEntry;
     }

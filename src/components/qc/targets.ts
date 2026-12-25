@@ -2,11 +2,19 @@
 // scene (previz, prompt, take) or one for the film (script, voices, elements, cut, frames, captions, kit).
 // The flow board's node pages use this; each stage page builds the same target for what it shows. A scene whose
 // pick-up has its own boards or prompt check shows that check, its own kept as the earlier one.
-import type { FilmState, QCStage } from '@/server/types';
-import { FILM_TARGET, qcEntry, takeCheckLabel } from '@/components/lib/qc';
+import type { FilmState, QCStage, SceneRef } from '@/server/types';
+import { FILM_TARGET, qcEntry } from '@/components/lib/qc';
 import { cutTakeIds } from '@/components/lib/derive';
+import { lookLabel, takeLook } from '@/components/lib/judge';
 import { withPickupCheck } from '@/components/lib/pickupCheck';
 import type { QCTarget } from './QCPanel';
+
+/** A scene's take check: on a scene the judge looks at, `look` says where it stands and the label names the take. */
+export function takeTarget(s: FilmState, sc: SceneRef): QCTarget {
+  const ready = cutTakeIds(sc, s.cut).length > 0 || sc.takes.length > 0;
+  const look = takeLook(s, sc);
+  return { target: sc.id, label: look ? lookLabel(look) : `${sc.id} take check`, entry: qcEntry(s, 'take', sc.id), ready, waitsFor: ready ? `the take in the cut of ${sc.id}` : 'the first take', ...(look ? { look } : {}) };
+}
 
 export function qcTargets(s: FilmState, stage: QCStage): QCTarget[] {
   const film = (label: string, ready: boolean, waitsFor: string): QCTarget[] =>
@@ -37,11 +45,7 @@ export function qcTargets(s: FilmState, stage: QCStage): QCTarget[] {
         return withPickupCheck(s, stage, { target: sc.id, label: `${sc.id} prompt${p ? ` ${p.version}` : ''}`, entry: qcEntry(s, stage, sc.id), ready: !!p, waitsFor: p ? `${sc.id} prompt ${p.version}` : `${sc.id}'s first prompt` });
       });
     case 'take':
-      return s.scenes.map((sc) => {
-        const ready = cutTakeIds(sc, s.cut).length > 0 || sc.takes.length > 0;
-        const entry = qcEntry(s, stage, sc.id);
-        return { target: sc.id, label: takeCheckLabel(sc.id, entry), entry, ready, waitsFor: ready ? `the take in the cut of ${sc.id}` : 'the first take' };
-      });
+      return s.scenes.map((sc) => takeTarget(s, sc));
     case 'cut': return film('cut', !!s.cut || !!s.post?.cuts.length, s.cut ? s.cut.name : 'the first cut');
     case 'frames': return film('1080p frames', !!s.post?.masters.length, s.post?.masters.length ? 'the 1080p master' : 'the 1080p master');
     case 'captions': return film('captions', !!s.post?.captions.length, 'the caption file');

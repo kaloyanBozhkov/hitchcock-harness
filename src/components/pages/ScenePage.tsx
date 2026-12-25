@@ -12,7 +12,9 @@ import { fmtCost, fmtCredits, fmtDate, fmtSecs, smpte, takeLabel } from '@/compo
 import { Header, HeaderLink } from '@/components/shell/Header';
 import { Loading } from '@/components/shell/StageTitle';
 import { QCChip } from '@/components/shell/QCChip';
-import { qcEntry, qcSpec, takeCheckLabel } from '@/components/lib/qc';
+import { qcSpec } from '@/components/lib/qc';
+import { onTake } from '@/components/lib/judge';
+import { takeTarget } from '@/components/qc/targets';
 import type { QCTarget } from '@/components/qc/QCPanel';
 import { qcCategoryOf } from '@/lib/qc';
 import { Badge, Btn } from '@/components/shell/atoms';
@@ -37,17 +39,14 @@ const FPS = 24;
 /** The Scene page's QC chip is the take check: the critic's report when there is one (qc/take-<scene>-r<n>.json),
  *  else the misses the review cards record on the takes in the cut, shown as an ungraded round. */
 function takeCheck(state: FilmState, sc: SceneRef, misses: Miss[]): QCTarget {
-  const entry = qcEntry(state, 'take', sc.id);
-  const label = takeCheckLabel(sc.id, entry);
-  const ready = cutTakeIds(sc, state.cut).length > 0 || sc.takes.length > 0;
-  const waitsFor = ready ? `the take in the cut of ${sc.id}` : 'the first take';
-  if (entry || !misses.length) return { target: sc.id, label, entry, ready, waitsFor };
+  const own = takeTarget(state, sc);
+  if (own.look || own.entry || !misses.length) return own;
   const report = {
     stage: 'take', target: sc.id, round: 1, score: null, model: 'review cards', at: '', inputs: [], next: '',
     misses: misses.map((m, i) => ({ id: `rc${i + 1}`, category: qcCategoryOf(m.category), sub: m.category, finding: m.text, fix: 'The critic writes the exact fix in its first round.', open: true })),
   };
   const synthetic: QCEntry = { key: `take-${sc.id}`, stage: 'take', target: sc.id, latest: report, history: [report] };
-  return { target: sc.id, label, entry: synthetic, ready, waitsFor, source: 'the review cards' };
+  return { ...own, entry: synthetic, source: 'the review cards' };
 }
 
 function Ruler({ seconds }: { seconds: number }) {
@@ -130,6 +129,7 @@ export function ScenePage() {
   useEffect(() => () => setPlayhead(undefined), [setPlayhead]);
   const atEnd = pos >= len;
   const videoRef = useRef<HTMLVideoElement>(null);
+  const checkRef = useRef<HTMLDivElement>(null);
   const hasVideo = !!take?.path;
   // without a file the playhead runs on its own, so the ruler and the timecode still move
   useEffect(() => {
@@ -173,6 +173,8 @@ export function ScenePage() {
   // a pick-up shot for two scenes sits under the first; the other scene says where it is
   const shared = (sc as SceneRef & { more?: { sharedPickups?: { name: string; under: string }[] } }).more?.sharedPickups ?? [];
   const misses = openMisses(sc, state.cut);
+  const check = takeCheck(state, sc, misses);
+  const judged = take ? onTake(check.look, take.id) : undefined;
   const total = sc.seconds ?? Math.max(...sc.takes.map((t) => t.seconds ?? 0), 1);
   const shotN = sc.shots ?? 0;
   const views = sc.shotViews ?? [];
@@ -215,7 +217,7 @@ export function ScenePage() {
           <p className="m-0 text-[13px] text-sub">Scene {index + 1} of {state.scenes.length}{inCut.length ? ` · in ${cutNameAhead}: ${inCutText}` : outside.length ? ` · ${cutNameAhead} uses ${outside.length === 1 ? 'a test take' : `${outside.length} test takes`} of this scene, shown under Test takes` : sc.takes.length ? (state.cut ? ` · none of its takes is in ${cutNameAhead}` : ' · no cut yet') : ' · no take yet'}{cutFrom}</p>
           <StepIntro step="scene" width="full" className="pt-2.5" />
         </div>
-        <QCChip spec={qcSpec('take')} targets={takeCheck(state, sc, misses)} />
+        <div ref={checkRef} className="flex-none scroll-mt-20"><QCChip spec={qcSpec('take')} targets={check} /></div>
       </div>
 
       {/* a landscape film: the player across the top, the takes under it */}
@@ -406,7 +408,13 @@ export function ScenePage() {
                     <span className="inline-flex h-5 w-max items-center gap-1.5 rounded-[6px] border border-edge-strong px-1.5 text-[11px] text-ink-3"><span className="size-1.5 rounded-full bg-[#F472B6]" />{m.category}</span>
                     <span className="text-ink-2">{m.text}</span>
                   </button>
-                )) : <span className="text-[12.5px] text-sub">No misses recorded for this take.</span>}
+                )) : !judged && <span className="text-[12.5px] text-sub">No misses recorded for this take.</span>}
+                {judged && (
+                  <button type="button" onClick={() => { checkRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click(); checkRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }}
+                    className="inline-flex min-h-9 w-max max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-edge bg-panel px-3 text-left text-[13px] text-ink-2 hover:border-sub max-[760px]:min-h-11">
+                    {judged}<IconChevronRight size={13} className="flex-none text-sub" />
+                  </button>
+                )}
               </div>
               {/* what went to the model for this take: settings, references, the prompt as sent */}
               <SentPanel key={take.id} state={state} take={take} />

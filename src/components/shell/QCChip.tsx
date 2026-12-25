@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
 import { markOf, openOf, passes, type QCSpec } from '@/components/lib/qc';
+import { lookedAt, looksTogether } from '@/components/lib/judge';
+import { JudgePanel } from '@/components/qc/JudgePanel';
 import { QCPanel, targetStatus, type QCTarget } from '@/components/qc/QCPanel';
 import { IconChevronDown } from './icons';
 import { cn } from '@/lib/utils';
@@ -32,17 +34,19 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
   const box = useRef<HTMLDivElement>(null);
 
   const many = list.length > 1;
-  const run = list.filter((t) => t.entry && !t.source);
+  // a judged take counts once the judge has looked at the scene's newest one
+  const run = list.filter((t) => (t.look ? lookedAt(t.look) : t.entry && !t.source));
+  const looks = list.flatMap((t) => t.look ?? []);
   const worst = [...run].sort((a, b) => (a.entry!.latest.score ?? -1) - (b.entry!.latest.score ?? -1))[0];
   const status = !many
     ? (list[0] ? targetStatus(list[0]) : 'not run')
-    : run.length ? `${run.length} of ${list.length} run · lowest ${worst.label} ${targetStatus(worst)}` : 'not run';
-  const hasRun = many ? run.length > 0 : !!list[0]?.entry;
+    : looks.length === list.length ? looksTogether(looks) : run.length ? `${run.length} of ${list.length} run · lowest ${worst.label} ${targetStatus(worst)}` : 'not run';
+  const hasRun = many || list[0]?.look ? run.length > 0 : !!list[0]?.entry;
   // on a film that went out, a check that never ran is history, not something left to do: the pill goes quiet
   const settled = useFilm().state?.film.status === 'delivered' && !hasRun;
   const label = `QC · ${many ? chipLabel ?? spec.name : list[0]?.label ?? spec.name} · ${settled ? 'none on record' : status}`;
   const lead = many ? worst : list[0];
-  const good = !!lead?.entry && !lead.source && passes(lead.entry.latest) && !openOf(lead.entry.latest).length;
+  const good = !!lead?.entry && !lead.source && (!lead.look || lookedAt(lead.look)) && passes(lead.entry.latest) && !openOf(lead.entry.latest).length;
   const current = list.find((t) => t.target === pick) ?? (many ? worst ?? list[0] : list[0]);
 
   useEffect(() => {
@@ -77,12 +81,13 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
                 <button key={t.target} role="tab" type="button" aria-selected={t.target === current.target} onClick={() => setPick(t.target)}
                   className={cn('inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-2 text-[12px] tabular-nums', t.target === current.target ? 'border-faint bg-raised text-ink' : 'border-line text-sub hover:text-ink')}>
                   <span className="font-mono text-[11.5px]">{t.target}</span>
-                  <span className="text-mute">{t.entry && !t.source ? markOf(t.entry.latest) : '·'}</span>
+                  <span className="text-mute">{(t.look ? lookedAt(t.look) : t.entry && !t.source) ? markOf(t.entry!.latest) : '·'}</span>
                 </button>
               ))}
             </div>
           )}
-          <QCPanel spec={spec} t={current} compact onClose={() => setOpen(false)} lockWord={lockWord} />
+          {current.look ? <JudgePanel key={current.target} spec={spec} t={current} look={current.look} onClose={() => setOpen(false)} />
+            : <QCPanel spec={spec} t={current} compact onClose={() => setOpen(false)} lockWord={lockWord} />}
         </div>
       )}
     </div>

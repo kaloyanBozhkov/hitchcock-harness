@@ -303,6 +303,7 @@ export interface QCMiss {
   fault?: string;               // the entry of the studio's fault list it is ("frozen")
   part?: string;                // what a new try would change ("movement"), or "the owner"
   severity?: 'small' | 'really bad';
+  unchecked?: boolean;          // open since an earlier look, and this one couldn't check it: it has no severity and doesn't count in the grade
 }
 
 /** What a judge of a finished Blender take concluded: the take's worst fault. */
@@ -329,6 +330,7 @@ export interface QCReport {
   redo?: number;                // how many times in a row the judge had it made again: 0, 1 or 2 (a take the user asked for starts at 0)
   faults?: string;              // the fault list's sum
   answers?: QCAnswer[];         // one for every entry of the list
+  unread?: boolean;             // a take's newest report whose file can't be read: there is a report, and what it says isn't known
   file?: string;                // filled by the reader: qc/<stage>-<target>-r<n>.json
 }
 
