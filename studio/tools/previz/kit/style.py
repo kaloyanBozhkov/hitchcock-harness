@@ -47,6 +47,7 @@ FINE = 1024             # an image wider than this is a picture of pixels, not p
 CLEAR = 0.9             # clear_faces(): a face covered less than this is see-through, and has no ink line
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
 SKIN = 0.05             # and at least this far, in OKLab, from the face's own skin
+LINE = 0.07             # a drawing's edge: from one pixel of its image to the next, this share of the skin's own brightness, or more
 WARM = 0.72             # the share of its warmth the skin keeps
 
 
@@ -533,17 +534,34 @@ def redraw(o, patches, skin, gains):
 def clean(cell, wider=1.0):
     """smooth art (h, w, rgba), in place, the drawing `wider` times smaller in it: the skin behind the drawing is the colours round the image's edge, evened out over it,
     not the face map's cells, which carry specks of the painted eye or mouth, and it fades out round, so no square is seen.
-    Returns how far each pixel is the drawing's"""
+    What the drawing's own line goes round is the drawing, whatever its colour: a tongue is as near to a red chin as those specks, and
+    the line itself to dark skin or a beard. A mouth half on a beard has no one colour behind it, which stays as it is then. Returns how far each pixel is the drawing's"""
     import numpy as np
     h, w = cell.shape[:2]; y, x = np.mgrid[0:h, 0:w]; u, v = x / w - 0.5, y / h - 0.5; X = np.stack([np.ones_like(u), u, v], -1)
     ring = (np.maximum(abs(u), abs(v)) > 0.36) & (cell[..., 3] > 0.5)
     if ring.sum() < 12: return None
-    q = even(X[ring], cell[ring][:, :3], 0.8, 4); skin = X @ q; away = cell[..., :3] - skin; drawn = np.clip((np.linalg.norm(away, axis=-1) - 0.30) / 0.15, 0, 1); cell[..., :3] = skin + away * drawn[..., None]
+    q = even(X[ring], cell[ring][:, :3], 0.8, 4); skin = X @ q; away = cell[..., :3] - skin; odd = np.linalg.norm(away, axis=-1); bright = max(0.5, float(np.linalg.norm(skin, axis=-1).mean())); inked = outlined(cell[..., :3], LINE * bright)
+    if wider == 1 and (odd[ring] > 0.12 * bright).mean() > 0.1: skin, away, drawn = cell[..., :3].copy(), np.zeros_like(away), inked        # skin and a beard: no one colour, so each stays
+    else: drawn = np.maximum(np.clip((odd - 0.30) / 0.15, 0, 1), inked)
+    cell[..., :3] = skin + away * drawn[..., None]
     if wider > 1:
         r, c = (v + 0.5 for v in ((wider * v * h, wider * u * w))); r, c = r + h / 2 - 0.5, c + w / 2 - 0.5; inside = (r > 0) & (c > 0) & (r < h - 1) & (c < w - 1); r, c = np.clip(r, 0, h - 1.001), np.clip(c, 0, w - 1.001)
         i, j = r.astype(int), c.astype(int); a, b = (r - i)[..., None], (c - j)[..., None]; both = np.dstack([away * drawn[..., None], drawn])
         got = ((1 - a) * ((1 - b) * both[i, j] + b * both[i, j + 1]) + a * ((1 - b) * both[i + 1, j] + b * both[i + 1, j + 1])) * inside[..., None]; cell[..., :3] = np.clip(X * (1, wider, wider) @ q + got[..., :3], 0, 1); drawn = got[..., 3]; cell[..., 3] = 1.0
     fade = np.clip((1.0 - np.hypot(2 * u, 2 * v)) / 0.10, 0, 1); cell[..., 3] = np.minimum(cell[..., 3], np.maximum(drawn, fade * fade * (3 - 2 * fade))); return drawn
+
+
+def outlined(rgb, edge):
+    """1 on the pixels of an image (h, w, 3) that steps of edge or more go all the way round, 0 on the rest: the drawing, whatever its
+    colours. What is behind it is the face map's cells drawn many pixels large, so no step there is as sharp"""
+    import numpy as np
+    step = np.zeros(rgb.shape[:2], bool)
+    for ax in (0, 1):
+        far = np.linalg.norm(np.diff(rgb, axis=ax), axis=-1) > edge; a, b = np.moveaxis(step, ax, 0), np.moveaxis(far, ax, 0); a[1:] |= b; a[:-1] |= b
+    free = np.pad(~step, 1, constant_values=True); out = np.zeros_like(free); out[0] = out[-1] = out[:, 0] = out[:, -1] = True; n = 0
+    def grown(m): g = m.copy(); g[1:] |= m[:-1]; g[:-1] |= m[1:]; g[:, 1:] |= m[:, :-1]; g[:, :-1] |= m[:, 1:]; return g
+    while n != (n := int(out.sum())): out = grown(out) & free
+    return (~grown(out)[1:-1, 1:-1]).astype(float)                # (the pixel outside each edge is no drawing)
 
 
 def open_up(cell, patches, g, skin):
