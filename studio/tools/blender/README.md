@@ -2426,7 +2426,7 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 - **A statue** beside one who moves: 60 frames of its line. The one frozen clip: 34 frames of its line in the first shot, and the second shot, 41 frames, which the
   picture alone had taken for movement because the camera pushes in.
 - **What it found by itself:** a hand that jumps beside the face within one frame, in a two-character scene and in the VRM fixture's talk.
-- **How long:** on the Mac 34 s for a 15 s scene with two characters in four shots, 8 s for a 4 s take; in the sandbox 5 to 16 s for scenes of 4 to 15 s. The Mac and the
+- **How long:** on the Mac 37 s for a 15 s scene with two characters in four shots, 8 s for a 4 s take; in the sandbox 5 to 30 s for scenes of 4 to 15 s. The Mac and the
   sandbox gave the same 21 numbers, to the last digit.
 
 ## The judge's pictures
