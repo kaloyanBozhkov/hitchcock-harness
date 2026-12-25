@@ -99,7 +99,7 @@ export function VoicesPage() {
                   {noVoice(x) && <span className="rounded-[4px] border border-edge px-1 text-[10px] text-sub">no voice</span>}
                 </span>
                 <span className="text-[13px] font-medium">{x.name}</span>
-                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) ? 'after the face pick' : x.voice?.pick ? `${called(x, x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : 'not designed yet'}</span>
+                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) && !onBlender ? 'after the face pick' : x.voice?.pick ? `${called(x, x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : 'not designed yet'}</span>
               </button>
             );
           })}
