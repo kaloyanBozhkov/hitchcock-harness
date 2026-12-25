@@ -1,0 +1,403 @@
+"""A movement by name, over whatever the person does (#175): a wave, from the film's own $FILM/previz/movements/<name>.json.
+
+    play('BAKER', 2.0, 'wave')                                  after its stand, sit, walk and talk, and after the shots
+    play('BAKER', 2.0, 'wave', side='L', size=0.7, speed=1.2)   the left hand, smaller, quicker
+    play('BAKER', 2.0, 'wave', until=6.0)                       its loop again and again, until about then
+
+The file says where hands, body and head go, measured on whoever plays it (its home, its check and its library:
+tools/blender/movement.py). play() has two steps, the first plain Python (tools/previz/test_movements.py runs it outside Blender):
+  1. plan(): the movement on this body, on the scene's clock: a track a part of the body, smooth through its moments, and how much
+     of it is on (it eases in over what is there, and back out).
+  2. the keys: on each frame of its stretch the pose the scene has there is read, the movement mixed in, and written again. Its first and
+     its last frame are the scene's own, and so is every frame before and after, and every part it doesn't name.
+The spine's and the head's angles are added to what the person does, so a face on the lens stays on it; the hands are the movement's. They go
+round the body by talk.py's rules (settle(), smoothed), in arm lengths, so one file fits short arms and a big head. Rigid parts
+come apart at a bent joint, so a cube body plays a place in the air with a straight arm, and leans whole, about the hips.
+The previz and the beauty pass key alike. What the format holds and play() can't do yet stops with a line: a hand on something, the legs,
+a prop, a partner."""
+import contextlib, importlib.util, io, json, math, os, sys
+from . import body, talk as K
+from .talk import _add, _sub, _mul, _len, _mix, _unit, ease
+
+SIZES, SPEEDS = (0.5, 1.5), (0.5, 2.0)
+POLE = (0.8, 0.2, -0.9)       # where the elbow points when the file doesn't say (arms from the shoulder: outward, forward, up)
+UP = 0.9                      # a hand this much on is the movement's: the shot has to hold it whole
+AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it: arms inward (and half of it forward), arms down (a straight arm: up, nearer to upright), and how much of its way from side to side is left
+SHIFTS = sorted(((i * 0.06, d * 0.08, n) for i in range(7) for d in range(6) for n in (1.0, 0.75, 0.55)), key=lambda v: (v[0] + v[1] + 0.4 * (1 - v[2]), v))
+LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
+JUMP = 0.05                   # body units a hand's speed changes by from one frame to the next, at most: a play that is quicker is slowed (take_check.py's limit is 0.055)
+OTHER = {'L': 'R', 'R': 'L'}
+_M = []
+
+
+def files():
+    """tools/blender/movement.py, the movement file's one home (imported once, by its path, as cast.py does model.py)"""
+    if not _M:
+        spec = importlib.util.spec_from_file_location('previz_movement', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender', 'movement.py'))
+        m = importlib.util.module_from_spec(spec); was = list(sys.path); spec.loader.exec_module(m); sys.path[:] = was; _M.append(m)
+    return _M[0]
+
+
+# ---------------------------------------------------------------- 1. the plan
+def slopes(ts, vs):
+    """how fast a track goes through each of its values: straight on where it goes one way, at rest where it turns and at its ends, so it
+    never goes past a value it was given (Fritsch and Carlson's)"""
+    d = [(b - a) / (u - t) for a, b, t, u in zip(vs, vs[1:], ts, ts[1:])]
+    return [0.0] + [0.0 if a * b <= 0 else 3 * (h + k) / ((2 * k + h) / a + (k + 2 * h) / b) for a, b, h, k in zip(d, d[1:], (u - t for t, u in zip(ts, ts[1:])), (u - t for t, u in zip(ts[1:], ts[2:])))] + [0.0]
+
+
+def through(ts, vs, ms, t):
+    """the track's value at t"""
+    if t <= ts[0]: return vs[0]
+    if t >= ts[-1]: return vs[-1]
+    i = next(i for i in range(1, len(ts)) if t <= ts[i]); h = ts[i] - ts[i - 1]; u = (t - ts[i - 1]) / h
+    return (1 + 2 * u) * (1 - u) ** 2 * vs[i - 1] + u * (1 - u) ** 2 * h * ms[i - 1] + u * u * (3 - 2 * u) * vs[i] + u * u * (u - 1) * h * ms[i]
+
+
+def unrolled(moments, loop, times):
+    """the moments with those of the loop said this many times, and by how much what follows it is later"""
+    if times < 2: return list(moments), 0.0
+    a, b = loop; again = [m for m in moments if a < m['t'] <= b + 1e-9]; late = (times - 1) * (b - a)
+    return ([m for m in moments if m['t'] <= b + 1e-9] + [dict(m, t=m['t'] + i * (b - a)) for i in range(1, times) for m in again]
+            + [dict(m, t=m['t'] + late) for m in moments if m['t'] > b + 1e-9]), late
+
+
+def _values(P, part, side, m, size):
+    """a moment's part as the numbers of its track. A hand's: its tip and its elbow's pole (body coords, the torso at rest), palm, wrist"""
+    if part == 'hand':
+        sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; at = lambda o: (sh[0] + x * o[0] * P['arm'], sh[1] - o[1] * P['arm'], sh[2] + o[2] * P['arm'])
+        home = body.hand(P, 'side', x, body.HANDS['side'](x)[0]); rigid = P.get('rigid')         # (smaller and larger: from where a hand hangs)
+        return (*K.reach(P, side, _mix(home, at(m['at']), size), K.IN_REACH), *at(m['elbow']), m['palm'], 0.0 if rigid else m['wrist'])
+    x = 1 if side == 'L' else -1; own = (1.0 if m['own'] else 0.0,) if part == 'head' else ()
+    return (size * m['nod' if part == 'head' else 'lean'], size * x * m['turn'], -size * x * m['tilt']) + own      # (+ forward, to its left, to its right: the kit's)
+
+
+def plan(P, data, side, t0, size=1.0, speed=1.0, until=None):
+    """a movement on the body P, with the hand side, from t0: {t0, t1, parts: {'spine' | 'head' | 'L' | 'R': its stretches}}. A stretch:
+    (ts, its track's values and slopes a number, on: when it begins and is all there, off: when it begins to go and is gone)"""
+    loop = data.get('loop'); length = data['length']; times = 1; speed /= math.sqrt(max(1.0, size))      # (a longer way takes longer: the hand is as quick)
+    if until is not None: times = max(1, round(1 + ((until - t0) * speed - length) / (loop[1] - loop[0])))
+    moments, late = unrolled(data['moments'], loop, times); clock = lambda t: t0 + t / speed; t1 = clock(length + late)
+    fade_in, fade_out = data.get('in', 0.25) / speed, data.get('out', 0.35) / speed; parts = {}
+    defaults = {'hand': dict(elbow=POLE, palm=0.0, wrist=0.0), 'spine': dict(lean=0, turn=0, tilt=0), 'head': dict(nod=0, turn=0, tilt=0, own=False)}
+    for name, key in (('hand', side), ('other', OTHER[side]), ('spine', 'spine'), ('head', 'head')):
+        part = 'hand' if name in ('hand', 'other') else name; said = dict(defaults[part]); run = []; out = []
+        def close(gone=None):
+            """a stretch ends: with the movement, or let go of at gone"""
+            if not run: return
+            ts = [t for t, _ in run]; cols = list(zip(*(v for _, v in run))); on = max(t0, ts[0] - fade_in); off = t1 - fade_out if gone is None else gone
+            out.append((ts, [(c, slopes(ts, c)) for c in cols], (on, on + fade_in), (off, off + fade_out))); run.clear()
+        for m in moments:
+            if name not in m: continue
+            if m[name] is None: close(clock(m['t'])); said = dict(defaults[part]); continue
+            said.update(m[name]); run.append((clock(m['t']), _values(P, part, key if part == 'hand' else side, said, size)))
+        close()
+        if out: parts[key] = out
+    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, parts=parts)
+
+
+def part_at(stretches, t):
+    """[(how much of it is on, its numbers)] of a part's stretches at t"""
+    return [(ease((t - on[0]) / (on[1] - on[0])) * (1 - ease((t - off[0]) / (off[1] - off[0]))), tuple(through(ts, vs, ms, t) for vs, ms in cols)) for ts, cols, on, off in stretches]
+
+
+def angles(plan_, part, t):
+    """the spine's or the head's numbers at t, each stretch by how much of it is on"""
+    got = part_at(plan_['parts'].get(part, ()), t); return tuple(sum(w * v[i] for w, v in got) for i in range(3 if part == 'spine' else 4))
+
+
+def way(plan_, s, t, under, shift=AS_IS):
+    """(tip, pole, palm, wrist, w) of hand s at t, the torso at rest and not yet out of the body: from under, the scene's (tip, pole), to the
+    movement's by w, on an arc about the shoulder. shift: how its places are moved for the shot (AS_IS)"""
+    P = plan_['P']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = under; palm = wrist = all_ = 0.0
+    stretches = plan_['parts'].get(s, ())
+    for (w, v), (_, cols, *_) in zip(part_at(stretches, t), stretches):
+        if w <= 0: continue
+        mid = (min(cols[0][0]) + max(cols[0][0])) / 2; by = _mul((-x * shift[0], -0.5 * shift[0], -shift[1]) if not P.get('rigid') else (-x * shift[0], 0.0, 3 * shift[1]), P['arm']); to = _add((mid + (v[0] - mid) * shift[2], *v[1:3]), by)
+        if P.get('rigid'): to = _stretched(P, s, to, P['arm'])                # its parts come apart at a bent elbow
+        tip, pole = K._arc(sh, tip, to, w), _mix(pole, _add(v[3:6], by), w); palm += w * (v[6] - palm); wrist += w * (v[7] - wrist); all_ = max(all_, w)
+    return tip, pole, palm, wrist, all_
+
+
+def _stretched(P, s, p, far):
+    """p at far from the shoulder of side s, its way kept"""
+    sh = body.shoulder(P, s); return _add(sh, _mul(_unit(_sub(p, sh)), far))
+
+
+def _clear(P, s, tip, pole, wrist):
+    """(tip, pole) out of the body (talk.py's settle()); a straight arm stays straight, so it is turned out of it, a little at a time"""
+    far = _len(_sub(tip, body.shoulder(P, s)))
+    if not P.get('rigid'): return K.settle(P, s, tip, pole, wrist, 6, max(0.97, far / P['arm']))[:2]
+    for _ in range(4): tip, pole, off = K.settle(P, s, tip, pole, wrist, 6, far / P['arm'], 1.15); tip = _stretched(P, s, tip, far)
+    return tip, pole
+
+
+def hand(plan_, s, t, under, moved, shift=AS_IS):
+    """(tip, pole, palm, wrist, w) of hand s at t: way() out of the body and of whoever stands beside it, the move smoothed as talk()'s is.
+    under(s, t): the scene's (tip, pole) then. moved: a dict, what was worked out already"""
+    P = plan_['P']; sh = body.shoulder(P, s); tip, pole, palm, wrist, w = way(plan_, s, t, under(s, t), shift)
+    if w <= 0: return tip, pole, palm, wrist, w
+    far = _len(_sub(tip, sh))
+    for i, share in K.steps(t):
+        if (s, i) not in moved:
+            q, r, _, bent, on = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift); k = ease(on / 0.8); out = _clear(P, s, q, r, bent) if k > 1e-4 else (q, r)
+            moved[s, i] = _mul(_sub(out[0], q), k), _mul(_sub(out[1], r), k)
+        a, b = moved[s, i]; tip, pole = _add(tip, _mul(a, share)), _add(pole, _mul(b, share))
+    long = far if P.get('rigid') else min(_len(_sub(tip, sh)), max(far, 0.97 * P['arm']))      # (never farther than the arm goes, or than the scene had it)
+    return _stretched(P, s, tip, long), pole, palm, wrist, w
+
+
+def missing(data):
+    """what a movement asks for that play() can't do yet, in words; None when there is nothing"""
+    every = [data] + ([data['partner']] if data.get('partner') else []); ms = [m for d in every for m in d['moments']]
+    on = next((h['on'] for m in ms for h in (m.get('hand'), m.get('other')) if h and h.get('on')), None)
+    return ('a partner' if data.get('partner') else 'a prop in the hand' if any(d.get('holds') for d in every) else 'a hand on something (%s)' % on if on
+            else 'the legs' if data['body'] == 'whole' else None)
+
+
+# ---------------------------------------------------------------- 2. the keys (inside Blender)
+PLAYED = {}                   # figure -> [{t0, t1, name, hands, file}]
+NOTED = 'movements'           # the scene's property with what was played (kept in a saved build; run() puts it in the take JSON)
+def _reset(): PLAYED.clear()
+
+
+def played(): return [p['file'] for ps in PLAYED.values() for p in ps]
+def during(key, t0, t1): return next((p for p in PLAYED.get(key, ()) if p['t0'] < t1 and p['t1'] > t0), None)
+
+
+def _load(name):
+    """the film's movement by name: (data, its file); a line that says how to get it when it isn't there"""
+    from .core import S
+    M = files(); path = M.film_file(S.film_dir, name); n = M.slug(name)
+    if not os.path.isfile(path):
+        from . import reuse
+        reuse.asked(path); there = sorted(f[:-5] for f in os.listdir(os.path.dirname(path)) if f.endswith('.json')) if os.path.isdir(os.path.dirname(path)) else []
+        how = 'copy it in with tools/blender/movement.py use %s --film <film>' % n if M.find(n) else 'the library has %s; or write it there' % M.known()
+        sys.exit('previz kit: play(): the film has no movement %r (it has: %s): %s' % (n, ', '.join(there) or 'none', how))
+    data, wrong = M.read(path)
+    if wrong: sys.exit('previz kit: play(): %s: %s' % (os.path.relpath(path, S.film_dir), wrong[0] + (' (and %d more: tools/blender/movement.py check %s)' % (len(wrong) - 1, path) if len(wrong) > 1 else '')))
+    return data, path
+
+
+def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
+    """the person plays a movement of the film's from t, over what it does then: call it after stand, sit, walk and talk, and after the shots.
+    side: the hand, 'L' or 'R' (default the one the shot holds, a free one first). size: 0.5 to 1.5, how far it goes. speed: 0.5 to 2.
+    until: a movement with a loop repeats it, to end about then. part: 'upper', a whole-body movement's upper half alone. When the
+    shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
+    Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s)"""
+    from .core import S, F, sec
+    from .figures import FIGS, _fig, _body, _clips, _world_at
+    from .cameras import SHOTS
+    stop = lambda why: sys.exit('previz kit: play(): %s' % why)
+    if isinstance(who, (tuple, list)) and not (len(who) == 2 and isinstance(who[1], dict)): stop('two people in one movement can\'t be played yet: one play() for each')
+    if _clips.is_own(who): _clips.act(who, t, files().slug(name).replace('-', '_'), until); return until
+    arm = _fig(who)[0]; key = arm.name; P = _body(arm); data, path = _load(name); n = data['name']
+    if side not in (None, 'L', 'R'): stop('side is L or R (got %r)' % (side,))
+    if part not in (None, 'upper', 'whole'): stop('part is upper or whole (got %r)' % (part,))
+    for what, v, (lo, hi) in (('size', size, SIZES), ('speed', speed, SPEEDS)):
+        if not lo <= v <= hi: stop('%s is %g to %g (got %g)' % (what, lo, hi, v))
+    if until is not None and not data.get('loop'): stop('%s has no stretch that repeats, so it takes no until=' % n)
+    if (part == 'upper' and data['body'] == 'whole'): stop('%s moves the whole body, and has no upper half to play alone' % n)
+    lacks = 'the legs' if part == 'whole' else missing(data)
+    if lacks: stop('%s needs %s, which play() can\'t do yet' % (n, lacks))
+    t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]
+    free = lambda s: (any(p['t1'] > t and s in p['hands'] for p in PLAYED.get(key, ())) or _holding(arm, s, F(t)), any(o[0] * (1 if s == 'L' else -1) > 0 for o in P['others']), s == 'L')
+    best = None
+    for s in ([side] if side else sorted('RL', key=free)):
+        plan_ = plan(P, data, s, t, size, speed, until)
+        for shift in SHIFTS:
+            moved = {}; cut = _cut(B, plan_, shots, moved, shift)
+            if best is None or len(cut) < len(best[0]): best = cut, plan_, shift, moved
+            if not cut or shift == AS_IS and not side and free(s)[0]: break                    # (a hand that is busy is taken only as it is)
+        if not best[0]: break
+    cut, plan_, shift, moved = best; s = plan_['side']
+    if cut: shift, moved = AS_IS, {}; cut = _cut(B, plan_, shots, moved, shift)      # nowhere does: as the file has it, with a WARN
+    asked = plan_['speed']
+    while B.jump(plan_, moved, shift) > JUMP and plan_['speed'] > 0.5 * asked: plan_ = plan(P, data, s, t, size, speed * 0.95 * plan_['speed'] / asked, until); moved = {}
+    f0, f1 = F(t), F(plan_['t1']); B.write(plan_, moved, shift, f0, f1)
+    hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], name=n, hands=hands, file=path))
+    S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]') if S.sc.get(NOTED) else [], key, data, plan_, size))
+    print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
+    if cut:
+        q, h, at = cut[0]
+        print('previz kit: WARN shot %s cuts %s\'s %s hand as it plays %s at %.2fs: %s' % (q['id'], key, 'left' if h == 'L' else 'right', n, at, _holds(who, q, B, plan_)))
+    return plan_['t1']
+
+
+def record(before, key, data, plan_, size):
+    """the take JSON's movements with this one: who played what, where it came from, when, and when a foot is meant to be off the floor"""
+    M = files(); clock = lambda v: round(plan_['t0'] + v / plan_['speed'], 3)
+    return before + [{'who': key, 'name': data['name'], 'version': data['version'], 'from': M.origin(data), 'sha1': M.digest(data), 't': [round(plan_['t0'], 3), round(plan_['t1'], 3)],
+                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'touches': [], 'air': [[clock(a), clock(b)] for a, b in data.get('air', ())]}]
+
+
+def _holding(arm, s, f):
+    """whether a thing rides hand s at FRAME f (props.attach())"""
+    import bpy
+    from .core import fcurve
+    on = lambda o, c: (lambda fc: fc.evaluate(f) if fc else c.influence)(fcurve(o, 'constraints["%s"].influence' % c.name))
+    return any(c.type == 'CHILD_OF' and c.target == arm and c.subtarget == 'hand.' + s and on(o, c) > 0.5 for o in bpy.data.objects for c in o.constraints)
+
+
+def _at(q, t):
+    """the shot q as it stands at t, for talk.shown(), which asks for a shot's start and end"""
+    m = q['move']; return dict(q, t0=t, t1=t, move=m and dict(dict(t0=q['t0'], t1=q['t1']), **m))
+
+
+def _spread(ps): return max((math.dist(p, q) for p in ps for q in ps), default=0.0)
+
+
+def _cut(B, plan_, shots, moved, shift):
+    """[(shot, hand, t)]: where a hand the movement has up isn't whole in the shot that is on, or is before the face; all of it when the way
+    it has left is too short to read (LEFT)"""
+    from .core import F, sec
+    out = []
+    for s in (s for s in 'LR' if s in plan_['parts']):
+        up = []; ups = [f for f in range(F(plan_['t0']), F(plan_['t1']) + 1, 2) if max(w for w, _ in part_at(plan_['parts'][s], sec(f))) >= UP]
+        for f in ups:
+            t = sec(f); q = next((q for q in shots if F(q['t0']) <= f < F(q['t1'])), None)
+            if q is None: continue
+            X = B.pose(plan_, f, moved, shift); up.append((q, s, t, tuple(X['targets'][s][0]), K.shown(_at(q, t), B.world(f), plan_['P'], s, *(tuple(v) for v in X['targets'][s]), 0.01) != 1 or _hides(_at(q, t), t, B, f, s, X)))
+        full = _spread([way(plan_, s, sec(f), B.under(s, sec(f)))[0] for f in ups])
+        out += [u[:3] for u in up if u[4]] or ([u[:3] for u in up] if shift != AS_IS and len(up) == len(ups) and _spread([u[3] for u in up]) < LEFT * full else [])
+    return out
+
+
+def _hides(q, t, B, f, s, X):
+    """whether hand s lies before the face in the shot q (as wide as its eyes and mouth: 0.6 of the head)"""
+    from .cameras import project
+    from mathutils import Vector
+    P = B.P; M = B.world(f); (x0, x1), (y0, _), lo, hi = K.head_box(P); r_ = K.thick(P, 'hand'); at = lambda p: project(q, t, M @ Vector(p)); tip, pole = X['targets'][s]
+    a, b = at(B.carry(X['torso'], (0.6 * x0, y0, lo))), at(B.carry(X['torso'], (0.6 * x1, y0, lo + 0.75 * (hi - lo)))); hand_ = [at(tip.lerp(Vector(K.arm(P, s, tuple(tip), tuple(pole))[1]), u)) for u in (0.0, 0.5, 1.0)]
+    w = abs(at(tip + Vector((r_, 0, 0)))[0] - hand_[0][0]); return any(h[2] < a[2] and min(a[0], b[0]) - w < h[0] < max(a[0], b[0]) + w and b[1] < h[1] < a[1] for h in hand_)
+
+
+def _holds(who, q, B, plan_):
+    """in words, the close_up() size that holds the movement in the shot q, else how much farther off a shot() does"""
+    from .cameras import SHOTS
+    from .core import compass
+    from .figures import facing_now
+    if q.get('close_up'):
+        aside = (compass(q['pos'] - q['pt']) - facing_now(who, q['t0']) + 180) % 360 - 180
+        for size in ('medium close-up', 'medium'):
+            n = len(SHOTS)
+            with contextlib.redirect_stdout(io.StringIO()): K.close_up(who, size, q['t0'], q['t1'], id='trial', side=aside, alone=False)
+            trial = SHOTS.pop(); del SHOTS[n:]
+            if any(not _cut(B, plan_, [trial], {}, v) for v in SHIFTS): return 'close_up(..., %r) holds it' % size
+    for k in range(11, 31):
+        far = lambda p: q['pt'] + (p - q['pt']) * k / 10
+        there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(q['move']['pos'])} if 'pos' in q['move'] else {})))
+        if any(not _cut(B, plan_, [there], {}, v) for v in SHIFTS[:40]): return 'a shot() from %.1f times as far holds it' % (k / 10)
+    return 'no shot from there holds it: play it with the other hand, or smaller'
+
+
+class _Body:
+    """a figure's pose as the scene has it (its F-curves, read before anything is written), a movement mixed into it, and its keys"""
+    def __init__(self, arm, P, f0):
+        from .core import fcurve
+        from .figures import _fig
+        from mathutils import Vector
+        self.arm, self.P, T = arm, P, _fig(arm)[1]; self.whole = bool(P.get('rigid')); self.lean = 'hips' if self.whole else 'spine'; b = arm.data.bones
+        self.B = {n: b[n].matrix_local.to_3x3() for n in ('hips', 'spine', 'neck', 'head')}; self.at = {n: b[n].head_local.copy() for n in ('hips', 'spine')}; turn = 'pose.bones["%s"].rotation_euler'
+        self.on = {n: (arm, turn % n) for n in ('hips', 'spine', 'neck', 'head', 'hand.L', 'hand.R')} | {'shift': (arm, 'pose.bones["hips"].location')}
+        self.on |= {'tip.' + s: (T['hand.' + s], 'location') for s in 'LR'} | {'pole.' + s: (T['elbow.' + s], 'location') for s in 'LR'}
+        self.curves = {k: [fcurve(o, p, i) for i in range(3)] for k, (o, p) in self.on.items()}; self.still = {k: tuple(o.path_resolve(p)) for k, (o, p) in self.on.items()}; self.kept, self.worlds = {}, {}
+        self.hangs = {s: math.hypot(*_sub(self.under(s, (f0 - 1) / self.fps())[0], body.shoulder(P, s))[:2]) < 0.5 * P['arm'] and self.under(s, (f0 - 1) / self.fps())[0][2] < body.shoulder(P, s)[2] for s in 'LR'}
+
+    def fps(self):
+        from .core import S
+        return float(S.fps)
+
+    def world(self, f):
+        from .figures import _world_at
+        if f not in self.worlds: self.worlds[f] = _world_at(self.arm, f)
+        return self.worlds[f]
+
+    def has(self, k, f):
+        """a channel's value in the scene at frame f (a part of one too)"""
+        return tuple(c.evaluate(f) if c else v for c, v in zip(self.curves[k], self.still[k]))
+
+    def torso(self, f):
+        """(how the hips, how the spine is turned, the hips' move) in the scene at frame f"""
+        from mathutils import Euler, Vector
+        B = self.B; return tuple(B[n] @ Euler(self.has(n, f)).to_matrix() @ B[n].inverted() for n in ('hips', 'spine')) + (B['hips'] @ Vector(self.has('shift', f)),)
+
+    def carry(self, D, p):
+        """a point of the torso at rest, where the torso D has it"""
+        from mathutils import Vector
+        Dh, Ds, shift = D; return self.at['hips'] + shift + Dh @ (self.at['spine'] + Ds @ (Vector(p) - self.at['spine']) - self.at['hips'])
+
+    def back(self, D, p):
+        """carry()'s other way"""
+        from mathutils import Vector
+        Dh, Ds, shift = D; return self.at['spine'] + Ds.inverted() @ (Dh.inverted() @ (Vector(p) - shift - self.at['hips']) + self.at['hips'] - self.at['spine'])
+
+    def under(self, s, t):
+        """the scene's (tip, pole) of hand s at t, as if the torso were at rest"""
+        f = t * self.fps() + 1
+        if (s, f) not in self.kept: D = self.torso(f); self.kept[s, f] = tuple(tuple(self.back(D, self.has(k + s, f))) for k in ('tip.', 'pole.'))
+        return self.kept[s, f]
+
+    def pose(self, plan_, f, moved, shift):
+        """{targets: {side: (tip, pole)}, turns: {bone: Quaternion or Euler}, torso}: the scene's pose at frame f with the movement in it"""
+        from mathutils import Euler, Matrix, Quaternion, Vector
+        r = math.radians; t = (f - 1) / self.fps(); B = self.B; Dh, Ds, hips = D = self.torso(f); add = angles(plan_, 'spine', t); nod, turn, tilt, own = angles(plan_, 'head', t)
+        E = Euler([a + r(b) for a, b in zip(self.has(self.lean, f), add)]); new = B[self.lean] @ E.to_matrix() @ B[self.lean].inverted(); N = (new, Ds, hips) if self.whole else (Dh, new, hips); turns = {self.lean: E}; targets = {}
+        for s in 'LR':
+            tip, pole, palm, wrist, w = hand(plan_, s, t, self.under, moved, shift); c = 1.0 if self.hangs[s] else w            # (a hand on a lap or a table stays there while the chest leans)
+            targets[s] = tuple(Vector(self.has(k + s, f)).lerp(self.carry(N, p), c) for k, p in (('tip.', tip), ('pole.', pole)))
+            if s in plan_['parts']:
+                to = Matrix.Rotation(r(-K.WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y'); turns['hand.' + s] = Euler(self.has('hand.' + s, f)).to_quaternion().slerp(to.to_quaternion(), w)
+        # the head: where the scene has it, whatever the torso now does, and the movement's angles on top
+        rel = lambda b: (B[b] @ Euler(self.has(b, f)).to_matrix() @ B[b].inverted()).to_quaternion(); was, now = (Dh @ Ds).to_quaternion(), (N[0] @ N[1]).to_quaternion(); neck, head = rel('neck'), rel('head')
+        look = (was @ neck @ head).slerp(now, own); I = Quaternion(); by = Quaternion((0, 0, 1), r(turn)) @ Quaternion((1, 0, 0), r(nod)) @ Quaternion((0, -1, 0), r(tilt))
+        change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ I.slerp(change, K.NECK); h = n.inverted() @ neck @ head @ change
+        for b, q in (('neck', n), ('head', h)): turns[b] = (B[b].inverted() @ q.to_matrix() @ B[b]).to_quaternion()
+        return dict(targets=targets, turns=turns, torso=N)
+
+    def jump(self, plan_, moved, shift):
+        """the most a hand of the movement's changes its speed by from one frame to the next, more than the scene has it do anyway (body units)"""
+        from .core import F
+        fs = range(F(plan_['t0']) - 1, F(plan_['t1']) + 2); change = lambda w: [(a - 2 * b + c).length for a, b, c in zip(w, w[1:], w[2:])]; most = 0.0
+        from mathutils import Vector
+        for s in (s for s in 'LR' if s in plan_['parts']):
+            had = change([Vector(self.has('tip.' + s, f)) for f in fs]); most = max(most, max(v if v > JUMP >= u else 0.0 for u, v in zip(had, change([self.pose(plan_, f, moved, shift)['targets'][s][0] for f in fs]))))
+        return most
+
+    def write(self, plan_, moved, shift, f0, f1):
+        """the keys from frame f0 to f1: the first and the last are the scene's own"""
+        from mathutils import Euler, Quaternion
+        X = {f: self.pose(plan_, f, moved, shift) for f in range(f0 + 1, f1)}; leans = 'spine' in plan_['parts']; head = leans or 'head' in plan_['parts']; new = {}
+        for k in ([self.lean] if leans else []) + (['neck', 'head'] if head else []) + ['hand.' + s for s in 'LR' if s in plan_['parts']]:
+            last = Euler(self.has(k, f0)); new[k] = {}
+            for f in range(f0 + 1, f1): v = X[f]['turns'][k]; last = v if isinstance(v, Euler) else v.to_euler('XYZ', last); new[k][f] = tuple(last)
+        for s in 'LR':
+            if leans or s in plan_['parts']:
+                for i, k in enumerate(('tip.', 'pole.')): new[k + s] = {f: tuple(X[f]['targets'][s][i]) for f in X}
+        for k, values in new.items(): _key(*self.on[k], self.curves[k], values, {f: self.has(k, f) for f in range(*_reach(self.curves[k], f0, f1))})
+
+
+def _reach(curves, f0, f1):
+    """the frames to key, range()'s way: to the nearest key of the scene's on either side, so that no curve bends anew on the way there"""
+    fs = [kp.co.x for c in curves if c for kp in c.keyframe_points]
+    return int(max([f for f in fs if f <= f0], default=f0)), int(math.ceil(min([f for f in fs if f >= f1], default=f1))) + 1
+
+
+def _key(o, path, curves, values, scene):
+    """a channel keyed on each frame: the movement's values, and the scene's own on the frames around them. What lies beyond stays as it was: the
+    keys at both ends hold on to their outer handles"""
+    from .core import fcurve
+    for i in range(3):
+        c = curves[i]; old = {}
+        if c is None:
+            o.keyframe_insert(path, index=i, frame=min(scene)); c = fcurve(o, path, i)
+        else:
+            old = {round(kp.co.x): (tuple(kp.handle_left), tuple(kp.handle_right), kp.interpolation) for kp in c.keyframe_points if round(kp.co.x) in (min(scene), max(scene))}
+        for f, v in scene.items(): c.keyframe_points.insert(f, values[f][i] if f in values else v[i], options={'FAST'})
+        c.update()
+        for kp in c.keyframe_points:
+            f = round(kp.co.x)
+            if min(scene) <= f < max(scene): kp.interpolation = 'BEZIER'
+            if f in old and f == min(scene): kp.handle_left_type = 'FREE'; kp.handle_left = old[f][0]
+            if f in old and f == max(scene): kp.handle_right_type = 'FREE'; kp.handle_right = old[f][1]; kp.interpolation = old[f][2]
+        c.update()

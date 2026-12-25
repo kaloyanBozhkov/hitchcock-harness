@@ -561,14 +561,18 @@ def _clear(S_, s, i):
     return S_['moved'][s, i]
 
 
-def _hand(S_, s, t):
-    """(tip, pole, palm, wrist) of hand s at t, the torso at rest: _path() moved out of the body. settle() may go round it one way
-    at one moment and the other way at the next, so its move is the mean of those within SMOOTH s (in the same shot), or the
-    hand would jump"""
-    tip, pole, palm, wrist, _ = _path(S_, s, t); lo = max([c for c in S_['cuts'] if c <= t + 1e-6], default=-math.inf); hi = min([c for c in S_['cuts'] if c > t + 1e-6], default=math.inf)
+def steps(t, cuts=()):
+    """[(i, share)]: the steps of SETTLED within SMOOTH s of t, in the same shot, whose moves out of the body a hand gets the mean of. settle()
+    may go round it one way at one moment and the other way at the next, and the hand would jump"""
+    lo = max([c for c in cuts if c <= t + 1e-6], default=-math.inf); hi = min([c for c in cuts if c > t + 1e-6], default=math.inf)
     near = [(i, hump(i / SETTLED, t, SMOOTH)) for i in range(math.ceil((t - SMOOTH) * SETTLED), math.floor((t + SMOOTH) * SETTLED) + 1) if lo - 1e-6 <= i / SETTLED < hi - 1e-6]
-    if all_ := sum(k for _, k in near):
-        for i, k in near: a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k / all_)), _add(pole, _mul(b, k / all_))
+    all_ = sum(k for _, k in near); return [(i, k / all_) for i, k in near] if all_ else []
+
+
+def _hand(S_, s, t):
+    """(tip, pole, palm, wrist) of hand s at t, the torso at rest: _path() moved out of the body, smoothly (steps())"""
+    tip, pole, palm, wrist, _ = _path(S_, s, t)
+    for i, k in steps(t, S_['cuts']): a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k)), _add(pole, _mul(b, k))
     return reach(S_['P'], s, tip, 0.99 if S_['P'].get('rigid') else 0.97), pole, palm, wrist
 
 
@@ -681,6 +685,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     its number: a name of GESTURES). Another seed is another performance. An own rig (an animal) plays
     its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
+    from . import movements
     from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
@@ -698,8 +703,9 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     if _clips.is_own(fig):
         for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
         return None
-    P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
-    P = dict(P, others=[(q.x, q.y, 0.9 * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
+    late = movements.during(key, t0, t1)
+    if late: sys.exit('previz kit: talk(): %s plays %s from %.2f s, before this talk from %.2f to %.2f s was written, which would lose it: swap them, talk() first and play() after it' % (key, late['name'], late['t0'], t0, t1))
+    P = _body(arm); P = dict(P, others=beside(arm, t0))
     said = mine + heard; recs = _recorded(said); by_ear = 0
     heard_ = json.loads(S.sc.get(HEARD) or '[]') if TALKS else []
     for i, l in enumerate(said):
@@ -1069,6 +1075,14 @@ def _stands(n, t):
     arm, T = _fig(n); P = _body(arm); f = F(t); M = _world_at(arm, f); x = head_box(P)[0]
     rest = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], f)), tuple(_loc_at(T['elbow.' + s], f))) for s in 'LR'})[0]
     return M.translation.copy(), arm.scale[0] * max([abs(v[0][0]) + thick(P, 'hand') for v in rest.values()] + [P['shoulder_x'] + thick(P, 'farm'), -x[0], x[1]])
+
+
+def beside(arm, t):
+    """[(x, y, radius)]: who stands near the figure at t, in its body coords (their middle and their arms, less their hands' width)"""
+    from .core import F
+    from .figures import FIGS, _world_at
+    inv = _world_at(arm, F(t)).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t) for n in FIGS if n != arm.name)]
+    return [(q.x, q.y, 0.9 * r_) for q, r_ in near if q.xy.length < 2.5]
 
 
 def _stop(diag, D, near):
