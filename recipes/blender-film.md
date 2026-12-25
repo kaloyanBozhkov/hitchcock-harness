@@ -166,6 +166,8 @@ You start it yourself, in the background, with a time limit well over the quote'
 
 When it is done, look at the sheet it names and watch the take, then say in a line what is there and link [the Edit page](page:edit).
 
+**Then have it judged:** one critic looks at the finished take for the faults of the studio's list, free, by `recipes/qc-critic.md`, "A Blender take". Tell the user its grade and the faults in a line or two, with the one change you would make, and wait for their word: nothing is made again by itself. A fault they point out, or one they say is fine, goes into `take-faults-owner.md` in the studio folder, as that part says. Not worth it for a take they have already asked to change; a quick 480p look is never judged.
+
 | It ends with | Do |
 |---|---|
 | exit 0 | look at it and show it |
@@ -174,7 +176,7 @@ When it is done, look at the sheet it names and watch the take, then say in a li
 
 ## 9. When the user wants something else
 
-A take made again is free, and needs no new yes.
+A take made again on their word is free, and needs no new yes.
 
 - **Acting, cuts, sizes, the background:** change the scene script, render the previz take and the boards again (6), then the take (8).
 - **A line's words:** the script and `spec.py` first, then `fal_tts.py record quote --redo V02 --go "<their words>"`, its run and `record.py --redo V02`, the line's new times in the scene script, and on as above.

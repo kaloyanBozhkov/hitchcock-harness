@@ -96,7 +96,6 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   // what a branch that is not merged yet brings, by the file it comes in: checked like the rest once that file is there (take the entry out then)
   const COMING: Record<string, string[]> = {
     'previz/kit/talk.py': ['g_two.py', 'g_talk.py', 'talk', 'close_up', 'two_shot', 'stand_together'],
-    'previz/look_check.py': ['look_check.py'],
     'voices/own_voice.py': ['own_voice.py', '--own', '--lines', '--said'],
     'blender/place.py': ['place.py', 'photo.py', 'bakery.py', 'village.py', 'backdrop', '--location', '--wide', '--size'],
   };
@@ -127,6 +126,8 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
       if (!coming.has(flag) && !text.includes(flag)) fail(`blender-film.md: nothing takes ${flag} in "${c.slice(0, 80)}"`);
     }
   }
+  // the judge of a landed take: the guide points to the QC recipe's part, and does not say its commands again
+  if (!recipe.includes('`recipes/qc-critic.md`, "A Blender take"') || !readFileSync(RECIPES.qc, 'utf8').includes('\n## A Blender take\n') || !existsSync(path.resolve('studio', 'take-faults-owner.md'))) fail('blender-film.md does not send a landed take to the judge of qc-critic.md');
   if (found.size < 10 || flags < 30) fail(`blender-film.md: only ${found.size} tools and ${flags} flags found (its commands moved?)`);
   for (const [doc] of recipe.matchAll(/\btools\/[\w/-]+\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`blender-film.md points to ${doc}, which is not there`);
   for (const [, fn] of script.matchAll(/(?<![\w.])([a-z_]+)\(/g)) {
