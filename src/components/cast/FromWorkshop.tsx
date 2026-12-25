@@ -91,7 +91,7 @@ function Problem({ p }: { p: Failed }) {
   );
 }
 /** The two answers under a choice: on a phone as wide as the row, tall enough to touch, their words on more lines if need be. */
-const BUTTONS = 'min-w-0 max-[760px]:w-full max-[760px]:flex-1 max-[760px]:[&>button]:h-auto max-[760px]:[&>button]:min-h-11 max-[760px]:[&>button]:min-w-0 max-[760px]:[&>button]:flex-1 max-[760px]:[&>button]:justify-center max-[760px]:[&>button]:whitespace-normal';
+const BUTTONS = 'min-w-0 max-[760px]:flex-[1_1_100%] max-[760px]:[&>button]:h-auto max-[760px]:[&>button]:min-h-11 max-[760px]:[&>button]:min-w-0 max-[760px]:[&>button]:flex-1 max-[760px]:[&>button]:justify-center max-[760px]:[&>button]:whitespace-normal';
 
 /** Who it is, what the press does, and the press. */
 function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; m: CastModel; data: Castables; busy: boolean; error?: Failed; ask?: CastAsk; onCast: (who: { cid: string; added?: true }, name: string, over?: number, heightWas?: number) => void; onNo: () => void }) {
