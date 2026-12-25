@@ -320,7 +320,8 @@ talk(baker, LINES)                                              # the list run(l
   point instead of the lens.
 - **Bodies.** Places are in arms from the shoulder, then moved out of the torso and the head by the model's extents, so short
   arms and big heads work on rig paths A to D. Arms too short for the chest never pick `chest`; a rigid-parts
-  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint). An own rig (an animal) plays its `talk` clip under each line, and is
+  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint), and its head sinks into the
+  neck as it tilts, or a gap would open under the edge that rises. An own rig (an animal) plays its `talk` clip under each line, and is
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
   least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
@@ -343,9 +344,10 @@ talk(baker, LINES)                                              # the list run(l
   readable and who looks left goes on looking left across a cut. The listener leans in, nods as the phrases end, draws back
   a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the other's body.
   `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
-- **`two_shot()`** is as near as an upright frame lets two faces in: their heads fill its width, so big heads show the body to
-  the thighs and small ones to the waist; both faces stay above the subtitles and no foot shows (a picture background has no
-  floor). The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
+- **`two_shot()`** is as near as an upright frame lets two faces in: their heads fill its width, so big heads show the body
+  down to the shins and small ones to the waist. The pair stands as high in the picture as its legs reach: the picture ends just
+  above both's shoes (cut through them it looks like a mistake, and feet seen whole float before a picture background). Both faces
+  stay above the subtitles. The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
@@ -641,7 +643,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   character with hardly any white, or whose face has no colour to read, is left alone. A large correction is printed.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
-  With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
+  With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
+  its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
   The run names what goes without one and how much of it (the record's `unlined`, by character). Through a hole in a hollow

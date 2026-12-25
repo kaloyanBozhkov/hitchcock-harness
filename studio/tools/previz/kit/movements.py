@@ -336,7 +336,7 @@ class _Body:
         from .figures import _fig
         self.arm, self.P, T = arm, P, _fig(arm)[1]; self.whole = bool(P.get('rigid')); self.lean = 'hips' if self.whole else 'spine'; b = arm.data.bones
         self.B = {n: b[n].matrix_local.to_3x3() for n in ('hips', 'spine', 'neck', 'head')}; self.at = {n: b[n].head_local.copy() for n in ('hips', 'spine')}; turn = 'pose.bones["%s"].rotation_euler'
-        self.on = {n: (arm, turn % n) for n in ('hips', 'spine', 'neck', 'head', 'hand.L', 'hand.R')} | {'shift': (arm, 'pose.bones["hips"].location')}
+        self.on = {n: (arm, turn % n) for n in ('hips', 'spine', 'neck', 'head', 'hand.L', 'hand.R')} | {'shift': (arm, 'pose.bones["hips"].location'), 'sunk': (arm, 'pose.bones["head"].location')}
         self.on |= {'tip.' + s: (T['hand.' + s], 'location') for s in 'LR'} | {'pole.' + s: (T['elbow.' + s], 'location') for s in 'LR'}
         self.curves = {k: [fcurve(o, p, i) for i in range(3)] for k, (o, p) in self.on.items()}; self.still = {k: tuple(o.path_resolve(p)) for k, (o, p) in self.on.items()}; self.kept, self.worlds = {}, {}
         self.hangs = {s: math.hypot(*_sub(self.under(s, (f0 - 1) / self.fps())[0], body.shoulder(P, s))[:2]) < 0.5 * P['arm'] and self.under(s, (f0 - 1) / self.fps())[0][2] < body.shoulder(P, s)[2] for s in 'LR'}
@@ -380,7 +380,7 @@ class _Body:
         return self.kept[s, f]
 
     def pose(self, plan_, f, moved, shift):
-        """{targets: {side: (tip, pole)}, turns: {bone: Quaternion or Euler}, torso, head}: the scene's pose at frame f with the movement in it"""
+        """{targets: {side: (tip, pole)}, turns: {bone: Quaternion or Euler}, torso, head, sunk: a cube head's place on its neck}: the scene's pose at frame f with the movement in it"""
         from mathutils import Euler, Matrix, Vector
         r = math.radians; t = (f - 1) / self.fps(); B = self.B; E, N = self.leant(plan_, f); turns = {self.lean: E}; targets = {}
         for s in 'LR':
@@ -388,9 +388,9 @@ class _Body:
             targets[s] = tuple(Vector(self.has(k + s, f)).lerp(self.carry(N, p), c) for k, p in (('tip.', tip), ('pole.', pole)))
             if s in plan_['parts']:
                 to = Matrix.Rotation(r(-K.WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm), 3, 'Y'); turns['hand.' + s] = Euler(self.has('hand.' + s, f)).to_quaternion().slerp(to.to_quaternion(), w)
-        n, h, R = self.head(plan_, f)
+        n, h, R, sunk = self.head(plan_, f)
         for b, q in (('neck', n), ('head', h)): turns[b] = (B[b].inverted() @ q.to_matrix() @ B[b]).to_quaternion()
-        return dict(targets=targets, turns=turns, torso=N, head=R)
+        return dict(targets=targets, turns=turns, torso=N, head=R, sunk=sunk)
 
     def leant(self, plan_, f):
         """(the hips' or the spine's turn, the torso with it) at frame f with the movement in it"""
@@ -399,14 +399,15 @@ class _Body:
         new = B @ E.to_matrix() @ B.inverted(); return E, (new, Ds, hips) if self.whole else (Dh, new, hips)
 
     def head(self, plan_, f):
-        """(the neck's turn, the head's, both on the torso as rows) at frame f: where the scene has the head, whatever the torso now does, and the
+        """(the neck's turn, the head's, both on the torso as rows, sunk) at frame f: where the scene has the head, whatever the torso now does, and the
         movement's angles on top"""
-        from mathutils import Euler, Quaternion
+        from mathutils import Euler, Quaternion, Vector
         r = math.radians; B = self.B; nod, turn, tilt, own = angles(plan_, 'head', (f - 1) / self.fps()); Dh, Ds, _ = self.torso(f); N = self.leant(plan_, f)[1]
         rel = lambda b: (B[b] @ Euler(self.has(b, f)).to_matrix() @ B[b].inverted()).to_quaternion(); was, now = (Dh @ Ds).to_quaternion(), (N[0] @ N[1]).to_quaternion(); neck, head = rel('neck'), rel('head')
         look = (was @ neck @ head).slerp(now, own); by = Quaternion((0, 0, 1), r(turn)) @ Quaternion((1, 0, 0), r(nod)) @ Quaternion((0, -1, 0), r(tilt))
-        change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ Quaternion().slerp(change, K.NECK); h = n.inverted() @ neck @ head @ change
-        return n, h, tuple(tuple(row) for row in (n @ h).to_matrix())
+        change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ Quaternion().slerp(change, 0.0 if self.whole else K.NECK); h = n.inverted() @ neck @ head @ change
+        sunk = tuple(Vector(self.has('sunk', f)) + B['head'].inverted() @ Vector((0, 0, K.sinks(self.P, n @ h) - K.sinks(self.P, neck @ head)))) if self.whole else None
+        return n, h, tuple(tuple(row) for row in (n @ h).to_matrix()), sunk
 
     def jump(self, plan_, moved, shift):
         """the most a hand of the movement's changes its speed by from one frame to the next, more than the scene has it do anyway (body units)"""
@@ -427,6 +428,7 @@ class _Body:
         for s in 'LR':
             if leans or s in plan_['parts']:
                 for i, k in enumerate(('tip.', 'pole.')): new[k + s] = {f: tuple(X[f]['targets'][s][i]) for f in X}
+        if head and self.whole: new['sunk'] = {f: X[f]['sunk'] for f in X}
         for k, values in new.items(): _key(*self.on[k], self.curves[k], values, {f: self.has(k, f) for f in range(*_reach(self.curves[k], f0, f1))})
 
 

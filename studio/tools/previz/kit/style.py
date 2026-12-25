@@ -20,7 +20,7 @@ The face's own meshes (hh_face) are shaded as the skin around them: they take th
 (sit()), so a moulded eye under a closed lid does not show; the eye itself sinks with the blink
 (shut()); an even skin colour behind the drawing (clean()), or, in pixel art,
 no skin at all where nothing painted has to be covered (open_up()). No outline is drawn round them. A painted eye with no light
-of its own gets a small one on the key's side (glint(), toon only); it is painted on the eye, so a closed lid covers it.
+of its own gets a small one on the key's side (glint(), toon only, and none in pixel art); it is painted on the eye, so a closed lid covers it.
 A material whose base colour cannot be read stays as it is, and the run names it.
 The outline is the body's shell, pushed out along its normals and seen from inside, as wide as width_px of a 1080 frame at any
 distance and lens (outline()).
@@ -296,9 +296,10 @@ def _card_normal(nt, card):
 
 
 def sift(m, style, card=None):
-    """the style's texture_filter on a material's images, whatever the shader"""
+    """the style's texture_filter on a material's images, whatever the shader; a face mesh drawn in pixels (face.py makes it Closest)
+    keeps them in a soft style too: a blocky character's mouth in a cute film"""
     for n in m.node_tree.nodes if m.node_tree else ():
-        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Linear' if max(n.image.size) > FINE and card is None else style['materials']['texture_filter']
+        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Closest' if card and n.interpolation == 'Closest' else 'Linear' if max(n.image.size) > FINE and card is None else style['materials']['texture_filter']
 
 
 def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
@@ -477,6 +478,32 @@ def around(home, patches, g, skin):
     d = co.reshape(-1, 3) @ back[:3, :3].T + back[:3, 3] - mid; x, y = d @ a / (a @ a), d @ u / (u @ u); return d, np.stack([x, y], -1), out, back
 
 
+def skin_round(patches, g, skin):
+    """places on the skin right round grid g, from its middle, evenly spread: what rays from in front of the face meet there and is of the
+    skin's own colour. The body's points would not do: they crowd where a brow, a cap or the hair is, and a surface through those
+    stands off the face"""
+    import numpy as np
+    from mathutils import Vector
+    mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); got = []
+    for r in np.linspace(1.1, 1.8, 6):
+        for t in np.linspace(0, 2 * np.pi, 32, endpoint=False):
+            p = mid + r * (np.cos(t) * a + np.sin(t) * u) + wide * out; h = skin.hit(Vector(p), Vector(-out))
+            if h is not None and h[0] < 2 * wide: got.append((p - h[0] * out - mid, h[1]))
+    seen = np.array([c for _, c in got if c is not None])
+    tone = np.median(seen, axis=0) if len(seen) > len(got) / 2 else None
+    return np.array([p for p, c in got if tone is None or c is not None and np.linalg.norm(np.asarray(c) - tone) < 0.16]).reshape(-1, 3)
+
+
+def hold(me, moved):
+    """the faces that touch no moved point keep their light when those move: the edge between the two is a sharp one, so no face past it
+    turns its shading with them (a long one would show it beside the lid). The normals stay as they are"""
+    import numpy as np
+    nor = np.empty(3 * len(me.loops)); me.corner_normals.foreach_get('vector', nor); touch = [any(moved[v] for v in p.vertices) for p in me.polygons]; sides = {}
+    for p, t in zip(me.polygons, touch):
+        for e in p.edge_keys: sides.setdefault(e, set()).add(t)
+    sharp = np.zeros(len(me.edges), bool); me.edges.foreach_get('use_edge_sharp', sharp); sharp |= np.array([len(sides.get(e.key, ())) == 2 for e in me.edges]); me.edges.foreach_set('use_edge_sharp', sharp); me.normals_split_custom_set(nor.reshape(-1, 3).tolist())
+
+
 def shut(home, o, patches, skin):
     """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
     from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
@@ -487,12 +514,14 @@ def shut(home, o, patches, skin):
         d, q, _, _ = around(home, patches, g, skin); r = np.hypot(*q.T); mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); G = patches.co[g]
         n = np.cross(G[0, -1] - G[0, 0], G[-1, 0] - G[0, 0]); n /= np.linalg.norm(n); e = a - (a @ n) * n; e /= np.linalg.norm(e) * wide / 2; k = np.cross(n, e)      # the skin's own slope there: the surface is a height over it
         deep = d @ n; front = (nor.reshape(-1, 3) @ np.array(skin.N).T @ n > 0) & (np.abs(deep) < 0.8 * wide); ring = np.where(front & (r > 1.1) & (r < 1.8))[0]
-        f = even(form(d[ring] @ e, d[ring] @ k), deep[ring][:, None], 0.7, 4) if len(ring) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
+        rim = skin_round(patches, g, skin); d_, up = (rim, rim @ n) if len(rim) > 23 else (d[ring], deep[ring])
+        f = even(form(d_ @ e, d_ @ k), up[:, None], 0.7, 4) if len(d_) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
         reach = r.copy(); np.maximum.at(reach, ends[:, 0], r[ends[:, 1]]); np.maximum.at(reach, ends[:, 1], r[ends[:, 0]])      # (a point whose faces come out from under the lid stays)
         sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97) & (reach < WIDER * 0.92))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
         P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
         for _ in range(8): P = P + ((face(P) + lift - P @ n) / (out @ n))[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
         patches.co[g] = (P + mid).reshape(G.shape)
+    hold(me, np.linalg.norm(move, axis=1) > 0)
     patches.points.foreach_set('co', patches.co.ravel()); o.data.update(); key = None if me.shape_keys else home.shape_key_add(name='Basis', from_mix=False); key = home.shape_key_add(name='look_shut', from_mix=False)
     co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); key.data.foreach_set('co', (co.reshape(-1, 3) + move @ np.array(skin.M)[:3, :3].T).ravel())
     drv = key.driver_add('value').driver; drv.type = 'AVERAGE'; v = drv.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
@@ -732,6 +761,7 @@ def dress(style, L, tag, meshes, height):
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
         pixel = redraw(o, patches, skin, gains)
+        if pixel: eyes = []                                   # round lights on square pixels, over the brows drawn beside the eye: none
         if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
         sit(o, patches, skin); calm(home, patches, skin)
     mine, left = {}, []
