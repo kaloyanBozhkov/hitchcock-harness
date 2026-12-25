@@ -73,6 +73,10 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
         if i == 0 and face:         # two moulded eyes 8 mm proud, a mouth card and lids
             T.eyes = [(e.x - 0.045, e.z + 0.02), (e.x + 0.045, e.z + 0.02)]; on = lambda x, z, e=e: e.y + 0.1 - 0.12 * math.sqrt(max(0.0, 1 - ((x - e.x) / 0.12) ** 2 - ((z - e.z) / 0.15) ** 2)); T.on = on
             for v in o.data.vertices: v.co.y -= 0.008 * max((max(0.0, 1 - (math.hypot(v.co.x - x_, v.co.z - z_) / 0.017) ** 4) for x_, z_ in T.eyes), default=0.0) if v.co.y < e.y + 0.1 else 0.0
+            import bmesh; from mathutils import Matrix; bm = bmesh.new(); bm.from_mesh(o.data); n = len(bm.faces); o.data.materials.append(painted('brow', rgb=(0.05, 0.03, 0.02)))
+            for x_, z_ in T.eyes: bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=48, radius=1, matrix=Matrix.Translation((x_, on(x_, z_ + 0.032) - 0.012, z_ + 0.032)) @ Matrix.Diagonal((0.026, 0.02, 0.006, 1)))
+            for f in list(bm.faces)[n:]: f.material_index = len(o.data.materials) - 1            # a finely made brow right over each eye, that stands out
+            bm.to_mesh(o.data); bm.free()
             T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas(), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
@@ -149,6 +153,8 @@ def face(style, name):
     im = nodes(T.mouth.material_slots[0].material, 'TEX_IMAGE')[0].image; w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
     tongue, teeth = (px[round(h * up), w * 3 // 4, :3] / was for up, was in ((0.17, mouths.TONGUE), (0.84, mouths.TEETH))); check(name + ': the tongue is as it was drawn, on a red chin too', near(tongue, teeth, 0.03) and tongue.min() > 0.8, (tongue.round(2), teeth.round(2)))
     check(name + ': the skin round them evened out', body.data.has_custom_normals, 'its normals were not set'); proud = []
+    off = [1000 * abs(p.co.y - T.on(p.co.x, p.co.z)) for p in T.lids.data.shape_keys.key_blocks['closed'].data]
+    check(name + ': a closed lid lies on the skin, whatever stands out beside it', max(off) < 3, 'it stands up to %.1f mm off' % max(off))
     for blink in (0, 1):
         T.lids['hh_blink'] = blink; T.lids.update_tag(); body.update_tag(); bpy.context.view_layer.update(); me = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
         proud.append(max(T.on(v.co.x, v.co.z) - v.co.y for v in me.vertices for x, z in T.eyes if math.hypot(v.co.x - x, v.co.z - z) < 0.012 and v.co.y < T.on(x, z) + 0.02))
