@@ -176,9 +176,9 @@ When it is done, look at the sheet it names and watch the take, then say in a li
 
 ## 9. When the user wants something else
 
-A take made again on their word is free, and needs no new yes.
+A take made again on their word is free, and needs no new yes. **Make it with `take.py --user-asked`, every time,** their yes to a change you proposed included: without it the take can count as one of the judge's redos, of which only two in a row are allowed.
 
-- **Acting, cuts, sizes, the background:** change the scene script, render the previz take and the boards again (6), then the take (8).
+- **Acting, cuts, sizes, the background:** change the scene script, render the previz take and the boards again (6), then the take: `.venv/bin/python tools/blender/take.py --film $FILM --id S1 --user-asked`.
 - **A line's words:** the script and `spec.py` first, then `fal_tts.py record quote --redo V02 --go "<their words>"`, its run and `record.py --redo V02`, the line's new times in the scene script, and on as above.
 - **Only how a line is said:** the same, without the script. A line in someone's own voice is recorded again by them, and handed in as in 4.
 - **The style:** `.venv/bin/python tools/blender/style.py copy blocky --film $FILM --replace`, a cast of that style, and the place built again (5).
