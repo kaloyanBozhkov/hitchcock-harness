@@ -334,6 +334,19 @@ class Prompt(Case):
                                         'long coat, cape, tiny legs, short legs, egg-shaped body, round belly, ball-shaped body, head merged '
                                         'with body, chibi'})
 
+    def test_prompt_backdrop_is_a_priced_quotes_input(self):
+        got = json.loads(self.run_tool(PROMPT, 'cute', 'a small bakery in the morning.', '--kind', 'backdrop', '--json')[1])
+        self.assertTrue(got['prompt'].startswith('cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours, a small bakery in the '
+                                                 'morning, an empty place with nobody in it, '), got['prompt'])
+        for words in ('upright 9:16', 'no people', 'no text'):
+            self.assertIn(words, got['prompt'])
+        self.assertNotIn('T-pose', got['prompt'])                                    # the style's person words left out
+        self.assertEqual(got['input']['prompt'], got['prompt'])
+        with open(os.path.join(STUDIO, 'tools', 'fal', 'endpoints.json'), encoding='utf-8') as fh:
+            sizes = [a['priced_as']['image_size'] for a in json.load(fh)['endpoints']['fal-ai/flux-2']['price']['also']]
+        self.assertIn(got['input']['image_size'], sizes)                             # else its quote has no price without a key
+        self.assertNotIn('avoid:', self.run_tool(PROMPT, 'cute', 'a bakery', '--kind', 'backdrop')[1])
+
     def test_prompt_film_frozen(self):
         film = self.film()
         self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film)[0], 0)

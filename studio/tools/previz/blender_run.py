@@ -20,6 +20,7 @@ A beauty lane for a Blender film's beauty renders (--beauty draft|final, or --be
 with the style's materials, about three times a grey render's memory, and much longer. They never take a render slot either:
 they have their own BEAUTY_SLOTS (default 2, never more than three; slot files line-beauty-N, their own queue
 line-queue-beauty/, the live file line-beauty-slots works as line-slots does), so a long beauty take never holds up previz.
+A place rendered larger than usual (tools/blender/place.py: --location, and --size over 1) takes as much memory and goes here too.
 Every run ends with one line: `blender_run: <lane> slot N, waited W s, ran R s, exit E`, where <lane> is render, fast or
 beauty (timing.py reads it).
 
@@ -86,7 +87,14 @@ NOISE = ('Fra:', 'Read prefs', 'Shadow buffer full', 'Saved: ', 'Time: ', 'Appen
 
 def lane_of(script, rest):
     if os.path.basename(script) in FAST_SCRIPTS or any(f in rest for f in FAST_FLAGS): return 'fast'
-    return 'beauty' if any(a == '--beauty' or a.startswith('--beauty=') for a in rest) else 'render'
+    return 'beauty' if any(a == '--beauty' or a.startswith('--beauty=') for a in rest) or large_place(rest) else 'render'
+
+
+def large_place(rest):
+    """whether the run is a place.py picture with --size over 1: up to 5 GB and more"""
+    if '--location' not in rest or '--size' not in rest[:-1]: return False
+    try: return float(rest[rest.index('--size') + 1]) > 1
+    except ValueError: return False                 # (place.py says what is wrong with it)
 
 
 def _alive(pid):

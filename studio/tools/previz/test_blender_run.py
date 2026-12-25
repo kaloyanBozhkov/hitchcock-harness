@@ -123,6 +123,9 @@ class LaneChoice(Line):
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--res', '540']), 'render')
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--check']), 'render')
         self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--beautyful']), 'render')
+        for flags, lane in ((['--size', '2'], 'beauty'), (['--wide', '2.5', '--size', '1.5'], 'beauty'), (['--size', '1'], 'render'), (['--wide', '3'], 'render'), (['--size', 'big'], 'render'), (['--size'], 'render')):
+            self.assertEqual(br.lane_of('bakery.py', ['--film', 'F', '--location', 'L01'] + flags), lane, flags)      # a large place takes a beauty render's memory
+        self.assertEqual(br.lane_of('take.py', ['--film', 'F', '--size', '2']), 'render')
 
 
 class Slots(Line):

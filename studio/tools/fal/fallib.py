@@ -77,7 +77,7 @@ ENDPOINT_KEYS = ('label', 'kind', 'on', 'default_for', 'blocked', 'fields', 'sty
                  'turn', 'characters', 'price', 'keep')
 STYLE_ROLES = ('faces', 'avoid')                    # style_fields: the style's poly_budget and its avoid words
 FACES_KEYS = ('key', 'min', 'max')
-PRICE_KEYS = ('usd', 'unit', 'by', 'priced_as', 'note', 'checked', 'page')
+PRICE_KEYS = ('usd', 'unit', 'by', 'priced_as', 'also', 'note', 'checked', 'page')
 FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'scenes', 'edit',
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
 SECTION = 'Paid jobs on fal.ai'
@@ -288,6 +288,10 @@ def catalogue_problems(cat):
                     out.append(f'{at}.price.by: a role in fields (the input the price counts the characters of)')
                 if 'priced_as' in p and not (isinstance(p['priced_as'], dict) and p['priced_as']):
                     out.append(f'{at}.price.priced_as: an object of the input keys and values the price is for')
+                if 'also' in p and not (isinstance(p['also'], list) and p['also'] and 'priced_as' in p and all(
+                        isinstance(a, dict) and set(a) == {'usd', 'priced_as'} and _num(a['usd']) and a['usd'] >= 0
+                        and isinstance(a['priced_as'], dict) and a['priced_as'] for a in p['also'])):
+                    out.append(f'{at}.price.also: a list of {{"usd", "priced_as"}}, the price for other inputs, beside a priced_as')
                 if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
                     out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
         out += _style_fields_problems(at, e.get('style_fields'))
@@ -852,6 +856,13 @@ def _units(c):
     return f'{money(q)} {word}'
 
 
+def _also(ep, item):
+    """The entry of the catalogue's price.also that this input, under the endpoint's defaults, is priced by, or None.
+    A null is a key left out, to fal as here."""
+    full = {**(ep.get('defaults') or {}), **{k: v for k, v in item.items() if v is not None}}
+    return next((a for a in (ep.get('price') or {}).get('also') or () if all(dig(full, k) == v for k, v in a['priced_as'].items())), None)
+
+
 def price(ep, items, s=None):
     """The job's price: fal's estimate for these inputs (film files as placeholder links), else fal's unit price when it
     is per characters and the catalogue prices by them (a voice), else the catalogue's (with its date). fal's other
@@ -891,7 +902,7 @@ def price(ep, items, s=None):
         if not table:
             raise FalError(f'no price for {eid}: fal gave none{"" if k else " (no FAL_KEY)"} and the catalogue has none')
         unit_usd, source, unit, checked = float(table['usd']), 'price table', table.get('unit', 'request'), table.get('checked')
-        per = [unit_usd] * n
+        per = [float((_also(ep, i) or table)['usd']) for i in items]
         if chars is not None:
             per, units = _by_characters(unit_usd, unit, chars)
     per = [round(x, 6) for x in per]
@@ -1028,17 +1039,21 @@ def _files(payloads, ep):
 
 
 def _priced_as(ep, payloads):
-    """FalError when an input differs from what the catalogue's price is for (its priced_as): without fal's estimate
-    such a job has no true price. A key left out takes fal's default, which priced_as is."""
-    want = (ep.get('price') or {}).get('priced_as') or {}
+    """FalError when an input differs from what the catalogue's prices are for (its priced_as, or one of price.also): without
+    fal's estimate such a job has no true price. A key left out takes fal's default, which priced_as is."""
+    p = ep.get('price') or {}
+    kinds = [a['priced_as'] for a in (p, *(p.get('also') or ())) if a.get('priced_as')]
+    wrong = lambda pl, want: [k for k, v in want.items() if dig(pl, k) not in (None, v)]
     for n, pl in enumerate(payloads, 1):
+        if not kinds or not all(wrong(pl, want) for want in kinds):
+            continue
+        want = min(kinds, key=lambda w: len(wrong(pl, w)))      # the price it comes nearest to says which key is wrong
+        k = wrong(pl, want)[0]
         at = f'input {n}' if len(payloads) > 1 else 'the input'
-        for k, v in want.items():
-            got = dig(pl, k)
-            if got is not None and got != v:
-                raise FalError(f'{at}: {k} is {json.dumps(got)}, but the catalogue\'s price of {ep["id"]} is for {k} '
-                               f'{json.dumps(v)}, and fal gave no estimate, so the price is not known: give {k} '
-                               f'{json.dumps(v)}, or quote it with a FAL_KEY so that fal prices it')
+        good = ' or '.join(dict.fromkeys(json.dumps(w[k]) for w in kinds if k in w))
+        raise FalError(f'{at}: {k} is {json.dumps(dig(pl, k))}, but the catalogue\'s price of {ep["id"]} is for {k} {good}, and '
+                       f'fal gave no estimate, so the price is not known: give {k} {good}, or quote it with a FAL_KEY so that '
+                       'fal prices it')
 
 
 CLAIM_FRESH = 300                                   # seconds a command may take from claiming a request to writing its job id down
