@@ -19,7 +19,7 @@ if bpy is not None:
     from .backdrop import *
     from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk
     from . import speech as _speech
-    from .speech import camera_style
+    from .speech import camera_style, camera_move
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _speech):
