@@ -91,15 +91,15 @@ A finished take made in Blender has its own part, "A Blender take", at the end: 
 
 The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the list that comes with the app, and `take-faults-owner.md`, the user's own entries. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
 
-**When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there, also when the panel says that she applies the fixes by herself.
+**When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
 
-**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
+**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`. The judge says what it sees; the studio's `judge_report.py` works out the grade and writes the report, so nobody numbers a round or types a score. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
 
 ### The judge's brief (Alma pastes this, with the blanks filled)
 
-> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one report and nothing else.
+> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one file and nothing else; the grade is worked out from it.
 >
-> **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **Round:** `<n>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
+> **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
 >
 > **1. Read** (paths from the film folder):
 > - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-owner.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
@@ -120,9 +120,9 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > **3. Write down what you see** before you read any number: for **every** entry of the list, one answer. Go through the list, not through your memory of the pictures. For an entry you can't settle from the pictures, look again (the 4 extra frames) before you answer.
 > - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked` with the reason (no foot in frame, no transcript).
 > - **Really bad needs two neighbouring frames that show it,** unless the entry says that one frame is enough. One frame only: `small`.
-> - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes into `next` in one sentence. It has no grade.
+> - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes at the end of what you send back, a line each. It has no grade.
 >
-> **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. Then the last report on this scene, `<qc/take-<G>-r<n-1>.json, or "none">`: a fault that is still there keeps its id. Change an answer only as this table says, and write in its `note` that the two disagreed:
+> **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. Then the last report on this scene, `<the newest qc/take-<G>-r<n>.json, or "none">`: say in a `note` when a fault of it is gone or still there. Change an answer only as this table says, and write in its `note` that the two disagreed:
 >
 > | | Then |
 > |---|---|
@@ -130,44 +130,46 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `small`, never `really bad` |
 > | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins |
 > | The check didn't run | the picture decides, and `note` says so. Can't you tell a hand in front of a body from one in it: `small`, with "depth not measured" |
-> | For three frames or more the mouth on screen isn't the one its letter names | a fault of the studio's tools, not of this take: say it in `next`, for the user |
+> | For three frames or more the mouth on screen isn't the one its letter names | a fault of the studio's tools, not of this take: a line at the end of what you send back |
 >
-> **5. Write the report,** `qc/take-<G>-r<n>.json`:
+> **5. Write your answers,** `scratch.nosync/judge/<G>-take<N>/answers.json`, beside the pictures:
 >
 > ```json
 > {
->   "stage": "take", "target": "S1", "label": "S1 take 2", "round": 1, "score": 4.0, "take": 2,
->   "at": "2026-12-25T15:20:00Z",
->   "inputs": [{ "path": "generations/S1/takes/take2/S1-take2-480p.mp4", "sha1": "…" }],
 >   "answers": [
 >     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "note": "depth not measured" },
 >     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "note": "no foot in frame" },
 >     { "fault": "frozen", "grade": "fine", "frames": [] }
 >   ],
 >   "misses": [
->     { "id": "m1", "fault": "hand-through-body", "category": "blocking+fluidity", "sub": "movement", "where": "shot 2, 3.3 s",
+>     { "fault": "hand-through-body", "where": "shot 2, 3.3 s",
 >       "title": "Her right hand sinks into her apron while she points at herself.",
 >       "risk": "The viewer sees the fingers vanish and come back.",
 >       "finding": "Frames 81 to 86: the fingers are gone behind the apron's surface up to the second joint.",
->       "fix": "Movement: another gesture on \"me\" in shot 2 of the scene script.", "open": true,
->       "evidence": [{ "path": "scratch.nosync/judge/S1-take2/extra-0081.jpg", "note": "frame 81" }, { "path": "scratch.nosync/judge/S1-take2/extra-0082.jpg", "note": "frame 82" }] }
+>       "fix": "Another gesture on \"me\" in shot 2 of the scene script.",
+>       "evidence": [{ "path": "extra-0081.jpg", "note": "frame 81" }, { "path": "extra-0082.jpg", "note": "frame 82" }] }
 >   ],
->   "next": "Next: the take is really bad (her hand). Alma proposes another gesture in shot 2 and waits for your word."
+>   "next": "Next: her hand goes into her apron. Alma proposes another gesture in shot 2 and waits for your word."
 > }
 > ```
 >
-> - **`answers`**: every entry of the list, by its id, each once. A report with an entry missing is not finished.
-> - **`misses`**: one for every answer that is `small` or `really bad`, the worst first. `category`: `camera+geometry` for framing and size, `blocking+fluidity` for placing, movement and cuts, `prop` for the set, its things and a broken character, `lines` for words and mouths, `audio+effect` for light and look. `sub`: the entry's "Redo". `fix`: one change to that part, never of the words, the shots, their times or the film's style file. For the entries of `the owner`, say what the user has to decide. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `evidence`: pictures of the pack, paths from the film folder.
-> - **`score`** follows from the worst answer: nothing 9.5; only small things 8.5 to 9.4; something really bad 4.0. `null` when the clip can't be read.
-> - `inputs`: the clip, the scene's file, `check.json` and both files of the fault list, each with its SHA-1 (`shasum -a 1`), a path outside the film folder written in full; not the pictures. `at`: now, ISO. Don't set `locked`.
+> - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
+> - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide. `evidence`: pictures of the pack, by name.
+> - **`next`**: one sentence for the top of the panel, no more: the worst fault and what Alma proposes. She changes nothing by herself.
 >
-> End with one line: the report's name, the score, and the faults by their ids with their seconds. Change nothing in the film folder but the report and the extra pictures the tool makes, start no render, spend nothing, and don't write to the user.
+> **6. Have them checked,** from the studio folder: `.venv/bin/python tools/blender/judge_report.py --film <film> --id <G> --take <N>`. It names everything that isn't whole: put that right in `answers.json` and run it again. When a reason makes you change a grade, look at the frames again first. It works out the grade and the score, and writes `qc/take-<G>-r<n>.json`, which the app shows.
+>
+> Send back the lines the tool printed, then a line for each thing you noticed that no entry covers, and for each file you missed. Change nothing else in the film folder, start no render, spend nothing, and don't write to the user.
 
 ### When the report is in (Alma)
 
 1. Open the frames of every really bad fault yourself; the judge's word is a claim.
-2. Write it on the take's card, in `findings.md` and in `<G>-findings.json`, as for any take (the flow note 7 Takes, step 15).
-3. Say it in one or two lines, with the change you propose, and wait for the user's word.
+2. Write it down as for any take (the flow note 7 Takes, step 15). The judge's last lines hold the words:
+   - `findings.md` in the take's folder: the line `Verdict: good`, `Verdict: usable — …` or `Verdict: redo — …` as printed;
+   - `<G>-findings.json`: the printed verdict (`use` or `fix`), the faults as its `findings`;
+   - the take's card: the grade in words, then each fault with its seconds, and what was not checked.
+3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
+4. Say it in one or two lines, with the change you propose, and wait for the user's word.
 
 ### The fault list grows
 
@@ -176,5 +178,5 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 - **The user names a fault the judge missed.** Look through both files for the entry it belongs to first: two entries for one fault give two answers. None: a new entry with a new id. One in the owner's file: a sharper line there. One in the app's list: copy it whole into the owner's file under the same id and sharpen it there; it then takes the place of the app's.
 - **The user says a flagged thing is fine:** the same way, one more "Not a fault when" in that entry. Only when the user says that a fault should never count: copy it and write `never` for "Really bad when" and "Small when".
 - **"From"** gets the user's words, the date, the film, the take and the second.
-- **Then check it:** `cd "$HARNESS_APP" && npm run -s recipes:test` names an entry with a line missing, a part it doesn't know or an id used twice in one file, and says which entries take the place of the app's. Put it right before the next look.
+- **Then check it:** `.venv/bin/python tools/blender/judge_report.py --faults`, from the studio folder, names an entry with a line missing, a part it doesn't know or an id used twice in one file, and says which entries take the place of the app's. Put it right before the next look.
 - When the numbers and the judge disagree about the same entry for the third time, propose a change of its limit. Never change a limit by yourself.
