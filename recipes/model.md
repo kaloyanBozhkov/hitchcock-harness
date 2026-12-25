@@ -460,13 +460,14 @@ Read the measure that failed and its number, then go again from "First look": op
 | `edge_stretch`, `joint_stretch` (path B) | a sharp step or a thin fold near that joint |
 | `the closed lids are … from the face` | the eyes too thick, or not lying on the face |
 | `the card is … from the face`, `cells of the painted mouth show` | something dark in the middle of the face (above), or a feature in the mouth zone |
+| `the card covers the lowest … of the eyes` | the eyes too low, or a mouth painted right under them: move the eyes up, or the painted mouth down |
 | no eyes found | their colour too near the skin's, or not level |
 
 After the third try on the same gate, stop: leave the files, hand nothing in, and report the gate, its number and its limit at each try, and what you changed.
 
 ## A later round
 
-**A note about the mouth's size or shapes alone** ("a bigger mouth", "the new mouth") needs no Blender window: `tools/blender/README.md`, Faces, "A newer mouth for a character", then steps 5 and 6 from publish on. Any other round keeps the style the bench was made with, its mouth too, unless `style.py copy --film <bench> --replace` brings the style up to date first.
+**A note about the mouth's size or shapes alone** ("a bigger mouth", "the new mouth") needs no Blender window: `tools/blender/README.md`, Faces, "A newer mouth for a character", then step 6. Any other round keeps the style the bench was made with, its mouth too, unless `style.py copy --film <bench> --replace` brings the style up to date first.
 
 **On a model that started from a generated one or a file** it goes by "From a received body": `model.py base <id> --from library:<id>@v<the last version>` makes the provenance (it hands on what the first version started from), then the newest `<id>-built-r<k>.blend` is opened and taken over, or, when nothing was ever changed by hand, the file is imported again and its body brought in. Notes that need another figure altogether are a new try: stop and say so.
 

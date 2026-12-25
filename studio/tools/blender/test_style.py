@@ -81,6 +81,11 @@ class Check(Case):
         self.assertEqual(style.fit({'id': 'cute', 'version': 77}, now), {'why': 'version', 'words': f'made in cute v77; the film is cute v{now["version"]} (what changed cannot be told)', 'parts': []})
         self.assertEqual(style.fit({'id': 'blocky', 'version': 2}, now)['why'], 'style')
 
+    def test_the_mouths_width(self):
+        """cute's own, and what a style that names none gets: a film frozen before the key was there, a style of one's own"""
+        self.assertEqual(style.load('cute')['face']['mouth_width'], 0.29)
+        self.assertEqual(style.resolve({'id': 'mine', 'version': 1, 'name': 'Mine'})['face']['mouth_width'], 0.22)
+
     def test_the_versions_before_are_kept(self):
         """styles/<id>/models.json has what models depend on for every version before this one; a new version that forgot it is
         named here: add the keys of the version before (git show <commit>:studio/styles/<id>/style.json, model_keys())"""

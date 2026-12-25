@@ -144,6 +144,7 @@ class Drawing(unittest.TestCase):
                 was = c.copy(); drawn = look.clean(c)
                 with self.subTest(skin=name, shape=shape):
                     self.assertLess(np.abs(c - was)[drawing][:, :3].max(), 0.01); self.assertTrue((drawn[drawing] > 0.99).all()); self.assertEqual(drawn[2:8].max(), 0)
+                    if name == 'beard': self.assertLess(np.abs(c - was)[..., :3].max(), 0.01)        # skin and beard as they are: no plane across both
 
     def test_it_fades_out_round(self):
         c = self.cell(); look.clean(c); self.assertEqual((c[0, 0, 3], c[63, 63, 3]), (0, 0)); self.assertEqual(c[32, 32, 3], 1)

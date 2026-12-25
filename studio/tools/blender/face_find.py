@@ -192,14 +192,16 @@ def ring(rgb, hit, mask, b, xs, zs, grow=0.5):
 
 def behind(mask, xs, zs, centre, size):
     """The features of mask that are whole behind a card (centre (x, z), size (w, h), head-local metres), such as the painted
-    mouth: what its backing fills with skin. One that runs on past the card, a beard or a moustache, is not among them:
-    filled, it would have a hole in it the shape of the card"""
+    mouth: what its backing fills with skin, and the cells right round each, where its edge shows faintly. One that runs on
+    past the card, a beard or a moustache, is not among them: filled, it would have a hole in it the shape of the card"""
     out = np.zeros_like(mask)
     for cells in components(mask):
         b = box(cells, xs, zs)
         if abs(b['x'] - centre[0]) + b['w'] / 2 <= size[0] / 2 and abs(b['z'] - centre[1]) + b['h'] / 2 <= size[1] / 2:
             out[tuple(np.array(cells).T)] = True
-    return out
+    near = out.copy()
+    near[1:] |= out[:-1]; near[:-1] |= out[1:]; near[:, 1:] |= out[:, :-1]; near[:, :-1] |= out[:, 1:]
+    return near & ~(mask & ~out)
 
 
 def patch(rgb, hit, mask, xs, zs, centre, size, px, fill):
