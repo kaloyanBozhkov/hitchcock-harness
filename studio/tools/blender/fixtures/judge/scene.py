@@ -30,10 +30,10 @@ for i, (kind, *rest) in enumerate(C['shots']):
 # ---- the faults that are in the camera, before the background is sized for it
 def lower(by):
     for s_ in SHOTS: s_['fy'] += 2 * by                        # everything this share of the picture higher
-if 'head_cut' in plant: lower(0.27)
+if 'head_cut' in plant: lower(plant['head_cut']['by'])
 if 'low_chin' in plant: lower(-0.10)
 if 'hand_cut' in plant:
-    for s_ in SHOTS: s_['fx'] -= 0.30
+    for s_ in SHOTS: s_['fx'] -= 2 * plant['hand_cut']['by']
 backdrop(**C['back'])
 for n in people if 'frozen' not in plant else ():
     talk(fig[n], lines, seed=C.get('seed', 1), energy=C.get('energy', 1.0),
@@ -68,7 +68,10 @@ def dim(B, share, lit=lambda t: False):
             v = full if lit(sec(f)) else full * share
             if v != last: setattr(x, k, v); x.keyframe_insert(k, frame=f); last = v
     for d in [o.data for o in S.sc.objects if o.type == 'LIGHT'] + [m.node_tree for m in seen] + [S.sc.world.node_tree]: set_interp(d, 'CONSTANT')
-def dark(B): dim(B, 0.05)
+def dark(B): dim(B, 0.07)
+def plain(B):                                                  # (no line round them either, which would hold them apart)
+    for o in S.sc.objects:
+        if o.get('hh_ink'): o.animation_data_clear(); o.hide_render = True
 def flicker(B): q = plant['flicker']; dim(B, 0.45, lambda t: not (q['on'] <= t <= q['off'] and F(t) % 5 in (0, 1)))
 def mouth(B, who): return next(o for o in B.models[who]['meshes'] if o.get('hh_face') == 'mouth')
 def shown(m): c = fcurve(m, '["hh_mouth"]'); return [int(c.evaluate(f)) for f in range(1, S.nf + 1)]
@@ -77,6 +80,6 @@ def play(m, values):
     fcurve(m, '["hh_mouth"]').keyframe_points.clear(); key_values(m, lambda v: m.__setitem__('hh_mouth', v), '["hh_mouth"]', values)
 def other_mouth(B): a, b = (mouth(B, n) for n in people); of_a, of_b = shown(a), shown(b); play(a, of_b); play(b, of_a)
 def mouth_late(B): m = mouth(B, people[0]); v = shown(m); n = round(plant['mouth_late']['seconds'] * S.fps); play(m, v[:1] * n + v[:-n])
-for name, module, how in (('dark', 'style', dark), ('flicker', 'style', flicker), ('other_mouth', 'faces', other_mouth), ('mouth_late', 'faces', mouth_late)):
+for name, module, how in (('dark', 'style', dark), ('plain', 'style', plain), ('flicker', 'style', flicker), ('other_mouth', 'faces', other_mouth), ('mouth_late', 'faces', mouth_late)):
     if name in plant: after(module, how)
 run(lines=lines)
