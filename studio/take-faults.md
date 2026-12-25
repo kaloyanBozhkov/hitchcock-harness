@@ -16,7 +16,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: number (hand_depth, hand_rests, prop_depth); the picture when it did not run.
 - Redo: movement.
 - Not a fault when: the hand lies on the body (on the hips, round somebody, on a thigh) and only presses into it a little, or passes in front of it with its whole outline in sight.
-- From: the user's list, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026; "hand was entering body", the user at first sight of a clip, 25 Dec 2026.
 
 ## covers-the-other · One character covers the other
 - Looks like: a hand, an arm or a head hides the other's face, or a hand lies on the other's body for no reason in the scene.
@@ -46,7 +46,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: number (nobody_moves, talks_still); the picture when it was not measured.
 - Redo: movement.
 - Not a fault when: the scene asks for a freeze, or one who listens is still while the other moves.
-- From: the user's list, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
 
 ## jerky · A jump in a movement
 - Looks like: a limb or a head is somewhere else from one frame to the next, with no cut between.
@@ -86,7 +86,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: picture.
 - Redo: talking.
 - Not a fault when: both have a line at that moment, the listener's mouth only changes with the face (a smile, a gasp), or it looks open but keeps one shape: that is its mouth at rest.
-- From: the user's list, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
 
 ## words-wrong · A line is missing, cut off or said twice
 - Looks like: not to be seen; to be heard.
@@ -116,7 +116,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: picture.
 - Redo: look.
 - Not a fault when: the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
-- From: the user's list, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
 
 ## face-blown-out · The face is burnt out
 - Looks like: skin burnt to flat white or yellow, with no shape left in it.

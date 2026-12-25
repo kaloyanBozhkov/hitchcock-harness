@@ -27,3 +27,10 @@ take"). They cost nothing to make, and none is kept here.
 
 **A clip from real use** is one more line in `answers.json`, with `"from": {"film": ..., "scene": "S3", "take": 2}`, and nothing in `clips.py`. **The user's word** on a clip goes
 into its line as `"owner": "fine"`, `"small"` or `"really bad"`, and comes before ours.
+
+**What the user saw,** 25 Dec 2026, twelve of the clips one after the other on a phone, with no hint:
+
+- The five good ones: fine. The three with a small thing: fine too, none of it bothered them. So a small thing is listed and never pushed.
+- The hand that sinks into the belly: bad at first sight, "hand was entering body".
+- The wrong one's mouth, the dark blocky face and the statue: **not noticed at first** ("rest looks fine"), and confirmed as issues once they were named. They stay really bad. But a viewer
+  can miss them, so a judge that misses one of these isn't worse than a first look, and one that names it is worth having.

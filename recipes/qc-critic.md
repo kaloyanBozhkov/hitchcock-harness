@@ -112,7 +112,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 >
 > **2. Look.** Your pictures are in `scratch.nosync/judge/<G>-take<N>/`. **Read every one on the list.** A frame has a number, counted from 1: frame f is on screen from second (f - 1) / fps. The number over each tile is its frame; tiles go from left to right, then down.
 > - `overview-…`: the whole take, two frames a second. It shows where to look. Never grade from it.
-> - `full-…`: each shot's first and last frame, in a short take the middle too. A shot's last beside the next one's first are the two sides of a cut.
+> - `full-…`: each shot's first and last frame, in a short take the middle too, smaller than rendered (720 x 1280). A shot's last beside the next one's first are the two sides of a cut.
 > - `move-…`: 8 frames, two apart, and the list says why this moment. Across a still stretch they are further apart: compare the first tile with the last.
 > - `mouth-<NAME>-…`: every frame while NAME speaks, and two before and after. Over each tile: the frame, the letter of the mouth it should show (none when the list says the cues are missing), the word being said. `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has. The words may be a few frames off, and a face may hold a mouth a frame or two longer than its letter.
 > - `listens-<NAME>-…`: NAME's mouth in every fourth frame in which NAME has no line. It should keep one shape.
@@ -175,7 +175,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
    - `<G>-findings.json`: the printed verdict (`use`, `fix`, or `watch` when the fault a take was made again for couldn't be checked), the faults as its `findings`;
    - the take's card: the grade in words, then each fault with its seconds, and what was not checked.
 3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
-4. Say it in one or two lines, with the change you propose, and wait for the user's word.
+4. Say it in one or two lines, with the change you propose, and wait for the user's word. **Small things alone aren't pushed:** the take is good to use, they stand on its card, and you propose no change for them (the user's marks on twelve clips, 25 Dec 2026: none of the small ones bothered them).
 
 ### The fault list grows
 

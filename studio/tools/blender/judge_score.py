@@ -34,7 +34,8 @@ def looks(film, G, n=1):
 
 def group_of(A):
     """the group a clip counts in: the user's word on it before ours"""
-    return A['group'] if not A.get('owner') or A['owner'] == A['grade'] else {'fine': 'good', 'small': 'small'}.get(A['owner'], 'others')
+    if A.get('owner') in (None, A['grade']) or (A['owner'], A['group']) == ('fine', 'small'): return A['group']      # (a small thing they don't mind stays one: never really bad)
+    return {'fine': 'good', 'small': 'small'}.get(A['owner'], 'others')
 
 
 def right(R, group, parts):

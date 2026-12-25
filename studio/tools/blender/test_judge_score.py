@@ -52,7 +52,7 @@ class Score(unittest.TestCase):
 
     def test_the_users_word(self):
         """a clip of ours that the user calls really bad is a miss when the judge passes it, and one they call fine must not be really bad"""
-        self.all_right(); T = dict(TRUTH, S2=dict(TRUTH['S2'], owner='really bad'), S9=dict(TRUTH['S9'], owner='fine')); S = self.score(T); self.assertEqual({w['clip']: w['group'] for w in S['wrong']}, {'S2': 'others', 'S9': 'good'})
+        self.all_right(); T = dict(TRUTH, S2=dict(TRUTH['S2'], owner='really bad'), S9=dict(TRUTH['S9'], owner='fine')); S = self.score(T); self.assertEqual({w['clip']: w['group'] for w in S['wrong']}, {'S2': 'others', 'S9': 'good'}); self.assertEqual({G for G, A in TRUTH.items() if js.group_of(A) != A['group']}, set())       # so far they agree with ours
 
     def test_a_clip_from_real_use(self):
         film = os.path.join(self.dir, 'their-film'); self.look('S3', 'frozen', film=film); T = {'crumbs S3': dict(group='good', grade='fine', what='Liked.', half='tuning', **{'from': dict(film=film, scene='S3', take=1)})}; self.assertEqual([w['clip'] for w in self.score(T)['wrong']], ['crumbs S3'])
