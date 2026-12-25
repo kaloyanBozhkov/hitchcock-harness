@@ -85,7 +85,7 @@ class Moving(unittest.TestCase):
         self.assertTrue(tc.still_parts([('1', 1, 96)], {'A': {'head': self.still(96, range(1, 76, 2))}}, 72)[0]['end'])
 
     def test_a_body_that_slides(self):
-        self.assertEqual([(a, b, round(d, 3)) for a, b, d in m.slides({f: 0.01 if 10 <= f < 16 else 0.0002 for f in range(2, 40)})], [(10, 15, 0.06)])
+        self.assertEqual([(a, b, round(d, 3)) for a, b, d in m.slides({f: 0.01 if 10 <= f < 16 else 0.0002 for f in range(2, 40)})], [(10, 15, 0.06)]); self.assertAlmostEqual(m.slides({f: 0.002 for f in range(2, 42)})[0][2], 0.08)      # slowly, all the way
 
     def test_a_mouth_that_is_not_its_cues(self):
         """named as the tools' fault: a redo would repeat it"""
