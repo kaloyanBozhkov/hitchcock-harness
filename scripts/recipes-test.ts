@@ -93,11 +93,6 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   const tools = path.resolve('studio', 'tools');
   const py = (readdirSync(tools, { recursive: true }) as string[]).filter((f) => f.endsWith('.py'));
   const source = (f: string): string => readFileSync(path.join(tools, f), 'utf8');
-  // what a branch that is not merged yet brings, by the file it comes in: checked like the rest once that file is there (take the entry out then)
-  const COMING: Record<string, string[]> = {
-    'previz/kit/talk.py': ['g_two.py', 'g_talk.py', 'talk', 'close_up', 'two_shot', 'stand_together'],
-  };
-  const coming = new Set(Object.entries(COMING).flatMap(([file, names]) => (py.includes(file) ? [] : names)));
   const recipe = readFileSync(RECIPES.blender, 'utf8');
   const script = /```python\n([\s\S]*?)```/.exec(recipe)?.[1] ?? '';
   const code = [...recipe.replace(/```(python|json)[\s\S]*?```/g, '').matchAll(/```sh\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]);
@@ -106,7 +101,7 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   const found = new Map<string, string>();
   for (const [named] of code.join('\n').matchAll(/[\w/-]*\w\.py\b/g)) {
     const base = path.basename(named);
-    if (coming.has(base) || base === 'spec.py') continue;
+    if (base === 'spec.py') continue;
     const file = py.find((f) => `tools/${f}` === named) ?? (named === base ? py.find((f) => path.basename(f) === base) : undefined);
     if (file) found.set(named, source(file)); else fail(`blender-film.md names ${named}, which is not in studio/tools`);
   }
@@ -121,7 +116,7 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
     const text = [...(here.length ? here : [...found]).map(([, t]) => t), ...(!here.length || c.includes('blender_run.py') ? [kit] : [])].join('\n');
     for (const [flag] of c.matchAll(/--[a-z][a-z-]+/g)) {
       flags++;
-      if (!coming.has(flag) && !text.includes(flag)) fail(`blender-film.md: nothing takes ${flag} in "${c.slice(0, 80)}"`);
+      if (!text.includes(flag)) fail(`blender-film.md: nothing takes ${flag} in "${c.slice(0, 80)}"`);
     }
   }
   // the judge of a landed take: the guide points to the QC recipe's part, and does not say its commands again
@@ -129,7 +124,7 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   if (found.size < 10 || flags < 30) fail(`blender-film.md: only ${found.size} tools and ${flags} flags found (its commands moved?)`);
   for (const [doc] of recipe.matchAll(/\btools\/[\w/-]+\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`blender-film.md points to ${doc}, which is not there`);
   for (const [, fn] of script.matchAll(/(?<![\w.])([a-z_]+)\(/g)) {
-    if (fn !== 'dict' && !coming.has(fn) && !new RegExp(`^def ${fn}\\(`, 'm').test(kit)) fail(`blender-film.md's scene script calls ${fn}(), which the kit does not have`);
+    if (fn !== 'dict' && !new RegExp(`^def ${fn}\\(`, 'm').test(kit)) fail(`blender-film.md's scene script calls ${fn}(), which the kit does not have`);
   }
 }
 

@@ -84,7 +84,7 @@ One picture for the whole scene, softly out of focus, or a colour. In this order
 1. **A place built here, free,** in the film's own style. Copy `tools/blender/places/bakery.py` (indoors) or `village.py` (outdoors) to `$FILM/locations/L01-<name>/<name>.py`, change its path line as its comment says and its blocks to the script's place, and run `.venv/bin/python tools/previz/blender_run.py <that file> -- --film $FILM --location L01`. **Look at the picture.** Two tries that nobody would know for the place: use a colour.
 2. **The user's own photo,** when they give one: `.venv/bin/python tools/blender/photo.py <photo> --film $FILM --location L01 --name <name>`.
 3. **Painted pictures,** when they ask for them: about 7 cents for three, on their card (`tools/fal/README.md`, A background picture).
-4. **A plain colour,** free and never wrong: `mint`, `peach`, `lilac`, `sky`, `butter`, or their own. When it takes the place of a picture that is there already, take `L01` out of the script's ID table, its scene headings and the scene file. The picture stays in its folder, and the app stops asking for a pick.
+4. **A plain colour,** free and never wrong: `mint`, `peach`, `lilac`, `sky`, `butter`, or their own. For a blocky character not `peach` or `butter`, which are close to its skin. When it takes the place of a picture that is there already, take `L01` out of the script's ID table, its scene headings and the scene file. The picture stays in its folder, and the app stops asking for a pick.
 
 A picture shows on [the Locations page](page:locations) and waits there for the user's pick, one press, also when it is the only one. Write no card for it, and wait for the pick before you render the previz: the scene script names the picked file, and a change after the previz means rendering it again. Nothing is made from it.
 
@@ -128,7 +128,7 @@ Then, in this order. A render of the scene is one command, its flag at the end:
 ```
 
 1. **`--check`:** stills of every shot, in `previz/S1/check/`. Put them on one sheet and look at it: `.venv/bin/python tools/previz/sheet.py $FILM/previz/S1/check $FILM/previz/S1/check.jpg`. Mend what the kit names in a `WARN` line.
-2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. Two of its warnings are false here: `size` (a big-headed character's close-up reads as medium or full) and `timing` (the times are the recordings' own).
+2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. Two of its warnings are false here: `size` (a big-headed character's close-up reads as medium or full, a shot of two as wide) and `timing` (the times are the recordings' own).
 3. **No flag:** the previz take, `S1-previz-take-1.mp4`, grey and silent.
 4. **`--panels --grey --version v1`:** the boards for the timeline, the next version each time. No storyboard pages.
 
@@ -207,7 +207,7 @@ A refusal is one plain line. Mend what it names. Never go round it, change a lim
 | `the picture is too small` | the place again with `--size 2`, or a colour |
 | `no recorded line for …` | `record.py --todo` says what is still to speak; the words in the scene script must be the recording's |
 | `no yes on the previz is on file`, `still waits for the user's yes`, `was made after the user's yes` | the card (7). An answer goes on it only after their press |
-| `… changed or went after S1-previz-take-1: render the previz again` | do that, then the take; a first take also needs a new yes |
+| `… changed or went after S1-previz-take-1: render the previz again`, `… and the acting follows the sound: render the previz again` | do that, then the take; a first take also needs a new yes |
 | `is being rendered by another run of take.py` | wait for it |
 | `BAKER speaks and has no mouth cues`, `the dialogue track was made for other lines` | only for a run of your own; `take.py` makes both |
 | fal exit 3, 4, 5, 6 | 3 the card waits for the press; 4 no key: Settings, Services says how; 5 still being made, the same command again; 6 the balance at fal.ai is used up |
