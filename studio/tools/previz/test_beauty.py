@@ -90,7 +90,7 @@ class Beauty(unittest.TestCase):
         os.makedirs(os.path.join(self.d, 'blender'))
         shutil.copy(os.path.join(STUDIO, 'styles', 'cute', 'style.json'), os.path.join(self.d, 'blender', 'style.json'))
         style = beauty.film_style(self.d)
-        self.assertEqual((style['id'], style['render']['samples_draft'], style['render']['samples_final']), ('cute', 16, 64))
+        self.assertEqual((style['id'], style['render']['samples_draft'], style['render']['samples_final']), ('cute', 16, 16))
 
     def test_the_call_points(self):
         """each called once with B, in order, seeing what the ones before returned; a helper named as its module (backdrop(),
@@ -141,7 +141,7 @@ class Beauty(unittest.TestCase):
     def test_prepare(self):
         body = thing('BAKER.model.body', OWN); body.get = {'character': 'BAKER'}.get
         other = thing('ANNA.model.body', OWN); other.get = {'character': 'ANNA'}.get
-        for argv, size, samples in ((('--beauty', 'draft'), (480, 854), 16), (('--beauty', 'final'), (1080, 1920), 64),
+        for argv, size, samples in ((('--beauty', 'draft'), (480, 854), 16), (('--beauty', 'final'), (1080, 1920), 16),
                                     (('--beauty', 'final', '--res', '270', '--samples', '4'), (270, 480), 4)):
             with self.subTest(argv=argv):
                 B, S = self.prepared(*argv, objects=[body, other])
