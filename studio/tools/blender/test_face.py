@@ -102,6 +102,18 @@ class TestFind(unittest.TestCase):
         h = face_find.find(*face_map(tall + [(-0.06, -0.03, 0.09, 0.11, PINK), (0.03, 0.06, 0.09, 0.11, PINK)]), XS, ZS, 0.2, 0.2)
         self.assertAlmostEqual(h['eyes'][0]['z'], 0.1325, delta=0.003)
 
+    def test_the_brows(self):
+        """A pair of its own over the eyes, or the broad top of a pixel eye; none, and why, when there is neither (#158)"""
+        def brows(marks):
+            rgb, hit = face_map(marks); return face_find.brows(rgb, hit, XS, ZS, face_find.find(rgb, hit, XS, ZS, 0.2, 0.2), 0.2, 0.2)
+        got, how = brows(EYES + [(-0.065, -0.025, 0.15, 0.157, DARK), (0.025, 0.065, 0.15, 0.157, DARK)])
+        self.assertEqual(how, 'over'); self.assertAlmostEqual(got[0]['z'], 0.1535, delta=0.003); self.assertAlmostEqual(got[0]['tilt'], 0, delta=1)
+        np.testing.assert_allclose(got[0]['rgb'], DARK, atol=1e-3)
+        got, how = brows([(-0.07, -0.02, 0.13, 0.145, DARK), (0.02, 0.07, 0.13, 0.145, DARK), (-0.055, -0.035, 0.1, 0.13, DARK), (0.035, 0.055, 0.1, 0.13, DARK)])
+        self.assertEqual(how, 'joined'); self.assertAlmostEqual(got[1]['z0'], 0.13, delta=0.003)
+        self.assertIsNone(brows(EYES)[0]); self.assertIn('nothing over the eyes', brows(EYES)[1])
+        self.assertIsNone(brows([MOUTH])[0])
+
     def test_almond_eyes_over_blush_stay_the_eyes(self):
         almond = [(-0.06, -0.03, 0.125, 0.137, DARK), (0.03, 0.06, 0.125, 0.137, DARK)]       # 0.4 as tall as wide
         for gap in (0.005, 0.015):                                                             # blush 5 mm and 1.5 cm under

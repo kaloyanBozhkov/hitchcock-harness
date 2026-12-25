@@ -92,6 +92,32 @@ SMOOTH = {'closed': (0.7, 0.10, 0, 0, 0), 'half': (0.65, 0.35, 0, 0, 0), 'open':
           'h': (0.55, 0.6, 0.15, 0.45, 1)}
 SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
 
+# the moods' mouths (#158, a trial), at rest and open. smooth: (width, bend, up, down, teeth, tongue, gritted): the width a share of the
+# card; the middle line's ends bent up (more: a smile) by this share of the card's half height; the opening above and below that
+# line, in the same; teeth and tongue shares of the opening; gritted: teeth all through, shut
+FEEL = {'happy': (0.52, 0.34, 0.045, 0.045, 0, 0, 0), 'happy-open': (0.66, 0.34, 0.10, 0.62, 0.24, 0.32, 0),
+        'sad': (0.42, -0.30, 0.045, 0.045, 0, 0, 0), 'sad-open': (0.44, -0.30, 0.42, 0.14, 0, 0.25, 0),
+        'angry': (0.56, -0.12, 0.20, 0.20, 0, 0, 1), 'angry-open': (0.68, -0.24, 0.42, 0.36, 0.2, 0.22, 0),
+        'laugh': (0.70, 0.30, 0.10, 0.48, 1, 0, 0), 'laugh-open': (0.76, 0.26, 0.20, 0.80, 0.2, 0.42, 0)}
+SHAPES['smooth'] = {**SMOOTH, **FEEL}
+
+
+def _rows(*rows):
+    """These rows of a pixel image, with empty ones above and below: 8 in all"""
+    over = (8 - len(rows)) // 2
+    return ['.' * 16] * over + list(rows) + ['.' * 16] * (8 - len(rows) - over)
+
+
+PIXEL.update({
+    'happy': _rows('..##........##..', '...##########...'),
+    'happy-open': _rows('..############..', '..#oooooooooo#..', '...##########...', '....########....'),
+    'sad': _rows('....########....', '...##......##...'),
+    'sad-open': _rows('.....######.....', '....########....', '....##....##....'),
+    'angry': _rows('...##########...', '...#oo#oo#oo#...', '...##########...'),
+    'angry-open': _rows('....########....', '...#oooooooo#...', '...##########...', '...#oo####oo#...'),
+    'laugh': _rows('..#oooooooooo#..', '..#oooooooooo#..', '...##########...'),
+    'laugh-open': _rows('..############..', '..#oooooooooo#..', '..############..', '...##########...', '....########....')})
+
 
 def names(shapes):
     """The images a shapes map ({A..H, X: name}) needs: the X cue's first (the mouth at rest, hh_mouth 0), then the rest
@@ -181,12 +207,43 @@ def _smooth(name, skin, ink, size):
     return px
 
 
+def _feel(name, skin, ink, size):
+    """A mood's mouth (FEEL): what lies between two curves over a bent middle line, inked all round"""
+    mw, bend, up, down, teeth, tongue, grit = FEEL[name]
+    w, h = size
+    nx, ny = _grid(size)
+    hw, y = mw * w / 2, ny * h / 2
+    x = np.clip(nx * w / 2 / hw, -1, 1)
+    end = (1 - np.abs(x) ** 2.6) ** (1 / 2.6)
+    mid, slope = bend * h / 2 * (x * x - 0.5), 2 * bend * h / 2 * x / hw
+    top, low = mid + up * h / 2 * end, mid - down * h / 2 * end
+    d = np.maximum(y - top, low - y) / np.hypot(1, slope)
+    d = np.where(np.abs(nx) * w / 2 > hw, np.hypot(np.abs(nx) * w / 2 - hw, y - mid) + 0.5, d)
+    if up + down < 0.1:                                     # a line: round at its ends
+        t = 0.45 + 0.55 * end
+        d = np.hypot(np.maximum(np.abs(nx) * w / 2 - hw, 0), np.abs(y - mid) / np.hypot(1, slope)) - up * h / 2 * 1.5 * t
+    inside = np.clip(0.5 - d, 0.0, 1.0)
+    px = _backing(size, skin, 'smooth')
+    _paint(px, INSIDE, inside)
+    tall = (up + down) * h / 2
+    if teeth or grit:
+        _paint(px, TEETH, inside * (1.0 if grit or teeth == 1 else np.clip(y - (top - teeth * tall) + 0.5, 0, 1)))
+    if tongue:
+        _paint(px, TONGUE, inside * np.clip(low + tongue * tall * end - y + 0.5, 0, 1))
+    if grit or teeth == 1:                                  # the bite, and with gritted ones the gaps
+        _paint(px, ink, inside * np.clip(2.5 - np.abs(y - (mid if grit else mid - 0.35 * tall)), 0, 1))
+        if grit:
+            _paint(px, ink, inside * np.clip(2.0 - np.abs((nx * w / 2 + hw) % (hw / 3) - hw / 6), 0, 1))
+    _paint(px, ink, inside * np.clip(d + INK_PX + 0.5, 0.0, 1.0))
+    return px
+
+
 def draw(name, art, skin, ink, size=None):
     """One image, (h, w, 4), rows from the top, colours as the texture stores them: name's shape in art's set over the
     backing; skin the backing's colour, ink the smooth art's line (pixel art draws in the skin x DARK). size (w, h): the
     set's SIZE unless given (an owner's images' size, when some names are drawn beside them)"""
     size = tuple(size or SIZE[art])
-    return _pixel(name, skin, size) if art == 'pixel' else _smooth(name, skin, ink, size)
+    return _pixel(name, skin, size) if art == 'pixel' else _feel(name, skin, ink, size) if name in FEEL else _smooth(name, skin, ink, size)
 
 
 def over(own, skin, art):

@@ -27,6 +27,7 @@ cute), "found_by": "ratio"; face.py prints a WARN.
     components(mask) -> [[(row, col)]]   4-connected, the largest first
     box(cells, xs, zs) -> {x0, x1, z0, z1, x, z, w, h}   a component's box in head-local metres (cell edges)
     find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
+    brows(rgb, hit, xs, zs, found, head_w, head_h) -> ([left, right], how) | (None, why)   the brows over the eyes
     ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
     mouth_depth(depth, hit, mask, xs, zs, b) -> m | None     the painted mouth's relief against the face's own shape
     behind(mask, xs, zs, centre, size) -> bool   the features whole behind a card, which its backing fills with skin
@@ -179,6 +180,52 @@ def find(rgb, hit, xs, zs, head_w, head_h):
     mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
     return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score, 'eyes_rule': rule,
             'mouth': mouth, 'below': round(float(below), 5), 'mask': mask}
+
+
+def brows(rgb, hit, xs, zs, found, head_w, head_h):
+    """The brows over find()'s eyes ([left, right], how): each {box keys, tilt (degrees, more: its inner end lower), thick (m), rgb,
+    cells}; how "over": a pair of features of their own right over the eyes, or "joined": the broad top of the eyes' own
+    pieces (a pixel face's brow and pupil are one). (None, why) when there are none to find"""
+    eyes = found.get('eyes')
+    if not eyes:
+        return None, 'no eyes to look over'
+    rgb, mask = np.asarray(rgb, float), np.asarray(found['mask'], bool)
+    comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
+    boxed = [(c, box(c, xs, zs)) for c in comps]
+    out, how = [], None
+    for e in eyes:
+        near = [(c, b) for c, b in boxed if b['z'] > e['z1'] - 0.25 * e['h'] and b['z0'] - e['z1'] <= BROW_GAP * head_h
+                and b['x0'] < e['x1'] and e['x0'] < b['x1'] and b['x'] * e['x'] > 0 and b['w'] <= EYE_W * head_w and b['h'] <= 0.8 * b['w']]
+        if near:
+            c, way = max(near, key=lambda cb: len(cb[0]))[0], 'over'
+        else:
+            c, way = _broad_top(next((c for c, b in boxed if b['x0'] == e['x0'] and b['z1'] == e['z1'] and b['x1'] == e['x1']), [])), 'joined'
+        if not c or how not in (None, way):
+            return None, 'nothing over the eyes that looks like a pair of brows'
+        out, how = out + [_brow(c, rgb, xs, zs, e['x'])], way
+    return out, how
+
+
+def _broad_top(cells):
+    """The rows at the top of a piece that are clearly broader than those under them: its brow; [] when it has none"""
+    rows = {}
+    for r, c in cells:
+        rows.setdefault(r, []).append(c)
+    order = sorted(rows)
+    n = [len(rows[r]) for r in order]
+    top = next(i for i, m in enumerate(n) if m >= 0.7 * max(n))                        # (a ragged first row or two)
+    for k in range(top + max(1, len(n) // 10), int(0.6 * len(n))):
+        if min(n[top:k]) >= 0.7 * max(n) and max(n[k + 1:]) <= 0.75 * float(np.median(n[top:k])):
+            return [(r, c) for r in order[:k] for c in rows[r]]
+    return []
+
+
+def _brow(cells, rgb, xs, zs, side):
+    b = box(cells, xs, zs)
+    x, z = np.array([xs[c] for _, c in cells], float), np.array([zs[r] for r, _ in cells], float)
+    slope = np.polyfit(x, z, 1)[0] if len(set(x.tolist())) > 2 else 0.0
+    return dict(b, tilt=round(float(np.degrees(np.arctan(slope)) * np.sign(side)), 1), thick=round(len(cells) * _step(xs) * _step(zs) / b['w'], 5),
+                rgb=np.median([rgb[r, c] for r, c in cells], axis=0).round(4).tolist(), mask=cells)
 
 
 def ring(rgb, hit, mask, b, xs, zs, grow=0.5):
