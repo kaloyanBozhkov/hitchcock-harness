@@ -5,7 +5,7 @@ is held to (#17). A Blender script, run through the slot wrapper:
         [--light <compass>[:r,g,b]] [--set materials.saturation=1;...] [--res 540] [--samples 16] [--times 16,64] [--name look]
 --who: the character's tag (default the first one blender/cast.json pins), or two, A,B, with --shots two: side by side,
 A speaks; each number is then the worse one's. --faces: the mouth's image by name, or rest, open (the widest there is) and
-blink. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
+blink; or a mood it has (happy, sad, angry, laugh), happy-open with its mouth open. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
 (kit/backdrop.py): a picture in the film folder, or one of its colours by name.
 --light: where a background's light would come from, and its colour. --set: the frozen style's keys changed for this run only.
 --times: seconds a frame at each number of samples, on the first shot, rendered as a take is; the still at each is kept,
@@ -25,6 +25,7 @@ from kit import *
 from kit import beauty, cast
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
+from kit.faces import wear
 from kit.stills import LIMITS, measure, verdict, worst
 from kit.style import complexion, posed
 import numpy as np
@@ -115,7 +116,7 @@ def framed(n, people):
 def skin_of(tag, meshes):
     """what seen() needs of a character as it stands: its surfaces, its face's own skin colour, its mouth card and lids"""
     part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); skins = posed([o for o in meshes if not o.get('hh_face')])
-    return dict(skins=skins, rgb=complexion(tag, skins), mouth=part('mouth'), lids=part('lids'))
+    return dict(skins=skins, rgb=complexion(tag, skins), mouth=part('mouth'), lids=part('lids'), parts=[o for o in meshes if o.get('hh_face')])
 
 
 def main():
@@ -144,7 +145,7 @@ def main():
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
     od = os.path.join(beauty.out_dir(), 'check'); os.makedirs(od, exist_ok=True); S.sc.frame_set(1)
-    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']))
+    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']), face=B.models[t]['data'].get('face') or {})
     out, rows, ok = [], [], True
     for i, n in enumerate(which):
         S.sc.frame_set(F(i * D)); c = SHOTS[i]['obj']; S.sc.camera = c; row = []
@@ -157,6 +158,10 @@ def main():
                 card, lids = one['mouth'], one['lids']; names = list(card['hh_images']) if card else []
                 if card: wide = next((x for x in ('open', 'd', 'c') if x in names), names[-1]); g = 'rest' if j else f; card['hh_mouth'] = names.index(wide if g == 'open' else g if g in names else names[0]); card.update_tag()
                 if lids: lids['hh_blink'] = int(f == 'blink'); lids.update_tag()
+                mood, _, wide = f.partition('-')
+                if one['face'].get('moods'):
+                    if mood in one['face']['moods']: wear(one['face'], one['parts'], mood, wide == 'open')
+                    else: held = card['hh_mouth']; wear(one['face'], one['parts'], shut=f == 'blink'); card['hh_mouth'] = held
             bpy.context.view_layer.update(); p = os.path.join(od, '%s-%s-%s.png' % (name, n, f)); S.sc.render.filepath = p; t = time.time(); bpy.ops.render.render(write_still=True); t = time.time() - t
             px = pixels(p); r = worst([measure(px, w) for w in what]); r['chin'] = round(max(project(SHOTS[i], i * D, (one['at'][0], one['at'][1], one['chin']))[1] for one in people.values()), 3); bad = verdict(r, n in ('close', 'turned', 'two')); ok = ok and not bad
             out.append(dict(shot=n, face=f, seconds=round(t, 2), holds=not bad, why=bad, **r)); row.append(px)

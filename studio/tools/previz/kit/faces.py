@@ -194,6 +194,21 @@ def play(face, cues, fps, frames, hold):
 
 
 # ---------------------------------------------------------------- the scene
+def wear(face, meshes, mood=None, open_=False, shut=False):
+    """a texture face set as it stands, for a still: in a mood (one of its face.moods; None: at rest), its mouth open or not, its eyes shut
+    or not. meshes: its hh_face ones, others are passed over. At rest nothing of a mood is seen"""
+    part = {o['hh_face']: o for o in meshes if o.get('hh_face')}; m = (face.get('moods') or {})[mood] if mood else None
+    if 'mouth' in part: part['mouth']['hh_mouth'] = list(part['mouth']['hh_images']).index(m['open' if open_ else 'mouth']) if m else 0
+    laughs = bool(m) and m['eyes'] == 'up' and 'smile' in part
+    for kind, on in (('lids', shut and not laughs), ('smile', laughs), ('cover', bool(m))):
+        if kind in part: part[kind]['hh_blink'] = int(on)
+    if 'brows' in part:
+        for kb in part['brows'].data.shape_keys.key_blocks[1:]: kb.value = float(kb.name == mood)
+    for o in part.values():
+        o.update_tag()
+        if o.data.shape_keys: o.data.shape_keys.update_tag()
+
+
 def key_values(idb, set_, path, values, owner=None):
     """idb's path keyed at each value in values (one a frame) where it changes, every value held to the next; set_(v) sets it.
     owner: the ID the keys are on, when idb is a part of one (a shape key's). A key stands half a frame before its frame, out of

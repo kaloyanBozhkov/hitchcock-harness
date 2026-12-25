@@ -61,7 +61,13 @@ The texture route, in this order:
      mesh's transform) needs no change. Measured as the card is, closed: within the gap limit of the face at rest,
      looking and nodding (the eyes' relief allowed as the mouth's, to LID_GAP_MOST x height / 1.70), every feature cell of each eye covered by its
      opaque backing; open: every vertex at the basis point;
-  7. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
+  7. the moods (#158; put_moods(), moods_of()): the mood's two mouths are images of the card, after the cues'. Beside it
+     <CID>-smile, a laugh's eyes, built as the lids; <CID>-cover, a patch of plain skin over each old brow, built as a lid with nothing
+     drawn (cover_box()); and <CID>-brows, both brows drawn in their old colours, a shape key a pose: 'own', where the old ones were
+     and as they were, then happy, sad, angry and laugh (brows.py, the style's face.moods). All hidden inside the head at rest, as the
+     lids are. Brows that are not found, or a patch that leaves some of them to see: the character keeps its own (face.brows none, a
+     WARN, face.json's moods.brows.why), and a mood shows in its mouth and eyes. moods-sheet.png shows each, at rest and open;
+  8. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
      when there are lids, front over three-quarter, TILE px each, the model's own materials under import_model.py's
      neutral light (#17 brings the style's look); #37 renders a version's sheet by the same function.
 The shape-key route (#89, run_keys()): the body's own keys (an import joins the file's meshes, keys and all, into one;
@@ -116,7 +122,7 @@ try:
 except ImportError:
     bpy = None                  # outside Blender: the rules only (test_face.py)
 import bonemap, brows as strips, face_find, mouths, model as models
-from kit import cast as kcast
+from kit import cast as kcast, faces as kfaces
 
 GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
@@ -522,7 +528,8 @@ def measured_at(folder):
     open lids' hidden_at (every vertex at one point)"""
     info = old_info(folder)
     lids = (info.get('blink') or {}).get('lids') or {}
-    return {'mouth': (info.get('card') or {}).get('corners'), 'lids': [lids['hidden_at']] * 4 if lids else None}
+    hid = lids.get('hidden_at') or (info.get('moods') or {}).get('hidden_at')
+    return {'mouth': (info.get('card') or {}).get('corners'), **dict.fromkeys(('lids', 'smile', 'cover', 'brows'), [hid] * 4 if hid else None)}
 
 
 def control_line(film, folder, height, extents):
@@ -1109,7 +1116,7 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
     <CID>-cover, a patch of plain skin over each old brow, and <CID>-brows, when the old brows are found and the patch passes
     what a closed lid has to. Otherwise the old brows stay, and why is said"""
     base, y0, mask, filt = head['base'], head['y0'], found['mask'], style['materials']['texture_filter']
-    out, info = {}, {'brows': {'mode': 'none'}}
+    out, info = {}, {'brows': {'mode': 'none'}, 'hidden_at': list(hide_at)}
 
     def patches(kind, boxes, draw):
         px = mouths.lid_size(art, sum(b['w'] for b in boxes), sum(b['h'] for b in boxes))
@@ -1165,12 +1172,12 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
 def moods_sheet(card, lids, extra, moods, head, out):
     """moods-sheet.png at out (tiles()): the face at rest, then each mood shut and open. Returns {mood: the share of the face's
     pixels its front tile differs at from the face's at rest}"""
-    faces = dict(extra, mouth=card, moods=moods)
+    faces, face = dict(extra, mouth=card), {'moods': moods}
     looks = [(None, False)] + [(m, o) for m in moods for o in (False, True)]
 
     def key():
         for k, (mood, open_) in enumerate(looks):
-            wear(faces, mood, open_)
+            kfaces.wear(face, faces.values(), mood, open_)
             for kind, path in (('mouth', 'hh_mouth'), ('smile', 'hh_blink'), ('cover', 'hh_blink')):
                 if faces.get(kind):
                     faces[kind].keyframe_insert(f'["{path}"]', frame=k + 1)
@@ -1185,25 +1192,8 @@ def moods_sheet(card, lids, extra, moods, head, out):
             o.animation_data_clear()
     if extra.get('brows'):
         extra['brows'].data.shape_keys.animation_data_clear()
-    wear(faces)
+    kfaces.wear(face, faces.values())
     return {m: round(differ(got[k], got[0]), 4) for k, (m, o) in enumerate(looks) if m and not o}
-
-
-def wear(faces, mood=None, open_=False):
-    """The face meshes ({hh_face: the object}) set to a mood, or to none: its mouth, its brows and its eyes, all of it. For a still or a
-    sheet; kit/faces.py keys the same properties"""
-    m = mood and faces['moods'][mood]
-    if faces.get('mouth'):
-        faces['mouth']['hh_mouth'] = list(faces['mouth']['hh_images']).index(m['open' if open_ else 'mouth']) if m else 0
-    if faces.get('smile'):
-        faces['smile']['hh_blink'] = int(bool(m) and m['eyes'] == 'up')
-    if faces.get('cover') and faces.get('brows'):
-        faces['cover']['hh_blink'] = int(bool(m))
-        for kb in faces['brows'].data.shape_keys.key_blocks:
-            kb.value = float(kb.name == mood)
-    for o in faces.values():
-        if hasattr(o, 'update_tag'):
-            o.update_tag()
 
 
 # ---------------------------------------------------------------- Blender: the measures
@@ -1614,10 +1604,13 @@ def run(A):
     else:
         info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
                         'kept': rec['proportions']['eyes']}
-    if info['eyes'].get('rule') == 'under_brows':
+    if (info['eyes'].get('rule') or '').startswith('low'):
+        info['warnings'].append('the eyes were found only by looking again, lower in the head and for darker things (eyes_rule low): '
+                                'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
+    if (info['eyes'].get('rule') or '').endswith('under_brows'):
         info['warnings'].append('the eyes are the pair right under a thin pair taken for the brows (eyes_rule under_brows): '
                                 'check face-front.png, and give --eyes XL,ZL,XR,ZR when it is off')
-    elif info['eyes'].get('rule') == 'best_near_brows':
+    elif (info['eyes'].get('rule') or '').endswith('best_near_brows'):
         info['warnings'].append('a pair right under the chosen eyes looks like eyes (eyes_rule best_near_brows): check '
                                 'face-front.png, or give --eyes XL,ZL,XR,ZR')
     mode, why_b, warn = blink_of(style, A.no_blink, eyes)

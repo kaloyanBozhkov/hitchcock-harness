@@ -706,20 +706,20 @@ def head_local(o, fr):
 PIN_FACE = (kcast.pinned(S.film, 'BAKER') or {}).get('data', {}).get('face') if CHAR and not GLB and not PV else None
 FACE_AT = faces.measured_at(kcast.pinned(S.film, 'BAKER')['dir']) if C_RIG and FACE else {}
 if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
-    far, where, LIDS, spread = 0.0, None, [o for o in FACE if o.get('hh_face') == 'lids'], 0.0
+    far, where, LIDS, spread = 0.0, None, [o for o in FACE if o.get('hh_face') == 'lids'], 0.0; SHY = [o for o in FACE if o.get('hh_face') != 'mouth']
     span = lambda o: float(np.ptp(rigs.posed_verts(o) * o.matrix_world.to_scale()[0], axis=0).max())   # m, its vertices' spread
     for pose, fr in [(pose, F(t_)) for pose, t_ in SHEET] + [('frame %d' % f_, f_) for f_ in range(F(0.0), F(T_END) + 1, EVERY)]:
         for o in FACE:
             if not rests(o): continue
             d_ = max((a - b).length for a, b in head_local(o, fr))
             if d_ > far: far, where = d_, '%s at %s' % (o.name, pose)
-        spread = max([spread] + [span(o) for o in LIDS])
+        spread = max([spread] + [span(o) for o in SHY])
     lost_ = [o.name for o in FACE if not rests(o)]
     measure('face.follows_head', far if FACE and not lost_ else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and not lost_ and far <= 0.001,
             'check/face.json does not say where %s was measured: run face.py again (--again)' % ', '.join(lost_) if lost_ else
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
     if LIDS:
-        measure('face.lids_open', spread, '<= 0.0001 (hh_blink 0: every vertex at one point, inside the head)', spread <= 0.0001)
+        measure('face.lids_open', spread, '<= 0.0001 (at rest: every vertex of the lids, and of what a mood brings, at one point inside the head)', spread <= 0.0001)
         at(0.0)
         def blink(v):                # a property set from Python tags nothing: the lids and their keys tagged
             for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
@@ -736,6 +736,20 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
                         if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
         blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
+        MOODED = {o['hh_face']: o for o in SHY if o not in LIDS}      # (#158) what a mood brings, shown and hidden again
+        if MOODED:
+            at(0.0); least = []
+            for o in MOODED.values():
+                keys_ = o.data.shape_keys.key_blocks[1:] if o['hh_face'] == 'brows' else [None]
+                for kb_ in keys_:
+                    if kb_ is None: o['hh_blink'] = 1
+                    else: kb_.value = 1.0
+                    o.update_tag(); o.data.shape_keys.update_tag(); bpy.context.view_layer.update(); least.append((span(o), o['hh_face'] + (' ' + kb_.name if kb_ else '')))
+                    if kb_ is None: o['hh_blink'] = 0
+                    else: kb_.value = 0.0
+                    o.update_tag(); o.data.shape_keys.update_tag()
+            bpy.context.view_layer.update()
+            measure('face.moods', min(least)[0], '>= 0.01 (the laughing eyes, the patches over the brows and each pose of the drawn ones show when asked)', min(least)[0] >= 0.01, 'least: %s' % min(least)[1])
         if where_:
             measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed)' % faces.LID_AT,
                     off_ <= faces.LID_AT, 'worst the %s' % where_)

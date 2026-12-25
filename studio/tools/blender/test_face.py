@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
-import face, face_find, model, mouths
+import brows, face, face_find, model, mouths
 
 SKIN, DARK, PINK = (0.9, 0.7, 0.55), (0.15, 0.08, 0.05), (0.95, 0.6, 0.6)
 N = 80
@@ -113,6 +113,16 @@ class TestFind(unittest.TestCase):
         self.assertEqual(how, 'joined'); self.assertAlmostEqual(got[1]['z0'], 0.13, delta=0.003)
         self.assertIsNone(brows(EYES)[0]); self.assertIn('nothing over the eyes', brows(EYES)[1])
         self.assertIsNone(brows([MOUTH])[0])
+        hair = [(-0.1, 0.1, 0.157, 0.19, DARK), (-0.065, -0.025, 0.148, 0.157, DARK), (0.025, 0.065, 0.148, 0.157, DARK)]
+        self.assertIsNone(brows(EYES + hair)[0])                                                # hair right down to them
+        self.assertIsNone(brows(EYES + [(-0.065, -0.025, 0.15, 0.157, DARK)])[0])                 # one of them only
+
+    def test_eyes_under_a_tall_hat(self):
+        """Low in the head box, and one of them joined to shade painted on the skin: found by looking again, and said so"""
+        shade = [(0.02, 0.1, 0.0, 0.2, (0.72, 0.52, 0.40))]; low = [(-0.06, -0.03, 0.045, 0.065, DARK), (0.03, 0.06, 0.045, 0.065, DARK)]
+        f = face_find.find(*face_map(shade + low + [(-0.02, 0.02, 0.02, 0.026, DARK)]), XS, ZS, 0.2, 0.2)
+        self.assertEqual(f['eyes_rule'], 'low best'); self.assertEqual([round(e['z'], 2) for e in f['eyes']], [0.06, 0.06]); self.assertAlmostEqual(f['mouth']['z'], 0.023, delta=0.003)
+        self.assertIsNone(face_find.find(*face_map(shade), XS, ZS, 0.2, 0.2)['eyes'])
 
     def test_almond_eyes_over_blush_stay_the_eyes(self):
         almond = [(-0.06, -0.03, 0.125, 0.137, DARK), (0.03, 0.06, 0.125, 0.137, DARK)]       # 0.4 as tall as wide
@@ -672,6 +682,36 @@ class TestRules(unittest.TestCase):
                               ({'uncovered': 3}, '3 cells of the painted mouth'), ({'sheet': {'same': [[0, 1]]}}, 'look the same')):
             got = face.reasons(dict(good, **changed)); self.assertEqual(len(got), 1, said); self.assertIn(said, got[0])
 
+    def test_the_moods_a_face_gets(self):
+        """Each of the style's that the art (or the owner's own pictures) has both mouths for; laughing eyes need lids. The record passes model.py's
+        check, and one that names a picture it has not does not"""
+        for st in (CUTE, BLOCKY):
+            art = face.art_of(st); moods = face.moods_of(st, art)
+            self.assertEqual(list(moods), list(model.styles.MOODS))
+            self.assertEqual((moods['laugh']['eyes'], moods['sad']['eyes'], face.moods_of(st, art, lids=False)['laugh']['eyes']), ('up', 'open', 'open'))
+            shapes = st['face']['shapes']; names = mouths.names(shapes); every = names + [m for v in moods.values() for m in (v['mouth'], v['open'])]
+            f = face.face_record('texture', shapes, every, 'texture', moods=moods, brows='texture')
+            ok = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
+            self.assertEqual(model.problems(record(face=f, checks=ok)), [])
+            self.assertTrue(any('face.moods.happy.mouth: not in face.images' in p for p in model.problems(record(face=dict(f, images=names), checks=ok))))
+        self.assertNotIn('moods', face.face_record('texture', shapes, names))
+
+    def test_a_brow_s_points(self):
+        """The same points in every pose; the first pose lies on the old brow; angry the inner end comes down, sad it goes up; a pixel brow moves by
+        whole cells"""
+        rgb, hit = face_map(EYES + [(-0.065, -0.025, 0.15, 0.157, DARK), (0.025, 0.065, 0.15, 0.157, DARK)])
+        found = face_find.brows(rgb, hit, XS, ZS, face_find.find(rgb, hit, XS, ZS, 0.2, 0.2), 0.2, 0.2)[0]
+        for art, st in (('smooth', CUTE), ('pixel', BLOCKY)):
+            for b, way in zip(found, (1, -1)):
+                n, own = brows.strip(art, b, 0.005)['n'], brows.own(b, XS, ZS, art, 0.005)
+                self.assertEqual(own.shape, (n, 2)); self.assertAlmostEqual(own[:, 0].min(), b['x0'], delta=1e-4); self.assertAlmostEqual(own[:, 1].mean(), b['z'], delta=0.001)
+                ends = {}
+                for mood, m in st['face']['moods'].items():
+                    p = brows.posed(b, m, art, 0.005); self.assertEqual(p.shape, own.shape)
+                    inner = p[:, 0] * way < b['x'] * way; ends[mood] = p[inner][:, 1].mean() - p[~inner][:, 1].mean()
+                    if art == 'pixel': np.testing.assert_allclose((p[:, 1] - b['z1']) / 0.005, np.round((p[:, 1] - b['z1']) / 0.005), atol=1e-6)
+                self.assertLess(ends['angry'], -0.003); self.assertGreater(ends['sad'], 0.003)
+
     def test_the_eyes_into_the_proportions(self):
         self.assertEqual(face.eyes_point(0.004, -0.07, 0.8, 1.70), [0.004, -0.065, 0.8])
         self.assertEqual(face.eyes_point(0.0, -0.07, 0.8, 0.85), [0.0, -0.0675, 0.8])     # 5 mm at 1.70 m, scaled
@@ -739,11 +779,11 @@ class TestRules(unittest.TestCase):
 
     def test_figure_check_reads_where_path_c_s_face_was_measured(self):
         os.makedirs(os.path.join(self.folder, 'check'))
-        self.assertEqual(face.measured_at(self.folder), {'mouth': None, 'lids': None})
+        self.assertEqual(face.measured_at(self.folder), dict.fromkeys(('mouth', 'lids', 'smile', 'cover', 'brows')))
         at = [[-0.03, -0.1, 0.7], [0.03, -0.1, 0.7], [0.03, -0.1, 0.73], [-0.03, -0.1, 0.73]]
         with open(os.path.join(self.folder, 'check', 'face.json'), 'w') as fh:
             json.dump({'card': {'corners': at}, 'blink': {'lids': {'hidden_at': [0, 0.03, 0.67]}}}, fh)
-        self.assertEqual(face.measured_at(self.folder), {'mouth': at, 'lids': [[0, 0.03, 0.67]] * 4})
+        self.assertEqual(face.measured_at(self.folder), {'mouth': at, **dict.fromkeys(('lids', 'smile', 'cover', 'brows'), [[0, 0.03, 0.67]] * 4)})
         n = (face.ROWS + 1) * (face.COLS + 1)                                  # the card's: the bottom row, then the top
         self.assertEqual(face.corner_ids(n), [0, face.COLS, n - 1, n - 1 - face.COLS])
 

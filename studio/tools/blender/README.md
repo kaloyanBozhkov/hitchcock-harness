@@ -314,6 +314,7 @@ Resolution and fps are not style keys: they come from the film and the take name
 | `shapes` | object with exactly the keys `A B C D E F G H X`; each an image name: lower case, letters, digits, `_` and `-`, up to 24 characters | by `lipsync`, below | Which mouth image shows for each cue. The different names are the images the mouth atlas holds |
 | `mouth_width` | number 0.1–0.5 | `0.22` | `mouth: texture`: the mouth card's width, as a share of the head's width with its ears, hair or hat (a wider painted mouth makes it wider). The widest mouth drawn on it is about two thirds of the card. `face.py` reads it (Faces, The card) |
 | `min_hold_frames` | integer 1–12 | `2` | The fewest frames a mouth shape is held |
+| `moods` | an object with any of `happy`, `sad`, `angry`, `laugh`, each `{rise, tilt, arch, eyes}` | `DEFAULT_MOODS` in `style.py` | How a mood looks on every character (Faces, The moods): its brows' `rise` and `arch` (-0.5 to 0.5, shares of a brow's length), their `tilt` (-45 to 45 degrees, more: the inner end lower), and `eyes`, `open` or `up` (shut and curved up, a laugh's). What a key leaves out keeps its default |
 | `blink` | boolean | `true` | Random blinks every 3–6 s, by the same mechanism as the mouth |
 
 **Combination rules** (`check`):
@@ -1331,7 +1332,9 @@ least twice as tall, reaching into the upper 65 %), that pair, with a WARN and `
 `face.json` (cute-v2's eyes are under its brows, their middles just below the 65 % line). Almond eyes over blush keep
 the eyes. When the best pair is kept but such a pair sits right under it and is at least as far from the skin colour
 (blush is paler), `eyes_rule` is `best_near_brows` and a WARN says to check `face-front.png` or give `--eyes`: brows a
-little taller than 0.35 of their width would otherwise be taken for the eyes silently. The mouth is the largest
+little taller than 0.35 of their width would otherwise be taken for the eyes silently. When no eyes are found so, it looks again,
+lower in the head (above 15 % of it) and only for what is ΔE 36 from the skin: under a tall hat the eyes are low in the head
+box, and shade painted on the skin can join them to it. `eyes_rule` then starts with `low`, and a WARN says so. The mouth is the largest
   piece below the eyes that is in no pair, its middle within 20 % of the head's width of the centre line. Not found,
   it goes at the art set's head ratio (0.23 of the head's height above its base for pixel art, 0.30 for smooth) with a
   WARN. `face-front.png` draws the face map with what was found (the mouth red, the eyes blue, the card green) on a grid
@@ -1395,6 +1398,22 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   pass or fail. Lids that fail are not kept: the `.blend` is saved without them, `face.blink` is `none` (`face.json`'s
   `blink.why` gives the reasons, the sheet's blink tile shows them) and the run's line says `fail`. No eyes found gives
   `blink: none` and a WARN (#15's Q4).
+- **The moods** (#158): every texture face gets `happy`, `sad`, `angry` and `laugh`, with nothing made by hand. Its record says so in
+  `face.moods`: each mood's two images, `mouth` (at rest) and `open`, and its `eyes`.
+  - *Mouths*: two images a mood in `mouths.py`'s art sets, after the cues' own in `face.images`, on the same card. `--images` takes
+    the user's own (`happy.png`, `happy-open.png`).
+  - *Brows*: `face_find.brows()` looks over the eyes for a pair of pieces of their own, or for the broad top of the eyes' own pieces (a
+    pixel face's brow and pupil are one). `<CID>-cover` lays plain skin over them, and `<CID>-brows` draws them in their old colours
+    (`brows.py`): a shape key a mood, by the style's `face.moods`, and `own`, the old brow's place, tilt and outline, so a mood can start
+    where the face was. Smooth brows are strokes; pixel ones are columns that move by whole cells of the mouth card. The look sinks a
+    moulded brow under the patch as it sinks an eye under a lid, and lays both on the skin, under a brim or hair (`lay_brows()`).
+  - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`.
+  - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them.
+  - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
+    `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only.
+  - `check/moods-sheet.png` shows them in the model's own materials, where a moulded brow still stands under its patch;
+    `tools/previz/look_check.py --faces happy,laugh-open` shows them as a film will.
+  - Not tried: skin nearly as dark as the drawing's ink, where neither eyes nor brows are found.
 - **Known limit: the 3 mm gap does not scale.** The lids' relief cap scales by height / 1.70, but `GAP` (3 mm) and the
   mouth's `GAP_MOST` (6 mm) are fixed: scaled, every bound fixture's mouth card would fail (at 0.9 m `GAP_MOST` would
   be 3.2 mm against blocky-tripo's 4.3 mm and blocky-meshy's 4.8 mm; at 1.0 m `GAP` 1.8 mm against cute-v2's 2.3 mm).
@@ -1442,6 +1461,8 @@ shapes but not for the new ones keeps the old shapes.
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). `kit/faces.py` keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
 | `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. `kit/faces.py` keys it `CONSTANT` |
+| `<CID>-smile`, `<CID>-cover` | meshes built as the lids, `hh_face` `"smile"` and `"cover"` | A mood's shut eyes, and the skin over the old brows: each shown by its own `hh_blink`. `kit/faces.py`'s `wear()` sets a face in a mood, for a still |
+| `<CID>-brows` | a mesh, `hh_face` `"brows"` | Both drawn brows: hidden at its basis, a shape key a pose (`own`, then the moods). The values in use add up to 1, and only with the cover on |
 | the body's shape keys | `face.mouth: shape_keys` | `kit/faces.py` keys each key `face.shapes` names for a cue (a name at 1, a mix at its weights, every other mapped key 0) and the `face.blink_key` keys (1 closed), `CONSTANT`. The `.blend` leaves every key at 0. `figure_check.py --model` checks they came through the swap (`face.keys`) |
 | motion blur | on every `hh_face` mesh | The lids open and close by a shape key from one frame to the next, so blurred they would streak from inside the head. EEVEE cannot turn motion blur off for one mesh, so `kit/faces.py` sets each key half a frame early, outside the shutter: nothing moves while it is open |
 | the material | on the mesh | An atlas of the images, image k in cell k; an Attribute node (Object, `hh_mouth`) moves the UV to its cell, at the style's `texture_filter` (the lids' UVs name their own cells). #17 shades it like the model's surfaces, with no outline |
@@ -1449,7 +1470,7 @@ shapes but not for the new ones keeps the old shapes.
 `figure_check.py --model C01@N` binds the card and the lids with the body and adds `face.follows_head`: their four
 corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames; `face.lids_open` (every
 lid vertex at one point at those frames) and `face.lids_closed` (`hh_blink` 1 shows them), so the driver came through
-the swap; `face.lids_to_eyes`: closed, each lid's middle within 5 mm of its painted eye carried by the head, at the
+the swap; `face.moods`: the laughing eyes, the patches and each pose of the brows show when asked; `face.lids_to_eyes`: closed, each lid's middle within 5 mm of its painted eye carried by the head, at the
 sheet's poses. On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
 from the mesh: a face put on the rig wrongly fails. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
 otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face between the painted eyes.
@@ -1602,7 +1623,9 @@ One of each:
 |---|---|---|
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
 | `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
-| `images` | a list of 1–9 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first |
+| `images` | a list of 1–48 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first, and the moods' after them |
+| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, each `{mouth, open, eyes}` | `texture` only: the moods the face has: its two images, and `eyes`, `open` or `up` |
+| `brows` | `none` \| `texture` | `texture`: it has the drawn brows and the patch over its old ones. `none` (the default): it keeps its own |
 | `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
 | `blink` | `none` \| `texture` \| `shape_keys` | Default `none` |
