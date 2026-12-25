@@ -134,6 +134,14 @@ class Colours(unittest.TestCase):
                     self.assertGreater(y.max() - y.min(), 0.15)                                           # not one flat colour
                     self.assertLess(picture.look(img)['side'], 0)                                         # its glow on the left
 
+    def test_a_white_hat_and_a_lit_face_stand_out(self):
+        light = lambda img, u, v: picture._lab(img[int((v - 0.02) * 160):int((v + 0.02) * 160), int((0.5 + u) * 90):int((0.5 + u) * 90) + 3].reshape(-1, 3))[:, 0].mean()
+        for name in picture.COLOURS:                                     # (OKLab lightness: the hat is about 0.94, the lit face 0.74)
+            with self.subTest(name=name):
+                soft, crisp = (picture.sweep(90, 160, picture.colours(name), (0.5, 0.62), s) for s in (True, False))
+                self.assertLess(light(soft, 0.0, 0.88), 0.88); self.assertGreater(light(soft, -0.24, 0.6), 0.90)      # deep above the hat, bright beside the shaded cheek
+                self.assertGreater(light(crisp, 0.35, 0.45), 0.845)                                                    # pale beside the lit face
+
     def test_what_colours_takes(self):
         self.assertTrue(np.allclose(picture.colours(['#ffffff', '000000'])[:2], [[1, 1, 1], [0, 0, 0]]))
         for c in ('beige', '#12345', ['#111111'] * 4, []):

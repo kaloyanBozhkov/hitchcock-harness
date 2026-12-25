@@ -17,8 +17,8 @@ import numpy as np
 
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 FILL = 0.4              # look()'s fill: its smallest channel, linear
-# base, deep (the lower edge and the shapes), glow (the light near the head). All as bright as each other, a little
-# brighter than a head: a cute head stands off by the 0.10 the look is held to (look_check.py); a blocky one, without an outline, not in every close-up.
+# base, deep (the lower edge and the shapes), glow (the light near the head). All as bright as each other. With GLOW, both
+# test characters' heads stand off on every side, close, turned and to the chest, as the look asks (look_check.py)
 COLOURS = {
     'peach': ('#F7BEA3', '#D8806D', '#FFF2D6'),
     'mint': ('#A0D5C4', '#5FA39E', '#E3F9E2'),
@@ -29,6 +29,11 @@ COLOURS = {
 # the shapes: (centre across, centre up, radius) as shares of the frame's height, across from its middle, and how much deeper
 # (+) or lighter (-) than the gradient each is
 SHAPES = ((-0.27, 0.80, 0.17, -0.45), (0.33, 0.66, 0.23, 0.50), (-0.33, 0.27, 0.25, 0.55), (0.22, 0.13, 0.15, -0.35), (0.10, 1.02, 0.14, 0.30))
+
+# by whether the style is soft: the glow (across from the head, up, its width and height, its strength), and how much lower the deep
+# colour starts. A soft style's glow is low beside the head's shaded side and the colour deepens early, for a white hat to stand
+# out; a crisp one's goes all round the head and the deep colour begins under it, since a lit face is as light as a warm deep colour
+GLOW = {True: ((-0.24, 0.60, 0.28, 0.26, 0.84), -0.16), False: ((-0.10, 0.70, 0.50, 0.42, 0.79), 0.2)}
 
 
 def lin(s):
@@ -122,17 +127,18 @@ def sweep(w, h, three, at=(0.5, 0.6), soft=True, frame=1.0):
     base, deep, glow = (_lab(c) for c in three)
     if not soft:                                          # one value a tile, 10 tiles up the frame
         u, v = (np.floor(u * 10) + 0.5) / 10, (np.floor(v * 10) + 0.5) / 10
-    down = 0.85 * _smooth(1 - v + 0.25 * u)[..., None]
+    (gu, gv, ru, rv, k), late = GLOW[soft]
+    down = 0.85 * _smooth(1 - late - v + 0.25 * u)[..., None]
     lab = base * (1 - down) + deep * down
     if soft:
-        for cx, cy, r, k in SHAPES:
-            m = _smooth((r - np.hypot(u - cx, v - cy)) / 0.09 + 0.5)[..., None] * abs(k)
-            lab = lab * (1 - 0.5 * m) + (deep if k > 0 else glow) * 0.5 * m
+        for cx, cy, r, d in SHAPES:
+            m = _smooth((r - np.hypot(u - cx, v - cy)) / 0.09 + 0.5)[..., None] * abs(d)
+            lab = lab * (1 - 0.5 * m) + (deep if d > 0 else glow) * 0.5 * m
     else:
         i, j = np.floor(u * 10).astype(int), np.floor(v * 10).astype(int)
         shade = np.sin(i * 12.9898 + j * 78.233) * 43758.5453
         lab = lab * [1, 1, 1] + ((shade - np.floor(shade)) - 0.5)[..., None] * [0.05, 0, 0]
-    g = 0.75 * np.exp(-(((u + 0.13) / 0.30) ** 2 + ((v - 0.74) / 0.36) ** 2))[..., None]              # up and to the left of the head
+    g = k * np.exp(-(((u - gu) / ru) ** 2 + ((v - gv) / rv) ** 2))[..., None]
     return _unlab(lab * (1 - g) + glow * g)
 
 
