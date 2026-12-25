@@ -465,6 +465,9 @@ def _after_clone(F, plan, receipt, timeout):
     if not voice:
         raise fal.FalError(f'fal gave no custom_voice_id for {plan["quote"]}: the clone cannot speak; nothing more was sent')
     qid = plan.get('follow_up')
+    if not qid and film.own((_json(os.path.join(F, 'voices', 'cast.json'), {})).get(plan['cid'])):
+        print(f'the clone is made, but {plan["cid"]} {film.OWN_NOTHING}: its first words are not quoted')
+        return
     if not qid:
         ep = fal.endpoint(CLONE_VOICE)
         nxt = {'kind': 'preview', 'cid': plan['cid'], 'round': plan['round'], 'clone_of': plan['source'],

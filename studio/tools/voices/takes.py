@@ -35,7 +35,7 @@ if takes:
     for name, src in takes:
         raw = src if os.path.isabs(src) else (os.path.join(F, src) if os.path.exists(os.path.join(F, src)) else os.path.abspath(src))
         if not os.path.isfile(raw): sys.exit(f'no such take file: {src}')
-        tr = film.stt_text(raw)
+        tr = film.stt_text(raw, film.language_of(S_, l.get('character')))
         ok = film.canon(tr, EQ) == film.canon(words, EQ) and '[' not in tr and '(' not in tr
         trimmed = os.path.join(D, f'{lid}-take{name}-trim.wav'); film.trim(raw, trimmed)
         out = os.path.join(D, f'{lid}-take{name}.wav')

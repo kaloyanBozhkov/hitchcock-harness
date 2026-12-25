@@ -42,15 +42,16 @@ def heard_tokens(W, eq):
     return [(i, t) for i, w in enumerate(W) for t in film.canon(w['text'], eq)]
 
 
-def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=()):
+def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=None):
     """Where each line is in the words heard. W: the words; pauses[i]: ms of silence between word i and i + 1; lines: [(id,
     text)], of two with the same words the one to find first before the other; script: every line's id in the script's order;
     meant: the lines the person was to speak now, so that anything said in such a line's place is taken for it, whatever the
     words; again: those that have a recording, for which that holds only between two lines that were found; named: those the
-    person named. Returns ({id: (first word, last word)}, {id: the same, of a line said in other words}, [the words of
+    person named; said: {id: (first word, last word)} of the lines the person has vouched for, which are found there. Returns ({id: (first word, last word)}, {id: the same, of a line said in other words}, [the words of
     neither, as (first, last)])."""
     toks = heard_tokens(W, eq); T = [t for _, t in toks]; want = {lid: film.canon(text, eq) for lid, text in lines}
-    used = set()                 # words of W that belong to a line
+    said = said or {}; found, other = dict(said), {}
+    used = {w for i, j in said.values() for w in range(i, j + 1)}               # words of W that belong to a line
     pause = lambda i: pauses[i] if 0 <= i < len(W) - 1 else float('inf')        # after word i
     free = lambda i, j: not used & set(range(i, j + 1))
     alone = lambda i, j: (pause(i - 1) >= RUN_ON or i - 1 in used) and (pause(j) >= RUN_ON or j + 1 in used)
@@ -66,22 +67,21 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=()):
         return out
 
     # 1. word for word, the longest line first: "No." is not looked for inside "No, I won't."
-    found, other = {}, {}
     for words in sorted({tuple(w) for w in want.values() if w}, key=len, reverse=True):
-        n = len(words); twins = [lid for lid, _ in lines if tuple(want[lid]) == words]; at = []
+        n = len(words); twins = [lid for lid, _ in lines if tuple(want[lid]) == words and lid not in said]; at = []
         for k in range(len(T) - n + 1):
             i, j = toks[k][0], toks[k + n - 1][0]
             if tuple(T[k:k + n]) == words and sum(i <= a <= j for a, _ in toks) == n and free(i, j) and (not at or i > at[-1][1]): at.append((i, j))
-        for lid, (i, j) in zip(twins, at[-len(twins):]): take(found, lid, i, j)
-    for lid in [l for l, (i, j) in found.items() if not alone(i, j)]:
+        for lid, (i, j) in zip(twins, at[-len(twins):] if twins else ()): take(found, lid, i, j)
+    for lid in [l for l, (i, j) in found.items() if l not in said and not alone(i, j)]:
         i, j = found.pop(lid); used -= set(range(i, j + 1))                    # said with more words around it
 
     # 2. the lines not found, against the goes left: first the ones that are like one line and no other
     phrases = goes(RUN_ON); like = {}
     def likeness(lid, i, j):
         if (lid, i, j) not in like:
-            said = [t for w, t in toks if i <= w <= j]; ratio = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
-            like[lid, i, j] = (ratio(want[lid], said), ratio(' '.join(want[lid]), ' '.join(said)))
+            heard = [t for w, t in toks if i <= w <= j]; ratio = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+            like[lid, i, j] = (ratio(want[lid], heard), ratio(' '.join(want[lid]), ' '.join(heard)))
         return like[lid, i, j]
     def windows(lid, k):
         """Go k, and with the goes after it as long as they may still be the one line."""
@@ -131,12 +131,12 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=()):
     alike(False)                                             # what is like a line, wherever it was said
 
     # 4. a line that was found, but went on after a short pause: that is another line than the script's
-    for lid in [l for l in found if l in named or l in meant]:
+    for lid in [l for l in found if l not in said and (l in named or l in meant)]:
         i, j = found[lid]
         for a, b in goes(GOES_ON):
-            said = [t for w, t in toks if a <= w <= b]
+            heard = [t for w, t in toks if a <= w <= b]
             # said before the good one: a false start, or an earlier go at the line
-            again_ = said == want[lid][:len(said)] or difflib.SequenceMatcher(None, want[lid], said, autojunk=False).ratio() >= ALIKE
+            again_ = heard == want[lid][:len(heard)] or difflib.SequenceMatcher(None, want[lid], heard, autojunk=False).ratio() >= ALIKE
             after = a == j + 1 and pause(j) < GOES_ON and (lid in named or pause(b) >= max(GOES_ON, 2 * pause(j)))
             before = b == i - 1 and pause(b) < GOES_ON and lid in named and not again_
             if after or before:
@@ -267,13 +267,14 @@ def main():
     if not W or speech.empty(x): sys.exit('no speech was heard in it: listen to it, and record it again')
     silences, loud, floor = silences_of(x, W); W = on_sound(W, silences)
     gaps = [between(silences, W, i) for i in range(len(W) - 1)]
-    found, other, left = find(W, [b - a for a, b in gaps], [(l, text[l]) for l in pool], eq, list(text), meant, set(wanted) - set(meant), asked)
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])
-    seen = shown(kept)
-    for lid in opt.get('--said', []):                        # what was shown for it, and nothing else that may be found now
+    seen, said = shown(kept), {}
+    for lid in wanted:           # what was shown for it, and nothing else that may be found now; once vouched for, it stays so
         s = seen.get(lid) or {}
-        if s.get('text') == text[lid] and words(*s['words']) == s['heard']: found[lid] = tuple(s['words']); other.pop(lid, None)
-        elif lid not in found: other.pop(lid, None); print(f'{lid}: nothing was shown for it yet in this recording, or the script has changed: run this without --said first')
+        if (lid in opt.get('--said', []) or s.get('said')) and s.get('text') == text[lid] and words(*s['words']) == s['heard']: said[lid] = tuple(s['words'])
+    found, other, left = find(W, [b - a for a, b in gaps], [(l, text[l]) for l in pool], eq, list(text), meant, set(wanted) - set(meant), asked, said)
+    for lid in opt.get('--said', []):
+        if lid not in found: other.pop(lid, None); print(f'{lid}: nothing was shown for it yet in this recording, or the script has changed: run this without --said first')
     dirty = '--no-clean' not in opt and bool(loud - floor < NOISY)
     span = lambda i, j: f'{W[i]["start"]:.1f} to {W[j]["end"]:.1f} s'
     filed = []
@@ -286,7 +287,7 @@ def main():
         film.ff('-i', kept, '-vn', '-af', (CLEAN.format(floor=min(max(floor, -80), -20)) + ',' if dirty else '') + f'atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS',
                 '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', part)
         heard = [dict(w, start=round(max(0.0, w['start'] - a), 3), end=round(w['end'] - a, 3)) for w in W[i:j + 1]]
-        note = dict(words=heard, recording=rel, cut_from=round(a, 3), cut_to=round(b, 3), clean=dirty, **(dict(said=text[lid]) if lid in opt.get('--said', []) else {}))
+        note = dict(words=heard, recording=rel, cut_from=round(a, 3), cut_to=round(b, 3), clean=dirty, **(dict(said=text[lid]) if lid in said else {}))
         with open(os.path.splitext(dst)[0] + '.stt.json', 'w', encoding='utf-8') as fh: json.dump(note, fh, indent=1, ensure_ascii=False)
         os.replace(part, dst)
         filed.append(lid); print(f'{lid} {name(who[lid])}: found, {span(i, j)}: "{words(i, j)}"')
@@ -298,7 +299,9 @@ def main():
               '    keep the recording: change the line in voices/spec.py and script.md to its words, then run this again\n'
               '    keep the script: record the line again and hand that in\n'
               f'    it does say the script\'s words, and was only heard wrong: run this again with --said {lid}')
-    for lid in filed: seen.pop(lid, None)
+    for lid in filed:
+        if lid in said: seen[lid]['said'] = True
+        else: seen.pop(lid, None)
     if seen or os.path.exists(shown_file(kept)):
         with open(shown_file(kept), 'w', encoding='utf-8') as fh: json.dump(seen, fh, indent=1, ensure_ascii=False)
     absent = [l for l in meant if l not in found and l not in other]

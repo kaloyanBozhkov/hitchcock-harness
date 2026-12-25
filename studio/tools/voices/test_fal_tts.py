@@ -257,9 +257,11 @@ class FalVoices(Fal):
         made and approved before the mark is not run."""
         self.picked('C01', f'{ELEVEN}#Aria')
         self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
-        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        self.assertEqual(self.tts('record', 'quote')[0], 0)
+        others = [self.card(f'GO-FAL-{q}') for q in ('C02-lines-1', 'C01-voice-1')]
         code, out, err = self.tool(PICK, 'C01', '--own')
-        self.assertEqual((code, err), (0, '')); self.assertIn('closed, nothing of it was sent or paid: GO-FAL-C01-lines-1', out)
+        self.assertEqual((code, err), (0, '')); self.assertIn('closed, nothing of it was sent or paid: GO-FAL-C01-lines-1\n', out)
+        self.assertEqual([self.card(f'GO-FAL-{q}') for q in ('C02-lines-1', 'C01-voice-1')], others)      # Bram's, and one that ran
         self.assertIn('own recordings', self.card('GO-FAL-C01-lines-1')['answer']['note'])
         self.stand.payloads.clear()
         # neither its own tool nor the client itself runs it, and it no longer counts as money to be spent; not even with a new yes
@@ -268,7 +270,7 @@ class FalVoices(Fal):
         self.answer('GO-FAL-C01-lines-1', True)
         for code, out, err in (self.tts('run', '--quote', 'C01-lines-1'), self.fal(*run)):
             self.assertEqual((code, out), (1, '')); self.assertIn('items 1, 2 not sent: C01 speaks with own recordings now', err)
-        self.assertEqual(fallib.open_quotes(self.film), [])
+        self.assertEqual([q['id'] for q, _ in fallib.open_quotes(self.film)], ['C02-lines-1'])
         for args in (('preview', 'quote', 'C01', '--round', 'r2', '--voice', f'{ELEVEN}#Aria', '--go', 'yes'),
                      ('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes'),
                      ('record', 'quote', 'C01', '--go', 'yes'), ('record', 'quote', '--redo', 'V01', '--go', 'yes')):
@@ -276,8 +278,47 @@ class FalVoices(Fal):
             self.assertEqual((code, out), (1, ''), args)
             self.assertIn('C01 Agnes speaks with own recordings', err)
         code, out, err = self.tts('record', 'quote')                   # the other character's lines are quoted without hers
-        self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-1']))
+        self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-2']))
         self.assertEqual(self.stand.payloads, [])
+
+    def test_a_take_that_may_have_been_sent_is_written_off(self):
+        """A command died while it sent an item: marked own after, its card stays open, and the next run writes it off, with its
+        spend row, as for any character; nothing is sent."""
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        claim = os.path.join(self.film, 'fal', 'sent', 'C01-lines-1.1'); rows = len(self.fal_rows())
+        with open(claim, 'w'): pass
+        os.utime(claim, (1.7e9, 1.7e9)); self.stand.payloads.clear()
+        self.assertNotIn('closed', self.tool(PICK, 'C01', '--own')[1])
+        self.assertIsNone(self.card('GO-FAL-C01-lines-1').get('answer'))
+        code, _, err = self.tts('run', '--quote', 'C01-lines-1')
+        self.assertEqual(code, 1); self.assertIn('a command that was stopped may have sent it', err)
+        self.assertEqual(([j['state'] for j in self.quote_file('C01-lines-1')['jobs']], len(self.fal_rows()) - rows, self.stand.payloads), (['unknown', 'quoted'], 1, []))
+
+    def test_marked_while_a_file_goes_up_or_without_cards(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        os.rename(os.path.join(self.film, 'review', 'cards.json'), os.path.join(self.d, 'cards.json'))
+        code, _, err = self.tool(PICK, 'C01', '--own'); self.assertEqual((code, err), (0, ''))
+        os.rename(os.path.join(self.d, 'cards.json'), os.path.join(self.film, 'review', 'cards.json'))
+        self.stand.payloads.clear()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fallib, 'own_voice', side_effect=[False, True, True]):
+            with self.assertRaisesRegex(fallib.FalError, 'items 1, 2 not sent'): fallib.run(self.film, 'C01-lines-1', 'voices/fal/x', 'x')
+        self.assertEqual(self.stand.payloads, [])
+
+    def test_a_clone_sent_before_the_mark_asks_for_nothing_more(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        shutil.copyfile(os.path.join(self.film, 'voices/options/C01-agnes-r1-1.mp3'), os.path.join(self.d, 'x.mp3'))
+        audio(os.path.join(self.film, 'voices/options/C01-agnes-r1-1.mp3'), 12)
+        code, out, err = self.tts('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes')
+        self.assertEqual((code, err), (0, ''))
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fallib, 'wait', side_effect=fallib.StillRunning('cut off')):
+            with self.assertRaises(fallib.StillRunning): fallib.run(self.film, 'C01-voice-clone-1', 'voices/fal/C01-voice-clone-1', 'C01-voice-clone-1')
+        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        before = [q['id'] for q in fallib.quotes(self.film)]
+        code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')
+        self.assertEqual((code, err), (0, '')); self.assertIn('its first words are not quoted', out)
+        self.assertEqual([q['id'] for q in fallib.quotes(self.film)], before)
 
     def test_a_take_sent_before_the_mark_still_lands(self):
         self.picked('C01', f'{ELEVEN}#Aria')

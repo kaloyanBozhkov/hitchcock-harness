@@ -164,6 +164,10 @@ class Own(unittest.TestCase):
         self.put('voices/spec.py', SPEC.replace('has not gone out.', 'is out.'))          # the script changed after it was shown
         self.assertEqual(self.tool('own_voice.py', *lamb, '--said', 'V04')[0], 1)
         self.put('voices/spec.py', SPEC)
+        with open(lamb[2]) as fh: words = json.load(fh)
+        with open(lamb[2], 'w') as fh: json.dump([dict(w, text='lamp' if w['text'] == 'lamb' else 'now' if w['text'] == 'not' else w['text']) for w in words], fh)
+        self.assertEqual(self.tool('own_voice.py', *lamb, '--said', 'V04')[0], 1)                   # heard otherwise than was shown
+        with open(lamb[2], 'w') as fh: json.dump(words, fh)
         self.ok('own_voice.py', *lamb, '--said', 'V04')
         self.assertTrue(self.lines()['V04']['verified'])
         self.put('voices/spec.py', SPEC.replace('has not gone out.', 'has not come out.'))
@@ -193,7 +197,9 @@ class Own(unittest.TestCase):
                     want = [(f'V0{k}', w) for k, w in enumerate(heard, 1)]
                     self.assertEqual((code, sorted(self.shown(out))), (1, want))
                     for lid, w in want[::order]:
-                        self.ok('own_voice.py', *rec, '--said', lid); self.assertEqual(self.filed(lid), (w, True))
+                        self.assertNotIn(w, self.ok('own_voice.py', *rec, '--said', lid).partition('left out:')[2].split('\n')[0])
+                        self.assertEqual(self.filed(lid), (w, True))
+                    self.assertEqual(self.shown(self.ok('own_voice.py', *rec, *args)), [])       # vouched for once, it stays so
 
     def test_a_sentence_that_goes_on(self):
         self.spec('I left the key under the mat.', 'Not once.')
@@ -220,6 +226,7 @@ class Own(unittest.TestCase):
         for a, b, same in (("the café's 5%", "The cafe's five per cent", True), ('мой', 'мои', False), ('Bread & butter', 'bread and butter', True), ('€1', 'one euro', True)):
             self.assertEqual(film.canon(a) == film.canon(b), same, a)
         self.assertEqual(film.canon('forty', {'forty': '40'}), film.canon('40', {'forty': '40'}))
+        self.assertEqual(film.canon('♪ $5 ♪', {'5': 'five dollars'}), film.canon('five dollars'))
         # what Whisper is asked: the film's language or the character's, in a model that knows it
         spec = film.load_spec(self.film); spec.LANGUAGE = {'C01': 'bg'}
         self.assertEqual([film.language_of(spec, c) for c in ('C01', 'C02')], ['bg', 'en'])
@@ -236,6 +243,23 @@ class Own(unittest.TestCase):
         take = os.path.join(self.film, self.lines()['V01']['takes'][0]['raw']); os.utime(take, (4e9, 4e9)); before = read(take[:-4] + '.stt.json')
         self.ok('record.py', '--redo', 'V01'); self.ok('record.py', '--redo', 'V01')
         self.assertEqual((read(take[:-4] + '.stt.json'), self.lines()['V01']['takes'][0]['recording']), (before, 'audio/own/note-2.wav'))
+
+    def test_whisper_is_asked_in_the_characters_language(self):
+        """A stand-in for uv, which writes down what it was asked and hears the same words in everything."""
+        self.put('voices/spec.py', """LINES = [('V01', 'C01', '', ['Кой е там?']), ('V02', 'C02', '', ['Кой е там?'])]\nLANGUAGE = {'C01': 'bg', 'C02': 'bg'}""")
+        x, words = tones([0.5, 'Кой е там?', 0.5]); log, uv = os.path.join(self.d, 'asked'), os.path.join(self.d, 'no-whisper')
+        with open(uv, 'w') as fh:
+            fh.write(f"#!{sys.executable}\nimport json, sys\na = sys.argv; k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py'))\n"
+                     f"open({log!r}, 'a').write(' '.join(a[k + 3:]) + '\\n'); json.dump({words!r}, open(a[k + 2], 'w'))\n")
+        os.chmod(uv, 0o755)
+        clip = os.path.join(self.d, 'a.wav'); write(clip, x); write(os.path.join(self.film, 'audio/raw/V02-bram-1.wav'), x)
+        self.ok('own_voice.py', clip); self.ok('takes.py', 'V02', '--add', 'A', clip); self.ok('speed_up.py', 'V02', '--factor', '1.1')
+        self.assertEqual({k: (l['verified'], l['transcript']) for k, l in self.lines().items()}, {k: (True, 'Кой е там?') for k in ('V01', 'V02')})
+        # a take newer than its note: its own words are used, and the note is as it was
+        take = os.path.join(self.film, self.lines()['V01']['takes'][0]['raw']); os.utime(take, (4e9, 4e9)); note = read(take[:-4] + '.stt.json')
+        with mock.patch.object(film, 'stt_words', lambda *a: []): self.assertEqual(' '.join(w['text'] for w in film.words_of(take)), 'Кой е там?')
+        self.ok('record.py', '--redo', 'V01'); self.assertEqual(read(take[:-4] + '.stt.json'), note)
+        with open(log) as fh: self.assertEqual(fh.read().splitlines(), ['--model large-v3-turbo --language bg'] * 4)
 
     def test_no_other_tool_works_on_an_own_voice(self):
         self.ok('own_voice.py', *self.recording('a.wav', [0.5, "Who's there?", 0.5]), '--lines', 'V01')

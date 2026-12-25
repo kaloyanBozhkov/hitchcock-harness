@@ -197,7 +197,9 @@ MONEY = {'£': 'pound', '$': 'dollar', '€': 'euro'}
 
 def letters(c):
     """A character as words() keeps it: a letter of any alphabet and its marks, a digit, an apostrophe; a Latin letter without
-    its accent (Whisper writes "café" both ways); a sign (£, °, ♪) as a word of its own; anything else is a space."""
+    its accent (Whisper writes "café" both ways); a sign (£, °) as a word of its own; anything else is a space, and so is the
+    ♪ Whisper puts where it hears music."""
+    if c in '♩♪♫♬': return ' '
     if unicodedata.category(c)[0] == 'S': return f' {c} '
     if c != "'" and unicodedata.category(c)[0] not in 'LMN': return ' '
     return unicodedata.normalize('NFD', c)[0] if unicodedata.name(c, '').startswith('LATIN') else c
@@ -214,9 +216,11 @@ def words(t):
 
 def canon(text, extra=None):
     eq = dict(EQUIV); eq.update(extra or {})
-    out = []
+    out, unit = [], None
     for t in words(text):
         t = t.strip("'")
+        if t == unit: unit = None; continue          # the film's own {'5': 'five dollars'} has said it already
+        unit = next((w for w in eq[t].split()[-1:] if w.rstrip('s') in MONEY.values()), None) if t in eq else None
         for u in eq.get(t, t).split() if t else (): out.extend(number(u).split())
     return out
 
@@ -232,8 +236,8 @@ def stt_words(path, language='en'):
     return _stt.stt_words(path, language=language)
 
 
-def stt_text(path):
-    return _stt.stt_text(path)
+def stt_text(path, language='en'):
+    return ' '.join(w['text'] for w in stt_words(path, language) if w.get('type', 'word') == 'word')
 
 
 def words_of(path, again=False, language='en'):
