@@ -64,6 +64,13 @@ DEFAULT_SHAPES = {                                      # face.shapes for mouth 
     'shapes': {c: 'closed' if c in 'AX' else 'open' if c in 'CD' else 'half' for c in LETTERS},
     'visemes': {c: c.lower() for c in LETTERS},
 }
+MOODS = ('happy', 'sad', 'angry', 'laugh')              # what a face can feel (#158); its mouths are mouths.py's, <mood> and <mood>-open
+DEFAULT_MOODS = {                                       # face.moods: a mood's brows (rise and arch as shares of a brow's length, tilt in
+    'happy': {'rise': 0.10, 'tilt': -4, 'arch': 0.16, 'eyes': 'open'},          # degrees, more: the inner end down) and its eyes
+    'sad': {'rise': 0.14, 'tilt': -27, 'arch': 0.06, 'eyes': 'open'},
+    'angry': {'rise': -0.05, 'tilt': 24, 'arch': 0.0, 'eyes': 'open'},
+    'laugh': {'rise': 0.16, 'tilt': -8, 'arch': 0.20, 'eyes': 'up'},            # up: shut, and curved up
+}
 MODEL_KEYS = {                                          # what of a style a finished model depends on; fit()
     'proportions': ('modelling.head_to_height',),
     'rig': ('rig.default',),
@@ -146,6 +153,8 @@ SCHEMA = {
         'mouth_width': number(0.22, 0.1, 0.5),
         'min_hold_frames': integer(2, 1, 12),
         'blink': flag(True),
+        'moods': {mood: {'rise': number(d['rise'], -0.5, 0.5), 'tilt': number(d['tilt'], -45, 45), 'arch': number(d['arch'], -0.5, 0.5),
+                         'eyes': one_of(d['eyes'], 'open', 'up')} for mood, d in DEFAULT_MOODS.items()},
     },
 }
 

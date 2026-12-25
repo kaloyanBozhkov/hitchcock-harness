@@ -38,6 +38,7 @@ INK_PX = 5                               # smooth: the ink line's width (px at 2
 LID_W = {'pixel': 16, 'smooth': 256}     # a lid image's width (px); its height keeps the lid's shape
 LID_SPAN = 0.8                           # the lid's line spans this share of each half of the lid (the eye's box)
 LID_SAG = 0.4                            # smooth: the arc's middle this much (card units) below its ends
+LAUGH_SAG = 0.75                         # and of a laughing eye above them
 LID_INK = 0.08                           # smooth: the arc this share of the lid's height wide (INK_PX at least)
 
 # pixel: '.' the backing, '#' the mouth, 'o' a tooth; 8 rows of 16
@@ -96,7 +97,7 @@ SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
 # card; the middle line's ends bent up (more: a smile) by this share of the card's half height; the opening above and below that
 # line, in the same; teeth and tongue shares of the opening; gritted: teeth all through, shut
 FEEL = {'happy': (0.52, 0.34, 0.045, 0.045, 0, 0, 0), 'happy-open': (0.66, 0.34, 0.10, 0.62, 0.24, 0.32, 0),
-        'sad': (0.42, -0.30, 0.045, 0.045, 0, 0, 0), 'sad-open': (0.44, -0.30, 0.42, 0.14, 0, 0.25, 0),
+        'sad': (0.50, -0.36, 0.045, 0.045, 0, 0, 0), 'sad-open': (0.50, -0.34, 0.44, 0.14, 0, 0.25, 0),
         'angry': (0.56, -0.12, 0.20, 0.20, 0, 0, 1), 'angry-open': (0.68, -0.24, 0.42, 0.36, 0.2, 0.22, 0),
         'laugh': (0.70, 0.30, 0.10, 0.48, 1, 0, 0), 'laugh-open': (0.76, 0.26, 0.20, 0.80, 0.2, 0.42, 0)}
 SHAPES['smooth'] = {**SMOOTH, **FEEL}
@@ -157,7 +158,8 @@ def backing_alpha(nx, ny, art):
     return np.clip(edge / FEATHER, 0.0, 1.0)
 
 
-def _backing(size, skin, art):
+def backing(size, skin, art):
+    """An image's backing alone, (h, w, 4), rows from the top: skin, one colour or (h, w, 3), with backing_alpha()"""
     nx, ny = _grid(size)
     out = np.empty(nx.shape + (4,))
     out[..., :3] = np.asarray(skin, float)[..., :3]          # one colour, or (h, w, 3): the face behind the card
@@ -178,7 +180,7 @@ def _pixel(name, skin, size):
     gy = (np.arange(h) * len(rows) // h)[:, None]           # a larger size: each cell repeated (nearest)
     gx = (np.arange(w) * len(rows[0]) // w)[None, :]
     cell = grid[gy, gx]
-    px = _backing(size, skin, 'pixel')
+    px = backing(size, skin, 'pixel')
     _paint(px, np.asarray(skin, float)[..., :3] * DARK, (cell == '#').astype(float))
     _paint(px, TEETH, (cell == 'o').astype(float))
     return px
@@ -197,7 +199,7 @@ def _smooth(name, skin, ink, size):
         qx, qy = (np.abs(mx) - 1) * hw + r, (np.abs(my) - 1) * hh + r
         d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
     inside = np.clip(0.5 - d, 0.0, 1.0)                     # antialiased over a pixel
-    px = _backing(size, skin, 'smooth')
+    px = backing(size, skin, 'smooth')
     _paint(px, INSIDE, inside)
     if teeth:
         _paint(px, TEETH, inside * (my < -1 + 2 * teeth))
@@ -223,7 +225,7 @@ def _feel(name, skin, ink, size):
         t = 0.45 + 0.55 * end
         d = np.hypot(np.maximum(np.abs(nx) * w / 2 - hw, 0), np.abs(y - mid) / np.hypot(1, slope)) - up * h / 2 * 1.5 * t
     inside = np.clip(0.5 - d, 0.0, 1.0)
-    px = _backing(size, skin, 'smooth')
+    px = backing(size, skin, 'smooth')
     _paint(px, INSIDE, inside)
     tall = (up + down) * h / 2
     if teeth or grit:
@@ -249,7 +251,7 @@ def draw(name, art, skin, ink, size=None):
 def over(own, skin, art):
     """An owner's image (h, w, 4, rows from the top) laid over the backing; the alpha is the higher of the two"""
     own = np.asarray(own, float)
-    px = _backing((own.shape[1], own.shape[0]), skin, art)
+    px = backing((own.shape[1], own.shape[0]), skin, art)
     _paint(px, own[..., :3], own[..., 3])
     px[..., 3] = np.maximum(px[..., 3], own[..., 3])
     return px
@@ -265,18 +267,21 @@ def lid_size(art, w, h):
     return LID_W[art], max(2, int(round(LID_W[art] * h / w)))
 
 
-def lid(art, skin, ink, size):
+def lid(art, skin, ink, size, up=False):
     """A closed lid, (h, w, 4), rows from the top: the backing (as draw()'s), and across its middle the lid's line over
     LID_SPAN of each half: pixel art a 1-row bar in the skin x DARK, smooth art a downward arc (its middle LID_SAG
-    below its ends) LID_INK of its height wide (INK_PX at least) in ink"""
+    below its ends) LID_INK of its height wide (INK_PX at least) in ink. up: the eye of a laugh, curved up by LAUGH_SAG (pixel
+    art: its middle a row higher)"""
     w, h = size
-    px = _backing(size, skin, art)
+    px = backing(size, skin, art)
     nx, ny = _grid(size)
     on = np.abs(nx) <= LID_SPAN
     if art == 'pixel':
-        _paint(px, np.asarray(skin, float)[..., :3] * DARK, ((np.arange(h) == h // 2)[:, None] & on).astype(float))
+        row = h // 2 - (up & (np.abs(nx) <= 0.4 * LID_SPAN))
+        _paint(px, np.asarray(skin, float)[..., :3] * DARK, ((np.arange(h)[:, None] == row) & on).astype(float))
         return px
-    centre = LID_SAG * (nx / LID_SPAN) ** 2 - LID_SAG / 2
+    sag = -LAUGH_SAG if up else LID_SAG
+    centre = sag * (nx / LID_SPAN) ** 2 - sag / 2
     d = np.abs(ny - centre) * h / 2                     # px from the arc, up and down
     _paint(px, ink, on * np.clip(max(INK_PX, LID_INK * h) / 2 + 0.5 - d, 0.0, 1.0))
     return px

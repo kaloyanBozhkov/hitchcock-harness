@@ -420,13 +420,13 @@ def posed(meshes):
 
 
 class Patches:
-    """a face mesh as face.py builds it: grids of quads, one for the mouth, one an eye. co: its points as it shows (the lids
+    """a face mesh as face.py builds it: grids of quads, one for the mouth, one an eye or a brow. co: its points as it shows (the lids
     closed); grids: each one's vertices, rows from the bottom, (rows, across)"""
     def __init__(self, o):
         import numpy as np
         k = o.data.shape_keys; self.points = k.key_blocks['closed'].data if k and 'closed' in k.key_blocks else o.data.vertices
         co = np.empty(3 * len(self.points)); self.points.foreach_get('co', co); self.co = co.reshape(-1, 3)
-        q = o.data.polygons[0].vertices; self.across = q[3] - q[0]; n = len(o.data.vertices); cells = 2 if o['hh_face'] == 'lids' else 1
+        q = o.data.polygons[0].vertices; self.across = q[3] - q[0]; n = len(o.data.vertices); cells = 1 if o['hh_face'] == 'mouth' else 2
         self.grids = [np.arange(n)[i * n // cells:(i + 1) * n // cells].reshape(-1, self.across) for i in range(cells)]
     def frame(self, g):
         """grid g's middle, its half across, its half up and the way out of the face. face.py lays the grid evenly and then
@@ -462,9 +462,7 @@ def sit(o, patches, skin):
         q = np.array([out, *np.zeros((3, 3))]) if len(got) < 12 else even(np.array([[1, *d] for d, _ in got]), np.array([n for _, n in got])); patches.planes.append((mid, q, np.array(out)))
         n = np.c_[np.ones(g.size), P.reshape(-1, 3) - mid] @ q
         want[g.ravel()] = n / np.linalg.norm(n, axis=1)[:, None]
-    h = bpy.data.objects.new('look-sit', o.data.copy()); t = h.data
-    if t.shape_keys: h.shape_key_clear()
-    t.vertices.foreach_set('co', patches.co.ravel()); t.update(); t.calc_tangents(uvmap=t.uv_layers[0].name); col = o.data.color_attributes.new('look_normal', 'FLOAT_COLOR', 'CORNER')
+    h = apart(o, patches.co); t = h.data; col = o.data.color_attributes.new('look_normal', 'FLOAT_COLOR', 'CORNER')
     for l in t.loops: n = Vector(want[l.vertex_index]); col.data[l.index].color = (*[n.dot(a) / 2 + 0.5 for a in (l.tangent, l.bitangent, l.normal)], 1)
     bpy.data.objects.remove(h); bpy.data.meshes.remove(t)
 
@@ -495,24 +493,62 @@ def skin_round(patches, g, skin):
 
 def shut(home, o, patches, skin):
     """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
-    from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
+    from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge. A mood's
+    patch over an old brow is a lid too. Returns each grid's surface: (its middle, half across, half up, the way out
+    of the face, how far that way points, given from the middle, are from lying on it)"""
     import numpy as np
     me = home.data; nor = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('normal', nor); move = np.zeros((len(me.vertices), 3)); ends = np.empty(2 * len(me.edges), int); me.edges.foreach_get('vertices', ends); ends = ends.reshape(-1, 2)
-    form = lambda x, y: np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y], -1)
+    form = lambda x, y: np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y], -1); onto = []
     for g in patches.grids:
         d, q, _, _ = around(home, patches, g, skin); r = np.hypot(*q.T); mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); G = patches.co[g]
         n = np.cross(G[0, -1] - G[0, 0], G[-1, 0] - G[0, 0]); n /= np.linalg.norm(n); e = a - (a @ n) * n; e /= np.linalg.norm(e) * wide / 2; k = np.cross(n, e)      # the skin's own slope there: the surface is a height over it
         deep = d @ n; front = (nor.reshape(-1, 3) @ np.array(skin.N).T @ n > 0) & (np.abs(deep) < 0.8 * wide); ring = np.where(front & (r > 1.1) & (r < 1.8))[0]
         rim = skin_round(patches, g, skin); d_, up = (rim, rim @ n) if len(rim) > 23 else (d[ring], deep[ring])
-        f = even(form(d_ @ e, d_ @ k), up[:, None], 0.7, 4) if len(d_) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
+        f = even(form(d_ @ e, d_ @ k), up[:, None], 0.7, 4) if len(d_) > 23 else np.zeros((6, 1)); face = lambda p, e=e, k=k, f=f: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
+        onto.append((mid, a, u, out, lambda P, face=face, lift=lift, n=n, out=out: (face(P) + lift - P @ n) / (out @ n)))
         reach = r.copy(); np.maximum.at(reach, ends[:, 0], r[ends[:, 1]]); np.maximum.at(reach, ends[:, 1], r[ends[:, 0]])      # (a point whose faces come out from under the lid stays)
         sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97) & (reach < WIDER * 0.92))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
         P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
-        for _ in range(8): P = P + ((face(P) + lift - P @ n) / (out @ n))[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
+        for _ in range(8): P = P + onto[-1][-1](P)[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
         patches.co[g] = (P + mid).reshape(G.shape)
     patches.points.foreach_set('co', patches.co.ravel()); o.data.update(); key = None if me.shape_keys else home.shape_key_add(name='Basis', from_mix=False); key = home.shape_key_add(name='look_shut', from_mix=False)
     co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); key.data.foreach_set('co', (co.reshape(-1, 3) + move @ np.array(skin.M)[:3, :3].T).ravel())
     drv = key.driver_add('value').driver; drv.type = 'AVERAGE'; v = drv.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
+    return onto
+
+
+def lay_brows(o, cover, onto, skin, pixel):
+    """a mood's drawn brows on the patches over the old ones (cover, onto: shut()'s), each of their poses: on the skin's surface, and
+    in front of a moulded eye they come down over. A pixel brow stays the plate face.py made. Their normals are the skin's there"""
+    import numpy as np
+    from mathutils import Vector
+    keys = o.data.shape_keys.key_blocks[1:]; n = len(o.data.vertices); frames = [s[:4] for s in onto] if onto else [cover.frame(g) for g in cover.grids]; poses = {}
+    for kb in keys:
+        co = np.empty(3 * n); kb.data.foreach_get('co', co); co = co.reshape(-1, 3)
+        side = np.array([int(np.argmin([np.linalg.norm(p - f[0]) for f in frames])) for p in co])
+        for i, (mid, a, u, out) in enumerate(frames if not pixel else ()):
+            at = np.where(side == i)[0]; P = co[at] - mid; wide = 2 * np.linalg.norm(a)
+            for _ in range(8): P = P + onto[i][-1](P)[:, None] * out
+            for j, p in enumerate(P):
+                x, y = p @ a / (a @ a), p @ u / (u @ u)
+                if y > -0.8 * np.sqrt(max(0.0, 1 - x * x)): continue                 # (on the patch or over it; a brim or hair stays before it)
+                h = skin.hit(Vector(mid + p + 0.5 * wide * out), Vector(-out))
+                if h is not None and h[0] < 0.5 * wide: P[j] = p + (0.5 * wide - h[0]) * out
+            co[at] = mid + P + 0.02 * wide * out
+        kb.data.foreach_set('co', co.ravel()); poses[kb.name] = co, side
+    o.data.update(); co, side = poses['own']; h = apart(o, co); t = h.data; col = o.data.color_attributes.new('look_normal', 'FLOAT_COLOR', 'CORNER')
+    for l in t.loops:
+        mid, q, _ = cover.planes[side[l.vertex_index]]; m = Vector(np.r_[1, co[l.vertex_index] - mid] @ q).normalized()
+        col.data[l.index].color = (*[m.dot(v) / 2 + 0.5 for v in (l.tangent, l.bitangent, l.normal)], 1)
+    import bpy; bpy.data.objects.remove(h); bpy.data.meshes.remove(t)
+
+
+def apart(o, co):
+    """a face mesh by itself with its points at co, its tangents there"""
+    import bpy
+    h = bpy.data.objects.new('look-sit', o.data.copy()); t = h.data
+    if t.shape_keys: h.shape_key_clear()
+    t.vertices.foreach_set('co', co.ravel()); t.update(); t.calc_tangents(uvmap=t.uv_layers[0].name); return h
 
 
 def calm(home, patches, skin):
@@ -541,9 +577,10 @@ def redraw(o, patches, skin, gains):
     if tex is None: return False
     w, h = tex.image.size; n = len(o['hh_images']) if o['hh_face'] == 'mouth' else len(patches.grids); cw = w // n
     px = np.empty(w * h * 4, np.float32); tex.image.pixels.foreach_get(px); px = px.reshape(h, w, 4); pixel = tex.interpolation == 'Closest'
+    if pixel and o['hh_face'] == 'cover': return True                  # (its pixels are the skin already, and its own rows hold too much brow to tell)
     for i in range(n):
         cell = px[:, i * cw:(i + 1) * cw]
-        drawn = open_up(cell, patches, patches.grids[i % len(patches.grids)], skin) if pixel else clean(cell, WIDER if o['hh_face'] == 'lids' else 1.0)
+        drawn = open_up(cell, patches, patches.grids[i % len(patches.grids)], skin) if pixel else clean(cell, WIDER if o['hh_face'] != 'mouth' else 1.0)
         if drawn is not None: cell[..., :3] *= 1 + (np.array([srgb(1 / g) for g in gains]) - 1) * drawn[..., None]
     im = tex.image.copy(); im.name = tex.image.name + '-look'; im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); tex.image = im; return pixel
 
@@ -744,13 +781,19 @@ def dress(style, L, tag, meshes, height):
         for s in stand: me = s.body.data; bpy.data.objects.remove(s.body); bpy.data.meshes.remove(me)
         if tone is None: print('previz kit: NOTE %s: no white balance, as its face\'s own colour cannot be read' % tag)
         if max(gains) > 1.25: print('previz kit: %s: white balance: green x%.2f, blue x%.2f in all its colours, for the cream in its whites (materials.white_balance 0 turns it off)' % (tag, *gains[1:]))
-    for o in cards:
+    laid = None
+    for o in sorted(cards, key=lambda o: o['hh_face'] == 'brows'):          # (the drawn brows last: they lie on their cover)
+        if o['hh_face'] == 'brows':
+            if laid: skin.place(home.matrix_world.inverted() @ o.matrix_world); lay_brows(o, *laid)
+            continue
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
         pixel = redraw(o, patches, skin, gains)
-        if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
-        sit(o, patches, skin); calm(home, patches, skin)
+        onto = shut(home, o, patches, skin) if o['hh_face'] != 'mouth' and not pixel else None
+        sit(o, patches, skin)
+        if o['hh_face'] in ('mouth', 'lids'): calm(home, patches, skin)          # (what a mood brings leaves the face at rest as it is)
+        if o['hh_face'] == 'cover': laid = patches, onto, skin, pixel
     mine, left = {}, []
     for o in body + cards:          # (on copies: another character may wear the same material)
         for sl in o.material_slots:
