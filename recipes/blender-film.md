@@ -33,7 +33,7 @@ Every command runs from the studio folder, with `FILM=$PWD/assets/films/<film>`.
 
 ## 1. Make it a Blender film
 
-The New film form has no choice for it, so the user says it in the idea or in the chat. Before the story:
+The New film form has no choice for it, so the user says it in the idea (the first message then sends you here) or in the chat. Before the story:
 
 1. **The style.** Theirs when they name one. Else the style of the character they name (`style` in `<library>/models/<id>/meta.json`). Else ask once: *cute* (round, soft, drawn outlines) or *blocky* (cubes, pixels). Everyone in a film is in its one style. `.venv/bin/python tools/blender/style.py list` has them all, the user's own too.
 2. **The brief's line, by hand,** right under `- Aspect ratio:`: `- Video: Blender, style cute`. Under `- Budget:` add `- fal budget: €10 (the setup default)`, and take the Higgsfield words out of the `- Setup defaults:` line.
@@ -47,7 +47,7 @@ The flow note 1 Setup and story, with these in mind:
 
 - **15 to 30 seconds is one scene, `S1`.** Longer is more scenes, each 4 to 30 s, each through steps 6 to 8.
 - **It lives on talk.** Short lines, turn and turn about; what happens is said or shown on a face. Two in a scene read best; a third gets singles of their own.
-- Give every line its id (`V01`, `V02`…) and every character theirs (`C01`, `C02`…). With a plain colour behind them the script has no location: leave `L01` out, or the app waits for its picture.
+- Give every line its id (`V01`, `V02`…) and every character theirs (`C01`, `C02`…). With a plain colour behind them the script has no location: leave `L01` out of it, and the app says "a plain colour" and waits for no picture.
 
 ## 3. The characters
 
@@ -71,7 +71,7 @@ The lines are recorded before the previz, so that every gesture and cut falls on
 **A person's own voice.** When the user wants to speak a character themselves, or someone who has said yes to it does, that character needs no candidates, no quote and no voice card, and nothing leaves the Mac (`tools/voices/README.md`, Own recordings). The other characters keep their AI voices.
 
 1. `pick.py C01 --own --note '<their words>'`, once for that character. Their `LINES` are in `spec.py` first, as for anyone.
-2. `record.py --todo` says which lines a person still records. Give them the list to read from, and ask for the file in the chat: one line or all of them, in any order. English only.
+2. `record.py --todo` says which lines a person still records, once every other character has a voice; until then, take their lines from the script. Give them the list to read from, and ask for the file in the chat: one line or all of them, in any order. English only.
 3. Their message names the file's full path, in the app's `harness/uploads/`: `own_voice.py <that path>`. It finds the lines by their words and builds them, at the person's own pace. When they recorded only some, name those: `own_voice.py <that path> --lines V05 V07`. Exit 1 means that a line they were to speak was not filed, and it names each one: `NOT HEARD` is still to record.
 4. **`OTHER WORDS`:** it used nothing for that line and shows both versions. Show them to the user and ask which one stays: the recording (then change `script.md` and `spec.py` to its words and run the same command again), or the script (then they record the line again). Never change the script without that answer. `--said V05` files a recording that was only heard wrong, and only when they say so.
 
@@ -84,7 +84,7 @@ One picture for the whole scene, softly out of focus, or a colour. In this order
 1. **A place built here, free,** in the film's own style. Copy `tools/blender/places/bakery.py` (indoors) or `village.py` (outdoors) to `$FILM/locations/L01-<name>/<name>.py`, change its path line as its comment says and its blocks to the script's place, and run `.venv/bin/python tools/previz/blender_run.py <that file> -- --film $FILM --location L01`. **Look at the picture.** Two tries that nobody would know for the place: use a colour.
 2. **The user's own photo,** when they give one: `.venv/bin/python tools/blender/photo.py <photo> --film $FILM --location L01 --name <name>`.
 3. **Painted pictures,** when they ask for them: about 7 cents for three, on their card (`tools/fal/README.md`, A background picture).
-4. **A plain colour,** free and never wrong: `mint`, `peach`, `lilac`, `sky`, `butter`, or their own.
+4. **A plain colour,** free and never wrong: `mint`, `peach`, `lilac`, `sky`, `butter`, or their own. When it takes the place of a picture that is there already, take `L01` out of the script's ID table, its scene headings and the scene file. The picture stays in its folder, and the app stops asking for a pick.
 
 A picture shows on [the Locations page](page:locations) and waits there for the user's pick, one press, also when it is the only one. Write no card for it, and wait for the pick before you render the previz: the scene script names the picked file, and a change after the previz means rendering it again. Nothing is made from it.
 
