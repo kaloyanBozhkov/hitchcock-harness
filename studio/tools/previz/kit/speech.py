@@ -25,7 +25,7 @@ ASKED = []              # [(style, shot ids or ())]
 def _reset(): ASKED.clear()
 
 STRONG = 0.60           # a word said this strongly may take a cut closer (talk.py: s, 0 to 1)
-CLOSER = dict(calm=(1.10,), lively=(1.14, 1.11), punchy=(1.18, 1.34))      # how much closer, in turn
+CLOSER = dict(calm=(1.10,), lively=(1.15, 1.12), punchy=(1.36, 1.24))      # how much closer, in turn
 REST = dict(calm=1.0, lively=1.3, punchy=0.75)                               # s between two changes at least
 GLIDE = dict(calm=1.3, lively=0.65, punchy=0.2)                              # s a move takes
 CREEP = dict(calm=0.0, lively=0.010, punchy=0.0)                             # how much closer a second, while a view is held
@@ -83,12 +83,12 @@ def plan(style, t0, t1, spoken, who):
 def rect_ok(box, r): x, y, z = r; return (box - (x, y)) * z + 0.5
 
 
-def fit(P, who, others, a, b, want, soft):
+def fit(P, who, others, a, b, want, soft, least=LEAST):
     """(middle x, middle y, how much closer) nearest to want for the frames a to b of a shot, or None. P: poses()"""
     import numpy as np
     H = P[who]; top, chin, left, right = (H[k][a:b] for k in ('top', 'chin', 'left', 'right')); eye = float(H['eye'][a:b].mean()); best = None
     zs = [want * k for k in (1.0, 0.98, 1.03, 0.96, 1.06, 1.09, 0.93, 1.12, 1.16, 1.20, 1.25, 0.90, 1.30, 1.35)] if want else [1.7 + 0.08 * i for i in range(12)]
-    for n, z in enumerate(z for z in zs if z >= LEAST):
+    for n, z in enumerate(z for z in zs if z >= least):
         h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + 0.41 / z); x0, x1 = max(h, float(right.max()) - 0.49 / z), min(1 - h, float(left.min()) + 0.49 / z)
         if y0 > y1 or x0 > x1: continue
         aim = float((left.min() + right.max()) / 2), eye + (0.06 if want else 0.10) / z
@@ -103,7 +103,7 @@ def fit(P, who, others, a, b, want, soft):
                     for hand in q['hands']:
                         s = share(hand[a:b], x, y, z); was = share(hand[a:b], 0.5, 0.5, 1.0); cut = ((s > 0.12) & (s < 0.88) & ~((was > 0.12) & (was < 0.88))).mean()
                         if cut > 0.12 and not soft: bad = True
-                        cost += 3 * float(cut)
+                        cost += (8 if soft else 3) * float(cut)
                 if not bad and (best is None or cost < best[0]): best = (cost, (float(x), float(y), float(z)))
         if best and best[0] < 0.6 * (n + 1): break
     return best and best[1]
@@ -163,15 +163,18 @@ def _follow(s_, style, spoken):
     if s_['move'] and set(s_['move']) == {'pos'}: s_['move'] = None                    # its own slow push is off: one move at a time
     if not any(spoken.get(x) for x in spoken): print('previz kit: WARN shot %s: camera_style() found nobody who talk()s: it stands' % s_['id']); return
     P = poses(s_, who); steps = plan(style, s_['t0'], s_['t1'], spoken, who); full = (0.5, 0.5, 1.0); rects, cuts, moves = [], [], []
-    done = []                                                 # (first frame of the change, its length in frames, the rectangle from then on)
+    done, views = [], []                                      # (first frame of the change, its length in frames, the rectangle from then on)
     for i, m in enumerate(steps):
         a = F(m['t']) - f0; long = round(m['s'] * S.fps); nxt = F(steps[i + 1]['t']) - f0 if i + 1 < len(steps) else n; r = full
         if m['to'] is not None:
             whole = m['s'] > 0.9 * (s_['t1'] - s_['t0']); words = [F(w['t0']) - f0 for w in spoken.get(m['to'], ())]; others = [x for x in who if x != m['to']]; r = None
             for a in [a] + ([x for x in words if a < x <= a + 1.3 * S.fps and x < nxt - 0.8 * S.fps] if m['how'] == 'cut' else []):           # on its word, else on a later one
                 lo, hi = (0, n) if whole else (min(n - 1, a + long), max(a + long + 1, nxt))
-                for hi in [hi] + ([] if whole else sorted((x for x in words if lo + 0.8 * S.fps <= x < hi), reverse=True)):                     # until the next change; else back on an earlier word
-                    r = fit(P, m['to'], others, lo, hi, m['closer'], bool(others))
+                ends = [hi] + ([] if whole else sorted((x for x in words if lo + 0.8 * S.fps <= x < hi), reverse=True))                         # until the next change; else back on an earlier word
+                for near in ((0.92 * m['closer'], LEAST) if m['closer'] else (LEAST,)):                                                            # rather as close and shorter than hardly closer
+                    for hi in ends:
+                        r = fit(P, m['to'], others, lo, hi, m['closer'], bool(others), max(LEAST, near))
+                        if r: break
                     if r: break
                 if r: break
             if r is None:
@@ -180,9 +183,9 @@ def _follow(s_, style, spoken):
                 r = full; m = dict(m, how='cut', s=0.0, to=None, on=None); long = 0         # what is shown now was found for as long as this: back
         if done and done[-1][2] == r: continue
         if not done and r == full: continue
-        done.append((a, long, r)); moves.append('%.2f %s to %s x%.2f%s' % (sec(f0 + a), 'cut' if m['how'] == 'cut' else 'move of %.1f s' % m['s'], m['to'] or 'the whole shot', r[2], ' on "%s"' % m['on'] if m['on'] and a == F(m['t']) - f0 else ''))
+        done.append((a, long, r)); views.append((a, long, list(who) if r == full else [m['to']])); moves.append('%.2f %s to %s x%.2f%s' % (sec(f0 + a), 'cut' if m['how'] == 'cut' else 'move of %.1f s' % m['s'], m['to'] or 'the whole shot', r[2], ' on "%s"' % m['on'] if m['on'] and a == F(m['t']) - f0 else ''))
         if m['how'] == 'cut': cuts.append(a)
-        if m['to'] is not None and not whole and hi < min(nxt, n - round(0.5 * S.fps)): done.append((hi, 0, full)); cuts.append(hi); moves.append('%.2f back' % sec(f0 + hi))
+        if m['to'] is not None and not whole and hi < min(nxt, n - round(0.5 * S.fps)): done.append((hi, 0, full)); views.append((hi, 0, list(who))); cuts.append(hi); moves.append('%.2f back' % sec(f0 + hi))
     now = full; edges = lambda r: (r[0] - 0.5 / r[2], r[1] - 0.5 / r[2], r[0] + 0.5 / r[2]); back = lambda e: ((e[0] + e[2]) / 2, e[1] + (e[2] - e[0]) / 2, 1 / (e[2] - e[0])); start = full; k = 0; held = 0
     for f in range(n):
         while k < len(done) and f >= done[k][0]: start, now, held = (rects[-1] if rects else full), done[k][2], done[k][0] + done[k][1]; k += 1
@@ -196,7 +199,10 @@ def _follow(s_, style, spoken):
             for f in range(a, min(n, a + round(SHAKE[1] * S.fps))):
                 t = (f - a) / S.fps; d = SHAKE[0] * (1 - t / SHAKE[1]) ** 2 / rects[f][2]; rects[f] = (rects[f][0] + d * math.sin(math.tau * SHAKE[2] * t), rects[f][1] + 0.7 * d * math.sin(math.tau * SHAKE[2] * 1.3 * t + 1), max(1.02, rects[f][2]))
     keep = lambda r: (min(1 - 0.5 / r[2], max(0.5 / r[2], r[0])), min(1 - 0.5 / r[2], max(0.5 / r[2], r[1])), r[2])
-    s_['follow'] = dict(style=style, first=f0, rects=[keep(r) for r in rects], cuts=[f0 + c for c in cuts], moves=moves)
+    stretch = []                                              # for the judge: who is meant to be in the picture, frame by frame; a move is its own stretch
+    for (a, long, on), b in zip([(0, 0, list(who))] + views, [v[0] for v in views] + [n]):
+        stretch += [dict(first=f0 + x, last=f0 + y - 1, on=on, moving=moving) for x, y, moving in ((a, min(b, a + long), True), (min(b, a + long), b, False)) if y > x]
+    s_['follow'] = dict(style=style, first=f0, rects=[keep(r) for r in rects], cuts=[f0 + c for c in cuts], views=stretch, moves=[dict(first=v['first'], last=v['last'], what='the camera moves to %s' % ' and '.join(v['on'])) for v in stretch if v['moving']], said=moves)
     print('previz kit: shot %s, camera %s: %s' % (s_['id'], style, '; '.join(moves) or 'nothing to do'))
 
 

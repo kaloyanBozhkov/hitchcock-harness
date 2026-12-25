@@ -195,8 +195,9 @@ def shot_record(lab, i, t0, t1):
                              diag_fov=s_['diag'], vfov=round(vfov(s_['diag']), 1), hfov=round(hfov(s_['diag']), 1), lens_mm=round(s_['lens'], 1),
                              lens_ff_mm=round(lens_ff(s_['diag']), 1), cam=[round(v, 2) for v in s_['pos']], yaw=round(s_['yaw'] % 360, 1), pitch=round(s_['pitch'], 1),
                              handheld=s_['handheld'], board=camera_line(s_))
-    if s_['move']:
-        m = s_['move']; p2, y2, pi2, _, dg2 = cam_state(s_, m.get('t1', s_['t1']))
+    if s_.get('follow'): d_['follow'] = {k: s_['follow'][k] for k in ('style', 'cuts', 'views', 'moves')}       # camera_style(): cuts and moves inside this one shot
+    if s_['move'] or s_.get('follow'):
+        m = s_['move'] or {}; p2, y2, pi2, _, dg2 = cam_state(s_, m.get('t1', s_['t1']))
         d_['move'] = dict(t0=m.get('t0', s_['t0']), t1=m.get('t1', s_['t1']), to_cam=[round(v, 2) for v in p2], to_yaw=round(y2 % 360, 1), to_pitch=round(pi2, 1), to_diag_fov=round(dg2, 1))
     if s_['exposure'] is not None: d_['exposure'] = s_['exposure']
     return d_
