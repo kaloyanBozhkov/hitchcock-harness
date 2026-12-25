@@ -118,6 +118,10 @@ export const voiceDone = (c: CharacterRef) => !!(c.voice?.pick || c.voice?.eleme
 export const voiceStepFor = (c: CharacterRef) => speaks(c) && !c.reused && faceDone(c);
 /** The master is settled when it is picked, or when views were made from it. */
 export const locationSettled = (l: LocationRef) => !!(l.master?.picked || l.views?.length);
+/** The places the film plays in: all it has, but on a Blender film not one its script no longer names. */
+export const placesOf = (s: Pick<FilmState, 'locations'>): LocationRef[] => s.locations.filter((l) => !l.unused);
+/** What a Blender film with no place says in a place's stead. */
+export const PLAIN_COLOUR = 'a plain colour';
 
 export type PartState = 'done' | 'ready' | 'running' | 'queued' | 'waiting';
 /** One character, location or scene on a node: its state and one line. */
@@ -202,7 +206,7 @@ export function elementParts(s: FilmState, tasks: TaskCard[]): Part[] {
 }
 export function locationParts(s: FilmState, tasks: TaskCard[]): Part[] {
   const onBlender = filmVideo(s).backend === 'blender';
-  return s.locations.map((l) => {
+  return placesOf(s).map((l) => {
     const rounds = l.styleImages;
     const picked = [...(rounds ?? [])].reverse().find((r) => r.pick);
     return partOf({ id: l.id, name: l.name, rounds, aims: liveAims(tasks, 'loc', l.id),

@@ -193,12 +193,12 @@ async function main(): Promise<void> {
   };
   const bl = await place(FAL_TWO, 'fal-two', true);
   ok('location pick, a Blender film: the picture stands behind the characters; no master and no plan is asked for',
-    bl.message.includes('name locations/L01-bakery/L01-bakery-pick-r1-1.png in each scene script') && !/make the master|then the plan/.test(bl.message), bl.message);
+    bl.message.includes('name locations/L01-bakery/L01-bakery-pick-r1-1.png in each scene script') && !/make the master|then the plan|review card/.test(bl.message), bl.message);
   ok('…and the last pick settles the place', !bl.before.master?.picked && bl.place.master?.picked === true && bl.place.master.path === 'locations/L01-bakery/L01-bakery-pick-r1-1.png'
     && bl.place.styleImages?.map((r) => r.pick).join() === 'r1-1,' && bl.message.includes("for L01's background"), bl);
   const hf = await place(TWO, 'face-two', false);
   ok('location pick, a Higgsfield film: the message as it was, and the place waits for its master',
-    hf.message.includes('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place') && !hf.place.master?.picked && hf.message.includes("for L01's master"), hf);
+    hf.message.includes('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place') && !hf.place.master?.picked && hf.message.includes("for L01's master") && hf.message.includes('Yours: the review card for this pick, the row'), hf);
 }
 
 main().then(

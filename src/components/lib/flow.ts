@@ -4,13 +4,13 @@
 import { releaseFinished, type FeedCard, type FilmState, type TaskCard } from '@/server/types';
 import { textsCanStart } from '@/components/release/start';
 import {
-  atStoryStage, clothingParts, elementParts, faceParts, gateItems, goScenes, liveAims, locationParts, locationSettled,
+  atStoryStage, clothingParts, elementParts, faceParts, gateItems, goScenes, liveAims, locationParts, locationSettled, PLAIN_COLOUR, placesOf,
   partsStatus, releaseWaiting, releasingWords, roundNo, sheetParts, storyWait, storyWaiting, voiceParts, waitingKeys, waitingWords, type FlowKey, type GateItem, type Part,
   type ReleaseWait, type StoryWait, type TaskAim,
 } from './derive';
 import { fmtDate } from './format';
 import { oneApproval } from '@/lib/flow-version';
-import { filmVideo } from '@/lib/video';
+import { filmVideo, videoOf } from '@/lib/video';
 import { asksLeft, asksSettled } from './remove';
 import { fullBusyWords } from '@/components/takes/fullJob';
 import { editWork, type EditWork } from './editWork';
@@ -185,18 +185,18 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   const locs = locationParts(s, tasks);
   const props = [...new Map(s.locations.flatMap((l) => l.props ?? []).map((p) => [p.id, p])).values()];
   const propsNote = props.length ? ` · ${plural(props.length, 'prop')}` : '';
-  const settled = s.locations.filter(locationSettled);
+  const settled = placesOf(s).filter(locationSettled);
   const open = locs.filter((p) => p.state !== 'done');
-  const locStatus = !locs.length ? 'no locations yet'
+  const locStatus = s.plainColour ? PLAIN_COLOUR : !locs.length ? 'no locations yet'
     : !open.length ? (locs.length === 1 ? `${locs[0].id} picked${propsNote}` : `${locs.length} of ${locs.length} picked${propsNote}`)
     : open.map((p) => (p.round ? `${p.id} round ${roundNo(p.round)}${p.state === 'ready' ? ' · ready' : ''}` : `${p.id} not started`)).join(' · ') + propsNote;
-  const locShort = !locs.length ? 'none yet'
+  const locShort = s.plainColour ? PLAIN_COLOUR : !locs.length ? 'none yet'
     // the props are not counted here any more: they are Objects in the Cast row
     : !open.length ? `${locs.length === 1 ? locs[0].id : `${locs.length} of ${locs.length}`}`
     : open.length === 1 ? (open[0].round ? `${open[0].id} round ${roundNo(open[0].round)}${open[0].state === 'ready' ? ' · ready' : ''}` : `${open[0].id} not started`)
     : `${open.length} of ${locs.length} open`;
   const loc = node('loc', '4', 'Locations', {
-    state: fromParts(locs), status: locStatus, short: locShort, parts: locs, aims: allAims(locs, liveAims(tasks, 'loc').filter((a) => !a.ids.some((i) => /^L/.test(i)))),
+    state: s.plainColour ? 'done' : fromParts(locs), status: locStatus, short: locShort, parts: locs, aims: allAims(locs, liveAims(tasks, 'loc').filter((a) => !a.ids.some((i) => /^L/.test(i)))),
     href: 'locations', kicker: 'Stage 4 · chain A, the places',
     body: 'One style image per location, then your master pick; the props are made both ways, inside the place and on their own.',
   });
@@ -231,7 +231,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
   });
   const pv = s.previz?.film[s.previz.film.length - 1];
   const pb = s.previz?.storyboards[s.previz.storyboards.length - 1];
-  const waitingFor = s.locations.filter((l) => !locationSettled(l)).map((l) => l.id);
+  const waitingFor = placesOf(s).filter((l) => !locationSettled(l)).map((l) => l.id);
   // a previz per scene (previz/<S>/<S>-previz-take-<n>.mp4, The Lighthouse) counts as the previz too
   const pvScenes = s.scenes.filter((sc) => sc.previzPath).length;
   const pvAll = s.scenes.length > 0 && pvScenes === s.scenes.length;
@@ -295,7 +295,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     const gen = ts.filter((t) => !t.path && !t.stopped);
     const dead = ts.filter((t) => !t.path && t.stopped);
     const aims = liveAims(tasks, 'scenes', sc.id);
-    const promptLine = v ? `prompt ${v.version}${v.checkPassed === true ? ' · check passed' : v.checkPassed === false ? ' · check failed' : v.checkPath ? '' : ' · no check yet'}` : 'no prompt yet';
+    const promptLine = v ? `prompt ${v.version}${v.checkPassed === true ? ' · check passed' : v.checkPassed === false ? ' · check failed' : v.checkPath ? '' : ' · no check yet'}` : videoOf(s, sc.id).backend === 'blender' ? (sc.previzPath ? 'previz made' : 'no previz yet') : 'no prompt yet';
     const took = ts.length - gen.length - dead.length;
     const takeLine = [took ? `${plural(took, 'take')} landed` : '', gen.length ? `${gen.map((t) => t.id.replace(/^take/, 'take ')).join(', ')} generating` : '', ...dead.map((t) => `${t.id.replace(/^take/, 'take ')} ${t.stopped}`)].filter(Boolean).map((x) => ` · ${x}`).join('');
     return { id: sc.id, name: sc.title, line: promptLine + takeLine, aims,

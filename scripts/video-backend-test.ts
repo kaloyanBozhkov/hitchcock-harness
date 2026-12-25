@@ -172,6 +172,19 @@ async function main(): Promise<void> {
     return { s, rest };
   };
   const higgs = await build('golden', NEW_FILM_BRIEF);
+  // a plain colour in a place's stead: only the places a Blender film's locked script names are waited for
+  const played = async (slug: string, video: string, row: string, lock = true) => {
+    const folder = path.join(repo, 'assets', 'films', slug);
+    cpSync(GOLDEN_FILM, folder, { recursive: true });
+    mkdirSync(path.join(folder, 'locations', 'L01-bakery', 'r1'), { recursive: true });
+    writeFileSync(path.join(folder, 'locations', 'L01-bakery', 'r1', 'L01-r1-1.png'), 'a picture');
+    writeFileSync(path.join(folder, 'script.md'), `# Reel\n\n## IDs\n\n| what | ID | film |\n|---|---|---|\n| character | C01 | C01 Bruno |\n${row}\n## Script\n\n*v1, ${lock ? 'LOCKED by the user on 2026-12-25' : 'draft'}.*\n\n### S1 · Flour\n\n**BRUNO:** "Not again."\n`);
+    const { s } = await build(slug, `# Reel\n\n- Aspect ratio: 9:16\n${video}`);
+    return [s.plainColour ?? false, s.locations.map((l) => l.unused ?? false).join()];
+  };
+  const L = '| location | L01 | L01 the bakery |\n', BL = '- Video: Blender, style cute\n';
+  const got = [await played('p1', BL, L), await played('p2', BL, ''), await played('p3', BL, '', false), await played('p4', '', '')];
+  check('a place: named by a Blender film\'s script, taken out of it, before the lock, and on a Higgsfield film', same(got, [[false, 'false'], [true, 'true'], [false, 'false'], [false, 'false']]), got);
   check('a Higgsfield film (new_film.py\'s): no video key in the state or on the wire', !('video' in higgs.s) && !('video' in higgs.rest), Object.keys(higgs.rest));
   check('…and no Video warning', !higgs.s.warnings.some((w) => /Video/.test(w)), higgs.s.warnings);
   check('…and videoOf says Higgsfield', same(V.videoOf(higgs.s, 'S2.1'), HIGGS));
@@ -212,7 +225,7 @@ async function main(): Promise<void> {
   const { firstMessage } = await import('../src/server/actions/newFilm');
   const { RECIPES } = await import('../src/server/recipes');
   const { SETUP_DEFAULTS } = await import('../src/lib/newFilm');
-  const said = (idea: string) => firstMessage('reel', 'Reel', { ratio: '9:16', code: 'RL', budgetCredits: null, ...SETUP_DEFAULTS } as never, idea, 'made: story');
+  const said = (idea: string) => firstMessage('reel', 'Reel', { ...SETUP_DEFAULTS, code: 'RL' } as never, idea, 'made: story');
   const line = `The user asks for a Blender film: read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. `;
   check('Alma\'s first message for such an idea sends her to the recipe, once and before the setup defaults', said(asks[0]).split(line).length === 2 && said(asks[0]).indexOf(line) < said(asks[0]).indexOf('Setup defaults') && said(asks[0]).endsWith(`${asks[0]}\n\nmade: story`), said(asks[0]));
   check('…and any other idea\'s is as it was', kitchen.every((x) => !said(x).includes('Blender film: read')) && said(asks[0]).replace(line, '').replace(asks[0], 'X') === said('X'));

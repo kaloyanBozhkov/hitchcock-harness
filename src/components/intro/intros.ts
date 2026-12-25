@@ -58,8 +58,11 @@ export const BLENDER_INTROS: Partial<Record<IntroKey, string>> = {
   scene: 'Watch this scene’s takes and pick the keeper. Each take is a separate try; tell me what’s wrong in plain words (“he looks into the camera”). Another take is free: Blender makes it on your own computer, in some minutes.',
   sound: 'Sound comes once the picture is final, so it fits the cut exactly. The takes hold only the voices, so the music is yours to choose: a track of your own, or a score I make on Higgsfield, with its price. You set the mix on the Edit page.',
 };
+/** The Locations step on a Blender film whose script names no place. */
+const LOC_COLOUR = 'Nothing to pick here: a plain colour stands behind your characters. Would you rather have a place? Tell me which, and I build a picture of it.';
 /** A step's words on this film, for StepIntro's `say`; none on a Higgsfield film, or where the step says the same on both. */
-export const introSay = (s: { video?: FilmVideo }, step: IntroKey): string | undefined => (filmVideo(s).backend === 'blender' ? BLENDER_INTROS[step] : undefined);
+export const introSay = (s: { video?: FilmVideo; plainColour?: true }, step: IntroKey): string | undefined =>
+  (filmVideo(s).backend !== 'blender' ? undefined : step === 'loc' && s.plainColour ? LOC_COLOUR : BLENDER_INTROS[step]);
 
 export const INTROS: Record<IntroKey, Intro> = {
   idea: {

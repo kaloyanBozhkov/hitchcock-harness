@@ -382,7 +382,8 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
     `<harness-action ${attrs}/> The user picked ${fromLibrary ? `${libEntry!.meta.name} from the library (${libEntry!.meta.film.title})` : defuse(candidate)} for ${whose} on ${where}. Continue the flow from there.`,
     '',
     `The harness already wrote: ${[...wrote, 'the taste.md row', ...(lib ? [`the library entry ${lib.kind}s/${lib.id}`] : [])].join('; ')}.`,
-    `Yours: the review card for this pick, the row's "What it says" cell and the score in taste.md${next.length ? `; ${next.join('; ')}` : ''}.`,
+    // on a Blender film the pick on the page is all there is of a location: no card is written for it (recipes/blender-film.md)
+    `Yours: ${kind === 'location' && filmVideo(ft).backend === 'blender' ? '' : 'the review card for this pick, '}the row's "What it says" cell and the score in taste.md${next.length ? `; ${next.join('; ')}` : ''}.`,
   ].join('\n');
 
   let notified = false;
