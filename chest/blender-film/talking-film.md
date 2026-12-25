@@ -24,4 +24,4 @@ status: untried
 - Watch the 480p look with its sound before the user does, and each take when it lands.
 
 ## Evidence
-Its free steps were run in order on a made-up film of two characters, with other voices in place of the paid ones. No film has been finished with it yet.
+A made-up scene of 5 seconds with two characters went through its steps to a 1080p master with subtitles, away from the Mac and with other voices in place of the paid ones. No film of the user's has been made with it yet.
