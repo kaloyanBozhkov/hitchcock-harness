@@ -5,7 +5,8 @@ A clip:
     say     [(who, the line's id in audio/lines.json, its first word's second)], and after: the seconds from the last word to the end (0.9)
     shots   [('close', who, size, {close_up()'s own}) | ('two', {two_shot()'s own}) | ('whole', who)], one, or two with a cut at `cut` s
     back    backdrop()'s own; seed, energy: talk()'s own
-    plant   {what: how}: the fault, put in by scene.py. None in a good clip"""
+    plant   {what: how}: the fault, put in by scene.py; wrong_speaker is in `say` itself (V09 is V06 put down as b's line, as a mistake in the script would have it),
+            and mouth_late is put into the mouth cues by make.py. None in a good clip"""
 
 NAMES = {'cute': ('BRUNO', 'MIA'), 'blocky': ('OTTO', 'IDA')}
 bakery, village, mint, peach = dict(picture='locations/L01-bakery/bakery.png', across=0.55), dict(picture='locations/L02-village/village.png'), dict(colours='mint'), dict(colours='peach')
@@ -26,7 +27,7 @@ def two(line, back, seed, plant=None, who='a', at=0.5, world='cute', **more):
 CLIPS = {
     'S1': one('V05', mcu, mint, 5, dict(dark={})),
     'S2': one('V01', mcu, bakery, 3),
-    'S3': two('V06', bakery, 8, dict(other_mouth={}), after=1.8),
+    'S3': two('V09', bakery, 8, dict(wrong_speaker={}), who='b', after=1.8),
     'S4': one('V01', 'whole', village, 16, dict(slides={}), at=0.6),
     'S5': one('V08', cu, mint, 14, dict(low_chin={}), who='b'),
     'S6': one('V03', med, bakery, 4, dict(hand_in_belly=dict(on=1.3, off=3.0, tip=(0.03, -0.02, 0.0), elbow=(0.7, -0.9, 0.0))), world='blocky'),
@@ -37,7 +38,7 @@ CLIPS = {
     'S11': one('V01', mcu, bakery, 21, world='blocky'),
     'S12': one('V03', med, bakery, 4, dict(hand_in_belly=dict(on=1.3, off=3.0, tip=(0.03, 0.0, 0.02), elbow=(0.5, -1.2, 0.2)))),
     'S13': one('V02', mcu, bakery, 20, dict(flicker=dict(on=1.4, off=2.9)), at=0.4),
-    'S14': two('V06', village, 22, dict(other_mouth={}), after=1.8, world='blocky'),
+    'S14': two('V09', village, 22, dict(wrong_speaker={}), who='b', after=1.8, world='blocky'),
     'S15': one('V04', med, peach, 9, at=0.4, push=0.02),
     'S16': one('V05', mcu, mint, 23, dict(dark={}), world='blocky'),
     'S17': one('V05', mcu, bakery, 12, dict(still_end=dict(seconds=0.8)), at=0.4, after=1.3, push=0),
@@ -49,7 +50,7 @@ CLIPS = {
     'S23': one('V03', mcu, village, 25, dict(head_cut=dict(by=0.27)), world='blocky'),
     'S24': two('V07', village, 13, dict(hand_before_other={}), who='b', after=1.6),
     'S25': one('V04', mcu, mint, 27, at=0.4, world='blocky', side=-14),
-    'S26': one('V08', mcu, dict(colours=['#f0e2cf', '#e8d6c2', '#f6ebdc']), 18, dict(plain={}), who='b'),
+    'S26': one('V08', mcu, dict(colours=['#e6b08e', '#dea583', '#ecb998']), 18, dict(plain={}), who='b', world='blocky'),
 }
 
 

@@ -1,5 +1,6 @@
 """A judge's test clip as a scene script (clips.py says which): the finished pipeline as a film uses it (talk(), backdrop(), the look, the mouths), and for a bad
-one the fault, put in the way it would come about: a hand's target in the belly, the cues on the other's mouth, the light behind the head.
+one the fault, put in the way it would come about: a hand's target in the belly, the light behind the head. A line given to the wrong one (clips.py) and late mouth
+cues (make.py) are wrong before the scene is built, so nothing here knows of them, and neither do the take's numbers.
     ... blender_run.py tools/blender/fixtures/judge/scene.py -- --film <the clip's test film> --clip S1 --beauty draft|final | --check
 make.py runs it. No flag of the kit is left out."""
 import json, os, sys
@@ -57,9 +58,9 @@ if 'slides' in plant:
     for t, x in ((0.0, -0.22), (dur, 0.22)): place(people[0], F(t), (x, 0.0, 0.0), (0, 0, 360))
 
 
-# ---- the faults that are in the light or on the mouth, after the look and the faces are on
-def after(module, more):
-    m = sys.modules['kit.' + module] if 'kit.' + module in sys.modules else __import__('kit.' + module, fromlist=['apply']); was = m.apply
+# ---- the faults that are in the light, after the look is on
+def after(more):
+    m = sys.modules['kit.style'] if 'kit.style' in sys.modules else __import__('kit.style', fromlist=['apply']); was = m.apply
     def apply(B): out = was(B); more(B); return out
     m.apply = apply
 def dim(B, share, lit=lambda t: False):
@@ -78,13 +79,6 @@ def plain(B):                                                  # (no line round 
     for o in S.sc.objects:
         if o.get('hh_ink'): o.animation_data_clear(); o.hide_render = True
 def flicker(B): q = plant['flicker']; dim(B, 0.45, lambda t: not (q['on'] <= t <= q['off'] and F(t) % 5 in (0, 1)))
-def mouth(B, who): return next(o for o in B.models[who]['meshes'] if o.get('hh_face') == 'mouth')
-def shown(m): c = fcurve(m, '["hh_mouth"]'); return [int(c.evaluate(f)) for f in range(1, S.nf + 1)]
-def play(m, values):
-    from kit.faces import key_values
-    fcurve(m, '["hh_mouth"]').keyframe_points.clear(); key_values(m, lambda v: m.__setitem__('hh_mouth', v), '["hh_mouth"]', values)
-def other_mouth(B): a, b = (mouth(B, n) for n in people); of_a, of_b = shown(a), shown(b); play(a, of_b); play(b, of_a)
-def mouth_late(B): m = mouth(B, people[0]); v = shown(m); n = round(plant['mouth_late']['seconds'] * S.fps); play(m, v[:1] * n + v[:-n])
-for name, module, how in (('dark', 'style', dark), ('plain', 'style', plain), ('flicker', 'style', flicker), ('other_mouth', 'faces', other_mouth), ('mouth_late', 'faces', mouth_late)):
-    if name in plant: after(module, how)
+for name, how in (('dark', dark), ('plain', plain), ('flicker', flicker)):
+    if name in plant: after(how)
 run(lines=lines)
