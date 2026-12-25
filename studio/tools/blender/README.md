@@ -70,6 +70,13 @@ from the studio folder with `.venv/bin/python`.
 - `take.py`: a scene's take in one command: its sound and mouth cues, the 1080p render, the clip, and the landing in the app
   (Takes, below). `take.py --film <film> --id <G> [--quote | --look]`. Tested by `test_take.py` and the app's
   `scripts/blender-take-test.ts`.
+- `judge_pack.py`: the pictures the judge of a finished take looks at (The judge's pictures, below).
+  `judge_pack.py --film <film> --id <G> --take <N> [--frames 81,82 [--crop face:<TAG> | x,y,w,h]]`. Tested by
+  `test_judge_pack.py` and the app's `scripts/blender-judge-pack-test.ts`.
+- `judge_report.py`: the judge's answers checked, graded and written where the app reads them (The judge's report, below).
+  `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
+  `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
+  (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -92,7 +99,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -128,8 +135,9 @@ A refusal names the rule and the line; rewrite the code and send it again.
 ## Styles
 
 A film's look is data. A style is one JSON file that says how its models are prompted, how their surfaces, light and
-render look, how they move, which rig path a new model tries first, and how mouths speak. Nothing in Blender reads it
-yet but lip-sync (`lipsync.py`): the kit's beauty mode, import and animation do, in later milestones.
+render look, how they move, which rig path a new model tries first, and how mouths speak. `materials`, `lighting` and
+`render` are put on a scene by a beauty run (`tools/previz/README.md`, The look), and `lipsync.py` reads `face`;
+`animation` comes in later milestones.
 
 ### Where styles live
 
@@ -225,17 +233,18 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `outline.on` | boolean | `false` | Draw an ink outline |
 | `outline.width_px` | number 0.5–10 | `2` | Line width in pixels at a 1080 short side; a 480p draft scales it down |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
-| `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp |
+| `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
+| `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
 
 ### `lighting`
 
 | Key | Type / allowed | Default | Meaning |
 |---|---|---|---|
-| `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim area lights. `soft_key`: one large soft key and a bright world |
+| `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim suns. `soft_key`: one large soft key and a bright world. With `toon` the shader draws the fill and the rim itself, and the rig gives the key's direction and size |
 | `key_power` | number 0.1–10 | `1.0` | Multiplies the rig's normal key strength (not watts) |
 | `fill_ratio` | number 0–1 | `0.5` | Fill strength as a share of the key |
-| `world` | colour | `[0.05, 0.05, 0.05]` | The world (ambient) colour |
+| `world` | colour | `[0.05, 0.05, 0.05]` | The world's colour: half of it tints the fill (its brightness does not count), and it is what shows where nothing stands behind |
 | `shadows` | `hard` \| `soft` | `soft` | Small or large light radius |
 
 ### `render` (EEVEE always)
@@ -243,11 +252,11 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | Key | Type / allowed | Default | Meaning |
 |---|---|---|---|
 | `samples_draft` | integer 1–256 | `16` | Render samples for a 480p draft |
-| `samples_final` | integer 1–1024, and ≥ `samples_draft` | `64` | Samples for the 1080p final |
+| `samples_final` | integer 1–1024, and ≥ `samples_draft` | `64` | Samples for the 1080p final. The shipped styles use 16: `tools/previz/README.md`, The look, has the times and what the difference is |
 | `motion_blur` | boolean | `false` | Render motion blur |
 | `filter_px` | number 0–3 | `1.5` | The pixel filter width (Blender's default 1.5); lower is crisper |
 | `view_transform` | `Standard` \| `AgX` | `Standard` | `Standard` keeps flat toon colours exact; `AgX` is the grey previz's |
-| `look` | string | `"None"` | Blender's look for the view transform, e.g. `"AgX - Medium High Contrast"` |
+| `look` | string | `"None"` | Blender's look for the view transform, e.g. `"AgX - Medium High Contrast"`. `Standard` takes only `"None"`: a beauty run refuses the rest |
 
 Resolution and fps are not style keys: they come from the film and the take names (`-480p`, `-1080p`).
 
@@ -2298,3 +2307,101 @@ measured, not planned:
 
 Measured on the cute baker at 64 samples, with no look yet: 4 s in two shots took 143 s in Blender, then, with a mouth that
 moves, 99 s; the quote made between the two said 2 to 5 min.
+
+## The judge's pictures
+
+A finished take can be looked at by a judge, a sub-agent that goes through the list of known faults (`take-faults.md` and
+`take-faults-owner.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
+`judge_pack.py` makes pictures for it, in `$FILM/scratch.nosync/judge/<G>-take<N>/`, in a few seconds and at no cost:
+
+```bash
+.venv/bin/python tools/blender/judge_pack.py --film $FILM --id S1 --take 2
+.venv/bin/python tools/blender/judge_pack.py --film $FILM --id S1 --take 2 --frames 81,82 --crop face:ANNA    # up to 4 more
+```
+
+| Picture | What is on it |
+|---|---|
+| `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
+| `full-<frame>.jpg` | each shot's first and last frame as rendered, the two sides of every cut; the middles too while there are 12 at most |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top as many as there are tokens for, each where no strip is yet |
+| `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
+| `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
+
+- **Frames are counted from 1,** as Blender does: frame f is on screen from second (f - 1) / fps. Each is taken by counting the decoded
+  frames from the start. The number stands over its tile, never on the picture.
+- **The shots are the scene's own,** from the render's record. A cut between two alike shots can't be missed, and a flash is no cut.
+- **A mouth's tile is wide.** The facts measure the heads at each shot's start, middle and end and at the previz panels only, so one
+  tile takes in all of those places with room to spare. On the six talking clips of 25 Dec 2026 (two styles, one and two
+  characters, with push-ins) every third tile was looked at, 541 of them: the whole mouth was in each.
+- **A still stretch** is 12 frames or more in which under 3 % of the picture's cells change; a mouth that moves alone doesn't break it,
+  a sway of the body does. For each the list says how far heads and hands move, found by following what lies over the eyes and round
+  each hand the facts see, and in which frames nobody's moves by more than 0.5 % of the picture's height. That limit is a starting
+  value. On the seven takes it was tried on, the one graded frozen stays under it for 35 frames of its line; in the others the longest such
+  part of a shot is 22 frames, at the end of a take.
+- **What that measure doesn't see yet** (the scene file itself will tell, in a later tool): a statue while the camera moves, because a push-in
+  counts as movement: the list names those shots, and there the picture decides. And somebody who talks like a statue beside one
+  who moves: the stretch is about everybody in the picture.
+- **By their frames the list also names** the next largest changes that are on no strip, and frames that differ from both their
+  neighbours (a blink of light). In the seven takes there is none of the second kind.
+- **Letters only from this take's own cues.** `take.py` notes the sums of the mouth cue files it rendered with (`cues_sha1` in
+  `-run.json`). Another run's cues, or a take rendered without any: no letters, and the list says so. With no record of who speaks when, or another one, nobody is shown listening.
+- **`pack.json`** holds each tile's frame, second, shot, line, cue and word, the shots, the lines, the picture tokens, and `missing`: a
+  transcript (then the words are spread over their lines by their letters), a cue file, the facts, the render's record, or a
+  scene built again since this take; `left_out`: what had no room. The tool makes what it can without them.
+- It only reads the take's folder. A new pack takes the place of the old one's pictures and leaves anything else in the folder.
+
+**What it costs.** A picture costs a Claude model one token for each square of 28 pixels, width and height rounded up. Measured on
+25 Dec 2026:
+
+| Clip, 1080 x 1920 | Pictures | Picture tokens |
+|---|---|---|
+| 4 s, 2 shots, one character | 18 | 35,460 |
+| 14 s, 4 shots, two characters (a 480p clip made larger) | 46 | 98,052 |
+| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 47 | 99,694 |
+| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
+| 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
+
+- **What is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
+  the places it could be (31 to 36 % with six strips), one of a second in 99 %.
+- **Two real looks** (a judge on Opus 5.6), before those strips were added: the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
+  added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
+  about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
+  thinking and writing. Each look took two to three minutes.
+- **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
+  eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
+  change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.
+
+## The judge's report
+
+The judge writes what it saw to `answers.json`, beside its pictures. The rest is worked out, so a grade never depends on what it
+remembers:
+
+```bash
+.venv/bin/python tools/blender/judge_report.py --film $FILM --id S1 --take 2    # answers.json → qc/take-S1-r<n>.json
+.venv/bin/python tools/blender/judge_report.py --faults                         # the fault list alone: is every entry whole?
+```
+
+- **Refused, with every reason at once and nothing written:**
+  - a fault of the list with no answer, one that isn't on it, a frame the take doesn't have, a row that is no answer;
+  - a small or really bad one that no miss tells; a part that isn't the entry's; a grade the entry says is never given;
+  - evidence that is no picture of this pack, or none that shows a frame the answer names;
+  - really bad without two neighbouring frames (two in a row, or two tiles side by side on a strip), unless the entry says one is enough or
+    it is settled by the transcript;
+  - a `next` sentence of more than 160 characters;
+  - `not checked` without a reason. `missing`: the pack lacks what the entry needs, or left something out; a mouth can be judged without
+    letters and without a transcript. `not in the picture`: only for feet, covering another, sizes, a jump at a cut, the mouths and the words
+    when nobody speaks (or no speaker is seen), and faults the user added. And more than a third of the list `missing`, faults the user added counted whatever their reason;
+  - `frozen` as `fine` when the pack measured 24 frames or more in which nobody moves, not only in the last second, unless its note says
+    "the scene asks for it" (the user's own entry for it isn't held to that);
+  - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
+    (`answers-r<n>.json`), so none is handed in twice.
+- **The grade is the worst of this take's own answers,** never another take's, and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
+  `really bad` 4.0. The pages show the grade in words.
+- **From look to look,** at the same take or along its redos: a fault keeps its id, by the shot when there are two of a kind. One that was open and is answered `fine` now is written as
+  fixed in this take; one that is `not checked` now stays in sight (`unchecked`), with no grade. When that one was really bad, the take is `small things` at best and the printed verdict `watch`: a take made again for a fault nobody checked isn't good. A check from before this judge, or a report written by hand, is left as it is.
+- **An older take may be looked at again.** The page goes on showing the newest one's grade.
+- **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
+  `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take that failed on the way isn't counted. A take the user asked for has none and starts again at look 1.
+  Nothing writes that file yet: no redo starts by itself.
+- **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
+  `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.

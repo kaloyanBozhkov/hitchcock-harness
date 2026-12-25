@@ -21,7 +21,8 @@
     "toon": { "bands": 2, "shadow_tint": [0.6, 0.6, 0.75], "rim": 0 },
     "outline": { "on": false, "width_px": 2, "color": [0.05, 0.05, 0.05] },
     "texture_filter": "Linear",
-    "saturation": 1.0
+    "saturation": 1.0,
+    "white_balance": 0
   },
   "lighting": { "rig": "three_point", "key_power": 1.0, "fill_ratio": 0.5, "world": [0.05, 0.05, 0.05], "shadows": "soft" },
   "render": { "samples_draft": 16, "samples_final": 64, "motion_blur": false, "filter_px": 1.5, "view_transform": "Standard", "look": "None" },

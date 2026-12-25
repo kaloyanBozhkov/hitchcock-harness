@@ -76,6 +76,8 @@ export function qcEntry(s: FilmState | undefined, stage: QCStage, target: string
 export const openOf = (r: QCReport) => r.misses.filter((m) => m.open);
 export const passes = (r: QCReport) => r.score !== null && r.score >= QC_LOCK_SCORE;
 export const fmtScore = (n: number) => n.toFixed(1);
+/** A report in a word or a number, for a row of targets: "really bad", "8.6", "–". */
+export const markOf = (r: QCReport): string => r.grade ?? (r.score === null ? '–' : fmtScore(r.score));
 
 /** The chip's and the panel header's words after "QC · <target> · ": "not run", "7.4 · round 2 of 3",
  *  "8.6 · 1 open flag" (a pass with an open miss does not count as locked), "9.0 · locked". */
@@ -89,7 +91,7 @@ export function qcStatus(e: QCEntry | undefined): string {
   return `${fmtScore(r.score)} · round ${r.round} of ${QC_MAX_ROUNDS}`;
 }
 
-/** The "Next" sentence when the report gives none. */
+/** The "Next" sentence when the report gives none (a judged Blender take's words: lib/judge.ts). */
 export function nextSentence(r: QCReport): string {
   const open = openOf(r).length;
   if (r.locked) return 'Locked. Nothing to do here.';
