@@ -92,6 +92,9 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
+- `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
+  `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
+  `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -114,7 +117,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -2274,7 +2277,8 @@ purpose, as long as its copyright notice, conditions and disclaimer are kept wit
 ```
 
 Start a take in the background, with a time limit well over its quote: a run stopped at its limit is a failed take.
-`--phonetic` (with any of the three) is `lipsync.py`'s, for lines that are not English.
+`--phonetic` (with any of them) is `lipsync.py`'s, for lines that are not English; `--method rhubarb|loudness` is its way of making the
+cues. The last line of a take that landed is `judge due: S1 take 2`. `--redo-of <N>`: Made again after the judge, below.
 
 - **Before anything is made** a run is refused, in one line and with no take, when the render would be wasted:
   - another run of `take.py` on the scene is still at work;
@@ -2417,6 +2421,6 @@ remembers:
 - **An older take may be looked at again.** The page goes on showing the newest one's grade.
 - **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
   `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take that failed on the way isn't counted. A take the user asked for has none and starts again at look 1.
-  Nothing writes that file yet: no redo starts by itself.
+  `take.py --redo-of` writes it (below).
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
