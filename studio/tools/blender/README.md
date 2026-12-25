@@ -45,7 +45,8 @@ from the studio folder with `.venv/bin/python`.
   joints) is its plain-Python core, tested by
   `test_bonemap.py` and the app's `scripts/blender-bonemap-test.ts`. `figure_check.py --model C01@<N>` measures it in the kit.
 - `talk_check.py --name <TAG>`: a pinned character's talking gestures (#19, the kit's `talk()`) on its real mesh: no hand in
-  the body or the head, in reach, no jump, no loop, and `close_up()`'s framing. Any rig path but an own rig.
+  the body or the head, in reach, no jump, no loop, and `close_up()`'s framing. `--with <TAG>`: two in a
+  `two_shot()`, judged in the picture (whose arm lies over whom, the heads, the feet). Any rig path but an own rig.
 - `clip_check.py --model C01@<N>`: an own rig's gate (#76). It plays every clip of its table and measures the floor, the
   drift, the loop seams, the slide, the stretch and the look against `meshfit.LIMITS['own']` (Models, Import, The clip
   check, below); a Blender script.

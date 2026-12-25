@@ -314,7 +314,7 @@ talk(baker, LINES)                                              # the list run(l
   point instead of the lens.
 - **Bodies.** Places are in arms from the shoulder, then moved out of the torso and the head by the model's extents, so short
   arms and big heads work on rig paths A to D. Arms too short for the chest never pick `chest`; a rigid-parts
-  body keeps its wrists straight (they come apart bent). An own rig (an animal) plays its `talk` clip under each line, and is
+  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint). An own rig (an animal) plays its `talk` clip under each line, and is
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
   least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
@@ -325,7 +325,7 @@ talk(baker, LINES)                                              # the list run(l
   look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
-  stand_together(baker, guest, facing=270)                      # close, half turned to each other, the shorter a step in front
+  stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front
   two_shot(baker, guest, 0.0, 3.6, id='1')                      # both faces, down to the thighs
   close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the guest alone: the baker is left out of this shot
   for who in (baker, guest): talk(who, LINES)
@@ -336,7 +336,8 @@ talk(baker, LINES)                                              # the list run(l
   `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
 - **`two_shot()`** is as near as an upright frame lets two faces in: their heads fill its width, so big heads show the body to
   the thighs and small ones to the waist; both faces stay above the subtitles and no foot shows (a picture background has no
-  floor). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
+  floor). The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
+  puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two). `tools/blender/talk_check.py` measures every
   gesture on the real mesh of a pinned model.

@@ -15,9 +15,18 @@ The measures (world metres; a limit times height / 1.70 where it says so):
   reach                how far a fingertip is from its target: <= 0.02 (past it, the arm is stretched)
   jump                 the most a fingertip's speed changes from one frame to the next, a cut aside: <= 0.055 (a pop)
   cut                  how far the face turns from a shot's first frame to its second: <= 4 degrees (it is on the new lens at once)
+  waist                a rigid-parts body only: how far the edges that meet across its waist at rest come apart: <= 0.005
+                       (talk() leans such a body whole, about the hips; a bent waist opens a crack across it)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
+--with <TAG>: instead, NAME and that one side by side in a two_shot() (stand_together()), each saying two lines, judged in the
+camera's picture, every third frame (in frame widths, and heights for the feet):
+  own_side.<TAG>       how far a hand or a forearm goes over the other's body, when it is the nearer to the lens: <= 0.03
+  heads_apart          the gap between the two heads: >= 0
+  apart                the nearest the two come in space (m, a third of the vertices): >= 0.02
+  feet                 where the highest foot is: >= 1 (below the picture)
+  frame.<TAG>          the framing rule for each head (its side may touch the picture's: 0.05)
 Writes <film>/previz/TALKCHK/talk-check.json, prints TALK CHECK PASS, or TALK CHECK FAIL <the measures> (exit 1)."""
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,9 +34,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); sys.path.inse
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 from kit import *  # noqa: F401,F403
 from kit import cast as kcast
-from kit.cameras import SHOTS
+from kit.cameras import SHOTS, project
 from kit.figures import FIGS, _body, clear_probes
 import face as faces, meshfit, rig as rigs
 K = sys.modules['kit.talk']
@@ -35,6 +45,78 @@ K = sys.modules['kit.talk']
 NAME = (arg('--name') or 'BAKER').upper(); SEED = int(arg('--seed', 1))
 SAID = ('Look at this bread and tell me honestly.', 'Nobody ever told me about the butter.', 'We always bake everything in the morning.',
         'You know what I really want to say?', 'Maybe it was somebody from the kitchen.')
+M = {}; WITH = (arg('--with') or '').upper(); Z = meshfit.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
+
+
+def measure(name, value, limit, ok, note=None):
+    M[name] = dict(value=None if value is None else round(float(value), 4), limit=limit, ok=bool(ok), **({'note': note} if note else {}))
+
+
+def report():
+    clear_probes(); bad = [k for k, m in M.items() if not m['ok']]
+    with open(os.path.join(S.outdir, 'talk-check.json'), 'w') as fh: json.dump(dict(name=NAME, with_=WITH or None, height=HT, seed=SEED, measures=M, ok=not bad), fh, indent=1)
+    for k, m in M.items(): print('TALK CHECK %-18s %s %s%s%s' % (k, m['value'], m['limit'], '' if m['ok'] else '  FAIL', '  (%s)' % m['note'] if m.get('note') else ''))
+    print('TALK CHECK PASS' if not bad else 'TALK CHECK FAIL %d: %s' % (len(bad), ', '.join(bad))); sys.exit(1 if bad else 0)
+
+
+def meshes(arm):
+    """a figure's body: its model's meshes, the face's apart, else its grey parts"""
+    return [o for o in arm.children_recursive if o.get('character') and not faces.is_face(o)] or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
+
+
+def weights(o, C=None):
+    """(n, 16): each vertex's weight on each kit bone"""
+    if o.parent_type == 'BONE' and not o.get('character'): return np.tile(np.eye(16)[Z.index(o.parent_bone)], (len(o.data.vertices), 1))
+    if C: return rigs.skin_weights(o, C['rig'], C['kit_of'])
+    W = np.zeros((len(o.data.vertices), 16)); idx = {g.index: Z.index(g.name) for g in o.vertex_groups if g.name in Z}
+    for v in o.data.vertices:
+        for g in v.groups:
+            if g.group in idx: W[v.index, idx[g.group]] = g.weight
+    return W
+
+
+def verts(body_):
+    dg = bpy.context.evaluated_depsgraph_get(); out = []
+    for o in body_:
+        e = o.evaluated_get(dg); me = e.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co)
+        m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
+    return np.vstack(out)
+
+
+def pair():
+    """--with: the two in one picture"""
+    global HT
+    setup('TALKCHK', 14.0, title='talk check %s and %s' % (NAME, WITH)); who = [figure(NAME)[0], figure(WITH)[0]]; HT = max(FIGS[a.name]['height'] for a in who)
+    stand_together(*who, facing=270)
+    lines = [dict(who=n, text=x, t=[t, t + 2.6]) for n, x, t in ((NAME, SAID[1], 0.5), (WITH, SAID[0], 3.8), (NAME, SAID[3], 7.2), (WITH, SAID[4], 10.6))]
+    two_shot(*who, 0.0, 14.0, id='1'); scores = [talk(a, lines, seed=SEED) for a in who]
+    make_cameras(); clear_probes()
+    if kcast.beauty(): kcast.bake_all()
+    sh = SHOTS[0]; P_ = {a.name: (meshes(a), None) for a in who}; P_ = {n: (o, np.vstack([weights(x, kcast.RIGGED.get(n)) for x in o])) for n, (o, _) in P_.items()}
+    has_ = lambda W, bones: W[:, [Z.index(b) for b in bones]].sum(1) > 0.5; worst = {NAME: (-9.0, None), WITH: (-9.0, None)}; gap = (9.0, None); foot = near = (9.0, None)
+    for fr in range(1, S.nf + 1, 3):
+        S.sc.frame_set(fr); t = sec(fr)
+        V = {n: verts(o) for n, (o, _) in P_.items()}; X = {n: np.array([project(sh, t, p) for p in v]) for n, v in V.items()}
+        tree = KDTree(len(V[NAME][::3]))
+        for i, p in enumerate(V[NAME][::3]): tree.insert(p, i)
+        tree.balance(); near = min(near, (min(tree.find(p)[2] for p in V[WITH][::3]), 'at %.2fs' % t))
+        for n, m, left in ((NAME, WITH, 1), (WITH, NAME, -1)):
+            hand = X[n][has_(P_[n][1], ('hand.L', 'hand.R', 'farm.L', 'farm.R'))]; torso = X[m][has_(P_[m][1], ('spine', 'hips'))]
+            for y in np.arange(0.3, 1.0, 0.05):                   # band by band down the picture: past the other's near edge, and nearer to the lens than it is there
+                h, b = (q[(q[:, 1] >= y) & (q[:, 1] < y + 0.05)] for q in (hand, torso))
+                if len(b) < 3: continue
+                edge = b[:, 0].min() if left > 0 else b[:, 0].max(); h = h[h[:, 2] < np.median(b[:, 2])]
+                if len(h) and (d := float(((h[:, 0] - edge) * left).max())) > worst[n][0]: worst[n] = (d, 'at %.2fs, %.0f %% down' % (t, 100 * y))
+        a, b = (X[n][has_(P_[n][1], ('head',))][:, 0] for n in (NAME, WITH)); gap = min(gap, (float(b.min() - a.max()), 'at %.2fs' % t))
+        foot = min(foot, min((float(X[n][has_(P_[n][1], ('foot.L', 'foot.R'))][:, 1].min()), '%s at %.2fs' % (n, t)) for n in P_))
+    for n, (d, note) in worst.items(): measure('own_side.' + n, d, '<= 0.03', d <= 0.03, note)
+    measure('heads_apart', gap[0], '>= 0', gap[0] >= 0, gap[1]); measure('apart', near[0], '>= 0.02', near[0] >= 0.02, near[1]); measure('feet', foot[0], '>= 1', foot[0] >= 1, foot[1])
+    for n in (NAME, WITH):
+        f = K.framing('1', n); measure('frame.' + n, f['chin'], 'top >= 0.08, chin <= 0.65, sides in', f['top'] >= K.TOP and f['chin'] <= K.CHIN and f['left'] >= -0.05 and f['right'] <= 1.05, ', '.join('%s %.2f' % kv for kv in f.items()))
+    report()
+
+
+if WITH: pair()
 setup('TALKCHK', 4.2 * len(K.GESTURES) + 7.0, title='talk check ' + NAME)
 arm, T = figure(NAME, height=float(arg('--height')) if arg('--height') else None); P = _body(arm); s = arm.scale[0]; HT = FIGS[NAME]['height']
 stand(arm, 0.0, loc=(0, 0), facing=270)
@@ -47,43 +129,14 @@ LINES.append(dict(who=NAME, text='And now the same again, close to the lens. How
 e = eyes_world(arm, 0.0); shot('0', 0.0, END, 63, ring(e, 270, 3.0 * HT), e, in_frame=[NAME])       # wide: it holds every gesture
 for i, size in enumerate(K.CLOSE): close_up(arm, size, END + 2 * i, END + 2 * i + 2, id=size.replace(' ', '-'), side=(0, 15, -15)[i])
 score = talk(arm, LINES, seed=SEED)
-M = {}
-
-
-def measure(name, value, limit, ok, note=None):
-    M[name] = dict(value=None if value is None else round(float(value), 4), limit=limit, ok=bool(ok), **({'note': note} if note else {}))
-
-
 make_cameras(); clear_probes(); C = kcast.RIGGED.get(NAME)
 if kcast.beauty(): kcast.bake_all()
-body_ = [o for o in arm.children_recursive if o.get('character') and not faces.is_face(o)] or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
-Z = meshfit.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
-
-
-def weights(o):
-    """(n, 16): each vertex's weight on each kit bone"""
-    if o.parent_type == 'BONE' and not o.get('character'): return np.tile(np.eye(16)[Z.index(o.parent_bone)], (len(o.data.vertices), 1))
-    if C: return rigs.skin_weights(o, C['rig'], C['kit_of'])
-    W = np.zeros((len(o.data.vertices), 16)); idx = {g.index: Z.index(g.name) for g in o.vertex_groups if g.name in Z}
-    for v in o.data.vertices:
-        for g in v.groups:
-            if g.group in idx: W[v.index, idx[g.group]] = g.weight
-    return W
-
-
-W = np.vstack([weights(o) for o in body_]); base = np.cumsum([0] + [len(o.data.vertices) for o in body_])
+body_ = meshes(arm)
+W = np.vstack([weights(o, C) for o in body_]); base = np.cumsum([0] + [len(o.data.vertices) for o in body_])
 tris = []
 for o, b in zip(body_, base):
     o.data.calc_loop_triangles(); tris += [tuple(v + b for v in t.vertices) for t in o.data.loop_triangles]
 arms = np.isin(W.argmax(1), ARMS); BODY = np.array([t for t in tris if not arms[list(t)].any()])            # the torso, the legs and the head, the arms off
-
-
-def verts():
-    dg = bpy.context.evaluated_depsgraph_get(); out = []
-    for o in body_:
-        e = o.evaluated_get(dg); me = e.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co)
-        m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
-    return np.vstack(out)
 
 
 def along(v, sd):
@@ -110,9 +163,14 @@ def depth(v, pts):
     return float(d[deep].max()) if len(deep) else -float(d.min())
 
 
-S.sc.frame_set(1); clear_probes(); v = verts(); at = lambda b, u: arm.matrix_world @ arm.pose.bones[b].head.lerp(arm.pose.bones[b].tail, u)
+S.sc.frame_set(1); clear_probes(); v = verts(body_); at = lambda b, u: arm.matrix_world @ arm.pose.bones[b].head.lerp(arm.pose.bones[b].tail, u)
 for k, b in (('body', 'spine'), ('head', 'head')):        # the measure's own control: a point in the middle of each reads as deep inside
     d = depth(v, np.array([at(b, 0.5)])); measure('control.%s' % k, d, '> 0', d > 0)
+waist = None
+if P.get('rigid'):                                            # the vertices that meet across the waist at rest
+    up, low = (np.nonzero(W[:, Z.index(b)] > 0.5)[0] for b in ('spine', 'hips')); rest = np.vstack([np.array([(o.matrix_basis @ q.co)[:] for q in o.data.vertices]) for o in body_]); tree = KDTree(len(low))
+    for i in low: tree.insert(rest[i], int(i))
+    tree.balance(); near = [(int(i), tree.find(rest[i])) for i in up]; waist = [(i, q[1]) for i, q in near if q[2] < 2e-3]; opened = (0.0, None)
 worst = {}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
 for sd in 'LR':
     h, f = Z.index('hand.' + sd), Z.index('farm.' + sd); limb[sd] = (np.nonzero(W[:, h] > 0.5)[0], np.nonzero(W[:, f] > 0.5)[0])
@@ -121,7 +179,8 @@ for fr in range(1, S.nf + 1):
     for sd in 'LR':
         tip = arm.matrix_world @ arm.pose.bones['hand.' + sd].tail; tips[sd].append(np.array(tip)); gap = max(gap, ((tip - T['hand.' + sd].matrix_world.translation).length, '%s hand at %.2fs' % (sd, t)))
     if fr % 3: continue
-    v = verts()
+    v = verts(body_)
+    if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
     for sd in 'LR':
         g = next((g['name'] for g in score['gestures'] if sd in g['hands'] and g['on'] <= t <= g['off'] + g['down']), 'rest')
         hand, fore = limb[sd]; fore = fore[along(v[fore], sd) > 0.5]; pts = v[np.concatenate([hand, fore])][::4]; d = depth(v, pts)
@@ -133,6 +192,7 @@ measure('gestures_played', len(PLAYED) - len(short), 'all %d its arms make' % le
 measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
 cut = lambda f: any(abs(f - F(x['t0'])) <= 1 for x in SHOTS)                       # (the shot changes there: the hands may be elsewhere)
 acc = max((float(a), '%s hand at %.2fs' % (sd, sec(i + 2))) for sd, p in tips.items() for i, a in enumerate(np.linalg.norm(np.diff(np.array(p), 2, axis=0), axis=1)) if not cut(i + 2))
+if waist: measure('waist', opened[0], '<= 0.005', opened[0] <= 0.005, opened[1])
 measure('jump', acc[0], '<= %.3f' % (0.055 * HT / 1.70), acc[0] <= 0.055 * HT / 1.70, acc[1])
 def face(f): S.sc.frame_set(f); return (arm.matrix_world @ arm.pose.bones['head'].matrix).to_3x3() @ Vector((0, 0, 1))
 turned = max((math.degrees(face(F(x['t0'])).angle(face(F(x['t0']) + 1))), 'shot ' + x['id']) for x in SHOTS[1:])
@@ -143,7 +203,4 @@ measure('repeat', same, '0', same == 0)
 for size in K.CLOSE:
     f = K.framing(size.replace(' ', '-')); ok = f['top'] >= K.TOP and f['chin'] <= K.CHIN and f['left'] >= 0 and f['right'] <= 1
     measure('frame.' + size.replace(' ', '-'), f['chin'], 'top >= 0.08, chin <= 0.65, sides in', ok, ', '.join('%s %.2f' % kv for kv in f.items()))
-clear_probes(); bad = [k for k, m in M.items() if not m['ok']]
-with open(os.path.join(S.outdir, 'talk-check.json'), 'w') as fh: json.dump(dict(name=NAME, height=HT, seed=SEED, measures=M, ok=not bad), fh, indent=1)
-for k, m in M.items(): print('TALK CHECK %-18s %s %s%s%s' % (k, m['value'], m['limit'], '' if m['ok'] else '  FAIL', '  (%s)' % m['note'] if m.get('note') else ''))
-print('TALK CHECK PASS' if not bad else 'TALK CHECK FAIL %d: %s' % (len(bad), ', '.join(bad))); sys.exit(1 if bad else 0)
+report()

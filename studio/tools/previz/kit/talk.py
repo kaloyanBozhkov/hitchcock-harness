@@ -47,6 +47,7 @@ GESTURES = {
     'point': dict(tip=(0.02, 0.88, -0.10), pole=(0.8, 0.2, -0.9), palm=25, wrist=0.0, lean=3.0, turn=-3.0, tilt=0.0, nod=1.5),
     'chest': dict(tip=None, pole=(0.5, 0.25, -1.0), palm=0, wrist=0.0, lean=-1.0, turn=-1.5, tilt=3.5, nod=1.5),
     'shrug': dict(tip=(0.44, 0.44, 0.02), pole=(1.0, -0.1, -0.7), palm=-50, wrist=0.9, lean=-2.5, turn=0.0, tilt=6.0, nod=-1.0)}
+FOLD = dict(tip=(-0.30, 0.60, -0.55), pole=(0.4, 0.3, -1.0), palm=0, wrist=0.0)      # no gesture: a hand resting on its own front, beside another
 BOTH = ('open', 'shrug')      # the gestures of two hands (an 'open' is one hand's about one time in three)
 # the words that ask for a gesture (English; a line in another language gets the seed's choice)
 MEANS = {'chest': 'i me my mine myself heart love feel sorry please promise swear honest honestly',
@@ -291,7 +292,7 @@ def aim(P, side, name, vary=(0.0, 0.0, 0.0), inside=None):
     the shot (inside(p): how far across a hand may be there, from the figure's middle) and
     settled; lowered and brought outward while something is still in the way (a head wider than the shoulders). (None, None,
     0) when the shot cannot hold the hand whole: a hand cut by the frame's edge reads as a mistake"""
-    g = GESTURES[name]; sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; A = P['arm']
+    g = FOLD if name == 'fold' else GESTURES[name]; sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; A = P['arm']
     at = lambda o: (sh[0] + x * o[0] * A, sh[1] - o[1] * A, sh[2] + o[2] * A)
     if g['tip'] is None:                                      # the chest: its upper front, short of its middle
         torso = regions(P)[0]; tip = (x * (0.2 * abs(sh[0]) + vary[0] * A), torso['c'][1] - 0.8 * torso['half'][1] - thick(P, 'hand'), sh[2] - 0.2 * (sh[2] - P['hip_h']) + 0.5 * vary[2] * A)
@@ -378,7 +379,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
         for i, s in enumerate([hand] + (['LR'[hand == 'L']] if two else [])):
             v = (R.uniform(-0.05, 0.05), R.uniform(-0.06, 0.03), R.uniform(-0.05, 0.05) - 0.05 * i); x = dirs[s]
             tip, pole, off = aim(P, s, name, v, inside and (lambda p: inside(s, hit, p)))
-            if tip is None: return {}                         # one of two hands in the shot is no gesture of two either
+            if tip is None: return out if i and name == 'open' else {}      # one of a shrug's two hands is no shrug; an open hand is one alone too
             room = min(1.0, (inside(s, hit, _add(tip, (x * 0.3 * A, 0.0, 0.0))) - x * tip[0]) / A) if inside else 1.0     # arms it may still go outward
             out[s] = dict(tip=tip, pole=pole, palm=G_['palm'] * R.uniform(0.85, 1.1), wrist=0.0 if P.get('rigid') else G_['wrist'],       # (rigid parts come apart at a bent wrist)
                           late=R.uniform(0.04, 0.09) if i else 0.0, room=room, off=off)
@@ -492,6 +493,7 @@ def _hand(S_, s, t):
     """(tip, pole, palm, wrist) of hand s at t, the torso at rest"""
     P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = S_['rest'][s]; palm = 0.0; w = 0.0
     if any(a - 1e-6 <= t < b - 1e-6 for a, b in S_.get('tuck', {}).get(s, ())): tip = reach(P, s, _add(tip, (TUCK * x * A, 0.5 * TUCK * A, 0.0)), 0.97); pole = _add(pole, (TUCK * x * A, 0.0, 0.0))
+    tip, pole = next(((p, q) for a, b, p, q in S_.get('fold', {}).get(s, ()) if a - 1e-6 <= t < b - 1e-6), (tip, pole))
     home = (tip, pole, 0.0, 0.0); at = home; on = False
     to = lambda a, b, u, v=None: (_arc(sh, a[0], b[0], u if v is None else v), _mix(a[1], b[1], u), a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u)
     for g in S_['gestures']:
@@ -628,7 +630,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
         return None
     P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
-    P = dict(P, others=[(q.x, q.y, 0.85 * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
+    P = dict(P, others=[(q.x, q.y, 0.9 * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
     said = mine + heard; recs = _recorded(said); by_ear = 0
     for i, l in enumerate(said):
         snd, stt = _sound(l, recs[i]) if i in recs else (None, None); by_ear += snd is not None and l['who'] == key; l['words'] = hear(l.get('text'), l['t'], snd, stt)
@@ -636,12 +638,26 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     rest = {s: (tuple(_loc_at(T['hand.' + s], f0)), tuple(_loc_at(T['elbow.' + s], f0))) for s in 'LR'}
     on = lambda t: next((s for s in SHOTS if F(s['t0']) <= F(t) < F(s['t1']) and key in s['in_frame']), None)      # by frames, as the cut is made: a cut between two
     cut = lambda t: sec(F(t))
+    def border(s_):
+        """(which side of the picture this figure has, 1 the left, and where the other's begins): in a shot of two, its body's near edge (halfway, where one
+        body is before the other)"""
+        two = s_.get('close_up') or (); n = next((n for n in two if n != key), None)
+        if n is None or key not in two: return None
+        def edges(m):
+            a_ = _fig(m)[0]; R = regions(_body(a_))[0]; M = _world_at(a_, f0); xs = [project(s_, s_['t1'], M @ Vector((R['c'][0] + R['half'][0] * math.cos(a), R['c'][1] + R['half'][1] * math.sin(a), R['c'][2])))[0] for a in (i * math.tau / 16 for i in range(16))]
+            return min(xs), max(xs)
+        me, other = edges(key), edges(n)
+        return (1, max(other[0], (me[1] + other[0]) / 2)) if sum(me) < sum(other) else (-1, min(other[1], (me[0] + other[1]) / 2))
+    borders = {}
     def inside(side, t, tip):
-        """how far across the hand may be for the shot that is on at t to hold it whole, to its end; below 0: nowhere there"""
+        """how far across the hand may be for the shot that is on at t to hold it whole, to its end, and in a shot of two
+        on its own side of the picture (a hand before the other's body reads as laid on it); below 0: nowhere there"""
         s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand')
+        if s_ is not None and s_['id'] not in borders: borders[s_['id']] = border(s_)
+        own = s_ is not None and borders[s_['id']]
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.05 < v[0] < 0.95 and v[1] < 0.98 for v in at): break
+            if all(v[2] > 0 and 0.05 < v[0] < 0.95 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
             room -= 0.02
         return room
     shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
@@ -656,12 +672,19 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     turns = turns[:1] + [(t, n) for (t, n), (_, was_) in zip(turns[1:], turns) if n != was_]
     if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False and (len(q['close_up']) == 1 or (
         inside(s, q['t0'], S_['rest'][s][0]) < abs(S_['rest'][s][0][0]) and not any(o[0] * S_['rest'][s][0][0] > 0 for o in P['others'])))] for s in 'LR'}      # (in a shot of two, never a hand toward the other)
+    toward = lambda s: any(o[0] * S_['rest'][s][0][0] > 0 for o in P['others'])
+    for q in shots if S_['hang'] else ():                     # the one in front: a resting arm that would hang before the other lies on its own front, when it can
+        for s in 'LR':
+            if q.get('front') == key and toward(s) and inside(s, q['t0'], S_['rest'][s][0]) < abs(S_['rest'][s][0][0]):
+                tip, pole, _ = aim(P, s, 'fold', inside=lambda p: inside(s, q['t0'], p))
+                if tip: S_.setdefault('fold', {}).setdefault(s, []).append((cut(q['t0']), cut(q['t1']), tip, pole))
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
     base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
     turned = lambda b: Euler([curve(b, i).evaluate(f0) if curve(b, i) else 0.0 for i in range(3)])
     first = {b: turned(b) for b in ('spine', 'neck', 'head')}; join = 0.5 if t0 > 0 else 0.0              # after a move, the talk takes over from its pose
-    paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R')] + ['pose.bones["hips"].location']
+    whole = bool(P.get('rigid')); at_hips = arm.data.bones['hips'].head_local.copy()                      # rigid parts lean whole, about the hips: a waist bent 3 degrees opens a crack across them
+    paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R') + (('hips',) if whole else ())] + ['pose.bones["hips"].location']
     for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
         for fc in fcurves(o):
             if fc.data_path in want:
@@ -671,9 +694,10 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     eyes = Vector(P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]) + Vector((0, -P['eyes'][1], P['eyes'][0])); far = 0.0
     for f in range(f0, f1 + 1):
         t = sec(f); X = frame(S_, t)
-        E = Euler([r(v) for v in (base[0] + X['lean'], base[1] + X['twist'], base[2] + X['sway'])]); D = B['spine'] @ E.to_matrix() @ B['spine'].inverted(); hips = Vector((X['shift'], 0, X['dip']))
+        lean, hips = [X['lean'], X['twist'], X['sway']], Vector((X['shift'], 0, X['dip'])); E = Euler([r(b + (0.0 if whole else v)) for b, v in zip(base, lean)]); H_ = Euler([r(v) if whole else 0.0 for v in lean])
+        Ds, Dh = (B[b] @ e.to_matrix() @ B[b].inverted() for b, e in (('spine', E), ('hips', H_))); D = Dh @ Ds
         pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
-        carry = lambda p: at_spine + hips + D @ (Vector(p) - at_spine)
+        carry = lambda p: at_hips + hips + Dh @ (at_spine + Ds @ (Vector(p) - at_spine) - at_hips)
         s_ = on(t) or next((s for s in reversed(SHOTS) if F(s['t1']) <= f and key in s['in_frame']), None)
         toward = lambda p: (lambda v: (math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y)))))(_world_at(arm, f).inverted() @ Vector(p) - carry(eyes))
         lens = toward(cam_state(s_, t)[0]) if s_ is not None else None
@@ -695,15 +719,16 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
             T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
         if t1 < S.dur - 1e-6 and t > t1 - 0.5:                # more to come: the hips over the feet again, the hands turned as they were
-            u = ease((t1 - t) / 0.5); pb['hips'].location *= u
+            u = ease((t1 - t) / 0.5); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
             for s in 'LR': pb['hand.' + s].rotation_euler = Euler([v * u for v in pb['hand.' + s].rotation_euler]); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
         if t < t0 + join:
-            u = ease((t - t0) / join); pb['hips'].location *= u
+            u = ease((t - t0) / join); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
             for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
             for s in 'LR':
                 for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
         for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
         pb['hips'].keyframe_insert('location', frame=f)
+        if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f)
     if far > 0: print('previz kit: WARN %s looks %.0f deg past its neck\'s turn: turn its body toward the camera or the one it talks to' % (key, far))
     TALKS.setdefault(key, []).append((t0, t1))
     print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents%s; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), by_ear, len(mine) - by_ear,
@@ -797,19 +822,22 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     return sid
 
 
-def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=30, front=None, hands='side'):
+def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=18, front=None, hands='side'):
     """two figures standing close for an upright two_shot(): a on the left of the picture, b on the right, each turned `turn`
-    degrees to the other from `facing` (the camera's way), their heads side by side and one a step before the other, as an
-    upright frame needs (front: which; default the shorter)"""
+    degrees to the other from `facing` (the camera's way), their heads side by side with a gap, and one a step before the other, as an
+    upright frame needs (front: which; default the one whose arms hang closer to its body, so they do not lie across the other)"""
     from .core import heading
     from .figures import _fig, _body, _clips, FIGS, stand
     from mathutils import Vector
     for f in (a, b):
         if _clips.is_own(f): return _clips.refuse(f, 'stand_together')
         stand(f, t, loc=loc, facing=facing, hands=hands)
-    who = [_fig(f)[0].name for f in (a, b)]; near = min(who, key=lambda n: FIGS[n]['height']) if front is None else _fig(front)[0].name
+    who = [_fig(f)[0].name for f in (a, b)]; over = lambda n: _stands(n, t)[1] / FIGS[n]['arm'].scale[0] - regions(_body(n))[0]['half'][0]
+    near = min(who, key=over) if front is None else _fig(front)[0].name
     heads = [_head_half(_body(n)) * FIGS[n]['arm'].scale[0] for n in who]
-    apart = 0.9 * sum(_stands(n, t)[1] for n in who); wide = max(sum(heads) - 0.12 * min(heads), 0.6 * apart); deep = math.sqrt(max(0.0, apart ** 2 - wide ** 2))
+    apart = 0.95 * sum(_stands(n, t)[1] for n in who); far = next(n for n in who if n != near); half = lambda n: regions(_body(n))[0]['half'][0] * FIGS[n]['arm'].scale[0]
+    wide = max(sum(heads) + 0.16 * min(heads), 0.6 * apart, _stands(near, t)[1] + half(far) + 0.03 * FIGS[near]['arm'].scale[0])     # the heads apart, and the front one's arm short of the other's body
+    apart = max(apart, wide); deep = math.sqrt(max(0.0, apart ** 2 - wide ** 2))
     for n, x in zip(who, (-1, 1)):
         at = Vector((*loc[:2], 0.0)) + heading(facing + 90) * (x * wide / 2) + heading(facing) * (deep / 2 if n == near else -deep / 2)
         stand(n, t, loc=(at.x, at.y, loc[2] if len(loc) > 2 else 0.0), facing=facing - x * turn, hands=hands)
@@ -817,11 +845,11 @@ def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=30, front=None,
 
 def _head_half(P):
     """half a head's width as an upright frame of two sees it, half turned (a cube shows its side too)"""
-    x, y = head_box(P)[:2]; half = (x[1] - x[0]) / 2; return 0.9 * half + 0.35 * (y[1] - y[0]) / 2 if P.get('rigid') else half
+    x, y = head_box(P)[:2]; half = (x[1] - x[0]) / 2; a = math.radians(CHEAT[1]); return half * math.cos(a) + (y[1] - y[0]) / 2 * math.sin(a) if P.get('rigid') else half
 
 
 SHARE = 0.15                  # a head under this much of the frame's height is too small to read on a phone
-def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.04, lens=40, up=0.0, **more):
+def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.0, **more):
     """a shot() of two figures who talk to each other, as near as the upright frame lets both faces in: their heads fill its
     width, it ends above the knees when the heads allow, and the framing rule holds for both. stand_together() puts them
     close enough for it; two who stand farther apart come out smaller. When their heights are so unlike that a head would be
@@ -839,13 +867,13 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.04, lens=40, up=0.
         P = _body(f); k = f.scale[0]; M = _world_at(f, F(t0)); x, y, lo, hi = head_box(P); z = M.translation.z; half = _head_half(P)
         H.append(dict(at=M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], 0)), half=half * k, top=z + hi * k, chin=z + lo * k, eye=z + (body.bones(P)['head'][0][2] + P['eyes'][0]) * k,
                       cut=z + (0.6 * P['knee_h'] + 0.4 * P['hip_h']) * k, foot=z + 2.6 * P['ankle_h'] * k))
-    mid = sum((h['at'] for h in H), Vector()) / 2; eye = sum(h['eye'] for h in H) / 2; D = 3.0
+    mid = sum((h['at'] for h in H), Vector()) / 2; eye = sum(h['eye'] for h in H) / 2 - 0.15 * min(h['top'] - who[0].location.z for h in H); D = 3.0      # (the lens a little under their eyes: the feet of the one behind stay lower)
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
-        high = max((max(xs) - min(xs)) / (0.97 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+        high = max((max(xs) - min(xs)) / (0.98 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     span = (max(tops) - min(chins)) / high; low = max([min(h['cut'] for h in H)] + [eye + (h['foot'] - eye) * q for h, q in zip(H, z)])       # above the knees, and above the feet of the one behind
-    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, 0.11, max(0.11, min(0.33, 0.61 - span))); by = top + max(tops) / high      # (as wide as it is when the push starts)
+    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, 0.11, max(0.11, min(0.36, 0.62 - span))); by = top + max(tops) / high      # (as wide as it is when the push starts)
     small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:
         print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.0f %% of its height (at least %.0f). Give each a close_up()%s' % (
@@ -853,7 +881,7 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.04, lens=40, up=0.
     at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up))); near = max((h['at'] - mid).dot(ahead) + h['half'] for h in H)
     sid = shot(name, t0, t1, lens, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [f.name for f in who]), fy=1 - 2 * by, focus=more.pop('focus', tuple(c)),
                fstop=more.pop('fstop', None) or _stop(lens, D, D - near), move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
-    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = False; _late(sid)
+    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = False; SHOTS[-1]['front'] = max(zip(((h['at'] - mid).dot(ahead) for h in H), (f.name for f in who)))[1]; _late(sid)
     return sid
 
 
