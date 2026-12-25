@@ -2,6 +2,7 @@
 // Alma's recipes say things the code has to agree with: which words in a sub-agent's name light which step of
 // the board (recipes/dispatch.md, against aimOf), and which places a card can name (recipes/show.md, against
 // FEED_PLACES). This reads the recipes and checks them against the code, so one cannot drift from the other.
+// It also reads the judge's fault list (studio/take-faults.md), which Alma changes on the user's word: every entry whole.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -275,6 +276,38 @@ else {
   if (named.length < 20) fail(`only ${named.length} recipe sections named by the flow's notes (the notes moved?)`);
 }
 
-console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
+// the judge's fault list: an entry with a line missing, a part no redo has or an id used twice is named, so that one Alma
+// wrote on the user's word can't be passed over by the judge
+const FAULT_LINES = ['Looks like', 'Spot it', 'Really bad when', 'Small when', 'Settled by', 'Redo', 'Not a fault when', 'From'];
+const FAULT_PARTS = ['set', 'placing', 'framing', 'movement', 'talking', 'look', 'the owner'];
+function faultProblems(list: string): string[] {
+  const entries = list.split(/^## /m).slice(1).map((e) => ({ id: /^([a-z0-9]+(?:-[a-z0-9]+)*) · \S/.exec(e)?.[1], head: e.split('\n')[0], text: e }));
+  const said = (text: string, name: string): string | undefined => new RegExp(`^- ${name}: *(\\S.*)$`, 'm').exec(text)?.[1];
+  if (!entries.length) return ['no entry found'];
+  return entries.flatMap(({ id, head, text }, i) => {
+    if (!id) return [`"${head}" is not "an-id · its name"`];
+    const part = said(text, 'Redo')?.split(/[;.]/)[0].trim();
+    return [
+      ...FAULT_LINES.filter((l) => !said(text, l)).map((l) => `${id} has no line "${l}"`),
+      ...(part && !FAULT_PARTS.includes(part) ? [`${id}: "${part}" is no part a redo changes (${FAULT_PARTS.join(', ')})`] : []),
+      ...(entries.findIndex((e) => e.id === id) < i ? [`${id} is there twice`] : []),
+    ];
+  });
+}
+const faults = readFileSync(path.resolve('studio', 'take-faults.md'), 'utf8');
+for (const p of faultProblems(faults)) fail(`take-faults.md: ${p}`);
+{
+  const entry = `## new-fault · A new one\n${FAULT_LINES.map((l) => `- ${l}: ${l === 'Redo' ? 'movement; a word more' : 'words'}`).join('\n')}\n`;
+  for (const [what, list, want] of [
+    ['a whole entry', entry, ''],
+    ['a line missing', entry.replace('- Small when: words\n', ''), 'new-fault has no line "Small when"'],
+    ['a line left empty', entry.replace('- From: words', '- From:'), 'new-fault has no line "From"'],
+    ['an unknown part', entry.replace('movement;', 'hands;'), `new-fault: "hands" is no part a redo changes (${FAULT_PARTS.join(', ')})`],
+    ['an id used twice', `${entry}\n${entry}`, 'new-fault is there twice'],
+    ['a heading with no id', entry.replace('new-fault · ', ''), '"A new one" is not "an-id · its name"'],
+  ]) { const got = faultProblems(list).join('|'); if (got !== want) fail(`the fault list's check, ${what}: "${got}", not "${want}"`); }
+}
+
+console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way; the judge's ${faults.split(/^## /m).length - 1} faults are whole`);
 process.exit(bad ? 1 : 0);
 
