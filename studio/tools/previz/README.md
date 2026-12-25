@@ -319,7 +319,8 @@ talk(baker, LINES)                                              # the list run(l
   point instead of the lens.
 - **Bodies.** Places are in arms from the shoulder, then moved out of the torso and the head by the model's extents, so short
   arms and big heads work on rig paths A to D. Arms too short for the chest never pick `chest`; a rigid-parts
-  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint). An own rig (an animal) plays its `talk` clip under each line, and is
+  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint), and its head sinks into the
+  neck as it tilts, or a gap would open under the edge that rises. An own rig (an animal) plays its `talk` clip under each line, and is
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
   least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
