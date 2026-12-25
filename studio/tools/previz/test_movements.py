@@ -63,6 +63,18 @@ class Played(unittest.TestCase):
                             for q in (tip, K.arm(P, s, tip, pole, wrist)[1]):
                                 for R in (torso, head): self.assertLess(math.hypot(*K.push(R, q, r, R is torso)), 0.02, (n, b, s, size, i / FPS))
 
+    def test_the_hand_goes_round_a_head_that_leans_to_it(self):
+        """talk() tilts a head by up to 15 degrees: a hand beside it gives way"""
+        a = math.radians(-15); R = ((math.cos(a), 0.0, math.sin(a)), (0.0, 1.0, 0.0), (-math.sin(a), 0.0, math.cos(a)))      # to its right
+        for n, d in PLAYS.items():
+            for b, P in BODIES.items():
+                S = V.plan(P, d, 'R', 0.0); head = K.regions(P)[2]; r = 0.9 * K.thick(P, 'hand'); under = rest(P); moved = {}; deep = 0.0
+                for i in range(int(S['t1'] * FPS)):
+                    tip, pole, wrist, _, w = V.hand(S, 'R', i / FPS, under, moved, (0.24, 0.0, 1.0), lambda t: R)
+                    if w > 0.8: deep = max(deep, *(math.hypot(*K.push(head, V.on_head(P, R, q, True), r)) for q in (tip, K.arm(P, 'R', tip, pole, wrist)[1])))
+                self.assertLess(deep, 0.035, (n, b))
+        self.assertLess(math.dist(V.on_head(P, R, V.on_head(P, R, (0.2, 0.1, 1.6)), True), (0.2, 0.1, 1.6)), 1e-9)
+
     def test_the_other_side_is_its_mirror(self):
         for n, d in PLAYS.items():
             P = body.MANNEQUIN; L, R = (hands(P, V.plan(P, d, s, 0.0), s, 0.0, 1.5) for s in 'LR')

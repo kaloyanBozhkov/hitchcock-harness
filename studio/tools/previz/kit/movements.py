@@ -140,24 +140,36 @@ def _stretched(P, s, p, far):
     sh = body.shoulder(P, s); return _add(sh, _mul(_unit(_sub(p, sh)), far))
 
 
-def _clear(P, s, tip, pole, wrist):
-    """(tip, pole) out of the body (talk.py's settle()); a straight arm stays straight, so it is turned out of it, a little at a time"""
-    far = _len(_sub(tip, body.shoulder(P, s)))
-    if not P.get('rigid'): return K.settle(P, s, tip, pole, wrist, 6, max(0.97, far / P['arm']))[:2]
-    for _ in range(4): tip, pole, _ = K.settle(P, s, tip, pole, wrist, 6, far / P['arm'], 1.15); tip = _stretched(P, s, tip, far)
+def on_head(P, R, p, back=False):
+    """a point of the head at rest, where the head turned by R (rows; None: not at all) has it; back: the other way"""
+    if R is None: return p
+    at = body.bones(P)['head'][0]; d = _sub(p, at); return _add(at, tuple(K._dot(row, d) for row in (zip(*R) if back else R)))
+
+
+def _clear(P, s, tip, pole, wrist, R=None):
+    """(tip, pole) out of the body (talk.py's settle()), and out of the head as it is turned then (R); a straight arm stays straight, so it is
+    turned out of them, a little at a time"""
+    far = _len(_sub(tip, body.shoulder(P, s))); rigid = P.get('rigid'); snug = 1.15 if rigid else 1.0
+    if not rigid: tip, pole, _ = K.settle(P, s, tip, pole, wrist, 6, max(0.97, far / P['arm']))
+    for _ in range(4 if rigid else 0): tip, pole, _ = K.settle(P, s, tip, pole, wrist, 6, far / P['arm'], snug); tip = _stretched(P, s, tip, far)
+    head = K.regions(P)[2]; r = snug * K.thick(P, 'hand'); still = on_head(P, R, (0.0, 0.0, 0.0))
+    for _ in range(8 if R else 0):
+        wr = K.arm(P, s, tip, pole, wrist)[1]; move = max((_sub(on_head(P, R, K.push(head, on_head(P, R, _mix(wr, tip, u), True), r)), still) for u in (0.75, 0.2)), key=_len)
+        if _len(move) < 1e-4: break
+        tip = _add(tip, _mul(move, 1.1)); tip = _stretched(P, s, tip, far) if rigid else tip
     return tip, pole
 
 
-def hand(plan_, s, t, under, moved, shift=AS_IS):
+def hand(plan_, s, t, under, moved, shift=AS_IS, turned=None):
     """(tip, pole, wrist, palm, w) of hand s at t: way() out of the body and of whoever stands beside it, the move smoothed as talk()'s is; palm now how
     far the hand is turned on its arm (deg).
-    under(s, t): the scene's (tip, pole) then. moved: a dict, what was worked out already"""
+    under(s, t): the scene's (tip, pole) then. moved: a dict, what was worked out already. turned(t): how the head is turned on the torso then (on_head())"""
     P = plan_['P']; sh = body.shoulder(P, s); tip, pole, wrist, palm, w = way(plan_, s, t, under(s, t), shift)
     if w <= 0: return tip, pole, 0.0, 0.0, 0.0
     far = _len(_sub(tip, sh))
     for i, share in K.steps(t, plan_['cuts']):
         if (s, i) not in moved:
-            q, r, bent, _, on = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift); k = ease(on / 0.8); out = _clear(P, s, q, r, bent) if k > 1e-4 else (q, r)
+            q, r, bent, _, on = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift); k = ease(on / 0.8); out = _clear(P, s, q, r, bent, turned and turned(i / K.SETTLED)) if k > 1e-4 else (q, r)
             moved[s, i] = _mul(_sub(out[0], q), k), _mul(_sub(out[1], r), k)
         a, b = moved[s, i]; tip, pole = _add(tip, _mul(a, share)), _add(pole, _mul(b, share))
     long = far if P.get('rigid') else min(_len(_sub(tip, sh)), max(far, 0.97 * P['arm']))      # (never farther than the arm goes, or than the scene had it)
@@ -294,7 +306,7 @@ def _hides(q, t, B, f, s, X):
     from .cameras import project
     from mathutils import Vector
     P = B.P; M = B.world(f); (x0, x1), (y0, _), lo, hi = K.head_box(P); r_ = K.thick(P, 'hand'); at = lambda p: project(q, t, M @ Vector(p)); tip, pole = X['targets'][s]
-    a, b = at(B.carry(X['torso'], (0.6 * x0, y0, lo))), at(B.carry(X['torso'], (0.6 * x1, y0, lo + 0.75 * (hi - lo)))); hand_ = [at(tip.lerp(Vector(K.arm(P, s, tuple(tip), tuple(pole))[1]), u)) for u in (0.0, 0.5, 1.0)]
+    a, b = (at(B.carry(X['torso'], on_head(P, X['head'], p))) for p in ((0.6 * x0, y0, lo), (0.6 * x1, y0, lo + 0.75 * (hi - lo)))); hand_ = [at(tip.lerp(Vector(K.arm(P, s, tuple(tip), tuple(pole))[1]), u)) for u in (0.0, 0.5, 1.0)]
     w = abs(at(tip + Vector((r_, 0, 0)))[0] - hand_[0][0]); return any(h[2] < a[2] and min(a[0], b[0]) - w < h[0] < max(a[0], b[0]) + w and b[1] < h[1] < a[1] for h in hand_)
 
 
@@ -368,21 +380,33 @@ class _Body:
         return self.kept[s, f]
 
     def pose(self, plan_, f, moved, shift):
-        """{targets: {side: (tip, pole)}, turns: {bone: Quaternion or Euler}, torso}: the scene's pose at frame f with the movement in it"""
-        from mathutils import Euler, Matrix, Quaternion, Vector
-        r = math.radians; t = (f - 1) / self.fps(); B = self.B; Dh, Ds, hips = D = self.torso(f); add = angles(plan_, 'spine', t); nod, turn, tilt, own = angles(plan_, 'head', t)
-        E = Euler([a + r(b) for a, b in zip(self.has(self.lean, f), add)]); new = B[self.lean] @ E.to_matrix() @ B[self.lean].inverted(); N = (new, Ds, hips) if self.whole else (Dh, new, hips); turns = {self.lean: E}; targets = {}
+        """{targets: {side: (tip, pole)}, turns: {bone: Quaternion or Euler}, torso, head}: the scene's pose at frame f with the movement in it"""
+        from mathutils import Euler, Matrix, Vector
+        r = math.radians; t = (f - 1) / self.fps(); B = self.B; E, N = self.leant(plan_, f); turns = {self.lean: E}; targets = {}
         for s in 'LR':
-            tip, pole, wrist, palm, w = hand(plan_, s, t, self.under, moved, shift); c = 1.0 if self.hangs[s] else w            # (a hand on a lap or a table stays there while the chest leans)
+            tip, pole, wrist, palm, w = hand(plan_, s, t, self.under, moved, shift, lambda t: self.head(plan_, t * self.fps() + 1)[2]); c = 1.0 if self.hangs[s] else w            # (a hand on a lap or a table stays there while the chest leans)
             targets[s] = tuple(Vector(self.has(k + s, f)).lerp(self.carry(N, p), c) for k, p in (('tip.', tip), ('pole.', pole)))
             if s in plan_['parts']:
                 to = Matrix.Rotation(r(-K.WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm), 3, 'Y'); turns['hand.' + s] = Euler(self.has('hand.' + s, f)).to_quaternion().slerp(to.to_quaternion(), w)
-        # the head: where the scene has it, whatever the torso now does, and the movement's angles on top
-        rel = lambda b: (B[b] @ Euler(self.has(b, f)).to_matrix() @ B[b].inverted()).to_quaternion(); was, now = (Dh @ Ds).to_quaternion(), (N[0] @ N[1]).to_quaternion(); neck, head = rel('neck'), rel('head')
-        look = (was @ neck @ head).slerp(now, own); I = Quaternion(); by = Quaternion((0, 0, 1), r(turn)) @ Quaternion((1, 0, 0), r(nod)) @ Quaternion((0, -1, 0), r(tilt))
-        change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ I.slerp(change, K.NECK); h = n.inverted() @ neck @ head @ change
+        n, h, R = self.head(plan_, f)
         for b, q in (('neck', n), ('head', h)): turns[b] = (B[b].inverted() @ q.to_matrix() @ B[b]).to_quaternion()
-        return dict(targets=targets, turns=turns, torso=N)
+        return dict(targets=targets, turns=turns, torso=N, head=R)
+
+    def leant(self, plan_, f):
+        """(the hips' or the spine's turn, the torso with it) at frame f with the movement in it"""
+        from mathutils import Euler
+        B = self.B[self.lean]; Dh, Ds, hips = self.torso(f); t = (f - 1) / self.fps(); E = Euler([a + math.radians(b) for a, b in zip(self.has(self.lean, f), angles(plan_, 'spine', t))])
+        new = B @ E.to_matrix() @ B.inverted(); return E, (new, Ds, hips) if self.whole else (Dh, new, hips)
+
+    def head(self, plan_, f):
+        """(the neck's turn, the head's, both on the torso as rows) at frame f: where the scene has the head, whatever the torso now does, and the
+        movement's angles on top"""
+        from mathutils import Euler, Quaternion
+        r = math.radians; B = self.B; nod, turn, tilt, own = angles(plan_, 'head', (f - 1) / self.fps()); Dh, Ds, _ = self.torso(f); N = self.leant(plan_, f)[1]
+        rel = lambda b: (B[b] @ Euler(self.has(b, f)).to_matrix() @ B[b].inverted()).to_quaternion(); was, now = (Dh @ Ds).to_quaternion(), (N[0] @ N[1]).to_quaternion(); neck, head = rel('neck'), rel('head')
+        look = (was @ neck @ head).slerp(now, own); by = Quaternion((0, 0, 1), r(turn)) @ Quaternion((1, 0, 0), r(nod)) @ Quaternion((0, -1, 0), r(tilt))
+        change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ Quaternion().slerp(change, K.NECK); h = n.inverted() @ neck @ head @ change
+        return n, h, tuple(tuple(row) for row in (n @ h).to_matrix())
 
     def jump(self, plan_, moved, shift):
         """the most a hand of the movement's changes its speed by from one frame to the next, more than the scene has it do anyway (body units)"""
