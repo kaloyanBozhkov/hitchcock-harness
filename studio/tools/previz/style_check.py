@@ -45,13 +45,17 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40):
     small, big = picture('small', 8, (0.93, 0.70, 0.55, 1)), picture('big', 2048, (0.93, 0.70, 0.55, 1)); skin = painted('skin', small, tint=(0.9, 0.9, 0.9)); T = SimpleNamespace(skin=skin, fine=painted('fine', big), visor=painted('visor', alpha=0.25), hair=cutout('hair', picture('hair', 8, (0.3, 0.2, 0.1, 0.0))), red=painted('red', rgb=(0.8, 0.05, 0.05)))
     for i, (tag, f) in enumerate(zip(('ANNA', 'BEN'), (*faces, 270))):
         a, _ = figure(tag, height=1.6); stand(a, 0.0, loc=at(i), facing=f); bpy.context.view_layer.update(); e = eyes_world(tag, 0.0)
-        o = ell(tag + '-body', (e.x, e.y + 0.1, e.z), (0.12, 0.12, 0.15), skin, seg_=24); o['character'] = tag; figs[tag] = o; hide_figure(tag, True)
+        o = ell(tag + '-body', (e.x, e.y + 0.1, e.z), (0.12, 0.12, 0.15), skin, seg_=24); o.data.uv_layers.active or o.data.uv_layers.new(); o['character'] = tag; figs[tag] = o; hide_figure(tag, True)
         for part, m in (('fine', T.fine), ('visor', T.visor), ('hair', T.hair)) if i == 0 else ():
-            x = ell('%s-%s' % (tag, part), (e.x, e.y + 0.1, e.z + (0.5 if part == 'fine' else 0.0)), (0.14, 0.14, 0.1), m, seg_=12); x['character'] = tag; figs[part] = x
+            x = ell('%s-%s' % (tag, part), (e.x, e.y + 0.1, e.z + (0.5 if part == 'fine' else 0.0)), (0.14, 0.14, 0.1), m, seg_=12); x.data.uv_layers.active or x.data.uv_layers.new(); x['character'] = tag; figs[part] = x
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
     models = {t: dict(cid='C01', version=1, rig='auto_weights', dir='', data=dict(height=1.6), meshes=[o for o in S.sc.objects if o.get('character') == t]) for t in ('ANNA', 'BEN')}
     B = SimpleNamespace(style=style, background=dict(light=light) if light else None, models=models); T.behind_was = T.behind.material_slots[0].material; n = len(T.behind_was.node_tree.nodes); rec = look.apply(B); T.behind_same = len(T.behind_was.node_tree.nodes) == n; return rec, T, figs
+
+
+def look_tone(tag, o):
+    return look.complexion(tag, look.posed([o]))
 
 
 def shell_px(ink, body, short=1080):
@@ -72,7 +76,8 @@ def read(style, name):
     for m, want in ((a, mt['texture_filter']), (figs['fine'].material_slots[0].material, 'Linear')): check(say('texture_filter on %s' % m.name), {n.interpolation for n in nodes(m, 'TEX_IMAGE')} == {want}, {n.interpolation for n in nodes(m, 'TEX_IMAGE')})
     for m in (a, T.red): check(say('saturation on %s' % m.name), own or near([n.inputs['Saturation'].default_value for n in nodes(m, 'HUE_SAT')] or [-1], [mt['saturation']]), [n.inputs['Saturation'].default_value for n in nodes(m, 'HUE_SAT')])
     check(say('the shader'), {'toon': len(nodes(a, 'SHADERTORGB')) == 1, 'flat': len(nodes(a, 'BSDF_DIFFUSE')) == 1 and not nodes(a, 'SHADERTORGB'), 'principled': not nodes(a, 'BSDF_DIFFUSE')}[mt['shader']], [n.type for n in a.node_tree.nodes])
-    check(say('light skin keeps its colour'), near(rec['characters']['ANNA']['white'], (1, 1, 1)), rec['characters']['ANNA']['white'])
+    for t in ('ANNA', 'BEN'): check(say('light skin keeps its colour (%s)' % t), near(rec['characters'][t]['white'], (1, 1, 1)), rec['characters'][t]['white'])
+    check(say('a face whose colour is read'), all(look_tone(t, figs[t]) is not None for t in ('ANNA', 'BEN')), 'none')
     check(say('the backdrop is left alone'), T.behind_same and T.behind.material_slots[0].material == T.behind_was, 'its material was changed')
     key = bpy.data.objects.get('look-key'); check(say('the sun\'s size'), near([math.degrees(key.data.angle)], [look.RIGS[li['rig']][li['shadows']]], 0.01), math.degrees(key.data.angle)); check(say('the script\'s lamp is out'), bpy.data.objects['lamp'].hide_render and rec['lights_off'] == ['lamp'], rec['lights_off'])
     if not own: hair = figs['hair'].material_slots[0].material; end = nodes(hair, 'OUTPUT_MATERIAL')[0].inputs[0].links[0].from_node; check(say('an unlit cut-out stays cut out'), end.type == 'MIX_SHADER' and end.inputs[0].links and end.inputs[0].links[0].from_socket.name == 'Alpha', end.type)

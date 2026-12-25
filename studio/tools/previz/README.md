@@ -516,7 +516,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
   other. `white_balance` takes it out by the whites it finds: bright, cream or grey, and not the colour of the face's own
   skin, so light skin stays as it is. It goes no further than the skin can bear (three quarters of its warmth stay), and a
-  character with hardly any white is left alone. A large correction is printed.
+  character with hardly any white, or whose face has no colour to read, is left alone. A large correction is printed.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side.

@@ -357,16 +357,16 @@ class Skin:
         return np.concatenate([(t.px[::16, ::16].reshape(-1, 3) / 255 if t.px is not None else np.array([t.rgb] * 16)) for t in self.tex if t is not None and (t.px is not None or t.rgb is not None)] or [np.zeros((0, 3))])
 
 
-def complexion(fig, skins):
-    """the colour of a figure's face (sRGB; fig its tag), as it stands now: rays at the face from in front, and of what they meet the colour that
+def complexion(fig, skins, t=0.0):
+    """the colour of a figure's face (sRGB; fig its tag), as it stands: rays at the face from in front, and of what they meet the colour that
     the others are nearest to (brows, eyes, a fringe are the few); None when nothing there has a colour that can be read, and
-    for an own rig. skins: its body's surfaces, posed()'s"""
+    for an own rig. skins: its body's surfaces, posed()'s, at t s"""
     import numpy as np
     from .clips import is_own
-    from .figures import FIGS, eyes_world, head_world
+    from .figures import bone_world, eyes_world, head_world
     if is_own(fig): return None
-    arm = FIGS[fig]['arm']; b = arm.pose.bones['head']; foot, top = arm.matrix_world @ b.head, arm.matrix_world @ b.tail; up = top - foot; tall = up.length; up = up.normalized()
-    way = eyes_world(fig, 0.0) - head_world(fig, 0.0); way = (way - up * way.dot(up)).normalized(); side = way.cross(up); got = []
+    foot, top = bone_world(fig, 'head', t), bone_world(fig, 'head', t, tail=True); up = top - foot; tall = up.length; up = up.normalized()
+    way = eyes_world(fig, t) - head_world(fig, t); way = (way - up * way.dot(up)).normalized(); side = way.cross(up); got = []
     for x in np.linspace(-0.24, 0.24, 9):
         for y in np.linspace(0.08, 0.44, 7):
             hits = [h for h in (s.hit(foot + side * (x * tall) + way * (1.5 * tall) + up * (y * tall), -way) for s in skins) if h is not None]
@@ -375,12 +375,18 @@ def complexion(fig, skins):
     got = np.array(got); return got[np.linalg.norm(got[:, None] - got[None], axis=-1).sum(1).argmin()]
 
 
+def seen_at(tag):
+    """a time (s) at which the cut shows a figure: the middle of its first shot (before, it may not be there yet); 0 for none"""
+    from .cameras import SHOTS, PLAN
+    return next(((t0 + t1) / 2 for _, i, t0, t1 in PLAN if tag in SHOTS[i]['in_frame']), 0.0)
+
+
 def posed(meshes):
     """the meshes as they stand at the scene's frame, as Skins placed in the world"""
     import bpy
     dg = bpy.context.evaluated_depsgraph_get(); out = []
     for o in meshes:
-        c = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(o.evaluated_get(dg))); c.matrix_world = o.matrix_world; s = Skin(c).place(o.matrix_world.inverted()); s.body = c; out.append(s)
+        e = o.evaluated_get(dg); c = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(e)); s = Skin(c).place(e.matrix_world.inverted()); s.body = c; out.append(s)
     return out
 
 
@@ -663,15 +669,16 @@ def settle(m, card):
 def dress(style, L, tag, meshes, height):
     """a character's meshes in the style: {white: balance()'s gains, glints: how many eyes got a light, unshaded: its materials the
     look cannot read}"""
-    from .core import S
+    from .core import S, F
     mt = style['materials']; cards = [o for o in meshes if o.get('hh_face')]; body = [o for o in meshes if o not in cards]; eyes = []; gains = [1.0, 1.0, 1.0]; own = mt['shader'] == 'principled'
     solid = [o for o in body if not all(s.material is not None and see_through(s.material) for s in o.material_slots) or not o.material_slots] or body
     home = solid[0] if len(solid) == 1 or not cards else min(solid, key=lambda b: _off(b, cards[0]))      # the mesh the face's meshes lie on (not a visor before it)
     skin = Skin(home)
     if mt['white_balance'] > 0 and not own:
         import bpy, numpy as np
-        S.sc.frame_set(1); stand = posed(body); tone = complexion(tag, stand); gains = balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'], tone)
+        t = seen_at(tag); S.sc.frame_set(F(t)); stand = posed(body); tone = complexion(tag, stand, t); gains = [1.0, 1.0, 1.0] if tone is None else balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'], tone)
         for s in stand: me = s.body.data; bpy.data.objects.remove(s.body); bpy.data.meshes.remove(me)
+        if tone is None: print('previz kit: NOTE %s: no white balance, as its face\'s own colour cannot be read' % tag)
         if max(gains) > 1.25: print('previz kit: %s: white balance: green x%.2f, blue x%.2f in all its colours, for the cream in its whites (materials.white_balance 0 turns it off)' % (tag, *gains[1:]))
     for o in cards:
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
