@@ -58,7 +58,8 @@ can have an AI voice.
 # the lines still to record, to read from
 .venv/bin/python tools/voices/record.py --todo
 # hand a recording in: one line, or several in one go, in any order
-.venv/bin/python tools/voices/own_voice.py ~/Downloads/kitchen.m4a
+.venv/bin/python tools/voices/own_voice.py ~/Downloads/kitchen.m4a               # all the lines still to record
+.venv/bin/python tools/voices/own_voice.py ~/Downloads/one-line.m4a --lines V05  # only some of them
 ```
 
 - **The file** can be m4a, mp3, wav, ogg or opus (a chat's voice note): anything ffmpeg reads. A file attached to a message in
@@ -69,9 +70,13 @@ can have an AI voice.
   ("okay, next one") are left out when there is a pause of 0.35 s or more around them, and the run names them.
 - **Other words are never used.** The run prints the script's version and the recording's, and leaves the line as it was
   (exit 1). The person chooses: keep the recording (change the line in `voices/spec.py` and `script.md`, then run the same
-  command again) or record the line again. The tool never edits the script. When Whisper only misheard a name, and the
+  command again) or record the line again. With few or no words in common, a line is still told by its place between the
+  lines around it. The tool never edits the script. When Whisper only misheard a name, and the
   person says so, `--said V05` files the recording for exactly the script's words of now. 0 to 99 count the same in digits
   and in words; the film's other numbers go in `EQUIV`.
+- **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
+  ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some
+  lines were recorded, name them with `--lines`.
 - **What is done to the sound:** the ends are trimmed (0.1 s before the first word, 0.35 s after the last), and the line is
   made as loud as the film's AI lines are in the middle case (-20 dBFS over the voice when there are none), its peaks under
   -1.5 dBFS. When AI lines come later at another loudness, `record.py` brings the recordings along. Speed, pitch and pauses

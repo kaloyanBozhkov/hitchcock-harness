@@ -15,9 +15,11 @@ recording yet first. Each found line is
 cut in the pauses around it, its low rumble and steady noise taken down (CLEAN; only when there is some), and written to
 audio/raw/<VID>-<name>-<n>.own.wav. Then record.py builds the lines: ends trimmed, as loud as the other characters' lines,
 never sped up; and lines.json has their real length, which the previz lines, the dialogue track and the mouth cues follow.
+The person was meant to speak the lines named, or, with none named, every line of theirs that has no recording yet: one of
+these that was not filed is said, and the exit code is 1. So name the lines when only some were recorded.
 A line whose words differ is not used: both versions are printed, and the person chooses between changing the script (this
-tool never does) and recording the line again. Exit codes: 0 every line asked for was filed, 1 one was not, or none was
-found."""
+tool never does) and recording the line again. Exit codes: 0 every line the person was meant to speak is
+filed, 1 one is not, or nothing was."""
 import difflib, glob, json, os, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -27,7 +29,7 @@ from measure import samples
 
 RUN_ON = 350                     # ms: words with a shorter pause between them were said in one go
 ROOM = 1000                      # ms: no more than this is kept before a line's first word and after its last
-ALIKE = 0.6                      # how much of a line has to be heard for it to be the line said in other words
+ALIKE = 0.5                      # how much of a line has to be heard, anywhere, for it to be the line said in other words
 NOISY = 50                       # dB: noise further than this under the voice is left alone
 CLEAN = 'highpass=f=70,afftdn=nr=10:nf={floor:.0f}'
 
@@ -37,10 +39,12 @@ def heard_tokens(W, eq):
     return [(i, t) for i, w in enumerate(W) for t in film.canon(w['text'], eq)]
 
 
-def find(W, pauses, lines, eq):
+def find(W, pauses, lines, eq, script=(), meant=(), again=()):
     """Where each line is in the words heard. W: the words; pauses[i]: ms of silence between word i and i + 1; lines: [(id,
-    text)], of two with the same words the one to find first before the other. Returns ({id: (first word,
-    last word)}, {id: the same, of a line said in other words}, [the words of neither, as (first, last)])."""
+    text)], of two with the same words the one to find first before the other; script: every line's id in the script's order;
+    meant: the lines the person was to speak now, so that anything said in such a line's place is taken for it, whatever the
+    words; again: those that have a recording, for which that holds only between two lines that were found. Returns ({id:
+    (first word, last word)}, {id: the same, of a line said in other words}, [the words of neither, as (first, last)])."""
     toks = heard_tokens(W, eq); T = [t for _, t in toks]; want = {lid: film.canon(text, eq) for lid, text in lines}
     used = set()                 # words of W that belong to a line
     near = lambda i: i >= 0 and i + 1 < len(W) and pauses[i] < RUN_ON
@@ -68,15 +72,29 @@ def find(W, pauses, lines, eq):
             found[lid] = (i, j); used |= set(range(i, j + 1))
     for lid in [l for l, (i, j) in found.items() if not alone(i, j)]:
         used -= set(range(found[lid][0], found[lid][1] + 1)); del found[lid]        # said with more words around it
-    for lid in sorted((l for l, _ in lines if l not in found), key=lambda l: -len(want[l])):
-        n = len(want[lid]); best = (0, 0, 0)
-        for k in range(len(toks)):
-            for m in range(max(1, n - 2), n + 4):
-                if k + m > len(toks) or not set(want[lid]) & set(T[k:k + m]) or not free(toks[k][0], toks[k + m - 1][0]): continue
-                r = difflib.SequenceMatcher(None, want[lid], T[k:k + m], autojunk=False).ratio()
-                if r >= best[0]: best = (r, toks[k][0], toks[k + m - 1][0])         # as good again: the last time
-        if best[0] >= ALIKE:
-            i, j = spread(*best[1:]); other[lid] = (i, j); used |= set(range(i, j + 1))
+    # what is left, as goes (the words between two pauses), against the lines not found: the likest pair first. With few or no
+    # words in common, a go is still the line when it was said where the line belongs, between the lines around it
+    phrases = [spread(i, i) for i in range(len(W)) if i not in used and not (near(i - 1) and i - 1 not in used)]
+    order = script or [l for l, _ in lines]
+    def around(lid):
+        k = order.index(lid)
+        a = max((found[l][1] for l in order[:k] if l in found), default=-1); b = min((found[l][0] for l in order[k + 1:] if l in found), default=len(W))
+        return (a, b) if a < b else (-1, len(W))             # not said in the script's order: anywhere
+    pairs = []
+    for lid, _ in lines:
+        if lid in found: continue
+        a, b = around(lid)
+        for k in range(len(phrases)):
+            for m in range(k, len(phrases)):
+                (i, _), (_, j) = phrases[k], phrases[m]
+                if not free(i, j) or (m > k and j - i > 2 * len(want[lid]) + 6): break
+                said = [t for w, t in toks if i <= w <= j]
+                alike = difflib.SequenceMatcher(None, want[lid], said, autojunk=False).ratio()
+                letters = difflib.SequenceMatcher(None, ' '.join(want[lid]), ' '.join(said), autojunk=False).ratio()
+                here = a < i and j < b and (lid in meant or (lid in again and a >= 0 and b < len(W)))
+                if alike >= ALIKE or here: pairs.append((alike, letters, i, j, lid))
+    for _, _, i, j, lid in sorted(pairs, reverse=True):      # as good twice: the last time
+        if lid not in other and free(i, j): other[lid] = (i, j); used |= set(range(i, j + 1))
     left = []
     for i in range(len(W)):
         if i in used: continue
@@ -92,6 +110,17 @@ def silences_of(x, W):
     for w in W: said[int(1000 * w['start'] / speech.HOP):int(1000 * w['end'] / speech.HOP) + 1] = True
     loud = np.percentile(e[said] if said.any() else e, 95)
     return speech.silences(e - loud), loud - speech.FULL, float(np.percentile(e, 3)) - speech.FULL
+
+
+def on_sound(W, silences):
+    """The words with the silence at either end of them left out: Whisper stretches a word over the silence next to it (the
+    first one back to 0 s), and a pause would be seen after a word that was before it. One with no sound in it stays."""
+    out = []
+    for w in W:
+        a, b = 1000 * w['start'], 1000 * w['end']
+        s = next((min(q, b) for p, q in silences if p <= a < q), a); e = next((max(p, a) for p, q in silences if p < b <= q), b)
+        out.append(dict(w, start=s / 1000, end=e / 1000) if s < e else w)
+    return out
 
 
 def between(silences, W, i):
@@ -158,9 +187,11 @@ def main():
                          f'pick.py {not_own[0]} --own --note \'<the user\'s words, the date>\'')
     if not any(film.own(cast.get(c)) for c in who.values()):
         sys.exit('nobody in this film is marked as speaking with own recordings: pick.py <CID> --own --note \'<the user\'s words, the date>\'')
-    have = {l['id'] for l in film.load_lines(F) if l.get('own')}
+    have = {l['id'] for l in film.load_lines(F) if l.get('own') and l['id'] in text       # recorded, with the words of now
+            and film.canon(l.get('text', '').replace('(beat)', ' '), eq) == film.canon(text[l['id']], eq)}
     pool = [l for l in text if film.own(cast.get(who[l]))]   # all are looked for, so that no line takes another's words
     wanted = [l for l in pool if (l in asked if asked else True) and who[l] in opt.get('--character', [who[l]])]
+    meant = [l for l in wanted if asked or l not in have]
     pool.sort(key=lambda l: (l not in wanted, l in have))    # of two lines with the same words, the one to find first
 
     kept = keep_original(F, src); rel = os.path.relpath(kept, F); x = samples(kept)
@@ -172,11 +203,9 @@ def main():
     else: W = film.words_of(kept)
     W = [w for w in W if w.get('type', 'word') == 'word']
     if not W or speech.empty(x): sys.exit('no speech was heard in it: listen to it, and record it again')
-    silences, loud, floor = silences_of(x, W)
+    silences, loud, floor = silences_of(x, W); W = on_sound(W, silences)
     gaps = [between(silences, W, i) for i in range(len(W) - 1)]
-    found, other, left = find(W, [b - a for a, b in gaps], [(l, text[l]) for l in pool], eq)
-    if len(wanted) == 1 and asked and left and wanted[0] not in {*found, *other}:
-        other[wanted[0]] = (left[0][0], left[-1][1]); left = []        # one line asked for: what was said is meant to be it
+    found, other, left = find(W, [b - a for a, b in gaps], [(l, text[l]) for l in pool], eq, list(text), meant, set(wanted) - set(meant))
     for lid in opt.get('--said', []):
         if lid in other: found[lid] = other.pop(lid)
         elif lid not in found: print(f'{lid}: nothing like it was heard, so --said has nothing to stand on')
@@ -202,8 +231,11 @@ def main():
               '    keep the recording: change the line in voices/spec.py and script.md to its words, then run this again\n'
               '    keep the script: record the line again and hand that in\n'
               f'    it does say the script\'s words, and was only heard wrong: run this again with --said {lid}')
-    absent = [l for l in text if l in wanted and l not in found and l not in other]
-    if absent: print('not heard in it:', ' '.join(absent))
+    absent = [l for l in meant if l not in found and l not in other]
+    if absent:
+        print('NOT HEARD in it, and still to record:')
+        for l in absent: print(f'  {l} {name(who[l])}: "{text[l]}"')
+        if not asked: print('  (when only some lines were recorded, name them: --lines V05 …)')
     more = [l for l in text if l in found and l not in wanted]
     if more: print('also in it, not asked for:', ' '.join(more))
     if left: print('also heard, and left out:', '; '.join(f'{span(i, j)} "{words(i, j)}"' for i, j in left))
@@ -213,7 +245,7 @@ def main():
         sys.stdout.flush()
         code = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--redo', *filed], env=dict(os.environ, FILM=F)).returncode
         if code: print(f'the takes are in audio/raw/, but record.py stopped: when that is put right, run record.py --redo {" ".join(filed)}')
-    sys.exit(1 if code or set(other) & set(wanted) or not filed or (asked and absent) else 0)
+    sys.exit(1 if code or set(other) & set(wanted) or not filed or absent else 0)
 
 
 if __name__ == '__main__': main()

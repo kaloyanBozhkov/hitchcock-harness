@@ -25,6 +25,9 @@ LINES = [
 ]
 GAP, BEAT, TEMPO = 0.5, 0.8, {'C01': 1.3, 'default': 1.2}
 '''
+SHORT = '''LINES = [('V01', 'C01', '', ["Who's there?"]), ('V02', 'C01', '', ['Not once.']), ('V03', 'C01', '', ['How strange that is.']),
+ ('V04', 'C01', '', ['The lamp has not gone out.'])]
+'''
 WORD, STEP = 0.3, 0.38                   # s: a word's tone, and from one word to the next
 
 
@@ -77,8 +80,9 @@ class Own(unittest.TestCase):
         return out
 
     def recording(self, name, parts, *codec, **kw):
-        """A recording outside the film, and its words beside it: the arguments own_voice.py takes for it."""
-        x, words = tones(parts, **kw); p = os.path.join(self.d, 'phone', name)
+        """A recording outside the film, and its words beside it, the first from 0 s, as Whisper stretches it over the silence
+        before: the arguments own_voice.py takes for it."""
+        x, words = tones(parts, **kw); p = os.path.join(self.d, 'phone', name); words[0]['start'] = 0.0
         write(p, x, *codec)
         with open(p + '.json', 'w') as fh: json.dump(words, fh)
         return [p, '--whisper', p + '.json']
@@ -115,7 +119,7 @@ class Own(unittest.TestCase):
         self.assertLess(max(level) - min(level), 1.5)                   # as loud as the AI line, though recorded at half its level
         # another recording of the same name is kept beside the first, never over it
         again = self.recording('Agnes, kitchen.m4a', [0.5, "Who's there?", 0.5], '-c:a', 'aac')
-        self.ok('own_voice.py', *again)
+        self.ok('own_voice.py', *again)                                 # the other lines have a recording: only this one is new
         self.assertEqual(read(os.path.join(self.film, 'audio/own/Agnes-kitchen.m4a')), before)
         self.assertEqual(self.lines()['V01']['takes'][0]['recording'], 'audio/own/Agnes-kitchen-2.m4a')
 
@@ -125,21 +129,21 @@ class Own(unittest.TestCase):
         self.ok('own_voice.py', *note, '--lines', 'V01')
         self.put('voices/cast.json', json.dumps(cast))
         self.assertIs(self.lines()['V01']['takes'][0]['clean'], True)
-        self.ok('own_voice.py', *note, '--no-clean')
+        self.ok('own_voice.py', *note, '--no-clean', '--lines', 'V01')
         self.assertIs(self.lines()['V01']['takes'][0]['clean'], False)
         self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), ['note.ogg', 'note.stt.json'])      # one recording, kept once
-        self.ok('own_voice.py', *self.recording('note.mp3', [0.6, 'The lamp has not gone out.', 0.6]))
+        self.ok('own_voice.py', *self.recording('note.mp3', [0.6, 'The lamp has not gone out.', 0.6]), '--lines', 'V04')
         self.assertTrue(os.path.isfile(os.path.join(self.film, 'audio', 'own', 'note-2.mp3')))         # its words are not note.ogg's
         code, _, err = self.tool('own_voice.py', *note, '--lines', 'V02')
         self.assertEqual(code, 1); self.assertIn('C02 Bram: not marked as speaking with own recordings', err)
 
     def test_other_words_are_never_used(self):
-        self.ok('own_voice.py', *self.recording('a.wav', [0.5, 'The lamp has not gone out.', 0.5]))
+        self.ok('own_voice.py', *self.recording('a.wav', [0.5, 'The lamp has not gone out.', 0.5]), '--lines', 'V04')
         wav, js, spec = (os.path.join(self.film, p) for p in ('audio/lines/V04-agnes.wav', 'audio/lines.json', 'voices/spec.py'))
         before = read(wav), read(js), read(spec)
         for said in ('The lamp has now gone out.', 'The lamp has not gone out yet.', 'Well the lamp has not gone out.'):      # one word, or one more
             with self.subTest(said):
-                code, out, _ = self.tool('own_voice.py', *self.recording('b.wav', [0.5, said, 0.5]), '--lines', 'V04')
+                code, out, _ = self.tool('own_voice.py', *self.recording('b.wav', [1.2, said, 0.5]), '--lines', 'V04')
                 self.assertEqual(code, 1)
                 self.assertIn('script:    "The lamp has not gone out."', out); self.assertIn(f'recording: "{said}"', out)
                 self.assertEqual((read(wav), read(js), read(spec)), before)
@@ -155,6 +159,27 @@ class Own(unittest.TestCase):
         # heard wrong, the person says: these very words only
         self.ok('own_voice.py', *self.recording('c.wav', [0.5, 'The lamb has not gone out.', 0.5]), '--said', 'V04')
         self.assertTrue(self.lines()['V04']['verified'])
+
+    def test_a_short_line_said_otherwise_or_not_at_all(self):
+        """Few words leave little to be alike by: such a line is told by its place too, and one that was not filed is never passed over."""
+        self.put('voices/spec.py', SHORT)
+        script = ["Who's there?", 'Not once.', 'How strange that is.', 'The lamp has not gone out.']
+        def said(lines, *args):
+            code, out, _ = self.tool('own_voice.py', *self.recording('a.wav', [0.6] + [p for l in lines for p in (l, 0.9)]), *args)
+            return code, re.findall(r'^(V\d+) Agnes: OTHER WORDS.*\n.*\n    recording: "(.*)"', out, re.M), re.findall(r'^  (V\d+) Agnes: "', out, re.M)
+        for k, other in ((1, 'Not ever.'), (1, 'Never again.'), (2, 'How odd this is.'), (0, 'Hello you.'), (3, 'Good night.')):
+            with self.subTest(other):
+                lid, among = f'V0{k + 1}', script[:k] + [other] + script[k + 1:]
+                self.assertEqual(said([other], '--lines', lid), (1, [(lid, other)], []))
+                self.assertEqual(said(among), (1, [(lid, other)], []))
+                shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+        self.put('voices/spec.py', "LINES = [('V01', 'C01', '', ['Кто там?'])]")       # no word of it can be compared: only the person can say
+        self.assertEqual(said(['Kto tam'], '--lines', 'V01'), (1, [('V01', 'Kto tam')], []))
+        self.assertEqual(said(['Kto tam'], '--said', 'V01')[0], 0)
+        self.put('voices/spec.py', SHORT); shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+        self.assertEqual(said([script[0], *script[2:]]), (1, [], ['V02']))          # left out altogether
+        self.assertEqual(said([script[0], 'okay next one', *script[1:]]), (0, [], []))
+        self.assertEqual(said([script[0], 'Never again.', *script[2:]]), (1, [('V02', 'Never again.')], []))      # said again, with a recording there
 
     def test_from_an_ai_voice_and_back(self):
         self.ok('pick.py', 'C01', '--voice-id', 'fal:elevenlabs/tts/eleven-v4#Aria', '--voice-type', 'fal', '--source', 'fal.ai')
@@ -172,7 +197,7 @@ class Own(unittest.TestCase):
         out = self.ok('record.py', '--changed')
         self.assertIn('0 built, 0 lines to check, 0 takes still to speak, 3 lines still to record', out)
         self.assertEqual({k: read(os.path.join(self.film, l['file'])) for k, l in self.lines().items()}, ai)
-        self.ok('own_voice.py', *self.recording('a.wav', [0.5, "Who's there?", 0.5]))
+        self.ok('own_voice.py', *self.recording('a.wav', [0.5, "Who's there?", 0.5]), '--lines', 'V01')
         # never sped up: not with every line, not by name
         long = self.lines()['V01']['seconds']
         self.assertIn('never sped up: V01', self.ok('speed_up.py', '--all', '--factor', '1.2', '--no-verify'))
