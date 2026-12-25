@@ -29,6 +29,8 @@ cute), "found_by": "ratio"; face.py prints a WARN.
     find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
     ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
     mouth_depth(depth, hit, mask, xs, zs, b) -> m | None     the painted mouth's relief against the face's own shape
+    behind(mask, xs, zs, centre, size) -> bool   the features whole behind a card, which its backing fills with skin
+    nose(depth, hit, xs, zs, eyes, mouth_z, head_w) -> box | None   a moulded nose, by its relief
     patch(rgb, hit, mask, xs, zs, centre, size, px, fill) -> (h, w, 3)   the face behind a card (smooth art's backing)
     front_image(rgb, hit, xs, zs, marks, step) -> (h, w, 3)  the face map drawn large with a grid and the marks
 Tested by tools/blender/test_face.py."""
@@ -47,6 +49,7 @@ UNDER_H = 2.0           # and each of it at least this many times as tall as the
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
+NOSE = 0.01             # a moulded nose stands this share of the head width in front of the cheeks beside it, or more
 MIN_CELLS = 3           # a feature has at least this many cells
 RATIO = {'pixel': 0.23, 'smooth': 0.30}    # not found: the mouth this share of the head's height above its base
 
@@ -187,6 +190,18 @@ def ring(rgb, hit, mask, b, xs, zs, grow=0.5):
     return np.median(np.asarray(rgb, float)[near], axis=0).tolist() if near.any() else None
 
 
+def behind(mask, xs, zs, centre, size):
+    """The features of mask that are whole behind a card (centre (x, z), size (w, h), head-local metres), such as the painted
+    mouth: what its backing fills with skin. One that runs on past the card, a beard or a moustache, is not among them:
+    filled, it would have a hole in it the shape of the card"""
+    out = np.zeros_like(mask)
+    for cells in components(mask):
+        b = box(cells, xs, zs)
+        if abs(b['x'] - centre[0]) + b['w'] / 2 <= size[0] / 2 and abs(b['z'] - centre[1]) + b['h'] / 2 <= size[1] / 2:
+            out[tuple(np.array(cells).T)] = True
+    return out
+
+
 def patch(rgb, hit, mask, xs, zs, centre, size, px, fill):
     """The face map behind a card, px (w, h) texels over it (centre (x, z), size (w, h), head-local metres), rows from
     the top: bilinear over the cells, each feature or missed cell taken as fill first (the painted mouth is not
@@ -223,6 +238,28 @@ def mouth_depth(depth, hit, mask, xs, zs, b, grow=0.5):
     coef = np.linalg.lstsq(A, np.asarray(depth, float)[ring], rcond=None)[0]
     fit = _quadric(X[m], Z[m])[:, :len(coef)] @ coef
     return round(float(np.median(np.asarray(depth, float)[m] - fit)), 5)
+
+
+def nose(depth, hit, xs, zs, eyes, mouth_z, head_w):
+    """A moulded nose's box, or None: the rows between the mouth's middle and the eyes' tops whose middle stands NOSE of the head's
+    width or more in front of the cheeks beside it, a parabola through the row under the eyes' inner edges. One that reaches down
+    to the mouth's middle is a lip or a moustache, and none"""
+    xs, zs, depth = np.asarray(xs, float), np.asarray(zs, float), np.asarray(depth, float)
+    left, right = max(e['x1'] for e in eyes if e['x'] == min(e['x'] for e in eyes)), min(e['x0'] for e in eyes if e['x'] == max(e['x'] for e in eyes))
+    mid, half = (left + right) / 2, (right - left) / 2
+    off = np.abs(xs - mid)
+    rows = [i for i in range(len(zs) - 1, -1, -1) if mouth_z <= zs[i] <= max(e['z1'] for e in eyes)]      # from the mouth up
+    proud = []
+    for i in rows:
+        side, middle = hit[i] & (off > 0.6 * half) & (off < half), hit[i] & (off < 0.45 * half)
+        ok = side.sum() >= 4 and middle.any()
+        proud.append(ok and np.polyval(np.polyfit(xs[side] - mid, depth[i][side], 2), 0) - depth[i][middle].min() > NOSE * head_w)
+    k = next((k for k in range(1, len(rows) - 1) if proud[k] and proud[k + 1]), None)
+    if k is None or proud[0]:
+        return None
+    end = next((j for j in range(k, len(rows)) if not proud[j]), len(rows)) - 1
+    cells = [(i, c) for i in rows[k:end + 1] for c in np.nonzero(off < 0.45 * half)[0]]
+    return box(cells, xs, zs)
 
 
 # ---------------------------------------------------------------- the face map drawn: face-front.png

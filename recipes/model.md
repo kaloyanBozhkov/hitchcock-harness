@@ -466,6 +466,8 @@ After the third try on the same gate, stop: leave the files, hand nothing in, an
 
 ## A later round
 
+**A note about the mouth's size or shapes alone** ("a bigger mouth", "the new mouth") needs no Blender window: `tools/blender/README.md`, Faces, "A newer mouth for a character", then steps 5 and 6 from publish on. Any other round keeps the style the bench was made with, its mouth too, unless `style.py copy --film <bench> --replace` brings the style up to date first.
+
 **On a model that started from a generated one or a file** it goes by "From a received body": `model.py base <id> --from library:<id>@v<the last version>` makes the provenance (it hands on what the first version started from), then the newest `<id>-built-r<k>.blend` is opened and taken over, or, when nothing was ever changed by hand, the file is imported again and its body brought in. Notes that need another figure altogether are a new try: stop and say so.
 
 The user's notes open it, and `model.py next <id>` gives the new version's folder. Open the newest `<id>-built-r<k>.blend` and take the parts over (step 2), change only what the notes ask for, and save as the new round's `-built-r<n>.blend`. A note about a part is that part again with a new size; what the notes do not name stays as it was. The versions before are locked: nothing in them is touched. `notes-v<n>.md` answers each note under its own words. For a round on the same model the provenance stays `"base": null`.

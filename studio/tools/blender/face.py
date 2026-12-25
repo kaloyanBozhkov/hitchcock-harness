@@ -28,17 +28,19 @@ The texture route, in this order:
      <folder> takes the owner's <name>.png instead (each over the same backing, all one size). Written to
      v<N>/face/<name>.png (--again removes the ones no longer named); the atlas of them (image k in cell k) is packed;
   3. the card, <CID>-mouth: a COLS x ROWS grid of quads built from data (never bpy.ops: #65), centred on the mouth,
-     the painted mouth's box x 1.2 (at least 0.22 of the head's width; --mouth-w W metres), as wide as the images are
-     to their height; the face behind it ray-sampled from the front SUB x SUB times a quad and lifted LIFT x (height /
-     1.70) off it; each vertex at the sample under it, moved forward as far as a sample in a quad it touches stands in
+     the painted mouth's box x 1.2 (at least the style's face.mouth_width of the head's width, card_width(); --mouth-w W
+     metres), as wide as the images are to their height, its top no higher than the eyes and a moulded nose over it
+     (face_find.nose()): the card goes down, then gets smaller (under_eyes()), as it does when it would not lie on the face,
+     past the chin say (lies()); --mouth and --mouth-w are kept as given. The face behind it is ray-sampled from the front
+     SUB x SUB times a quad and lifted LIFT x (height / 1.70) off it; each vertex at the sample under it, moved forward as far as a sample in a quad it touches stands in
      front of the card (hug(): no relief between vertices, a moulded moustache, pokes through): flat on a flat face,
      curved on a round one.
      Vertex group head at 1.0 on every vertex (kit/cast.py swap() binds it and it rides the head), hh_face "mouth",
      hh_mouth 0 (the index into face.images: the image it shows) and hh_images (the names). Its material shows cell
      hh_mouth of the atlas: an Attribute node (Object, hh_mouth) moves the UV, at the style's texture_filter. It casts
      no shadow;
-  4. the measures for checks.mouth: the card within GAP of the face over its whole grid at rest and at a look to the
-     left and a nod (the record's bones, the rig's skinning), plus the painted mouth's relief when it stands proud of
+  4. the measures for checks.mouth: the card not over the eyes, and within GAP of the face over its whole grid at rest
+     and at a look to the left and a nod (the record's bones, the rig's skinning), plus the painted mouth's relief when it stands proud of
      the face's own shape (face_find.mouth_depth(): a moulded moustache, measured whatever placed the card), no more
      than hug() pushed the card, GAP_MOST at most (gap_limit(); face.json's checks say the allowance used); the
      painted mouth covered (no feature cell of its box hit before the card, or where the card's backing is not
@@ -120,8 +122,8 @@ GRID = 160                      # the face map's rays across and down
 COLS, ROWS = 12, 6              # the card's quads
 SUB = 4                         # the face behind the card sampled this many times a quad, across and down
 LID_SUB = 8                     # and behind a lid (a moulded eye's edge is sharp)
-GROW = 1.2                      # the card: the painted mouth's box x this
-LEAST_W = 0.22                  # and at least this share of the head's width (the spike's)
+GROW = 1.2                      # the card: the painted mouth's box x this, and at least the style's face.mouth_width of the head's width
+LEAST_W = models.styles.DEFAULTS['face']['mouth_width']   # a wider style's card that would not lie on the face (the chin) goes down to this
 LIFT = 0.0015                   # m off the face, at 1.70 m tall (scaled by the height)
 GAP = 0.003                     # the card within this (m) of the face at rest, looking left and nodding,
 GAP_MOST = 0.006                # plus the painted mouth's relief when it stands proud of the skin, to this at most
@@ -409,6 +411,47 @@ def eyes_of(folder):
     None"""
     eyes = old_info(folder).get('eyes') or {}
     return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
+
+
+def card_width(share, head_w, ratio, painted=None, eyes=None):
+    """(the card's width, what set it): the painted mouth's box x GROW, and at least share (the style's face.mouth_width) of
+    the head's width, but no wider for that than the eyes with what is between them: a hat, big ears or hair make the head
+    box wide, not the face. ratio: a card's width to its height"""
+    least = min([share * head_w] + ([max(e['x1'] for e in eyes) - min(e['x0'] for e in eyes)] if eyes else []))
+    needs = GROW * max(painted['w'], painted['h'] * ratio) if painted else 0.0
+    return (needs, 'painted') if needs > least else (least, 'style')
+
+
+def widths(share):
+    """The shares of the head's width to try the card at, the style's first, then smaller down to LEAST_W"""
+    return [share] + ([round(share + (LEAST_W - share) * k / 3, 4) for k in (1, 2, 3)] if share > LEAST_W else [])
+
+
+def under_eyes(at, w, ratio, eyes, painted=None, move=True, shrink=True):
+    """(x, z, w): the card at at (x, z, its middle), w wide, not over the eyes (boxes, a moulded nose's among them): its top
+    no higher than the eyes above it. It goes down first (move), as far as its opaque part still covers the painted mouth;
+    then it gets smaller (shrink), under the eyes or between them, whichever is wider, never too small for that mouth. One
+    that fits, or whose middle is not under the eyes, is left as it is"""
+    (x, z), solid = at, 1 - mouths.FEATHER
+    over = [e for e in eyes or () if e['x0'] < x + w / 2 and e['x1'] > x - w / 2]
+    top = min((e['z0'] for e in over), default=None)
+    if top is None or z + w / ratio / 2 <= top or z >= top:
+        return x, z, w
+    down = lambda w: max(top - w / ratio / 2, painted['z1'] - solid * w / ratio / 2 if painted else -math.inf) if move else z
+    if not shrink or down(w) + w / ratio / 2 <= top + 1e-9:
+        return x, down(w), w
+    needs = GROW * max(painted['w'], painted['h'] * ratio) if painted else 0.0
+    under = 2 * ratio * ((top - painted['z1']) / (1 - solid) if move and painted else top - z)
+    between = 2 * min(e['x0'] - x if e['x'] > x else x - e['x1'] for e in over)          # below 0 over a nose
+    if between > under:
+        return x, z, min(w, max(between, needs))
+    w = min(w, max(under, needs))
+    return x, down(w), w
+
+
+def over_eyes(x, z, w, h, eyes):
+    """How far (m) a card of w x h at (x, z) reaches up over the eyes, 0.0 when it does not"""
+    return max([0.0] + [round(z + h / 2 - e['z0'], 5) for e in eyes or () if e['x0'] < x + w / 2 - 1e-6 and e['x1'] > x - w / 2 + 1e-6 and e['z1'] > z - h / 2])
 
 
 def corner_ids(count):
@@ -818,6 +861,13 @@ def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
     pushed = np.nanmax(Y[::sub, ::sub] - D) if not np.isnan(Y[::sub, ::sub]).all() else 0.0
     return {'co': co, 'quads': quads, 'uv': [t for q in quads for i in q for t in uv(i)],
             'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
+
+
+def lies(S, centre, size, lift, y0, depth):
+    """Whether a card there would lie on the face: a face behind all of it, and no vertex farther from it than the gap limit
+    (gaps() measures the card itself, posed)"""
+    g = grid(S, centre, size, (2, 2), lift, y0, 2)
+    return not g['misses'] and max(S['bvh'].find_nearest(Vector(p))[3] for p in g['co']) <= gap_limit(depth, g['pushed_m'])[0]
 
 
 def face_mesh(name, grids, smooth=False):
@@ -1255,27 +1305,38 @@ def run(A):
                                 'head\'s height); check face-front.png, and give --mouth X,Z when it is off')
     imgs_own = own_images(A.images, names) if own else {}
     cell = next(((a.shape[1], a.shape[0]) for a in imgs_own.values()), mouths.SIZE[art])
-    w = A.mouth_w or max(GROW * (b['w'] if b and by == 'painted' else 0), GROW * (b['h'] if b and by == 'painted' else 0) * cell[0] / cell[1],
-                         LEAST_W * head['w'])
-    h = w * cell[1] / cell[0]
+    eyes, eyes_by = ((given_eyes(given_e, found['eyes'], head['w']), 'given') if given_e else
+                     (found['eyes'], 'painted') if found['eyes'] else (None, 'none'))
+    ratio, painted, (x0, z0) = cell[0] / cell[1], b if by == 'painted' else None, (mx, mz)
+    w0, size_by = (A.mouth_w, 'given') if A.mouth_w else card_width(style['face']['mouth_width'], head['w'], ratio, painted, eyes)
+    nose = face_find.nose(fm['P'][..., 1], fm['hit'], fm['xs'], fm['zs'], eyes, mz, head['w']) if eyes and not given else None
+    over = (eyes or []) + ([nose] if nose else [])                 # what the card stays under
+    lift = LIFT * height / 1.70
+    depth = face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], b) if b else None
+    for share in widths(style['face']['mouth_width']) if size_by == 'style' else (None,):
+        w = card_width(share, head['w'], ratio, painted, eyes)[0] if share else w0
+        x, z, w = under_eyes((x0, z0), w, ratio, over, painted, move=not given, shrink=not A.mouth_w)
+        if lies(S, (x, head['base'] + z), (w, w / ratio), lift, head['y0'], depth):
+            break
+    else:                                                        # none lies on the face: as wide as asked, and the measures say why
+        x, z, w = under_eyes((x0, z0), w0, ratio, over, painted, move=not given, shrink=not A.mouth_w)
+    mx, mz, h = x, z, w / ratio
     z_world = head['base'] + mz
     if S['bvh'].ray_cast(Vector((mx, head['y0'], z_world)), Vector(FWD))[0] is None:
         raise Refused(f'no face surface in front at the mouth (x {mx:.3f}, z {mz:.3f} above the head base): give --mouth X,Z')
     zone = {'x0': mx - w / 2, 'x1': mx + w / 2, 'z0': mz - h / 2, 'z1': mz + h / 2, 'w': w, 'h': h}
     sk = face_find.ring(fm['rgb'], fm['hit'], found['mask'], b if by == 'painted' else dict(zone, x=mx, z=mz), fm['xs'], fm['zs']) or found['skin'] or [0.8, 0.7, 0.6]
     ink = ink_of(style, sk)
-    back = sk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], found['mask'], fm['xs'], fm['zs'], (mx, mz), (w, h), cell, sk)
+    back = sk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], face_find.behind(found['mask'], fm['xs'], fm['zs'], (mx, mz), (w, h)),
+                                                     fm['xs'], fm['zs'], (mx, mz), (w, h), cell, sk)
     images = make_images(names, art, back, ink, imgs_own)
     atlas = bl_image(f'{A.cid}-mouth-atlas', mouths.atlas(images))
     atlas.pack()
-    lift = LIFT * height / 1.70
     card, built = build_card(f'{A.cid}-mouth', S, (mx, z_world), (w, h), cell, lift, head['y0'], atlas.size[0], art == 'smooth')
     at_mouth = S['bvh'].ray_cast(Vector((mx, head['y0'], z_world)), Vector(FWD))[2]
     hit_mat = S['materials'][S['src'][at_mouth]]                # the face's material where the card sits
     card.data.materials.append(card_material(f'{A.cid}-mouth', atlas, len(names), style['materials']['texture_filter'], hit_mat))
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(names)
-    eyes, eyes_by = ((given_eyes(given_e, found['eyes'], head['w']), 'given') if given_e else
-                     (found['eyes'], 'painted') if found['eyes'] else (None, 'none'))
     proportions = rec['proportions']
     if eyes:
         ex, ez = sum(e['x'] for e in eyes) / 2, head['base'] + sum(e['z'] for e in eyes) / 2
@@ -1330,8 +1391,9 @@ def run(A):
     info['found'] = {'skin': found['skin'], 'features': found['features'], 'below': found['below'],
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
-                     'mouth_depth_m': face_find.mouth_depth(fm['P'][..., 1], fm['hit'], found['mask'], fm['xs'], fm['zs'], b) if b else None}
-    info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': 'given' if A.mouth_w else 'painted' if by == 'painted' else 'least',
+                     'mouth_depth_m': depth, 'nose': nose}
+    info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': size_by,
+                    'lowered_m': round(z0 - mz, 5), 'narrowed_m': round(w0 - w, 5), 'over_eyes_m': over_eyes(mx, mz, w, h, eyes),
                     'grid': [COLS, ROWS], 'lift_m': round(lift, 5), **built, 'backing': [round(c, 4) for c in sk[:3]],
                     'ink': [round(c, 4) for c in ink[:3]], 'art': 'own' if imgs_own and len(imgs_own) == len(names) else art,
                     'own_images': sorted(imgs_own), 'images': names}
@@ -1356,7 +1418,7 @@ def run(A):
         lid_zones = [dict(e, x0=e['x'] - LID_GROW * e['w'] / 2, x1=e['x'] + LID_GROW * e['w'] / 2,
                           z0=e['z'] - LID_GROW * e['h'] / 2, z1=e['z'] + LID_GROW * e['h'] / 2) for e in eyes or ()] if lids else []
         marks = ([(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in eyes or ()] + [(zone, (0.1, 0.8, 0.2))]
-                 + [(z, (0.7, 0.2, 0.9)) for z in lid_zones])
+                 + [(z, (0.7, 0.2, 0.9)) for z in lid_zones] + [(nose, (0.9, 0.6, 0.1))])
         save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.3 else 0.04 if head['w'] > 0.15 else 0.02),
                  os.path.join(tmp, 'face-front.png'), 'face-front')
         failed = reasons(info)
@@ -1502,13 +1564,15 @@ def lid_reasons(blink, sh):
 
 def reasons(info):
     """Why checks.mouth fails ([] when it passes): the card farther from the face than gap_m's limit, vertices with no
-    face behind them, painted-mouth cells uncovered, sheet images that look the same"""
+    face behind them, the card over the eyes, painted-mouth cells uncovered, sheet images that look the same"""
     out = []
     far, limit = max(info['gap_m'][p] for p, _ in POSES), info['gap_m']['limit']
     if far > limit:
         out.append(f'the card is {far * 1000:.1f} mm from the face (limit {limit * 1000:.1f} mm; at rest, looking and nodding: {info["gap_m"]})')
     if info['card']['misses']:
         out.append(f'{info["card"]["misses"]} of the card\'s vertices have no face behind them (give --mouth-w)')
+    if info['card'].get('over_eyes_m'):
+        out.append(f'the card covers the lowest {info["card"]["over_eyes_m"] * 1000:.1f} mm of the eyes (give --mouth further down, or a smaller --mouth-w)')
     if info['uncovered']:
         out.append(f'{info["uncovered"]} cells of the painted mouth show past the card')
     if info['sheet']['same']:

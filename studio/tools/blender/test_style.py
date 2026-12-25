@@ -92,7 +92,7 @@ class Check(Case):
             if str(now['version']) in kept: self.assertEqual(kept[str(now['version'])], style.model_keys(now), name)
 
     def test_shipped_and_template_pass(self):
-        for ref, said in (('blocky', 'ok: blocky v3 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v3 (styles/cute/style.json)\n'),
+        for ref, said in (('blocky', 'ok: blocky v3 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v4 (styles/cute/style.json)\n'),
                           (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):
             self.assertEqual(self.run_tool(STYLE, 'check', ref), (0, said, ''))
 
@@ -136,7 +136,7 @@ class Check(Case):
         self.assertEqual({k: r[k] for k in MINIMAL}, MINIMAL)
         self.assertEqual({k: v for k, v in r.items() if k not in MINIMAL}, {**style.DEFAULTS, 'face': {
             **style.DEFAULTS['face'], 'shapes': style.DEFAULT_SHAPES['open_close']}})
-        self.assertEqual(list(r['face']), ['lipsync', 'mouth', 'shapes', 'min_hold_frames', 'blink'])
+        self.assertEqual(list(r['face']), ['lipsync', 'mouth', 'shapes', 'mouth_width', 'min_hold_frames', 'blink'])
         self.assertEqual(style.load(p), r)
         template = json.loads(read(TEMPLATE))
         self.assertEqual(style.resolve(template), {**r, 'id': 'my-style', 'name': 'My style'})
@@ -245,13 +245,13 @@ class Copy(Case):
         self.assertEqual(style.load(None, film)['version'], 4)
         brief = read(os.path.join(film, 'brief.md'))
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v3, frozen for this film; the one before (blocky v4) '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v4, frozen for this film; the one before (blocky v4) '
                                           'is kept as blender/style-v2.json; brief.md now says "- Video: Blender, style cute"; '
                                           'takes made before were made in blocky v4\n'))
         self.assertEqual(read(os.path.join(film, 'brief.md')), brief.replace('style blocky.', 'style cute.'))
         self.assertEqual(style.load(None, film), style.resolve(shipped('cute')))
         self.assertEqual(sorted(os.listdir(blender)), ['style-v1.json', 'style-v2.json', 'style.json'])
-        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v3; left as it is\n'))
+        self.assertEqual(self.run_tool(STYLE, 'copy', '--film', film, '--replace')[:2], (0, 'blender/style.json already holds cute v4; left as it is\n'))
         self.assertEqual(self.run_tool(STYLE, 'copy', 'cute', '--film', film)[0], 0)
 
     def test_copy_replace_keeps_a_bold_route_word(self):
@@ -297,7 +297,7 @@ class Copy(Case):
     def test_copy_replace_with_no_copy_yet_and_a_brief_it_cannot_write(self):
         film = self.film()
         code, out, _ = self.run_tool(STYLE, 'copy', 'cute', '--film', film, '--replace')
-        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v3, frozen for this film; brief.md now says '
+        self.assertEqual((code, out), (0, 'blender/style.json now holds cute v4, frozen for this film; brief.md now says '
                                           '"- Video: Blender, style cute"\n'))
         self.assertEqual(os.listdir(os.path.join(film, 'blender')), ['style.json'])
         before = read(os.path.join(film, 'blender', 'style.json'))
@@ -325,7 +325,7 @@ class Prompt(Case):
                          'prompt: low-poly blocky voxel style, pixel-art textures, a brown dog, four-legged, standing on all '
                          'fours, side on, legs apart, full body, plain background')   # the style's person words left out
         got = json.loads(self.run_tool(PROMPT, 'cute', 'a cat', '--json')[1])
-        self.assertEqual(got, {'style': 'cute', 'version': 3, 'kind': 'character', 'generator': None,
+        self.assertEqual(got, {'style': 'cute', 'version': 4, 'kind': 'character', 'generator': None,
                                'prompt': 'cute stylised 3D cartoon style, smooth soft shapes, soft pastel colours, a cat, child-like '
                                          'proportions about 3 heads tall, slightly large head on a distinct neck, shoulders, chest, waist and '
                                          'hips, two long separate legs, fitted clothes, simple face with a closed mouth, T-pose, full body, '

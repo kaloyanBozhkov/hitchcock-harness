@@ -166,6 +166,15 @@ class TestFind(unittest.TestCase):
         self.assertAlmostEqual(face_find.mouth_depth(flat, hit, f['mask'], XS, ZS, f['mouth']), 0.003, delta=1e-6)
         self.assertIsNone(face_find.mouth_depth(flat, hit, np.zeros_like(hit), XS, ZS, f['mouth']))
 
+    def test_a_moulded_nose(self):
+        """Found by its relief, on a round head; a bare face, and a lip that reaches down to the mouth, are none"""
+        X, Z = np.meshgrid(XS, ZS); head = -np.sqrt(0.15 ** 2 - X ** 2 - (Z - 0.1) ** 2); hit = np.ones_like(X, bool)
+        eyes = face_find.find(*face_map(EYES + [MOUTH]), XS, ZS, 0.2, 0.2)['eyes']
+        def nose(z, r=0.012): return face_find.nose(head - np.sqrt(np.clip(r ** 2 - X ** 2 - (Z - z) ** 2, 0, None)), hit, XS, ZS, eyes, 0.0575, 0.2)
+        got = nose(0.1)
+        self.assertAlmostEqual(got['z0'], 0.088, delta=0.003); self.assertAlmostEqual(got['z1'], 0.112, delta=0.003)
+        self.assertIsNone(nose(0.1, 0.0)); self.assertIsNone(nose(0.0575))
+
     def test_components_four_connected(self):
         m = np.zeros((5, 5), bool)
         m[0, 0] = m[1, 1] = m[3, 3] = m[3, 4] = m[4, 3] = True
@@ -243,6 +252,14 @@ class TestMouths(unittest.TestCase):
         self.assertFalse(np.isclose(back, DARK, atol=0.05).all(axis=2).any())   # the painted mouth is not copied
         px = mouths.draw('a', 'smooth', back, CUTE['materials']['outline']['color'])
         np.testing.assert_allclose(px[2, 200, :3], back[2, 200])
+
+    def test_a_beard_behind_the_card_stays(self):
+        """The backing fills what is whole behind the card (the painted mouth), not a beard that runs on past it"""
+        rgb, hit = face_map([MOUTH, (-0.09, 0.09, 0.0, 0.045, DARK)])
+        f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2); card = (0.0, 0.0575), (0.08, 0.04)
+        back = face_find.patch(rgb, hit, face_find.behind(f['mask'], XS, ZS, *card), XS, ZS, *card, (256, 128), SKIN)
+        np.testing.assert_allclose(back[125, 128], DARK, atol=1e-6)
+        np.testing.assert_allclose(back[64, 128], SKIN, atol=1e-6)
 
     def test_atlas(self):
         a = mouths.atlas([mouths.draw(n, 'pixel', SKIN, None) for n in ('closed', 'half', 'open')])
@@ -548,6 +565,35 @@ class TestRules(unittest.TestCase):
         f = face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'], 'texture')
         self.assertEqual(f['blink'], 'texture')
         self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
+
+    def test_the_card_s_width(self):
+        eyes = [dict(x0=0.03, x1=0.06), dict(x0=-0.06, x1=-0.03)]
+        thin, moustache = dict(w=0.02, h=0.004), dict(w=0.12, h=0.03)
+        self.assertEqual(face.card_width(0.29, 0.34, 2.0, thin, None), (0.29 * 0.34, 'style'))
+        self.assertEqual(face.card_width(0.22, 0.2, 2.0, moustache, eyes), (0.12 * face.GROW, 'painted'))
+        self.assertEqual(face.card_width(0.29, 0.8, 2.0, thin, eyes), (0.12, 'style'))       # a wide hat is no wide face
+
+    def test_the_card_stays_under_the_eyes(self):
+        """It goes down as far as it still covers the painted mouth, and only then gets smaller; what is given is kept"""
+        eyes = [dict(x0=0.03, x1=0.06, x=0.045, z0=0.09, z1=0.13), dict(x0=-0.06, x1=-0.03, x=-0.045, z0=0.092, z1=0.13)]
+        line = dict(z0=0.071, z1=0.075, w=0.023, h=0.004)
+        def top(at): x, z, w = at; return round(z + w / 4, 5)
+        self.assertEqual(face.under_eyes((0, 0.073), 0.05, 2.0, eyes, line), (0, 0.073, 0.05))              # between the eyes: as it is
+        self.assertEqual(face.under_eyes((0, 0.073), 0.1, 2.0, None, line), (0, 0.073, 0.1))
+        low = face.under_eyes((0, 0.073), 0.1, 2.0, eyes, line)
+        self.assertEqual((low[2], top(low)), (0.1, 0.09))                                                    # down, as wide
+        high = dict(z0=0.083, z1=0.087, w=0.023, h=0.004)
+        got = face.under_eyes((0, 0.085), 0.1, 2.0, eyes, high)
+        self.assertLess(got[2], 0.1); self.assertEqual(top(got), 0.09)                                       # smaller, and it covers the mouth
+        self.assertGreaterEqual(got[1] + (1 - mouths.FEATHER) * got[2] / 4, high['z1'] - 1e-9)
+        at = face.under_eyes((0, 0.073), 0.1, 2.0, eyes, line, move=False)
+        self.assertEqual((at[1], top(at)), (0.073, 0.09))                                                    # --mouth: smaller there
+        self.assertEqual(face.under_eyes((0, 0.085), 0.1, 2.0, eyes, high, shrink=False)[2], 0.1)             # --mouth-w: its size
+        self.assertEqual(face.under_eyes((0, 0.088), 0.1, 2.0, eyes, line, move=False), (0, 0.088, 0.06))    # --mouth close under them: between them
+        big = dict(z0=0.05, z1=0.0899, w=0.08, h=0.04)
+        self.assertAlmostEqual(face.under_eyes((0, 0.07), 0.1, 2.0, eyes, big)[2], 0.08 * face.GROW)          # never too small for the mouth
+        self.assertEqual(face.over_eyes(0, 0.073, 0.1, 0.05, eyes), 0.008)
+        self.assertEqual(face.over_eyes(*low, 0.05, eyes), 0.0); self.assertEqual(face.over_eyes(0, 0.088, 0.06, 0.03, eyes), 0.0)
 
     def test_the_eyes_into_the_proportions(self):
         self.assertEqual(face.eyes_point(0.004, -0.07, 0.8, 1.70), [0.004, -0.065, 0.8])

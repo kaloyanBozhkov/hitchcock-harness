@@ -1,6 +1,6 @@
 {
   "id": "cute",
-  "version": 3,
+  "version": 4,
   "name": "Cute",
   "about": "Smooth and cute: a big round head about a third of the height, soft pastel toon shading with an ink outline, gentle light, a 2D mouth that speaks every sound.",
   "modelling": {
@@ -28,6 +28,7 @@
     "lipsync": "visemes",
     "mouth": "texture",
     "shapes": { "A": "a", "B": "b", "C": "c", "D": "d", "E": "e", "F": "f", "G": "g", "H": "h", "X": "x" },
+    "mouth_width": 0.29,
     "min_hold_frames": 2,
     "blink": true
   }
