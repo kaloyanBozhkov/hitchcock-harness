@@ -838,14 +838,14 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.04, lens=40, up=0.
     for f in who:                                             # each head: its middle, how far it goes to a side, its top, chin and eyes, where the picture may end
         P = _body(f); k = f.scale[0]; M = _world_at(f, F(t0)); x, y, lo, hi = head_box(P); z = M.translation.z; half = _head_half(P)
         H.append(dict(at=M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], 0)), half=half * k, top=z + hi * k, chin=z + lo * k, eye=z + (body.bones(P)['head'][0][2] + P['eyes'][0]) * k,
-                      cut=z + (0.6 * P['knee_h'] + 0.4 * P['hip_h']) * k, foot=z + 1.8 * P['ankle_h'] * k))
+                      cut=z + (0.6 * P['knee_h'] + 0.4 * P['hip_h']) * k, foot=z + 2.6 * P['ankle_h'] * k))
     mid = sum((h['at'] for h in H), Vector()) / 2; eye = sum(h['eye'] for h in H) / 2; D = 3.0
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
         high = max((max(xs) - min(xs)) / (0.97 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     span = (max(tops) - min(chins)) / high; low = max([min(h['cut'] for h in H)] + [eye + (h['foot'] - eye) * q for h, q in zip(H, z)])       # above the knees, and above the feet of the one behind
-    top = _clip(1 - (max(tops) + eye - low) / high, 0.11, max(0.11, min(0.30, 0.60 - span))); by = top + max(tops) / high
+    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, 0.11, max(0.11, min(0.33, 0.61 - span))); by = top + max(tops) / high      # (as wide as it is when the push starts)
     small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:
         print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.0f %% of its height (at least %.0f). Give each a close_up()%s' % (
