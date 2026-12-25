@@ -1,4 +1,4 @@
-"""A character says its film's recorded lines (audio/lines.json) in one close shot, and in a beauty run the face is read back
+"""A character says its film's recorded lines (audio/lines.json) in one close shot, or several do side by side, and in a beauty run the face is read back
 from the scene and checked against the cue files. Any Blender film with a character pinned in blender/cast.json, its style
 frozen and its lines recorded will do. It is a scene of its own, under an --id the film does not use (S99): it writes that scene's
 previz, track and cues, so it stops at an id that another script's scene has. Delete previz/S99 and generations/S99 after.
@@ -6,6 +6,7 @@ First the previz, then the track and the cues, then the beauty run:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/beauty/g_face.py -- --film <film> \\
         --tag BAKER --id S99 [--lead 0.8] [--gap 1.0] [--heads 2.2] [--beauty draft|final]
     .venv/bin/python tools/blender/dialogue.py --film <film> --id S99 && .venv/bin/python tools/blender/lipsync.py --film <film> --id S99
+--tag BAKER,MAREN: both in the shot, each checked against their own cues, and still while the other speaks.
 --lead: the first line starts at this second, --gap: the time between two lines and after the last; --heads: how many head
 heights the frame shows. Prints FACE CHECK ok, or FAIL and what is wrong (exit 1), with the frames the eyes are shut on:
     the face in the middle of the ten longest cues is the cue's; no shape is shorter than the style's min_hold_frames; the
@@ -17,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE))); from kit import *
 from kit import beauty, faces
 from kit.core import S, arg as _arg
 
-FILM, TAG, ID = _arg('--film'), _arg('--tag'), _arg('--id')
+FILM, TAGS, ID = _arg('--film'), _arg('--tag').split(','), _arg('--id')
 
 
 def takes_id():
@@ -37,11 +38,14 @@ lines, t = [], lead
 for l in said:
     n = l['speech_end'] - l['speech_start']; lines.append(dict(id=l['id'], who=l['name'], text=l['text'], t=[t, t + n])); t += n + gap
 setup(ID, round(t, 2), title='The face')
-who = figure(TAG); stand(who, 0.0, loc=(0, 0), facing=270); idle(who, 0.0, t)
+cast = [figure(tag) for tag in TAGS]
+for i, who in enumerate(cast): stand(who, 0.0, loc=(0.75 * (i - (len(cast) - 1) / 2), 0), facing=270); idle(who, 0.0, t)
 sun('key', 240, 40, 2.0); world((0.5, 0.5, 0.55))
-e = eyes_world(who, 0.0); head = who[0].pose.bones['head'].bone.length * who[0].matrix_world.to_scale().z; diag = 40
-far = float(_arg('--heads', 2.2)) * head / 2 / math.tan(math.radians(vfov(diag)) / 2)
-shot('1', 0.0, t, diag, (e.x, e.y - far, e.z - 0.3 * head), (e.x, e.y, e.z - 0.3 * head), in_frame=[TAG])
+eyes = [eyes_world(who, 0.0) for who in cast]; head = max(who[0].pose.bones['head'].bone.length * who[0].matrix_world.to_scale().z for who in cast); diag = 40
+mid = lambda k: (min(p[k] for p in eyes) + max(p[k] for p in eyes)) / 2; across = lambda k: max(p[k] for p in eyes) - min(p[k] for p in eyes)
+e = V((mid(0), min(p[1] for p in eyes), mid(2)))
+far = max(float(_arg('--heads', 2.2)) * head + across(2), across(0) and (across(0) + 1.4 * head) * S.sc.render.resolution_y / S.sc.render.resolution_x) / 2 / math.tan(math.radians(vfov(diag)) / 2)
+shot('1', 0.0, t, diag, (e.x, e.y - far, e.z - 0.3 * head), (e.x, e.y, e.z - 0.3 * head), in_frame=TAGS)
 run(lines=lines)
 
 
@@ -59,8 +63,8 @@ def eyes_shut(m, face, dg):
     return any(ks.key_blocks[name].value > 0.5 for ks in keys if ks and name in ks.key_blocks)
 
 
-def check():
-    m = beauty.models()[TAG]; face = m['data']['face']; style = beauty.film_style(S.film_dir)['face']; F_ = range(1, S.nf + 1); wrong = []
+def check(tag):
+    m = beauty.models()[tag]; face = m['data']['face']; style = beauty.film_style(S.film_dir)['face']; F_ = range(1, S.nf + 1); wrong = []
     with open(os.path.join(S.film.generation_dir(S.gen), 'blender', '%s-mouth-%s.json' % (S.gen, m['cid']))) as fh: C = json.load(fh)
     as_seen = lambda v: v if face['mouth'] == 'texture' else {k: round(w, 3) for k, w in faces.mix(v).items() if w}
     seen, shut = {}, []
@@ -80,4 +84,4 @@ def check():
     return not wrong
 
 
-if _arg('--beauty') and not check(): sys.exit(1)
+if _arg('--beauty') and not all([check(tag) for tag in TAGS]): sys.exit(1)

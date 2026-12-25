@@ -255,7 +255,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
 /** The film's Alma hears of it: what is there now, and what is hers to do next. Why she did not, when she did not. */
 async function tell(film: FilmTarget, id: string, d: CastDone, folder: string, tags: string, added: boolean): Promise<string | undefined> {
   const attrs = Object.entries({ kind: 'cast-model', model: d.model, name: d.name, target: d.cid }).map(([k, v]) => `${k}="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join(' ');
-  const voice = d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it, behind their own price as always, and any recorded in another voice again (record.py --changed).`
+  const voice = d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it (fal_tts.py record quote), and any recorded in another voice again (record.py --changed).`
     : d.voice === 'kept' ? 'They keep the voice they had in this film.' : 'It brought no voice: a speaking character gets the film’s normal voice round.';
   const message = `<harness-action ${attrs}/> ${defuse(
     `The user cast ${d.model} (library model ${id}, v${d.v}) as ${d.name} (${d.cid}) on the Characters page. The app has done all of it: the film's own copy is ${folder}/model/v${d.version}/, blender/cast.json shows it under the previz tag ${tags}, and previz/film.json has it ${d.height} m tall. Name figures by that tag. ` +
