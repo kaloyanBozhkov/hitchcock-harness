@@ -97,7 +97,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 ### The judge's brief (Alma pastes this, with the blanks filled)
 
-> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one file and nothing else; the grade is worked out from it.
+> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one file, `answers.json`; a tool works out the grade and the report from it.
 >
 > **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
 >
@@ -125,7 +125,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > - **Really bad needs two neighbouring frames that show it:** two tiles next to each other on a strip, or two frames in a row. One frame only: `small`, unless the entry says that one frame is enough.
 > - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes at the end of what you send back, a line each. It has no grade.
 >
-> **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. Then the last report on this scene, `<the newest qc/take-<G>-r<n>.json, or "none">`: say in a `note` when a fault of it is gone or still there. Change an answer only as this table says, and write in its `note` that the two disagreed:
+> **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. No `check.json`: the row "The check didn't run" goes for all of it. Then the last report on this scene, `<the newest qc/take-<G>-r<n>.json, or "none">`: say in a `note` when a fault of it is gone or still there. Change an answer only as this table says, and write in its `note` that the two disagreed:
 >
 > | | Then |
 > |---|---|
@@ -157,8 +157,8 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > ```
 >
 > - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
-> - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide. `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
-> - **`next`**: one sentence for the top of the panel, no more: the worst fault and what Alma proposes. She changes nothing by herself.
+> - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide, said to them ("You decide: keep the model as it is, or …"). `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
+> - **`next`**: one sentence for the panel, of 160 characters at most (the tool refuses a longer one): the worst fault and what Alma proposes. She changes nothing by herself.
 >
 > **6. Have them checked,** from the studio folder: `.venv/bin/python tools/blender/judge_report.py --film <film> --id <G> --take <N>`. It names everything that isn't whole: put that right in `answers.json` and run it again. When a reason makes you change a grade, look at the frames again first. It works out the grade and the score from your answers, writes `qc/take-<G>-r<n>.json`, which the app shows, and sets `answers.json` aside: a second look needs new answers.
 >

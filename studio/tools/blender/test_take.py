@@ -159,8 +159,7 @@ class Film(unittest.TestCase):
         d = self.folder(1); clip = os.path.join(d, 'S1-take1-480p.mp4')
         self.assertEqual([n for n in self.names(1) if not n.startswith('check')], ['S1-take1-480p.mp4', 'S1-take1-action.txt', 'S1-take1-render.json',
                          'S1-take1-run.json', 'S1-take1-sent.json', 'S1-take1.jobid', 'cuts.json'])
-        with open(self.at('generations/S1/blender/S1-mouth-C01.json'), 'rb') as fh: sha1 = hashlib.sha1(fh.read()).hexdigest()
-        self.assertEqual(rjson(os.path.join(d, 'S1-take1-run.json'))['cues_sha1'], {'generations/S1/blender/S1-mouth-C01.json': sha1})      # (judge_pack.py: whose letters)
+        self.assertEqual(rjson(os.path.join(d, 'S1-take1-run.json'))['cues_sha1'], {'generations/S1/blender/S1-mouth-C01.json': take.filehash.sha1(self.at('generations/S1/blender/S1-mouth-C01.json'))})      # (judge_pack.py: whose letters)
         s = {x['codec_type']: x for x in json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', clip], capture_output=True).stdout)['streams']}
         v, a = s['video'], s['audio']
         self.assertEqual((v['codec_name'], v['pix_fmt'], v['width'], v['height'], v['nb_frames'], a['codec_name']), ('h264', 'yuv420p', 1080, 1920, '48', 'aac'))

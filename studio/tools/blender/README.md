@@ -2304,9 +2304,10 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 | 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
 | 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
 
-- **One real look** (the 4 s clip, a judge on Opus 5.6): reading the 15 pictures added 29,805 tokens, 2 % over the count above. The
-  whole look added about 70,000 to the judge's 24,000 at its start: the pictures, 4 more full frames (10,764), the brief,
-  the list and the records, and its own 12,300 tokens of thinking and writing. It took just under two minutes.
+- **Two real looks** (a judge on Opus 5.6): the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
+  added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
+  about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
+  thinking and writing. Each look took two to three minutes.
 - **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
   eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
   change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.
@@ -2327,6 +2328,7 @@ remembers:
   - evidence that is no picture of this pack, or none that shows a frame the answer names;
   - really bad without two neighbouring frames (two in a row, or two tiles side by side on a strip), unless the entry says one is enough or
     it is settled by the transcript;
+  - a `next` sentence of more than 160 characters;
   - `not checked` without a reason: `missing`, when the pack lacks what the entry needs or left something out, or `not in the picture`; and
     more than a third of the list not checked;
   - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written

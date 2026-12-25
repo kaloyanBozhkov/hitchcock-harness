@@ -155,7 +155,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: a hand or a head is a little elsewhere.
 - Settled by: picture.
 - Redo: placing.
-- Not a fault when: the scene jumps in time or place at that cut, or only the camera changed its side of one person alone.
+- Not a fault when: the scene jumps in time or place at that cut, only the camera changed its side of one person alone, or a closer shot of one leaves the other out of the picture.
 - From: the flow's checks of a take, 25 Dec 2026.
 
 ## flicker · Flicker
@@ -182,7 +182,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a gap at the neck or an elbow, torn skin, pale patches round closed eyes, the inside of a head.
 - Spot it: full frames where a limb is bent most, and at a blink.
 - Really bad when: there is a hole one can see through, or a part has come off.
-- Small when: a seam, a crease or a pale patch shows.
+- Small when: a seam, a crease or a pale patch shows, or a tear one can't see through.
 - Settled by: picture.
 - Redo: the owner; the model is approved in the Workshop, and no new take can mend it.
 - Not a fault when: the character is made of separate blocks, and the gap between two of them is its design. A tear across one block is a fault.

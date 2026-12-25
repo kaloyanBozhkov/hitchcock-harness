@@ -41,6 +41,7 @@ GRADES = ('fine', 'small', 'really bad')
 TAKE = {'fine': ('fine', 'good', 'use'), 'small': ('small things', 'usable', 'use'), 'really bad': ('really bad', 'redo', 'fix')}
                                        # an answer's grade: the take's, findings.md's verdict, <G>-findings.json's
 SKIPPED, REASONS = 'not checked', ('missing', 'not in the picture')
+NEXT = 160                # characters: three lines on a phone
 MOST_SKIPPED = 1 / 3      # of the list: a look that skips more is none
 NEAR = 8                  # frames between two tiles of a mouth's sheet that still are neighbours
 SAYS = ('where', 'title', 'risk', 'finding', 'fix')
@@ -142,6 +143,7 @@ def check(A, faults, pack):
     skipped = [k for k in faults if got.get(k) == SKIPPED]
     if len(skipped) > MOST_SKIPPED * len(faults): wrong.append(f'{len(skipped)} of {len(faults)} not checked: more than a third is no look at the take')
     if not (isinstance(A.get('next'), str) and A['next'].strip()): wrong.append('no "next" sentence')
+    elif len(re.sub(r'^Next:\s*', '', A['next'].strip())) > NEXT: wrong.append(f'"next" has {len(A["next"].strip())} characters: one sentence of {NEXT} at most, the rest belongs in the misses')
     return wrong
 
 

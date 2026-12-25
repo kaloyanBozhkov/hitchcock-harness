@@ -105,6 +105,7 @@ class Report(unittest.TestCase):
         self.refused(but(lambda A: A['answers'][0].update(frames=[1, 13])), 'really bad needs two neighbouring frames')       # (neighbours on the overview alone)
         self.refused(but(lambda A: A['misses'][0]['evidence'][0].update(path='move-9.jpg')), 'move-9.jpg: no picture of this pack')
         self.refused(but(lambda A: A['misses'][0].update(part='look')), 'the part "look" is not the list\'s (movement)')
+        self.refused(but(lambda A: A.update(next='Next: ' + 'x' * 161)), 'one sentence of 160 at most'); self.judge(but(lambda A: A.update(next='Next: ' + 'x' * 160)))
         self.refused(but(lambda A: A['misses'][0].update(fix=' ')), 'nothing under fix'); self.refused(but(lambda A: A['misses'].clear()), 'frozen: really bad, and no miss tells it')
         self.refused(but(lambda A: A['misses'][0].update(fault='cut-off')), 'its answer is "fine"', 'frozen: really bad, and no miss tells it')     # every reason at once
         self.put('generations/S1/takes/take1/S1-take1-480p.mp4', 'another clip'); self.refused(good, 'run judge_pack.py again')
