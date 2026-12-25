@@ -6,6 +6,9 @@ location.
 - `stt.py`: word times from Whisper on this Mac (faster-whisper through `uv`, free): `stt_words(path)` returns
   `[{text, start, end, type, probability}, …]`. `.venv/bin/python tools/lib/stt.py CLIP` prints the words. Used by
   `stt/transcribe.py`, `voices/`, `takes/verify_clip.py`, `release/make_srt.py`, `edit/probe_clip.py`.
+- `speech.py`: where the voice is in a recording, by its own loudness: its first and last sound, its silences, and what is
+  only a breath, a click or the room. Used by `voices/measure.py`, `voices/own_voice.py` and `blender/lipsync.py`; tested by
+  `voices/test_own_voice.py` and `blender/test_lipsync.py`. numpy.
 - `filmpath.py`: finds the film folder (`--film` path or a name under `assets/films/`, `$FILM`, or the working
   directory). Used by the `release/` scripts and `blender/dialogue.py`.
 - `script_md.py`: the spoken lines of `script.md` (`### S<n>` sections, `**NAME:** "words"` rows). Used by

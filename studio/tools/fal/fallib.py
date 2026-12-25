@@ -1290,9 +1290,45 @@ def quotes(film):
     return out
 
 
+def own_voice(film, q):
+    """Whether a quote makes a voice for a character who now speaks with a person's own recordings (voices/cast.json, marked by
+    tools/voices/pick.py --own): nothing of it is sent any more, whatever was approved before."""
+    if not str((catalogue()['endpoints'].get(q.get('endpoint')) or {}).get('kind')).startswith('voice'):
+        return False
+    try:
+        with open(os.path.join(film, 'voices', 'cast.json'), encoding='utf-8') as fh:
+            return (json.load(fh).get(q.get('for')) or {}).get('voice_type') == 'own'
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _held(film, q, job):
+    """Whether an item is not sent any more because of own_voice(). Not one that a command took to send (_claim): it may have
+    been paid for."""
+    return job.get('state') == 'quoted' and own_voice(film, q) and not os.path.exists(_claim_file(film, q['id'], job['item']))
+
+
+def close_voices(film, cid, note):
+    """The cards of this character's voice quotes of which nothing was sent, closed with the note; their ids. One that was sent
+    in part, or may have been, keeps its go, so that it can still be fetched or written off. Waits for an item being sent now."""
+    try:
+        film = _film(film)
+        with _alone(film, 'submit', wait_for=True):
+            mine = {q['card'] for q in quotes(film) if q.get('for') == cid and all(_held(film, q, j) for j in q.get('jobs') or [])}
+            p, d = _cards(film) if mine else (None, {})
+    except (NoFilm, OSError, ValueError):           # no cards to close; nothing runs without them, and _run holds the quotes back
+        return []
+    shut = [c for s in d.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict) and c.get('id') in mine and c.get('answer') in (None, True)]
+    for c in shut:
+        c['answer'] = {'note': note, 'at': _now()}
+    if shut:
+        _write_text(p, json.dumps(d, indent=1, ensure_ascii=False) + '\n')
+    return [c['id'] for c in shut]
+
+
 def open_quotes(film):
     """The film's quotes with an item not run yet (quoted, or submitted and not done) whose card is not closed without a
-    go: [(quote, the € of its items still quoted)]."""
+    go: [(quote, the € of its items still quoted)]. The items _held() back are never run."""
     try:
         _, d = _cards(film)
     except (OSError, ValueError):
@@ -1300,7 +1336,7 @@ def open_quotes(film):
     answers = {c.get('id'): c.get('answer') for s in d.get('sections', []) for c in s.get('cards', []) if isinstance(c, dict)}
     out = []
     for q in quotes(film):
-        jobs = q.get('jobs') or []
+        jobs = [j for j in q.get('jobs') or [] if not _held(film, q, j)]
         if not any(j.get('state') in ('quoted', 'submitted') for j in jobs) or answers.get(q.get('card')) not in (None, True):
             continue
         left = [j['item'] for j in jobs if j.get('state') == 'quoted']
@@ -1510,7 +1546,7 @@ def _run(film, qid, out_dir, name, timeout):
     os.makedirs(out, exist_ok=True)
     deadline = time.time() + timeout
     batch = len(q['jobs']) > 1
-    receipts, failed = [], []
+    receipts, failed, held = [], [], []
     for job in q['jobs']:
         i = job['item']
         stem = f'{name}-{i}' if batch else name
@@ -1526,6 +1562,9 @@ def _run(film, qid, out_dir, name, timeout):
         if job['state'] == 'unknown':
             raise FalError(f'item {i}: its submission may have reached fal and is never sent again: check fal.ai › '
                            'Requests before quoting again')
+        if _held(film, q, job):                     # asked for each item; those sent before still land
+            held.append(i)
+            continue
         if os.path.exists(dest) and job['state'] == 'quoted':
             raise FalError(f'{os.path.relpath(dest, film)} exists already: give another --name')
         usd = q['price']['per_item_usd'][i - 1]
@@ -1538,6 +1577,9 @@ def _run(film, qid, out_dir, name, timeout):
                 # checked again here: a file swapped for a link out of the film since the quote is refused
                 payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
             with _alone(film, 'submit', wait_for=True):              # two quotes at once: each counts the other's row
+                if _held(film, q, job):                         # marked while its files went up
+                    held.append(i)
+                    continue
                 if is_bench(film):
                     _bench_cap(film, q, [i])
                 claim = _claim(film, q, i)
@@ -1587,9 +1629,14 @@ def _run(film, qid, out_dir, name, timeout):
                     'files': [os.path.relpath(dest, os.path.realpath(film))]})
         save_quote(film, q)
         receipts.append(receipt)
+    wrong = [f'item {j["item"]} failed at fal ({j["error_type"]}): {j.get("error") or "no words"}' for j in failed]
     if failed:
-        raise FalError('; '.join(f'item {j["item"]} failed at fal ({j["error_type"]}): {j.get("error") or "no words"}'
-                                 for j in failed) + '; its spend row says $0, no file was written')
+        wrong[-1] += '; its spend row says $0, no file was written'
+    if held:
+        wrong.append(f'item{"s" * (len(held) > 1)} {", ".join(map(str, held))} not sent: {q["for"]} speaks with own recordings now, so no voice is '
+                     'made or paid for')
+    if wrong:
+        raise FalError('; '.join(wrong))
     return receipts
 
 

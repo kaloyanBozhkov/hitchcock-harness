@@ -177,6 +177,7 @@ export async function voiceDraft(film: FilmInfo, cid: string, option: number | u
   const castAll = await readJson(path.join(film.dir, 'voices', 'cast.json'));
   const O = rec(optionsAll?.[cid]) ?? rec(optionsAll?.[base]);
   const C = rec(castAll?.[cid]);
+  if (option === undefined && C?.voice_type === 'own') return undefined;   // a person's own recordings are no voice to reuse
   const lines = await fs.readFile(path.join(film.dir, 'voices', 'element-lines-5s.json'), 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
   const el = Array.isArray(lines) ? rec(lines.find((l) => rec(l)?.character === cid)) : rec(rec(lines)?.[cid]);
   const optNo = (o: unknown): number | undefined => num(rec(o)?.option) ?? num(rec(o)?.n);

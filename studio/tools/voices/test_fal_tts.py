@@ -3,8 +3,9 @@
 Never calls fal: every request goes to the stand-in on 127.0.0.1 (tools/fal/standin.py, HARNESS_FAL_TEST_URL) with a
 fake key. Each case works in a tiny film of its own under the studio's scratch.nosync/, removed after. The audio is tones
 made by ffmpeg, and each take's words are written in a .stt.json beside it, so Whisper never runs. The Higgsfield case
-compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40."""
+compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40 (its measured numbers with room)."""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -250,6 +251,91 @@ class FalVoices(Fal):
         code, out, err = self.tool(RECORD, '--redo', 'V01')
         self.assertEqual(code, 0, err)
         self.assertEqual(self.jfile('audio/lines.json')[0]['takes'][0]['raw'], 'audio/raw/V01-agnes-t2-1.mp3')
+
+    def test_own_recordings_are_never_quoted_or_sent(self):
+        """A character marked as speaking with a person's own recordings: no round, no clone, no take, and a quote that was
+        made and approved before the mark is not run."""
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        self.assertEqual(self.tts('record', 'quote')[0], 0)
+        others = [self.card(f'GO-FAL-{q}') for q in ('C02-lines-1', 'C01-voice-1')]
+        code, out, err = self.tool(PICK, 'C01', '--own')
+        self.assertEqual((code, err), (0, '')); self.assertIn('closed, nothing of it was sent or paid: GO-FAL-C01-lines-1\n', out)
+        self.assertEqual([self.card(f'GO-FAL-{q}') for q in ('C02-lines-1', 'C01-voice-1')], others)      # Bram's, and one that ran
+        self.assertIn('own recordings', self.card('GO-FAL-C01-lines-1')['answer']['note'])
+        self.stand.payloads.clear()
+        # neither its own tool nor the client itself runs it, and it no longer counts as money to be spent; not even with a new yes
+        run = ('run', self.film, '--quote', 'C01-lines-1', '--out', 'voices/fal/x', '--name', 'x')
+        self.assertEqual([self.tts('run', '--quote', 'C01-lines-1')[0], self.fal(*run)[0]], [3, 3])
+        self.answer('GO-FAL-C01-lines-1', True)
+        for code, out, err in (self.tts('run', '--quote', 'C01-lines-1'), self.fal(*run)):
+            self.assertEqual((code, out), (1, '')); self.assertIn('items 1, 2 not sent: C01 speaks with own recordings now', err)
+        self.assertEqual([q['id'] for q, _ in fallib.open_quotes(self.film)], ['C02-lines-1'])
+        for args in (('preview', 'quote', 'C01', '--round', 'r2', '--voice', f'{ELEVEN}#Aria', '--go', 'yes'),
+                     ('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes'),
+                     ('record', 'quote', 'C01', '--go', 'yes'), ('record', 'quote', '--redo', 'V01', '--go', 'yes')):
+            code, out, err = self.tts(*args)
+            self.assertEqual((code, out), (1, ''), args)
+            self.assertIn('C01 Agnes speaks with own recordings', err)
+        code, out, err = self.tts('record', 'quote')                   # the other character's lines are quoted without hers
+        self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-2']))
+        self.assertEqual(self.stand.payloads, [])
+
+    def test_a_take_that_may_have_been_sent_is_written_off(self):
+        """A command died while it sent an item: marked own after, its card stays open, and the next run writes it off, with its
+        spend row, as for any character; nothing is sent."""
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        claim = os.path.join(self.film, 'fal', 'sent', 'C01-lines-1.1'); rows = len(self.fal_rows())
+        with open(claim, 'w'): pass
+        os.utime(claim, (1.7e9, 1.7e9)); self.stand.payloads.clear()
+        self.assertNotIn('closed', self.tool(PICK, 'C01', '--own')[1])
+        self.assertIsNone(self.card('GO-FAL-C01-lines-1').get('answer'))
+        code, _, err = self.tts('run', '--quote', 'C01-lines-1')
+        self.assertEqual(code, 1); self.assertIn('a command that was stopped may have sent it', err)
+        self.assertEqual(([j['state'] for j in self.quote_file('C01-lines-1')['jobs']], len(self.fal_rows()) - rows, self.stand.payloads), (['unknown', 'quoted'], 1, []))
+
+    def test_marked_while_a_file_goes_up_or_without_cards(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        os.rename(os.path.join(self.film, 'review', 'cards.json'), os.path.join(self.d, 'cards.json'))
+        code, _, err = self.tool(PICK, 'C01', '--own'); self.assertEqual((code, err), (0, ''))
+        os.rename(os.path.join(self.d, 'cards.json'), os.path.join(self.film, 'review', 'cards.json'))
+        self.stand.payloads.clear()
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fallib, 'own_voice', side_effect=[False, True, True]):
+            with self.assertRaisesRegex(fallib.FalError, 'items 1, 2 not sent'): fallib.run(self.film, 'C01-lines-1', 'voices/fal/x', 'x')
+        self.assertEqual(self.stand.payloads, [])
+
+    def test_a_clone_sent_before_the_mark_asks_for_nothing_more(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        shutil.copyfile(os.path.join(self.film, 'voices/options/C01-agnes-r1-1.mp3'), os.path.join(self.d, 'x.mp3'))
+        audio(os.path.join(self.film, 'voices/options/C01-agnes-r1-1.mp3'), 12)
+        code, out, err = self.tts('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes')
+        self.assertEqual((code, err), (0, ''))
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(fallib, 'wait', side_effect=fallib.StillRunning('cut off')):
+            with self.assertRaises(fallib.StillRunning): fallib.run(self.film, 'C01-voice-clone-1', 'voices/fal/C01-voice-clone-1', 'C01-voice-clone-1')
+        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        before = [q['id'] for q in fallib.quotes(self.film)]
+        code, out, err = self.tts('run', '--quote', 'C01-voice-clone-1')
+        self.assertEqual((code, err), (0, '')); self.assertIn('its first words are not quoted', out)
+        self.assertEqual([q['id'] for q in fallib.quotes(self.film)], before)
+
+    def test_a_take_sent_before_the_mark_still_lands(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        with mock.patch.dict(os.environ, self.env, clear=True):        # item 1 is sent, then the command is cut off
+            real, n = fallib.submit, []
+            def once(*a):
+                if n: raise KeyboardInterrupt
+                n.append(1); return real(*a)
+            with mock.patch.object(fallib, 'submit', once), mock.patch.object(fallib, 'wait', side_effect=fallib.StillRunning('cut off')):
+                with self.assertRaises(fallib.StillRunning): fallib.run(self.film, 'C01-lines-1', 'voices/fal/C01-lines-1', 'C01-lines-1')
+        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        self.assertIsNone(self.card('GO-FAL-C01-lines-1').get('answer'))
+        self.stand.payloads.clear()
+        code, out, err = self.tts('run', '--quote', 'C01-lines-1')
+        self.assertEqual(code, 1); self.assertIn('item 2 not sent', err); self.assertIn('V01-agnes-1.mp3: V01 part 1', out)
+        self.assertEqual((self.stand.payloads, [j['state'] for j in self.quote_file('C01-lines-1')['jobs']]), ([], ['done', 'quoted']))
 
     def test_tags_context_and_dotted_voice_sent(self):
         self.picked('C01', f'{ELEVEN}#Aria')
@@ -561,7 +647,10 @@ class FalVoices(Fal):
 
 
 class HiggsfieldUnchanged(unittest.TestCase):
-    """A Higgsfield film's voices stage prints and writes what it did before #40."""
+    """A Higgsfield film's voices stage prints and writes what it did before #40, but for where a new recording's words start
+    and end, measured by its own loudness since #147: the lines say so ("edges"), and the numbers move a little."""
+    MEASURED = re.compile(r'\d+\.\d+')
+
     def test_hf_candidates_pick_and_record_as_before(self):
         os.makedirs(SCRATCH, exist_ok=True)
         d = tempfile.mkdtemp(prefix='voicestest-', dir=SCRATCH)
@@ -570,7 +659,11 @@ class HiggsfieldUnchanged(unittest.TestCase):
         want = json.loads(read(EXPECTED))
         self.maxDiff = None
         for k in want:
-            self.assertEqual(got[k], want[k], k)
+            g, w = (x if isinstance(x, str) else json.dumps(x, indent=1) for x in (got[k], want[k]))
+            g = g.replace('  "edges": "heard",\n', '')
+            self.assertEqual(self.MEASURED.sub('#', g), self.MEASURED.sub('#', w), k)
+            for a, b in zip(self.MEASURED.findall(g), self.MEASURED.findall(w)):
+                self.assertLess(abs(float(a) - float(b)), 0.1 if float(b) < 60 else 1.0, k)       # s, else the pitch in Hz
 
 
 if __name__ == '__main__':
