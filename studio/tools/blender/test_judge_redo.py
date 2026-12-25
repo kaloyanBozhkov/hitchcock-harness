@@ -67,6 +67,10 @@ class Redo(unittest.TestCase):
         self.take(2); self.says('judge'); self.report(1, 2, frozen='really bad'); self.assertEqual(self.says('judge')['take'], 2)              # a later look at an older take says nothing about this one
         self.take(3, clip=False); self.assertEqual(self.next()['take'], 2)
 
+    def test_a_take_from_elsewhere_and_a_fault_that_was_dropped(self):
+        self.bad(); run = 'generations/S1/takes/take1/S1-take1-run.json'; J = jr.load(self.at(run)); os.remove(self.at(run)); self.says('nothing', 'not rendered by take.py'); self.put(run, J)
+        with mock.patch.object(jr, 'fault_list', lambda: ({k: v for k, v in FAULTS.items() if k != 'frozen'}, '', '')): self.says('nothing', 'no fault of the list any more')
+
     def test_one_part_at_a_time_the_one_others_depend_on_first(self):
         self.take(1); self.report(1, face_dark='really bad', jerky='really bad', frozen='really bad', cut_off='really bad'); S = self.says('redo'); self.assertEqual((S['part'], S['faults']), ('framing', ['cut-off']))
         self.report(1, face_dark='really bad', jerky='really bad', frozen='really bad'); S = self.next(); self.assertEqual((S['part'], sorted(S['faults'])), ('movement', ['frozen', 'jerky']))
@@ -167,6 +171,16 @@ class Redo(unittest.TestCase):
             self.put('new.json', dict(self.PLAN, **more))
             with self.assertRaises(jr.Refused) as e: went()
             self.assertIn('other shots, times or words', str(e.exception))
+
+    def test_where_the_look_is_compared(self):
+        self.PLAN = dict(self.PLAN, shot_plan=[dict(label='1', t0=0.0, t1=1.0), dict(label='2', t0=1.0, t1=2.0)]); self.take(1); self.report(1, frozen='really bad'); R = jr.load(self.at('qc/take-S1-r1.json')); asked = []
+        def look(frames, d):
+            next(a for a in R['answers'] if a['fault'] == 'frozen')['frames'] = frames; self.put('qc/take-S1-r1.json', R); asked.clear()
+            with mock.patch.object(jr, 'difference', lambda old, new, frames=None: asked.append((os.path.basename(old), frames)) or d): return jr.look_shows_it(self.film, 'S1', 1, dict(faults=['frozen'], report='qc/take-S1-r1.json'), self.at('look.mp4'))
+        self.assertIn('differs from take 1 by 40 of 255', look([10, 14], 40)); self.assertEqual(asked, [('S1-take1-480p.mp4', list(range(4, 21)))])
+        look([2, 23, 30], 40); self.assertEqual(asked[0][1], list(range(1, 37))); look([], 40); self.assertIsNone(asked[0][1])            # shot 2 starts at frame 25; a fault with no frame: the whole take
+        with self.assertRaises(jr.Refused) as e: look([10, 14], jr.SAME - 0.1)
+        self.assertIn('17 from 4 to 20', str(e.exception)); self.assertIn('the change missed the fault', str(e.exception))
 
     def test_the_command(self):
         def run(*a):

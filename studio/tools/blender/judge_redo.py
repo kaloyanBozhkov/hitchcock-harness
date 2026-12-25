@@ -32,7 +32,8 @@ from take import clip_of, here, journal_of, load, now, pinned, stem, takes, writ
 REDOS = 2                                # in a row
 TRIES = 2                                # looks that leave no report, before the user is told
 FAILS = 2                                # redos of one take that failed before they were a clip
-SAME = 12.0                              # of 255: under it two clips show the same scene (README, Made again: how it was measured)
+SAME = 8.0                               # of 255: under it two clips show the same scene (README, Made again after the judge: how it was measured)
+ROUND = 6                                # frames on either side of the ones the judge named
 ORDER = ('set', 'placing', 'framing', 'movement', 'talking', 'look')      # what is changed first: the later ones depend on it
 BAD = TAKE['really bad'][0]
 ABOUT = 'A take made again because the judge found it really bad (tools/blender/judge_redo.py).'
@@ -137,11 +138,11 @@ def in_cut(F, G, folder, rel):
     """why the take in the cut shows the user's hand, or None: its clip is no longer whole and alone, or a step of the user's since it
     landed names the scene"""
     W = load(os.path.join(F, 'cut', 'working.json')) or {}
-    clips = [(t.get('kind'), c) for t in W.get('tracks') or [] for c in t.get('clips') or [] if str(c.get('src', '')).endswith('/' + rel) or c.get('src') == rel]
+    clips = [c for t in W.get('tracks') or [] for c in t.get('clips') or [] if str(c.get('src', '')).endswith('/' + rel) or c.get('src') == rel]
     if clips:
         T = load(os.path.join(F, (load(journal_of(folder)) or {})['beauty'][:-4] + '.json')); long_ = T['frames'] / T['fps']; near = 1.5 / T['fps']
         whole = lambda c: abs(c.get('in', 0)) < near and abs(c.get('out', long_) - long_) < near and c.get('speed') in (None, 1, 1.0)
-        if len([1 for k, _ in clips if k == 'video']) > 1 or len(clips) > 2 or not all(whole(c) for _, c in clips) or len({round(c.get('at', 0), 3) for _, c in clips}) > 1:
+        if not all(whole(c) for c in clips) or len({round(c.get('at', 0), 3) for c in clips}) > 1:
             return 'its clip in the cut was trimmed, split or moved'
     since = take.when((load(journal_of(folder)) or {}).get('landed')) or 0
     for s in (load(os.path.join(F, 'harness', 'cut-history.json')) or {}).get('steps') or []:
@@ -172,6 +173,7 @@ def step(F, G, gd):
     if rendering(F, G): return say('nothing', max(there, default=None), 'a take of it is being rendered')
     if not there: return say('nothing', None, 'it has no finished take yet')
     n = max(there); folder = there[n]; R, path = report_on(F, G, n)
+    if not (load(journal_of(folder)) or {}).get('beauty'): return say('nothing', n, 'it was not rendered by take.py: the judge has no part in it')
     if not R:
         tries = (load(os.path.join(F, 'scratch.nosync', 'judge', stem(folder), 'pack.json')) or {}).get('tries', 0)
         if tries >= TRIES: return say('ask', n, f'the judge was started {tries} times and left no report: tell the user')
@@ -180,7 +182,9 @@ def step(F, G, gd):
         lost = [m for m in R['misses'] if m['open'] and m.get('was') == 'really bad']
         if lost: return say('ask', n, f'it was made again for a fault this look could not check: {told(lost)}')
         return say('nothing', n, f'the judge calls it {R["grade"]}', report=path)
-    faults = fault_list()[0]; part, ks, misses = bad_part(R, faults); made = chain(all_, n)
+    faults = fault_list()[0]
+    if not any(a['grade'] == 'really bad' and a['fault'] in faults for a in R['answers']): return say('nothing', n, 'what was really bad in it is no fault of the list any more', report=path)
+    part, ks, misses = bad_part(R, faults); made = chain(all_, n)
     tried = [f'take {t}: {(load(record_of(all_[t])) or {}).get("change") or "what was changed is not on record"}' for t in [n] + made if os.path.isfile(record_of(all_[t]))]
     if len(made) >= REDOS: return say('ask', n, f'{len(made)} redos were made and it is still really bad: {told(misses)}. Show the user {G} take {made[-1]} and take {n}', tried=tried[::-1], report=path)
     if part is None: return say('ask', n, f'no free new take can mend it: {told(misses)}', report=path)
@@ -241,10 +245,15 @@ def look_shows_it(F, G, n, P, look):
     """the change in the 480p look against take n, in words. Refused when the look is the same picture on the fault's own frames: the change missed
     the fault. (When the fault has a number of its own in the scene file, J5's take_check.py, it is measured on the look's here and must hold)"""
     folder = takes(os.path.join(F, 'generations', G))[n]; R = load(os.path.join(F, P.get('report') or '')) or {}
-    frames = sorted({f for a in R.get('answers') or [] if a['fault'] in P.get('faults') or () for f in a['frames']}) or None
+    frames = sorted({f for a in R.get('answers') or [] if a['fault'] in (P.get('faults') or ()) for f in a['frames']}) or None
+    T = load(os.path.join(F, load(journal_of(folder))['beauty'][:-4] + '.json')); at = [round(s['t0'] * T['fps']) + 1 for s in T['shot_plan']] + [T['frames'] + 1]
+    # the judge names a few frames of a movement: what lies between them in the same shot counts too, and a little on either side
+    for a, b in zip(at, at[1:]) if frames else ():
+        mine = [f for f in frames if a <= f < b]
+        if mine: frames = sorted(set(frames) | set(range(max(a, mine[0] - ROUND), min(b - 1, mine[-1] + ROUND) + 1)))
     d = difference(clip_of(folder), look, frames)
     if d < SAME:
-        raise Refused(1, f'{G}: the 480p look shows take {n} again on the fault\'s frames ({", ".join(map(str, frames)) if frames else "all of them"}; the largest difference is {d:.1f} of 255, {SAME:g} is the least that counts): '
+        raise Refused(1, f'{G}: the 480p look shows take {n} again on the fault\'s frames ({f"{len(frames)} from {frames[0]} to {frames[-1]}" if frames else "all of them"}; the largest difference is {d:.1f} of 255, {SAME:g} is the least that counts): '
                          f'the change missed the fault ({os.path.relpath(look, F)}). Nothing was rendered at 1080p')
     return f'the 480p look differs from take {n} by {d:.0f} of 255 on the fault\'s frames'
 

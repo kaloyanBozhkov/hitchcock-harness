@@ -2424,3 +2424,50 @@ remembers:
   `take.py --redo-of` writes it (below).
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
+
+## Made again after the judge
+
+`judge_redo.py` says what comes next for a judged take, and does the paperwork of making one again. It reads files and starts nothing:
+
+```bash
+.venv/bin/python tools/blender/judge_redo.py next --film $FILM                    # a line a scene (--id S1 for one, --json)
+.venv/bin/python tools/blender/judge_redo.py start --film $FILM --id S1 --change "she waves on 'me'"
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --redo-of 1           # after the change and a new previz
+.venv/bin/python tools/blender/judge_redo.py hold --film $FILM --id S1 --words "leave it like this"
+```
+
+| `next` says | When |
+|---|---|
+| `judge` | the newest take has no report |
+| `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
+| `ask` | two redos were made; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); or the fault a redo was made for could not be checked |
+| `nothing` | fine, small things, a render is running, or the user's own work comes first |
+
+- **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
+  background picture or `film.json` changed; when the user decided on it on the New takes page; when its clip in the cut was
+  trimmed, split or moved, or a step of the user's in the cut names the scene; when a newer take has landed; or after `hold`. `take.py --redo-of`
+  asks all of this once more before it renders. What only Alma can see: that the user has written about the scene since, or asked for a
+  take that waits.
+- **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders, so nobody has to remember. A third is refused by
+  `take.py` itself. A take the user asked for has no such file, and the count starts again.
+- **`start`** keeps the script take N was rendered from, `<G>-take<N>-scene.py` beside it, and writes `blender/<G>/<G>-redo.json`. The same change
+  as last time is refused. Stopped half way, `next` goes on from there.
+- **Something has to change.** `--redo-of` is refused in this order, each time with nothing landed:
+  1. the previz has other shots, times or words: the scene keeps its place in the cut;
+  2. nothing went in that take N didn't have (script, characters, style, background, mouth cues, sound, kit): before any render;
+  3. a 480p look shows take N again on the fault's own frames: before the 1080p render.
+- **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
+  judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
+  with the cute baker and with the blocky one, plain background:
+
+  | Against the 1080p take | Largest cell, any frame |
+  |---|---|
+  | the same scene again at 1080p | 0.0, the same picture (an older pair of takes) |
+  | its 480p look | 3.4 (cute), 3.3 (blocky) |
+  | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
+
+  A detailed background and a moving camera were not measured.
+- **When a fault has a number of its own** in the scene file (`take_check.py`, #155 J5, not there yet), it is to be measured on the look's
+  scene file at the same point (`look_shows_it()`), and has to hold.
+- A redo costs nothing but time, and neither tool can start a paid job (a test holds that). It never takes the older take's place in the
+  cut, and never writes over one.
