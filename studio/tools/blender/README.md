@@ -2116,8 +2116,9 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
   character's own lines overlap, the later one has the mouth.
 - **Rest:** a silence of 0.15 s or more is `X`, whatever Rhubarb says: it keeps the mouth open in a pause. A shorter one is
   the shut part of a p, t or k. Where Rhubarb rests in the middle of sound, the loudness fills in.
-- **Where a line's sound starts and ends:** `record.py`'s `speech` starts at -38 dBFS, which is after a soft first h, f or
-  th, so the mouth would open late. The sound that is there when the speech starts is followed back to where it began, and
+- **Where a line's sound starts and ends:** `record.py`'s `speech` follows the same rule as here (`tools/lib/speech.py`,
+  since #147). A line recorded before that starts at -38 dBFS, after a soft first h, f or th, and the mouth would open late.
+  So the sound that is there when the speech starts is followed back to where it began, and
   the last one on to where it stops, at most 0.1 s, never out of the line's own file or the scene, nor into another line of
   the same character.
 - **A breath, a click or the room's noise does not open the mouth:**
@@ -2150,21 +2151,22 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 
 Measured on 2026-12-25 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
 with a written `(beat)` of 0.2 to 0.8 s. None of them was used to set the levels or the rules. In milliseconds, + is late; a
-frame at 24 fps is 42.
+frame at 24 fps is 42. Measured again the same day with the lines trimmed and measured by the shared rule (#147); Rhubarb's own
+numbers are from the first run.
 
 | | Error, median | 9 in 10 within | Within 1 frame | Within 2 frames |
 |---|---|---|---|---|
-| The mouth opens at the line's start | +15 | 55 | 85 % | 96 % |
-| It shuts at the line's end | +15 | 90 | 67 % | 86 % |
-| It rests when a pause starts (19) | +24 | 153 | 47 % | 74 % |
-| It opens when the pause ends (19) | +36 | 153 | 58 % | 84 % |
-| Shift that fits the whole line best, loudness | 0 | 20 | 98 % | 99 % |
+| The mouth opens at the line's start | +15 | 45 | 87 % | 95 % |
+| It shuts at the line's end | +10 | 83 | 67 % | 90 % |
+| It rests when a pause starts (19) | +20 | 104 | 53 % | 84 % |
+| It opens when the pause ends (19) | +20 | 58 | 68 % | 95 % |
+| Shift that fits the whole line best, loudness | 0 | 20 | 97 % | 98 % |
 | Shift that fits the whole line best, Rhubarb | -20 | 60 | 84 % | 98 % |
 
 | | Loudness | Rhubarb |
 |---|---|---|
 | Open vowels that show an open mouth (`C`, `D`) | 94 % | 76 % |
-| m, b and p that show a shut one (`A`, `X`), give or take a frame | 89 % | 99 % |
+| m, b and p that show a shut one (`A`, `X`), give or take a frame | 87 % | 99 % |
 | Vowels that show a shut mouth at their middle (wrong) | 4 % | 3 % |
 
 - The ends and the pauses are the same in both ways, as both follow the line's sound.

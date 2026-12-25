@@ -137,6 +137,17 @@ interface VoiceFiles {
   options?: Record<string, unknown>;
   cast?: Record<string, unknown>;
   lines?: unknown;
+  /** audio/lines.json, read only when a character speaks with own recordings. */
+  built?: unknown;
+}
+
+const isOwn = (row: unknown): boolean => asRecord(row)?.voice_type === 'own';
+/** The voice of a character who speaks with a person's own recordings: its first built line, and nothing to pick. Voices made
+ *  for it before stay in options.json and are not shown. */
+function ownVoice(cid: string, row: unknown, built: unknown, present: Set<string>): CharacterRef['voice'] {
+  const line = (Array.isArray(built) ? built : []).map(asRecord).find((l) => l?.own === true && l.character === cid && present.has(asString(l.file) ?? ''));
+  const id = 'own recording';
+  return { own: true, rounds: [{ id: 'own', candidates: [{ id, path: asString(line?.file), hz: asNumber(line?.f0), seconds: asNumber(line?.seconds) }] }], pick: { candidateId: id, words: asString(asRecord(row)?.note) } };
 }
 
 function voiceFor(ctx: FilmCtx, cid: string, vf: VoiceFiles, rows: TastePickX[], present: Set<string>, hasVoiceDir: boolean): CharacterRef['voice'] {
@@ -146,6 +157,7 @@ function voiceFor(ctx: FilmCtx, cid: string, vf: VoiceFiles, rows: TastePickX[],
   const keyIn = (rec: unknown): string | undefined => keys.find((k) => (Array.isArray(rec) ? lineFor(rec, k) : asRecord(rec)?.[k]));
   const oKey = keyIn(vf.options);
   const cKey = keyIn(vf.cast);
+  if (cKey && isOwn(vf.cast?.[cKey])) return ownVoice(cKey, vf.cast?.[cKey], vf.built, present);
   const lKey = keyIn(vf.lines);
   if (!oKey && !cKey && !lKey) return undefined;
   const key = oKey ?? cKey ?? lKey!;
@@ -223,6 +235,7 @@ async function presentFiles(ctx: FilmCtx, vf: VoiceFiles): Promise<Set<string>> 
   walk(vf.options);
   walk(vf.cast);
   walk(vf.lines);
+  walk(vf.built);
   const out = new Set<string>();
   await Promise.all([...names].map(async (n) => (await exists(abs(ctx, n))) && out.add(n)));
   return out;
@@ -293,6 +306,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     cast: asRecord(await readJson(ctx, 'voices/cast.json')),
     lines: await readJson(ctx, 'voices/element-lines-5s.json'),
   };
+  if (Object.values(vf.cast ?? {}).some(isOwn)) vf.built = await readJson(ctx, 'audio/lines.json');
   const present = await presentFiles(ctx, vf);
   // elements.json is keyed by ID, at the top or under "elements" (the flow's template since Film Flow v3.1)
   const elementsFile = asRecord(await readJson(ctx, 'elements.json'));
@@ -354,7 +368,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     const reused = !isExtra && !!sheetFile && !!faceFile && noRounds;
     let voice = isExtra ? undefined : voiceFor(ctx, cid, vf, rowsOf('voice'), present, entries.some((e) => e.dir && e.name === 'voice'));
     // a character taken from the library brings their voice as files in cast/<folder>/voice/, with no round here
-    if (!isExtra && !voice?.elementLine && entries.some((e) => e.dir && e.name === 'voice')) {
+    if (!isExtra && !voice?.own && !voice?.elementLine && entries.some((e) => e.dir && e.name === 'voice')) {
       const line = (await list(abs(ctx, `${folder}/voice`))).find((e) => !e.dir && /^element-line.*\.(mp3|wav|m4a)$/i.test(e.name));
       if (line) voice = { rounds: voice?.rounds ?? [], pick: voice?.pick, elementLine: { path: `${folder}/voice/${line.name}` } };
     }
@@ -369,7 +383,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       };
       const rootLine = entries.find((e) => !e.dir && /^element-line.*\.(mp3|wav|m4a)$/i.test(e.name))?.name;
       const linePath = voice?.elementLine?.path ?? (await at(lib.line)) ?? (await at(rootLine));
-      if (linePath) voice = { rounds: voice?.rounds ?? [], pick: voice?.pick, elementLine: { path: linePath, seconds: voice?.elementLine?.seconds ?? lib.seconds, hz: voice?.elementLine?.hz ?? lib.hz } };
+      if (linePath && !voice?.own) voice = { rounds: voice?.rounds ?? [], pick: voice?.pick, elementLine: { path: linePath, seconds: voice?.elementLine?.seconds ?? lib.seconds, hz: voice?.elementLine?.hz ?? lib.hz } };
     }
     let { element, files } = await elementFor(ctx, cid, d.name, elementsJson);
     if (lib && element?.state === 'none') {

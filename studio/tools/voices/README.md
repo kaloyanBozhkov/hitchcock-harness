@@ -11,6 +11,9 @@ the voice from the element line cut from that preview. A voice is saved on Higgs
 only when a later job must speak new words in it, and then `pick.py --voice-id` records the saved voice. Old `cast.json`
 entries (a voice id and no preview) read as before.
 
+On a Blender film a character can also speak with a person's own recordings, with no AI voice at all (Own recordings,
+below).
+
 Run from the studio folder with the film folder in `FILM` (or `--film <folder>` on any script):
 
 ```bash
@@ -29,10 +32,11 @@ recording, so the spec matches the file.
 | Script | Command | What it does |
 |---|---|---|
 | `hf_candidates.py` | `hf_candidates.py add <CID> --round r1 --kind preset\|face\|variant --file <audio> [--voice-id ID] [--voice-type preset\|element] [--job ID] [--instruction '…']` · `hf_candidates.py list` | records one candidate Alma made: copies it to `voices/options/`, measures pitch and length, writes `voices/options.json` (the round's text from `spec.py`) |
-| `pick.py` | `pick.py C01 3 --note '…'` · `pick.py C01 --preview FILE --note '…'` · `pick.py C01 --voice-id ID --voice-type preset\|element --source '…'` | records the pick in `voices/cast.json` (the preview file and the user's words) and the chosen option in `voices/options.json`; `--preview` records any preview file (another character's option, a library voice's preview); `--voice-id` records a voice saved on Higgsfield, or a preset |
+| `pick.py` | `pick.py C01 3 --note '…'` · `pick.py C01 --preview FILE --note '…'` · `pick.py C01 --voice-id ID --voice-type preset\|element --source '…'` · `pick.py C01 --own --note '…'` | records the pick in `voices/cast.json` (the preview file and the user's words) and the chosen option in `voices/options.json`; `--preview` records any preview file (another character's option, a library voice's preview); `--voice-id` records a voice saved on Higgsfield, or a preset; `--own` marks a character as speaking with own recordings |
 | `element_line.py` | `element_line.py C01 [--option N \| --preview FILE] [--dry-run] [--force]` | cuts "This is how I look and this is how I sound." from the picked candidate (the chosen option, else the preview in `cast.json`) by its word times → `cast/<CID>-<name>/voice/element-line-5s.mp3` (+ `-raw.mp3`), its entry in `voices/element-lines-5s.json` |
 | `fal_tts.py` | `fal_tts.py preview quote <CID> --round r1 --voice <endpoint>#<voice> …` · `clone quote <CID> --from <file>` · `record quote [<CID> …] [--redo V05 …] [--dry-run]` · `run --quote <QID>` · `voices` | a Blender film's voices on fal.ai (On fal.ai, below) |
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
+| `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--no-clean] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -41,6 +45,61 @@ recording, so the spec matches the file.
 | `measure.py` | `measure.py FILE …` (no `FILM` needed) | length, speech edges, median pitch, level |
 | `film.py` | library | film folder, `spec.py`, `lines.json`, snapshots, transcript folding, Whisper word times, ffmpeg helpers (`trim`, `atempo`, `concat`, `silence`, `dur`) |
 | `spec_template.py` | copy to `$FILM/voices/spec.py` | the per-film tables, with a made-up example |
+
+## Own recordings
+
+A person records a character's lines, on a phone or anywhere, and the film uses the recording. No voice is made, nothing is
+quoted or paid, and the recording never leaves this Mac: Whisper and ffmpeg run here. Another character in the same scene
+can have an AI voice.
+
+```bash
+# once: Agnes speaks with own recordings (the user's words go in the note)
+.venv/bin/python tools/voices/pick.py C01 --own --note 'The user, <date>: "I will say her lines"'
+# the lines still to record, to read from
+.venv/bin/python tools/voices/record.py --todo
+# hand a recording in: one line, or several in one go, in any order
+.venv/bin/python tools/voices/own_voice.py ~/Downloads/kitchen.m4a
+```
+
+- **The file** can be m4a, mp3, wav, ogg or opus (a chat's voice note): anything ffmpeg reads. A file attached to a message in
+  the app is not in the film folder: it is in the app's `harness/uploads/<thread>/`, and the message names its full path.
+  Give that path. The recording is copied to `audio/own/` and neither copy is ever changed or written over.
+- **Which lines** are in it is told by the words: every line of the characters marked as own is looked for (`--lines` or
+  `--character` narrows what is filed). A line said more than once is taken from the last time. Words that are no line
+  ("okay, next one") are left out when there is a pause of 0.35 s or more around them, and the run names them.
+- **Other words are never used.** The run prints the script's version and the recording's, and leaves the line as it was
+  (exit 1). The person chooses: keep the recording (change the line in `voices/spec.py` and `script.md`, then run the same
+  command again) or record the line again. The tool never edits the script. When Whisper only misheard a name, and the
+  person says so, `--said V05` files the recording for exactly the script's words of now. 0 to 99 count the same in digits
+  and in words; the film's other numbers go in `EQUIV`.
+- **What is done to the sound:** the ends are trimmed (0.1 s before the first word, 0.35 s after the last), and the line is
+  made as loud as the film's AI lines are in the middle case (-20 dBFS over the voice when there are none), its peaks under
+  -1 dBFS. When AI lines come later at another loudness, `record.py` brings the recordings along. Speed, pitch and pauses
+  are the person's: no `TEMPO`, no `BEAT` (a line with a written (beat) is recorded in one go), and `speed_up.py` leaves
+  these lines alone.
+- **Noise clean-up is on, and light:** the rumble under 70 Hz goes and steady noise (a fridge, a fan, hiss) comes down
+  about 9 dB. It is on because a phone at arm's length hears the room, and beside a clean AI voice in the same scene the
+  room would switch on and off with each line. It is skipped when the noise is 50 dB or more under the voice.
+  `--no-clean` leaves the noise in. The sidecar and `lines.json` say which was done (`clean`).
+- **The scene follows the recording.** `lines.json` has each line's real length and first and last word, as for any line, so
+  the scene script times its shots from them, `dialogue.py` places the lines and `lipsync.py` moves the mouth, all as they do
+  for an AI voice.
+- **Refused for such a character:** `fal_tts.py` (a round, a clone, takes, and a quote made before that was not sent yet),
+  `hf_candidates.py add`, `element_line.py` and `takes.py`. Only on a Blender film: on Higgsfield the video model speaks the
+  lines, and the recording would have to be sent to it.
+- **Back to an AI voice:** pick one as ever (`pick.py C01 3`). The recordings stay, and the row keeps the change in `history`.
+- **English only**, as the word check is. Lines in another alphabet can only be filed with `--said`.
+- Whose voice it is matters: record yourself, or someone who has said yes to it. No copy of a person's voice is made.
+
+## Where a line's words start and end
+
+`tools/lib/speech.py` finds the first and last word by the recording's own loudness and room noise, the same rule the mouth
+cues use, so a soft first h, f or th is in and a breath on its own is not a word. On 90 lines of three speakers with known
+times it starts 15 ms late in the middle case (9 in 10 within 45 ms); the fixed -38 dBFS line it replaced was 36 ms late
+(9 in 10 within 77 ms). A first "s" with a stop after it ("school") can still be taken for a breath: the trim keeps it, but
+the line is then placed up to 0.2 s early. Lines measured by the new rule have `"edges": "heard"` in `lines.json`. A line
+from before has none, and `measure_speech.py` and `speed_up.py` go on measuring it by the old rule, so an old film keeps its
+timing until the line is recorded again.
 
 ## On fal.ai
 
@@ -79,11 +138,15 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   candidate text, `brief`, `instruction`), `chosen` (`option`, `note`, `voice_id`, `voice_type`).
 - `voices/cast.json`, by character ID: `name`, `preview` (the picked preview file), `voice_id` (only for a preset or a
   voice saved on Higgsfield), `voice_type`, `source` ("… option N …" marks the pick), `note`, `model`, and `history` when
-  the voice changed (a saved voice is never lost).
+  the voice changed (a saved voice is never lost). A character who speaks with own recordings: `voice_type` `own`, `source`
+  `own recording`, `note`, and no `voice_id`, `preview` or `model`.
 - `voices/element-lines-5s.json`: a list of `{character, name, option, voice_id, voice_type, note, raw, file,
   seconds_raw, seconds, transcript, f0, source}` (or a map by character ID, when the file already is one).
 - `audio/lines.json`: one record per line (`id`, `character`, `file`, `text`, `transcript`, `verified`, `seconds`,
-  `tempo`, `speech_start`, `speech_end`, `takes`, picks under `note`, `chosen_take`, `alternates`, `previous`).
+  `tempo`, `speech_start`, `speech_end`, `edges`, `takes`, picks under `note`, `chosen_take`, `alternates`, `previous`). An
+  own recording's line has `own: true`, `level` (the loudness it was made for) and, in `takes`, the `recording`, `cut_from`,
+  `cut_to`, `clean` and `said`.
+- `audio/own/`: the recordings as they were handed in, each with Whisper's words beside it (`.stt.json`).
 
 Every raw take stays in `audio/raw/`; a replaced line file is kept in `audio/takes/`, and `lines.json` is snapshotted in
 `audio/history/` before a run changes it.

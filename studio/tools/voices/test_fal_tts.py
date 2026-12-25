@@ -251,6 +251,25 @@ class FalVoices(Fal):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.jfile('audio/lines.json')[0]['takes'][0]['raw'], 'audio/raw/V01-agnes-t2-1.mp3')
 
+    def test_own_recordings_are_never_quoted_or_sent(self):
+        """A character marked as speaking with a person's own recordings: no round, no clone, no take, and a quote that was
+        made and approved before the mark is not run."""
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        self.stand.payloads.clear()
+        for args in (('preview', 'quote', 'C01', '--round', 'r2', '--voice', f'{ELEVEN}#Aria', '--go', 'yes'),
+                     ('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes'),
+                     ('record', 'quote', 'C01', '--go', 'yes'), ('record', 'quote', '--redo', 'V01', '--go', 'yes'),
+                     ('run', '--quote', 'C01-lines-1')):
+            code, out, err = self.tts(*args)
+            self.assertEqual((code, out), (1, ''), args)
+            self.assertIn('C01 Agnes speaks with own recordings', err)
+        code, out, err = self.tts('record', 'quote')                   # the other character's lines are quoted without hers
+        self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-1']))
+        self.assertEqual(self.stand.payloads, [])
+
     def test_tags_context_and_dotted_voice_sent(self):
         self.picked('C01', f'{ELEVEN}#Aria')
         self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')

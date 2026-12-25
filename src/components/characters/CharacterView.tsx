@@ -168,9 +168,9 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
     ),
     voice: (
       <section key="voice" data-block="voice" aria-label="Voice" className="flex min-w-0 flex-col items-start gap-2 @[560px]/char:flex-row @[560px]/char:gap-4">
-        <Label title="Voice" mark={mark('voices')} word={c.voice?.pick ? `picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : voiceDone(c) ? (c.reused ? 'from the library' : 'done') : faceDone(c) ? 'not picked yet' : 'after the face'} />
+        <Label title="Voice" mark={mark('voices')} word={c.voice?.own ? 'own recording' : c.voice?.pick ? `picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : voiceDone(c) ? (c.reused ? 'from the library' : 'done') : faceDone(c) ? 'not picked yet' : 'after the face'} />
         <div className="flex w-full min-w-0 flex-1 flex-col gap-2">
-          {c.reused && c.reusedFrom && <span data-voice-reused className="text-[12.5px] text-ink-3">Reused from the library: {c.reusedFrom.title}</span>}
+          {c.reused && c.reusedFrom && !c.voice?.own && <span data-voice-reused className="text-[12.5px] text-ink-3">Reused from the library: {c.reusedFrom.title}</span>}
           <MakingLines items={c.reused ? [] : makingFor(making, ['voices'], c.id)} bar />
           {voiceFile && (
             <span className="flex w-[300px] max-w-full items-center gap-2.5 rounded-lg border border-edge-strong px-2.5 py-1.5">
@@ -179,7 +179,9 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
             </span>
           )}
           {v && wordsOnly(v.note) && v.note !== voiceAll.find((k) => k.id === v.id)?.round && <span className="text-[12.5px] leading-normal text-ink-3">{v.note}</span>}
-          {voiceAll.length > 0 ? (
+          {c.voice?.own ? (
+            <span data-voice-own className="text-[12.5px] leading-normal text-sub">{voiceFile ? '' : 'No line is recorded yet. '}{c.name} speaks with a person’s own recordings: no voice is made or paid for. Attach a recording to a message to Alma, and she files it.</span>
+          ) : voiceAll.length > 0 ? (
             <Fold label={`${plural(voiceAll.length, 'voice')}, in ${plural(c.voice!.rounds.length, 'round')}`} open={!voiceDone(c)}>
               <div className="flex flex-col">
                 {voiceAll.map((o) => (

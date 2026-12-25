@@ -18,7 +18,7 @@ HOP, WINDOW = 10, 30                     # the loudness is measured over WINDOW,
 PAUSE = 150                              # the shortest silence that rests the mouth: a p, t or k is shut for less
 SILENT = -35                             # dB under the line's loud parts, and at least FLOOR over its background
 FLOOR, SILENT_MOST = 6, -25              # (a noisy recording), but never nearer the loud parts than SILENT_MOST
-SURE = -22                               # dB: a sound this loud, in no silence, is surely speech
+SURE = -22                               # dB: a sound this loud, FLOOR over the background and in no silence, is surely speech
 BREATH = -14                             # dB: sound on its own that never gets this loud is a breath or a click, no word
 REACH = 100                              # how far a line's sound may go past its speech
 NEAR = 150                               # how long the shut part of an "sk" or "st" may last
@@ -58,9 +58,15 @@ def empty(x):
     return loud < NOTHING or (loud < HISS and loud - low < FLAT)
 
 
+def room(e):
+    """The background in the levels e: their quietest part, without a line file's fades, which are quieter than the room."""
+    n = FADED // HOP
+    return np.percentile(e[n:-n] if len(e) > 4 * n else e, 3)
+
+
 def hushed(e):
     """The levels e (0 is the line's loud parts) as pieces, True under the line's own threshold."""
-    return runs((e < min(max(SILENT, np.percentile(e, 3) + FLOOR), SILENT_MOST)).tolist())
+    return runs((e < min(max(SILENT, room(e) + FLOOR), SILENT_MOST)).tolist())
 
 
 def quiet(e):
@@ -100,8 +106,8 @@ def edges(x):
     if empty(x): return None
     e = level(x); e -= np.percentile(e, 95)
     hush = silences(e)
-    sure = [k * HOP for k in np.where(e > SURE)[0] if not any(a <= k * HOP < b for a, b in hush)]
-    return heard(hush, (sure[0], sure[-1] + HOP), len(x) * 1000 // RATE) if sure else None
+    sure = [k * HOP for k in np.where(e > max(SURE, room(e) + FLOOR))[0] if not any(a <= k * HOP < b for a, b in hush)]
+    return tuple(map(int, heard(hush, (sure[0], sure[-1] + HOP), len(x) * 1000 // RATE))) if sure else None
 
 
 def cut_from(x, start):

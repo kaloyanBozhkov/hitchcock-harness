@@ -64,7 +64,9 @@ export interface CharacterRef {
   face?: { rounds: Round[]; pick?: Pick };
   wardrobe?: { rounds: Round[]; pick?: Pick };
   sheet?: { path?: string; approved?: boolean };
-  voice?: { rounds: Round[]; pick?: Pick; elementLine?: { path: string; seconds?: number; hz?: number } };
+  /** `own`: a person's own recordings are the voice (pick.py --own): nothing is made, picked or paid for. Its one round holds
+   *  the character's first built line, to hear. */
+  voice?: { rounds: Round[]; pick?: Pick; elementLine?: { path: string; seconds?: number; hz?: number }; own?: true };
   element?: { path?: string; state: 'none' | 'draft' | 'final' };
   extra?: boolean;              // extras share a group sheet, no voice
   /** No lines in the film (the script's ID table or the brief's Cast list says "no lines"): no voice and no video

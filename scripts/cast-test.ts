@@ -13,7 +13,7 @@ import { readLocations } from '../src/server/films/read/locations';
 import { Warnings, type FilmCtx } from '../src/server/films/util';
 import { castLines, facePath } from '../src/components/characters/Cards';
 import { blockOrder } from '../src/components/characters/CharacterView';
-import { clothingParts, faceDone, faceParts, elementParts, voiceDone } from '../src/components/lib/derive';
+import { clothingParts, faceDone, faceParts, elementParts, voiceDone, voiceParts } from '../src/components/lib/derive';
 import { flowOf } from '../src/components/lib/flow';
 import { waitItemsOf } from '../src/components/flow/waitList';
 import { readTasteAll, tasteFor, type TastePickX } from '../src/server/films/read/taste';
@@ -25,6 +25,7 @@ import type { ScriptInfo } from '../src/server/films/read/script';
 import { castKindState } from '../src/fixtures/castkinds';
 import { isFilePath, wordsOnly } from '../src/lib/notPath';
 import { voiceDoneLine } from '../src/components/lib/castKinds';
+import { sheetVoice } from '../src/components/lib/sheetVoice';
 import { memberRows } from '../src/lib/spendMatch';
 
 let bad = 0, n = 0;
@@ -103,6 +104,14 @@ async function voiceFromTaste(): Promise<void> {
     const kit = await read([]);
     ok('voice: voices/cast.json alone is the pick, option 3 from its preview and source', kit.voice?.pick?.candidateId === '3' && voiceDone(kit), kit.voice?.pick);
     ok('voice: picked in cast.json, not on "Waiting for you"', !waitItemsOf(flowOf(st(kit), [])).length, waitItemsOf(flowOf(st(kit), [])).map((x) => x.key));
+    // a person's own recordings (pick.py --own, #156): the round that landed before asks nothing any more, with a line recorded and without
+    await put(dir, 'voices/cast.json', JSON.stringify({ C02: { name: 'Tobias', voice_type: 'own', source: 'own recording' } }));
+    const own = await read([]);
+    ok('own recording: no voice to pick, and nothing on "Waiting for you"', voiceDone(own) && !!own.voice?.own && !waitItemsOf(flowOf(st(own), [])).length, own.voice);
+    ok('own recording: said so on the person\'s page and at the Voices step', voiceDoneLine(own, 'x') === 'Own recording' && voiceParts(st(own), [])[0]?.line === 'own recording', [voiceDoneLine(own, 'x'), voiceParts(st(own), [])[0]]);
+    await put(dir, 'audio/lines/V01-tobias.wav', 'wav');
+    await put(dir, 'audio/lines.json', JSON.stringify([{ id: 'V00', character: 'C02', file: 'audio/lines/V00-tobias.wav' }, { id: 'V01', character: 'C02', own: true, file: 'audio/lines/V01-tobias.wav', seconds: 2.1 }]));
+    ok('own recording: its first recorded line is the voice to hear', sheetVoice([await read([])], 'C02')?.picked?.path === 'audio/lines/V01-tobias.wav');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
