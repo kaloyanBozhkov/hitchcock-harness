@@ -121,11 +121,15 @@ class Own(unittest.TestCase):
 
     def test_voice_note_and_options(self):
         note = self.recording('note.ogg', [0.6, "Who's there?", 0.6], '-c:a', 'libopus', room=0.004)
+        cast = self.cast(); self.put('voices/cast.json', json.dumps({'C01': cast['C01']}))          # Bram has no voice yet
         self.ok('own_voice.py', *note, '--lines', 'V01')
+        self.put('voices/cast.json', json.dumps(cast))
         self.assertIs(self.lines()['V01']['takes'][0]['clean'], True)
         self.ok('own_voice.py', *note, '--no-clean')
         self.assertIs(self.lines()['V01']['takes'][0]['clean'], False)
         self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), ['note.ogg', 'note.stt.json'])      # one recording, kept once
+        self.ok('own_voice.py', *self.recording('note.mp3', [0.6, 'The lamp has not gone out.', 0.6]))
+        self.assertTrue(os.path.isfile(os.path.join(self.film, 'audio', 'own', 'note-2.mp3')))         # its words are not note.ogg's
         code, _, err = self.tool('own_voice.py', *note, '--lines', 'V02')
         self.assertEqual(code, 1); self.assertIn('C02 Bram: not marked as speaking with own recordings', err)
 

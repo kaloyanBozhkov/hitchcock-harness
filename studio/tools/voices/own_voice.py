@@ -103,18 +103,20 @@ def between(silences, W, i):
 
 
 def keep_original(F, src):
-    """The recording copied into audio/own/ as it came, never over another; its path there (the same bytes are kept once)."""
+    """The recording copied into audio/own/ as it came, never over another; its path there (the same bytes are kept once).
+    No two share a name but for the ending, as each has its words in <name>.stt.json."""
     d = os.path.join(F, 'audio', 'own'); os.makedirs(d, exist_ok=True)
     if os.path.realpath(os.path.dirname(src)) == os.path.realpath(d): return os.path.join(d, os.path.basename(src))
     with open(src, 'rb') as fh: data = fh.read()
     stem, ext = os.path.splitext(os.path.basename(src))
     stem = re.sub(r'[^A-Za-z0-9._]+', '-', stem).strip('-.') or 'recording'; n = 1
     while True:
-        dst = os.path.join(d, f'{stem}{f"-{n}" if n > 1 else ""}{ext.lower()}')
-        if not os.path.exists(dst):
-            shutil.copyfile(src, dst); return dst
-        with open(dst, 'rb') as fh:
-            if fh.read() == data: return dst
+        name = stem + (f'-{n}' if n > 1 else '')
+        there = [f for f in os.listdir(d) if os.path.splitext(f)[0] == name]
+        for f in there:
+            with open(os.path.join(d, f), 'rb') as fh:
+                if fh.read() == data: return os.path.join(d, f)
+        if not there: return shutil.copyfile(src, os.path.join(d, name + ext.lower()))
         n += 1
 
 
