@@ -23,6 +23,9 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        (talk() leans such a body whole, about the hips; a bent waist opens a crack across it)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
+  rest.bend            a rigid-parts body only: how much otherwise its elbows and wrists are bent at rest than the scene left them, the
+                       close-ups' tucked arms too: <= 5 degrees (its blocks stand on one another only as stand() puts them;
+                       take_check.py's arm_twist sees an upper arm turned about its own length, not this)
   lens                 how far the face is from its shot's lens in the close-ups, the middle of the frames without a glance: <= 9 degrees
   hands.*              the frames of a close_up() size with a resting or a held-up hand cut by its edge (its box 12 to 88 %
                        in the frame): 0
@@ -39,7 +42,9 @@ for the feet), and every shot for who is in it and where each looks:
   frame.<TAG>          the framing rule for each head (its side may touch the picture's: 0.05)
   seen.<shot>          who is in the picture on its first and its last frame: those it is of, no one else
   looks.<TAG>          how far off the lens it looks toward the other, the least of its lines and the other's (the middle of a
-                       line's frames, + toward where the other stands, or stood in the shot of both): 5 to 38 degrees
+                       line's frames, + toward where the other stands, or stood in the shot of both): 5 to 42 degrees
+                       (30 is the most it looks aside, CHEAT; its own posture turns the head and chest up to some 10 more)
+  bend.<TAG>           rest.bend for each of them, in every shot it is in
 Writes <film>/previz/TALKCHK/talk-check.json, prints TALK CHECK PASS, or TALK CHECK FAIL <the measures> (exit 1)."""
 import contextlib, io, json, os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,6 +100,14 @@ def off_lens(sh, t, arm_):
     return math.degrees(look.angle(lens)), turn(look), lambda p: turn(Vector(p) - e)
 
 
+def bends(arm_):
+    """how far its elbows and wrists are bent (deg)"""
+    b = arm_.pose.bones; way = lambda n: b[n].tail - b[n].head; return np.array([math.degrees(way(m + sd).angle(way(n + sd))) for sd in 'LR' for m, n in (('uarm.', 'farm.'), ('farm.', 'hand.'))])
+
+
+def resting(score_, t): return not any(g['on'] - 0.25 < t < g['off'] + g['down'] + 0.1 for g in score_['gestures'])
+
+
 SAY = SAID + ('That is terrible. Who would do such a thing?', 'Somebody ate all of my bread. Every single one!', 'No. That is snow. It never stops snowing in here.',
               'I baked these at four in the morning, and I was so proud of them.', 'You have flour on your nose.', "I don't even want to know who it was.", 'Just bring me more butter. And maybe, a very big apology.')
 
@@ -121,9 +134,9 @@ def seeds():
                 for sd in 'LR': p.setdefault(sd, []).append(np.array(e.matrix_world @ e.pose.bones['hand.' + sd].tail))
             for sd, v in p.items():
                 for i, x in enumerate(np.linalg.norm(np.diff(np.array(v), 2, axis=0), axis=1)):
-                    if not cuts & {i + 2, i + 3}: worst = max(worst, (float(x) * 1.70 / FIGS[a.name]['height'], '%s %s hand, seed %d at %.2fs' % (a.name, sd, seed, sec(i + 2))))
+                    if not cuts & {i + 2, i + 3}: worst = max(worst, (float(x) / measures.scaled(1, FIGS[a.name]['height']), '%s %s hand, seed %d at %.2fs' % (a.name, sd, seed, sec(i + 2))))
         clear_probes()
-    measure('seeds.jump', worst[0], '<= 0.055 (at 1.70 m)', worst[0] <= 0.055, worst[1])
+    measure('seeds.jump', worst[0], '<= %.3f (at %.2f m)' % (measures.JUMP, measures.TALL), worst[0] <= measures.JUMP, worst[1])
 
 
 def pair():
@@ -132,7 +145,7 @@ def pair():
     setup('TALKCHK', 14.0, title='talk check %s and %s' % (NAME, WITH)); who = [figure(NAME)[0], figure(WITH)[0]]; HT = max(FIGS[a.name]['height'] for a in who)
     stand_together(*who, facing=270)
     lines = [dict(who=n, text=x, t=[t, t + 2.6]) for n, x, t in ((NAME, SAID[1], 0.5), (WITH, SAID[0], 3.8), (NAME, SAID[3], 7.2), (WITH, SAID[4], 10.6))]
-    two_shot(*who, 0.0, 7.0, id='1'); close_up(who[0], 'medium close-up', 7.0, 8.7, id='2'); close_up(who[1], 'close-up', 8.7, 10.5, id='3'); two_shot(*who, 10.5, 14.0, id='4')
+    S.sc.frame_set(1); bpy.context.view_layer.update(); was = {a.name: bends(a) for a in who if _body(a).get('rigid')}; bent = {n: (0.0, None) for n in was}; two_shot(*who, 0.0, 7.0, id='1'); close_up(who[0], 'medium close-up', 7.0, 8.7, id='2'); close_up(who[1], 'close-up', 8.7, 10.5, id='3'); two_shot(*who, 10.5, 14.0, id='4')
     scores = {a.name: talk(a, lines, seed=SEED) for a in who}
     make_cameras(); clear_probes()
     if kcast.beauty(): kcast.bake_all()
@@ -140,6 +153,8 @@ def pair():
     has_ = lambda W, bones: W[:, [Z.index(b) for b in bones]].sum(1) > 0.5; worst = {NAME: (-9.0, None), WITH: (-9.0, None)}; gap = (9.0, None); foot = near = (9.0, None)
     for fr in range(1, S.nf + 1, 3):
         S.sc.frame_set(fr); t = sec(fr); sh = next(s for s in SHOTS if F(s['t0']) <= fr < F(s['t1']) or s is SHOTS[-1])
+        for a in who:
+            if a.name in was and a.name in sh['close_up'] and resting(scores[a.name], t): bent[a.name] = max(bent[a.name], (float(np.abs(bends(a) - was[a.name]).max()), 'at %.2fs' % t))
         if len(sh['close_up']) < 2: continue
         V = {n: measures.points(o) for n, (o, _) in P_.items()}; X = {n: np.array([project(sh, t, p) for p in v]) for n, v in V.items()}
         tree = KDTree(len(V[NAME][::3]))
@@ -154,6 +169,7 @@ def pair():
                 if len(h) and (d := float(((h[:, 0] - edge) * left).max())) > worst[n][0]: worst[n] = (d, 'at %.2fs, %.0f %% down' % (t, 100 * y))
         a, b = (X[n][has_(P_[n][1], ('head',))][:, 0] for n in (NAME, WITH)); gap = min(gap, (float(b.min() - a.max()), 'at %.2fs' % t))
         foot = min(foot, min((float(X[n][has_(P_[n][1], ('foot.L', 'foot.R'))][:, 1].min()), '%s at %.2fs' % (n, t)) for n in P_))
+    for n, (d, note) in bent.items(): measure('bend.' + n, d, '<= 5 deg', d <= 5, note)
     for n, (d, note) in worst.items(): measure('own_side.' + n, d, '<= 0.03', d <= 0.03, note)
     measure('heads_apart', gap[0], '>= 0', gap[0] >= 0, gap[1]); measure('apart', near[0], '>= 0.02', near[0] >= 0.02, near[1]); measure('feet', foot[0], '>= 1', foot[0] >= 1, foot[1])
     for sh in SHOTS:                                              # who is there
@@ -169,7 +185,7 @@ def pair():
                 if a.name not in sh['close_up'] or any(g['on'] < t < g['back'] + 0.3 for g in scores[a.name]['glances']): continue
                 S.sc.frame_set(f); _, x, to = off_lens(sh, t, a); v.append(math.copysign(1, to(eyes_world(b, t))) * x)
             if v: lines_.append((float(np.median(v)), 'as %s says "%s"' % (l['who'], l['text'][:24])))
-        least, most = min(lines_), max(lines_); measure('looks.' + a.name, least[0], '5 to 38 deg', least[0] >= 5 and most[0] <= 38, '%s; the most %.1f' % (least[1], most[0]))
+        least, most = min(lines_), max(lines_); measure('looks.' + a.name, least[0], '5 to 42 deg', least[0] >= 5 and most[0] <= 42, '%s; the most %.1f' % (least[1], most[0]))
     for n in (NAME, WITH):
         f = K.framing('1', n); measure('frame.' + n, f['chin'], 'top >= 0.08, chin <= 0.65, sides in', f['top'] >= K.TOP and f['chin'] <= K.CHIN and f['left'] >= -0.05 and f['right'] <= 1.05, ', '.join('%s %.2f' % kv for kv in f.items()))
     report()
@@ -189,7 +205,7 @@ END = 4.2 * len(PLAYED) + 0.5; S.dur = END + 6.0; S.nf = int(S.dur * S.fps)
 LINES.append(dict(who=NAME, text='And now the same again, close to the lens. How does that look? Not bad at all.', t=[END + 0.3, END + 5.7]))
 e = eyes_world(arm, 0.0); shot('0', 0.0, END, 63, ring(e, 270, 3.0 * HT), e, in_frame=[NAME])       # wide: it holds every gesture
 for i, size in enumerate(K.CLOSE): close_up(arm, size, END + 2 * i, END + 2 * i + 2, id=size.replace(' ', '-'), side=(0, 15, -15)[i])
-given = {sd: ((T['hand.' + sd].location - arm.data.bones['uarm.' + sd].head_local).normalized()) for sd in 'LR'}                 # the arms as the scene left them
+S.sc.frame_set(1); bpy.context.view_layer.update(); STOOD = bends(arm); given = {sd: ((T['hand.' + sd].location - arm.data.bones['uarm.' + sd].head_local).normalized()) for sd in 'LR'}                 # the arms as the scene left them
 score = talk(arm, LINES, seed=SEED)
 make_cameras(); clear_probes()
 if kcast.beauty(): kcast.bake_all()
@@ -211,7 +227,7 @@ if P.get('rigid'):                                            # the vertices tha
     up, low = (np.nonzero(W[:, Z.index(b)] > 0.5)[0] for b in ('spine', 'hips')); rest = np.vstack([np.array([(o.matrix_basis @ q.co)[:] for q in o.data.vertices]) for o in body_]); tree = KDTree(len(low))
     for i in low: tree.insert(rest[i], int(i))
     tree.balance(); near = [(int(i), tree.find(rest[i])) for i in up]; waist = [(i, q[1]) for i, q in near if q[2] < 2e-3]; opened = (0.0, None)
-worst = {}; moved = (0.0, None); lens = []; cut_ = {s['id']: 0 for s in SHOTS[1:]}; feet = {s['id']: 9.0 for s in SHOTS[1:]}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
+worst = {}; moved = bent = (0.0, None); lens = []; cut_ = {s['id']: 0 for s in SHOTS[1:]}; feet = {s['id']: 9.0 for s in SHOTS[1:]}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
 for sd in 'LR':
     h, f = Z.index('hand.' + sd), Z.index('farm.' + sd); limb[sd] = (np.nonzero(W[:, h] > 0.5)[0], np.nonzero(W[:, f] > 0.5)[0])
 for fr in range(1, S.nf + 1):
@@ -220,6 +236,7 @@ for fr in range(1, S.nf + 1):
         tip = arm.matrix_world @ arm.pose.bones['hand.' + sd].tail; tips[sd].append(np.array(tip)); gap = max(gap, ((tip - T['hand.' + sd].matrix_world.translation).length, '%s hand at %.2fs' % (sd, t)))
     if fr % 3: continue
     sh = next((x for x in SHOTS[1:] if F(x['t0']) <= fr < F(x['t1'])), None); w = K.frame(score, t)['w']
+    if resting(score, t): bent = max(bent, (float(np.abs(bends(arm) - STOOD).max()), 'at %.2fs' % t))
     if sh is None and w < 0.03:
         for sd in 'LR': b = arm.pose.bones; moved = max(moved, (math.degrees((b['hand.' + sd].tail - b['uarm.' + sd].head).angle(given[sd])), '%s arm at %.2fs' % (sd, t)))
     if sh:
@@ -234,7 +251,7 @@ for fr in range(1, S.nf + 1):
         if d > worst.get(g, (-99,))[0]: worst[g] = (d, '%s hand at %.2fs' % (sd, t))
 lim = measures.scaled(measures.INSIDE, HT)
 for g, (d, note) in sorted(worst.items()): measure('%s.inside' % g, d, 'reported' if g == 'rest' else '<= %.3f' % lim, g == 'rest' or d <= lim, note)
-measure('rest.moved', moved[0], '<= 45 deg', moved[0] <= 45, moved[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
+measure('rest.moved', moved[0], '<= 45 deg', moved[0] <= 45, moved[1]); P.get('rigid') and measure('rest.bend', bent[0], '<= 5 deg', bent[0] <= 5, bent[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
 short = [g for g in PLAYED if g not in worst]
 measure('gestures_played', len(PLAYED) - len(short), 'all %d its arms make' % len(PLAYED), not short, ', '.join(short) or None)
 measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
