@@ -32,12 +32,14 @@ def lower(by):
     for s_ in SHOTS: s_['fy'] += 2 * by                        # everything this share of the picture higher
 if 'head_cut' in plant: lower(plant['head_cut']['by'])
 if 'low_chin' in plant: lower(-0.10)
-if 'hand_cut' in plant:
-    for s_ in SHOTS: s_['fx'] -= 2 * plant['hand_cut']['by']
 backdrop(**C['back'])
 for n in people if 'frozen' not in plant else ():
     talk(fig[n], lines, seed=C.get('seed', 1), energy=C.get('energy', 1.0),
          **({'t1': dur - plant['still_end']['seconds']} if 'still_end' in plant else {}))
+
+
+if 'hand_cut' in plant:                                        # (after talk(), which would tuck the hand out of a frame like this)
+    for s_ in SHOTS: s_['fx'] -= 2 * plant['hand_cut']['by']
 
 
 def pull(who, side, tip, on, off, over=0.35):

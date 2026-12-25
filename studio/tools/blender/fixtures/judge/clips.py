@@ -45,11 +45,11 @@ CLIPS = {
     'S19': two('V07', village, 24, who='b', at=0.6, after=1.2, world='blocky'),
     'S20': one('V03', mcu, bakery, 10, dict(head_cut=dict(by=0.42))),
     'S21': dict(world='cute', say=[('a', 'V05', 0.4), ('b', 'V07', 3.5)], shots=[('close', 'a', mcu, {}), ('close', 'b', mcu, {})], cut=3.2, back=bakery, seed=15, after=0.7, plant={}),
-    'S22': one('V01', med, village, 11, dict(hand_cut=dict(by=0.075))),
+    'S22': one('V01', med, village, 11, dict(hand_cut=dict(by=0.1))),
     'S23': one('V03', mcu, village, 25, dict(head_cut=dict(by=0.27)), world='blocky'),
     'S24': two('V07', village, 13, dict(hand_before_other={}), who='b', after=1.6),
-    'S25': one('V04', med, mint, 26, at=0.4, world='blocky'),
-    'S26': one('V08', mcu, dict(colours=['#f2dfd3', '#ead3c6', '#f8ebe2']), 18, dict(plain={}), who='b'),
+    'S25': one('V04', mcu, mint, 27, at=0.4, world='blocky', side=-14),
+    'S26': one('V08', mcu, dict(colours=['#f0e2cf', '#e8d6c2', '#f6ebdc']), 18, dict(plain={}), who='b'),
 }
 
 
