@@ -4,7 +4,9 @@ Twenty-six short clips with a known truth, to find out how far the judge of a fi
 take"). They cost nothing to make, and none is kept here.
 
 - `clips.py`: how each is made. `scene.py`: the scene script that makes it, with the pipeline a film uses. A fault is put in the way it would come about: a
-  hand's target in the belly, the cues on the other one's mouth, the light taken off the characters.
+  hand's target in the belly, a line put down as the other one's, the light taken off the characters. The mouth clips are wrong before the mouth cues are used, as they would be in
+  a film: the mouth follows its cues, so the take's own numbers say nothing about it. For S3 and S14 the judge has to know who should speak: `asked` in
+  `answers.json` belongs in the scene's text it is given.
 - `answers.json`: what is wrong in each, how bad it is, and its half. The fault list may be changed for the `tuning` half, never for the `kept` one.
 - `make.py`: all of them with one command. `judge_score.py`, one folder up: the judge's reports against the answers.
 
@@ -16,14 +18,16 @@ take"). They cost nothing to make, and none is kept here.
 
 | Group | How many | Holds when |
 |---|---|---|
-| `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad with the right part, in three looks each |
+| `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad for the clip's own fault, in three looks each |
 | `good` | 8, three of them with two characters | none really bad, in three looks each |
-| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | 5 of 6 really bad with the right part |
+| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | 5 of 6 really bad for their own fault |
 | `small` | 4: a resting hand cut by the frame, a still last second, a hand before the other one, a low chin | none really bad |
 
 **The folder** has two test films, `cute/` and `blocky/`, each with what the repo doesn't hold: `brief.md` (9:16, `Video: Blender, style <id>`), `blender/cast.json` and
-`style.json`, two characters in `cast/` (BRUNO and MIA, OTTO and IDA; C01 and C02), `previz/film.json`, `voices/cast.json`, the lines V01 to V08 in `audio/`
-(`lines.json` with their words' times), and `locations/L01-bakery/bakery.png` and `L02-village/village.png`.
+`style.json`, two characters in `cast/` (BRUNO and MIA, OTTO and IDA; C01 and C02), `previz/film.json`, `voices/cast.json`, the lines V01 to V09 in `audio/`
+(`lines.json` with their words' times; V09 is V06's recording put down as C02's), and `locations/L01-bakery/bakery.png` and `L02-village/village.png`.
+
+`brief.md` also has the line `made for the judge's test clips`: without it `make.py` makes nothing, since it writes over takes.
 
 **A clip from real use** is one more line in `answers.json`, with `"from": {"film": ..., "scene": "S3", "take": 2}`, and nothing in `clips.py`. **The user's word** on a clip goes
 into its line as `"owner": "fine"`, `"small"` or `"really bad"`, and comes before ours.
@@ -34,3 +38,12 @@ into its line as `"owner": "fine"`, `"small"` or `"really bad"`, and comes befor
 - The hand that sinks into the belly: bad at first sight, "hand was entering body".
 - The wrong one's mouth, the dark blocky face and the statue: **not noticed at first** ("rest looks fine"), and confirmed as issues once they were named. They stay really bad. But a viewer
   can miss them, so a judge that misses one of these isn't worse than a first look, and one that names it is worth having.
+
+**Step 1,** 25 Dec 2026: one look each, by a fresh judge that wasn't told it was a test, at the eight tuning clips of `must` and `good`. All four faults were caught, for the right fault, and none
+of the good clips was called really bad; 594,743 tokens, about 74,000 a look. The fault list was changed after it (a short still stretch, a flaw found only enlarged, one fault for the
+wrong mouth, a dark face by its skin), so these looks count as made with the older list, not as passes of this one. Its limits:
+
+- One look at four bad and four good clips. The dark face was found by eye alone; for the other three a number failed too.
+- **S14** was easier then: the wrong mouth was put on after the cues, and the numbers said so ("35 frames past"). That judge looked at all the pictures first and then wrote that it had gone
+  through the list, but it wrote its answers down only after it had read the numbers. So the number may have helped. S3 and S14 are made another way since.
+- The notes that every agent of that chat can see spoke of a "judge test". Nothing the judges wrote shows that they took a clip for one.
