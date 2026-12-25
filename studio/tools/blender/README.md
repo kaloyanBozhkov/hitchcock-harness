@@ -1331,7 +1331,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   face, past the chin say, gets smaller too, down to 0.22 (`lies()`, the check's own limit); one that does not lie there either stays as
   wide as the style says, and fails. `--mouth` keeps the place, whatever nose is there, and `--mouth-w` the size you give. `face.json`'s `card` says
   what set the width (`size_by`), `lowered_m`, `narrowed_m`, and `over_eyes_m`, how far it covers the eyes all the same (more
-  than 0 fails the check). The face behind it is sampled four
+  than 0 fails the check; not measured for eyes given by hand, whose size is a guess). The face behind it is sampled four
   times a quad and lifted 1.5 mm x (height / 1.70) off it; each vertex sits on the sample under it and moves forward
   only as far as a sample in a quad it touches stands in front of the card, so a moulded feature never pokes through:
   flat on a flat face, curved on a round head. It casts no shadow.
