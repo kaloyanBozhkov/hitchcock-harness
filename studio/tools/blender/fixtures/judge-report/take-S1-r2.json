@@ -1,0 +1,97 @@
+{
+ "stage": "take",
+ "target": "S1",
+ "label": "S1 take 2",
+ "round": 2,
+ "score": 9.4,
+ "take": 2,
+ "grade": "small things",
+ "redo": 1,
+ "faults": "d31cae20144cc170d478b2e43d5c83b92e477053",
+ "model": "opus",
+ "at": "now",
+ "inputs": [
+  {
+   "path": "generations/S1/takes/take2/S1-take2-480p.mp4",
+   "sha1": "8e483735b0746dedd18f16d7759c652dd72276cc"
+  }
+ ],
+ "answers": [
+  {
+   "fault": "frozen",
+   "name": "Nobody moves",
+   "grade": "fine",
+   "frames": []
+  },
+  {
+   "fault": "cut-off",
+   "name": "Something is cut off",
+   "grade": "small",
+   "frames": [
+    23
+   ]
+  },
+  {
+   "fault": "stand-in-left",
+   "name": "A stand-in is left",
+   "grade": "fine",
+   "frames": []
+  },
+  {
+   "fault": "words-wrong",
+   "name": "A line is missing",
+   "grade": "fine",
+   "frames": []
+  },
+  {
+   "fault": "broken-body",
+   "name": "A broken body",
+   "grade": "fine",
+   "frames": []
+  }
+ ],
+ "misses": [
+  {
+   "id": "cut-off",
+   "fault": "cut-off",
+   "part": "framing",
+   "severity": "small",
+   "category": "camera+geometry",
+   "sub": "framing",
+   "where": "shot 1, 0 to 1 s",
+   "title": "What cut-off looks like.",
+   "risk": "The viewer sees it.",
+   "finding": "Frames 1 to 20 show it.",
+   "fix": "Another gesture in shot 1.",
+   "open": true,
+   "evidence": [
+    {
+     "path": "scratch.nosync/judge/S1-take2/full-0023.jpg",
+     "note": "the frame"
+    }
+   ]
+  },
+  {
+   "id": "frozen",
+   "fault": "frozen",
+   "part": "movement",
+   "severity": "really bad",
+   "category": "blocking+fluidity",
+   "sub": "movement",
+   "where": "shot 1, 0 to 1 s",
+   "title": "What frozen looks like.",
+   "risk": "The viewer sees it.",
+   "finding": "Frames 1 to 20 show it.",
+   "fix": "Another gesture in shot 1.",
+   "open": false,
+   "evidence": [
+    {
+     "path": "scratch.nosync/judge/S1-take1/move-1.jpg",
+     "note": "the frame"
+    }
+   ],
+   "fixedIn": "S1 take 2"
+  }
+ ],
+ "next": "Next: the take is looked at."
+}

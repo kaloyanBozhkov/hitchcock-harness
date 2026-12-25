@@ -10,7 +10,7 @@ import { fmtClock, repoPath } from '@/components/lib/format';
 import { Media, mediaUrl } from '@/components/media/Media';
 import { Dot, type DotState } from '@/components/shell/atoms';
 import { QCChip } from '@/components/shell/QCChip';
-import { qcSpecsFor, qcStatus, type QCSpec } from '@/components/lib/qc';
+import { markOf, qcSpecsFor, qcStatus, type QCSpec } from '@/components/lib/qc';
 import { QCPanel, targetStatus } from '@/components/qc/QCPanel';
 import { qcTargets } from '@/components/qc/targets';
 import { useState } from 'react';
@@ -84,7 +84,7 @@ function PrevizQC({ s, onChip }: { s: FilmState; onChip: (id: string, label: str
               onClick={() => { setSel(x.target); onChip('scene', `${x.target} · previz`); }}
               className={cn('inline-flex h-[30px] flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-2.5 text-[12px]', on ? 'border-faint bg-raised text-ink' : 'border-line bg-transparent text-sub hover:text-ink')}>
               <span className="font-mono text-[11.5px]">{x.target}</span>
-              <span className="tabular-nums text-mute">{x.entry ? (x.entry.latest.score === null ? '–' : x.entry.latest.score.toFixed(1)) : sc?.shots ?? ''}</span>
+              <span className="tabular-nums text-mute">{x.entry ? markOf(x.entry.latest) : sc?.shots ?? ''}</span>
             </button>
           );
         })}

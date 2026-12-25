@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Cost, FilmState, Round, SoundSummary } from '../types';
 import { harnessConfig } from '../config';
+import { videoOf } from '@/lib/video';
 import { readBrief } from './read/brief';
 import { readCut, readRecordAhead } from './read/cut';
 import { withTimeline } from '../edit/state';
@@ -71,14 +72,15 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   const cfg = harnessConfig();
   const repoForTaste = film.repo || cfg.filmRepo;
 
+  const briefRead = readBrief(ctx);
   const [brief, script, spend, tasteAll, previz, post, qc] = await Promise.all([
-    readBrief(ctx),
+    briefRead,
     readScript(ctx),
     readSpend(ctx),
     readTasteAll(repoForTaste, warn),
     readPreviz(ctx),
     readPost(ctx),
-    readQC(ctx),
+    briefRead.then((b) => readQC(ctx, (scene) => videoOf({ video: b?.video }, scene).backend === 'blender')),
   ]);
   const taste = tasteFor(tasteAll, [film.title, film.workingTitle]);
   const spendLines = spend?.lines ?? [];
