@@ -476,7 +476,7 @@ Where the picture comes from, in this order:
 | Word | Meaning |
 |---|---|
 | `picture` | a png, jpg or webp in the film |
-| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base |
+| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base. For a blocky character whose cameras are more than some 30 degrees apart take `mint`, `lilac` or `sky`: `peach` and `butter` are close to its skin |
 | `blur` | how soft, a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes. Left out, the style's: 0.012, or 0.002 where its textures are crisp pixels (`texture_filter` `Closest`). The camera's own depth of field comes on top |
 | `flip` | the picture turned left to right, and with it the side the light comes from |
 | `across` | which part of a picture wider than the shots need: 0 its left end, 0.5 the middle, 1 its right end |
