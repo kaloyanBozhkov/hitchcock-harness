@@ -7,7 +7,7 @@ take landed in the app, at 0 credits.
 
 A take, in this order:
   1. what a render would be wasted on is refused first, and no take is made: another run on the scene, no yes on the
-     previz, a scene changed since its previz, a line with no recording ...
+     previz, a scene changed since its previz, a line it acts to recorded or changed since, a line with no recording ...
   2. dialogue.py, then lipsync.py, always both: an old cue file can still fit a line that moved to another character
   3. the take's folder and its job id (the app shows the take under way from here) and its spend.md row, 0 cr
   4. the render: the scene script with --beauty final (tools/previz/blender_run.py, or the Mac's job runner from a sandbox)
@@ -327,7 +327,15 @@ def beauty(F, G, script, level):
 def track(F, G): return load(os.path.join(out_dir(F, G), f'{G}-dialogue.json'))
 
 
-def dialogue(F, G): step([DIALOGUE, '--film', F, '--id', G])
+def dialogue(F, G):
+    """the dialogue track, made again. Refused when a line whose sound the previz's acting follows (its `heard`, kit/talk.py)
+    was recorded or changed since: the take would act another scene than the one shown"""
+    step([DIALOGUE, '--film', F, '--id', G])
+    D = track(F, G); T = load(os.path.join(F, D['from'])) or {}; key = lambda l: (l['who'], l['text'], *l['t']); now = {key(l): l for l in D['lines']}
+    same = lambda a, b: a.get('sha1') == b['sha1'] and all(abs(x - y) < 0.002 for x, y in zip((a['offset'], *a['speech']), (b['offset'], *b['speech'])))
+    late = [l['text'] for l in T.get('heard') or [] if key(l) in now and not same(l, now[key(l)])]
+    if late:
+        raise Refused(1, f'{G}: {", ".join(chr(34) + x + chr(34) for x in late)}: recorded or changed after {os.path.basename(D["from"])[:-5]}, and the acting follows the sound: render the previz again')
 
 
 def cues(F, G, more):
