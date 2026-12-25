@@ -397,6 +397,44 @@ among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
+## Backgrounds
+A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
+shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place
+(wide as it is made) or a colour:
+```python
+backdrop(picture='locations/L01-bakery/L01-bakery-pick-r1-1.png')     # a path in the film folder
+backdrop(colours='mint')                                         # the fallback: or peach, lilac, sky, butter; or ['#A0D5C4', '#5FA39E', '#E3F9E2']
+```
+Where the picture comes from, in this order:
+1. **A place made here, free, in the film's own style:** a script of 20 to 30 lines with the blocks of `tools/blender/place.py`,
+   from one of its examples (`places/bakery.py` indoors, `places/village.py` outdoors). This is the default for a scene.
+   It says itself which side its light is on, and is wider than the frame, for cameras from several sides.
+   **Look at the picture before you use it.** If the script fails twice, or the picture isn't a place anyone would know, use a colour.
+2. **The owner's own photo**, when they give one: through `tools/blender/photo.py`, which turns it upright and leaves the original alone.
+3. **A generated picture**, when they ask for one: paid, behind its card (`tools/fal/README.md`, A background picture).
+4. **A plain colour**, free and never wrong: the fallback, or the owner's choice.
+
+| Word | Meaning |
+|---|---|
+| `picture` | a png, jpg or webp in the film |
+| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base |
+| `blur` | how soft, a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes. Left out, the style's: 0.012, or 0.002 where its textures are crisp pixels (`texture_filter` `Closest`). The camera's own depth of field comes on top |
+| `flip` | the picture turned left to right, and with it the side the light comes from |
+| `across` | which part of a picture wider than the shots need: 0 its left end, 0.5 the middle, 1 its right end |
+| `light` | `'left'` or `'right'`: the side the light is on in the picture as the file shows it (`flip` turns it too). A `place.py` picture knows its side. For a photo or a paid picture say it when you can see it; left out, it is measured, and the run says when that was a guess |
+| `distance` | metres behind the farthest point a shot aims at (1.8; at least 0.5). Farther is softer, and moves less when the camera does |
+
+The previz shows a plain grey plane; the beauty run paints it. It gives off its own colours: no light, exposure or view
+transform changes them, and it casts nothing on anyone. The look reads its light (`background.light` in the beauty json): the key
+comes from the cameras' side, 30 to 60 degrees toward the picture's bright side, in a hint of its colour (the look brings it to
+at most 36 degrees from where the faces look) (with a plain colour, away
+from its glow). So that a pale head stands out, a soft style gets the picture's mid tones at half their brightness; its lights stay.
+
+It is refused, in the previz already, when a shot or a move would show past its edge (`shot 3 at 4.20 s would show past the
+backdrop's edge`: that camera is too far round from the others: bring it nearer, render the place wider with `--wide 2.5`, or use a colour) or when the picture is too small (with the size it needs; it may be
+stretched to twice its size, and to four times under a blur: render the place larger with `--size 2`, or use a colour). A `shot()`
+after `backdrop()` is refused too. A figure that walks, or a camera that goes round it, needs a real set.
+
 ## A scene script (complete minimal example)
 `film.json` holds a kitchen like the one above (door, window, table, chair, fridge, the window light and a lamp) and the cast
 `ANNA` 1.68, `BEN` 1.84; the files are `examples/minimal/`.
@@ -498,7 +536,7 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 | `kit/style.py` `apply(B)` | the style's materials, outline, lights and colour | `look` |
 | `kit/faces.py` `apply(B)` | the mouth and the blinks | `lipsync` |
 
-The backdrop does nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
+One with nothing to do returns `None` (a scene without a `backdrop()`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
 folder, the clock, the lines, each character's model with its meshes, and what the ones before returned; one refuses with
 `raise Refused('<one plain line>')`. The full list is in `kit/beauty.py`'s doc. A look is changed in these files, never in
 `output.py` or `core.py`.

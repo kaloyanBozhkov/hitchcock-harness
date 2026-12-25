@@ -75,7 +75,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `.ext` | the file's extension |
 | `.turn` | a 3D endpoint's (`3d-text`, `3d-image`): the degrees about Z its model needs on import to face -Y, as `tools/blender/import_model.py` reads it (Tripo H3.1 text-to-3D faces +X: -90; the others 0, as the M0 spike measured) |
 | `.characters` | a 3D endpoint's: `false` when its models are not for characters (TRELLIS 2: open meshes in pieces, which rigging and decimation break, as the M0 spike and #10 found). `generate.py` refuses it for a character and passes it over as a style's generator; `import_model.py` warns on its receipt. Props may still use it, through `fal.py`. Left out: true |
-| `.price` | `{usd, unit, by, priced_as, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are) |
+| `.price` | `{usd, unit, by, priced_as, also, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are). `also`: a list of `{usd, priced_as}`, the price for other inputs (FLUX.2's upright 1056x1888: 2 megapixels, $0.024) |
 | `.keep` | result keys (dotted allowed; `*` is each item of a list, kept as a list) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice; `rig_task_id`, Meshy's rigging task; `animations.*.action_id`, the clips Hyper3D put in its rigged file) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
@@ -85,6 +85,19 @@ The `image` kind (`fal-ai/flux-2`, FLUX.2 text-to-image, $0.012 a 1-megapixel pi
 image-to-3D when there is no cast pick yet (experiments, the Workshop). It has no command of its own: write the input
 file with the prompt `tools/blender/prompt.py <style> "<line>"` prints, then `fal.py quote … --at sheet` and `fal.py run`,
 with a card and a row like any paid job. `tools/blender/generate.py` stays 3D only.
+
+**A background picture** (#16) is the same kind, upright. Three to choose from cost about €0.07:
+
+```
+.venv/bin/python tools/blender/prompt.py --film $FILM "a small bakery in the morning" --kind backdrop --json
+.venv/bin/python tools/fal/fal.py quote $FILM --endpoint fal-ai/flux-2 --input <file> --for L01 --kind picture --what "Three backgrounds, the bakery" --stage "4 Locations and props" --at loc
+.venv/bin/python tools/fal/fal.py run $FILM --quote <QID> --out locations/L01-bakery/r1 --name L01-r1
+```
+
+The input file is a list of three times the `"input"` that `prompt.py` prints (one request each, each its own picture). The card
+shows the price and waits for the go. The three appear on the Locations page as round r1, and the pick made there
+(`L01-bakery-pick-r1-2.png`) is the file for the scene script's `backdrop(picture=...)`. `prompt.py` asks for 1056x1888, the
+upright size the catalogue has a price for; without a FAL_KEY any other size has no known price and is refused.
 
 Two endpoints of kind `rig` rig a model. `fal-ai/meshy/rigging` (Meshy, $0.20) is path D's, for a humanoid
 (`tools/blender/rig_meshy.py`): fal's schema says its model must be a humanoid. `hyper3d/rigging` (Hyper3D, $0.20 a
