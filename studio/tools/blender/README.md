@@ -2453,7 +2453,8 @@ remembers:
   take that waits.
 - **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders (`replaces`, `number`; also in `-run.json`), so nobody has
   to remember, and a clip or a folder deleted for room loses nothing. A third is refused by `take.py --redo-of` itself. A plain `take.py` on a take the
-  judge found really bad is not refused: it says so in a line and is counted as the next one. Only `--user-asked` starts the count again.
+  judge found really bad is not refused: it says so in a line and is counted as the next one. A take the user asks for is made with
+  `--user-asked`, always: it is never refused for the judge's count, and only it starts the count again. The refusals say so too.
 - **`start`** keeps the script take N was rendered from, `<G>-take<N>-scene.py` beside it, and writes `blender/<G>/<G>-redo.json`. The same change
   as last time is refused. Stopped half way, `next` goes on from there.
 - **`changed`** writes down the scene script as it is once the redo's change is in it. An edit after that is the user's, and stops the redo; so does a

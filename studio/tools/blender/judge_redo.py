@@ -42,6 +42,7 @@ SAME = 8.0                               # of 255: under it two clips show the s
 ROUND = 6                                # frames on either side of the ones the judge named
 ORDER = ('set', 'placing', 'framing', 'movement', 'talking', 'look')      # what is changed first: the later ones depend on it
 BAD = TAKE['really bad'][0]
+ASKED = 'If the user asked for this take, run it again with --user-asked'      # (theirs is never refused for the judge's count)
 ABOUT = 'A take made again because the judge found it really bad (tools/blender/judge_redo.py).'
 
 
@@ -275,18 +276,18 @@ def step_or_ask(F, G, gd):
 def ready(F, G, gd, n):
     """the redo of take n as it was started (start's record), with its number in a row. Refused when there is none, when the judge has no try
     left, or when the user's work has come first since: take.py asks this before it renders anything, and again after the look"""
-    all_ = takes(gd); there = done(gd)
-    if n not in there: raise Refused(1, f'{G} has no take {n} with a clip')
-    if max(there) != n: raise Refused(1, f'{G} take {n} is not the newest any more (take {max(there)} is): it is not made again')
+    all_ = takes(gd); there = done(gd); no = lambda why: Refused(1, f'{why}. {ASKED}')
+    if n not in there: raise no(f'{G} has no take {n} with a clip')
+    if max(there) != n: raise no(f'{G} take {n} is not the newest any more (take {max(there)} is): it is not made again')
     P = started(F, G, n); over = enough(all_, n, P)
-    if over: raise Refused(1, f'{G} take {n} is not made again: {over}. The user decides from here')
-    if not P: raise Refused(1, f'the redo of {G} take {n} was not started: judge_redo.py start keeps its script first')
+    if over: raise no(f'{G} take {n} is not made again: {over}. The user decides from here')
+    if not P: raise no(f'the redo of {G} take {n} was not started: judge_redo.py start keeps its script first')
     why = stops(F, G, n, all_[n], P)
-    if why: raise Refused(1, f'{G} take {n} is not made again: {why}')
-    if P.get('change') in (P.get('missed') or []): raise Refused(1, f'{G}: the 480p look showed that this misses the fault ({P["change"]}): judge_redo.py start says what is tried instead')
+    if why: raise no(f'{G} take {n} is not made again: {why}')
+    if P.get('change') in (P.get('missed') or []): raise no(f'{G}: the 480p look showed that this misses the fault ({P["change"]}): judge_redo.py start says what is tried instead')
     other = changed(F, G, n, all_[n]).get('script')
     if other and 'scripts' not in P:
-        raise Refused(1, f'{G}: the scene script ({", ".join(other)}) isn\'t what take {n} was rendered from, and nobody said that this is the redo\'s own change. If it is: judge_redo.py changed --id {G}. If the user changed it, their work comes first')
+        raise no(f'{G}: the scene script ({", ".join(other)}) isn\'t what take {n} was rendered from, and nobody said that this is the redo\'s own change. If it is: judge_redo.py changed --id {G}. If the user changed it, their work comes first')
     return dict(P, number=redo_number(all_, n) + 1)
 
 
@@ -363,7 +364,7 @@ def start(F, G, gd, change):
     """(the redo's record, the scene script, the old script kept), or Refused. When a look showed that the change misses the fault, the record
     goes on with what is tried instead"""
     S = step(F, G, gd)
-    if S['step'] != 'redo': raise Refused(1, f'{G}: no redo now ({S["step"]}): {S["why"]}')
+    if S['step'] != 'redo': raise Refused(1, f'{G}: no redo now ({S["step"]}): {S["why"]}. If the user asked for a new take, it is made with take.py --user-asked, without start')
     all_ = takes(gd); n = S['take']; folder = all_[n]; P = started(F, G, n); missed = P.get('missed') or []
     if P and P['change'] not in missed: raise Refused(1, f'{G}: a redo of take {n} is started already: {S["why"]}')
     if not words_of(change): raise Refused(1, '--change says in a few words what will be different')

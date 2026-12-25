@@ -206,9 +206,9 @@ class Film(unittest.TestCase):
         code, out = again(2); self.assertEqual((code, self.takes()), (1, ['take1', 'take2']), out); self.assertIn('started: she turns', self.redo('next').stdout)
         self.stand_in(color='red'); code, out = again(2); self.assertEqual(code, 0, out); self.judged(3)
         self.assertEqual(rjson(os.path.join(self.folder(3), 'S1-take3-run.json'))['flags'], ['--method', 'loudness'])                        # (what mended take 2 stays)
-        self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); self.assertEqual(self.redo('start', '--change', 'a third').returncode, 1)
+        self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); p = self.redo('start', '--change', 'a third'); self.assertEqual(p.returncode, 1); self.assertIn('take.py --user-asked', p.stderr)
         self.put('blender/S1/S1-redo.json', dict(replaces=3)); self.put('generations/S1/takes/take3/S1-take3-redo.json', dict(replaces=2)); was = self.runs()                # (a record that lost its reason)
-        code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('2 redos were made', last(out))
+        code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('2 redos were made', last(out)); self.assertTrue(last(out).endswith('If the user asked for this take, run it again with --user-asked'), last(out))
         self.assertIn('written down as number 3 in a row, made after take 3', self.ok()); self.judged(4); self.assertIn('S1: ask · take 4 · 3 redos were made', self.redo('next').stdout)      # a plain run is never refused, and never starts the count again
         self.assertNotIn('in a row', self.ok('--user-asked')); self.judged(5); self.assertIn('S1: redo · take 5', self.redo('next').stdout)      # the user can always ask for one
 
