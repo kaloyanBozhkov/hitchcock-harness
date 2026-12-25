@@ -42,7 +42,7 @@ CLIPS = {
     'S16': one('V05', mcu, mint, 23, dict(dark={}), world='blocky'),
     'S17': one('V05', mcu, bakery, 12, dict(still_end=dict(seconds=0.8)), at=0.4, after=1.3, push=0),
     'S18': two('V05', bakery, 19, dict(tiny=dict(who='b', height=0.42)), at=0.4),
-    'S19': two('V07', village, 24, who='b', at=0.6, after=1.2, world='blocky'),
+    'S19': two('V07', bakery, 28, who='b', at=0.6, after=1.2, world='blocky'),
     'S20': one('V03', mcu, bakery, 10, dict(head_cut=dict(by=0.42))),
     'S21': dict(world='cute', say=[('a', 'V05', 0.4), ('b', 'V07', 3.5)], shots=[('close', 'a', mcu, {}), ('close', 'b', mcu, {})], cut=3.2, back=bakery, seed=15, after=0.7, plant={}),
     'S22': one('V01', med, village, 11, dict(hand_cut=dict(by=0.1))),
