@@ -156,8 +156,8 @@ def skin_of(p, meshes):
     ev = home.evaluated_get(bpy.context.evaluated_depsgraph_get()); posed = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(ev)); posed.matrix_world = home.matrix_world     # as it stands: the scene does not move
     skin = Skin(posed).place(posed.matrix_world.inverted())
     way = eyes_world(p['fig'], 0.0) - head_world(p['fig'], 0.0); way.z = 0; way.normalize(); side = Vector((way.y, -way.x, 0)); foot = p['arm'].matrix_world @ p['arm'].pose.bones['head'].head
-    front = [skin.near(foot + side * (x * p['tall']) + way * p['tall'] + Vector((0, 0, k * p['tall'])))[1] for x in (-0.18, -0.1, 0.1, 0.18) for k in (0.12, 0.17, 0.22)]; front = [c for c in front if c is not None]
-    return dict(skin=skin, rgb=np.median(front, axis=0) if front else np.zeros(3), mouth=part('mouth'), lids=part('lids'))
+    front = [skin.near(foot + side * (x * p['tall']) + way * p['tall'] + Vector((0, 0, k * p['tall'])))[1] for x in (-0.2, -0.12, 0, 0.12, 0.2) for k in (0.12, 0.2, 0.3, 0.4)]; front = np.array([c for c in front if c is not None])
+    return dict(skin=skin, rgb=front[np.linalg.norm(front[:, None] - front[None], axis=-1).sum(1).argmin()] if len(front) else np.zeros(3), mouth=part('mouth'), lids=part('lids'))
 
 
 def main():

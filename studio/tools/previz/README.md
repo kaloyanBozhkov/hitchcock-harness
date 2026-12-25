@@ -537,7 +537,7 @@ and the head's top below 8 % of the frame. `--backdrop` takes a picture in the f
 the middle one along the head's edge, 0.085 at least. Brightness alone was the first measure (0.10 of the picture's own scale),
 and it failed a peach head on a blue sky. 0.085 is that same step between two greys, so nothing got easier for a head that
 differs in brightness only. It was set on stills made to fail: the blocky baker close before its own skin colour, two
-shades of tan, a warm grey and a grey green came to 0.026 to 0.078, and there the head does melt; the plain colours of
+shades of tan, a warm grey and a grey green came to 0.023 to 0.078, and there the head does melt; the plain colours of
 `kit/backdrop.py` came to 0.091 and more.
 Lightness must differ by 0.04 of it all the same, for a dim phone and for eyes that see colours otherwise: with the stills
 turned grey, an edge at 0.02 was gone and one at 0.065 still there, and 0.04 lies between them. What fails here wants another
