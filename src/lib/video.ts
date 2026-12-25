@@ -45,10 +45,24 @@ const BLENDER_FILM = [
   // the same in small letters, when it is a film that is made
   /\b(?:film|movie|reel|video|cartoon|3d|animat\w*|render\w*|mak(?:e|ing) (?:it|this|that))\b[^.!?\n]{0,30}\b(?:in|with|using)[ ]+blender\b/i,
 ];
-/** Whether an idea asks for a film made in Blender (newFilm.ts firstMessage). "Not a Blender film" does not. */
+/** The same in Bulgarian, the program's name in either alphabet: "блендър филм", "филм в Blender", "видео, направено на
+ *  блендър". The kitchen's has its article ("блендерът", "в блендера") or is what somebody cooks or argues with ("с блендър"). */
+const BG_NAME = String.raw`(?:blender|бленд[еъ]р(?:ск\p{L}+)?)(?!\p{L})`;
+const BG_FILM = String.raw`(?:филм(?:че|а|ът)?|видео(?:то|клип)?|клип(?:че)?|анимация(?:та)?|мултфилм(?:че)?|рийлс?|рилс?|film|movie|reel|video)(?!\p{L})`;
+const BG_MADE = String.raw`(?:напра\p{L}+|прав\p{L}+|рендер\p{L}+|аним\p{L}+|създад\p{L}+|изработ\p{L}+)`;
+const BLENDER_FILM_BG = [
+  String.raw`(?<!\p{L})${BG_NAME}[ -]+(?:3[dд][ -]+)?(?:(?:анимацион|кратк|къс|кратък)\p{L}*[ ]+)?${BG_FILM}`,
+  String.raw`(?<!\p{L})${BG_FILM}[ ]+(?:в|във|на|чрез)[ ]+${BG_NAME}`,
+  String.raw`(?<!\p{L})${BG_FILM},?[ ]+(?:\p{L}+[ ]+)?${BG_MADE}[ ]+(?:\p{L}+[ ]+)?(?:в|във|на|с|със|чрез)[ ]+${BG_NAME}`,
+  String.raw`(?<!\p{L})${BG_MADE}[ ]+(?:(?:го|я|ми|ни|това|филма|видеото|изцяло)[ ]+)+(?:в|във|на)[ ]+${BG_NAME}`,
+  String.raw`(?<!\p{L})(?:в|във|на|с|със|чрез|през|използвай|ползвай)[ ]+blender(?!\p{L})`,
+  String.raw`(?<!\p{L})${BG_NAME}[ ]*[,:(–-][ ]*(?:\p{L}+[ ]+стил|стил[ ]+\p{L}+)`,
+].map((re) => new RegExp(re, 'iu'));
+const BG_NOT = new RegExp(String.raw`(?<!\p{L})(?:не|без|вместо|никакъв)(?!\p{L})[^.,;:!?\n]{0,24}${BG_NAME}[^.,;:!?\n]*`, 'giu');
+/** Whether an idea asks for a film made in Blender (newFilm.ts firstMessage), in English or Bulgarian. "Not a Blender film" does not. */
 export const asksForBlender = (idea: string): boolean => {
-  const said = idea.replace(/\b(?:not|no|never|without|instead of|isn['’]t|don['’]t)\b[^.,;:!?\n]{0,24}\bblender\b[^.,;:!?\n]*/gi, '');
-  return BLENDER_FILM.some((re) => re.test(said));
+  const said = idea.replace(/\b(?:not|no|never|without|instead of|isn['’]t|don['’]t)\b[^.,;:!?\n]{0,24}\bblender\b[^.,;:!?\n]*/gi, '').replace(BG_NOT, '');
+  return [...BLENDER_FILM, ...BLENDER_FILM_BG].some((re) => re.test(said));
 };
 
 /** The words after a line that starts as a Video line but is not one. */
