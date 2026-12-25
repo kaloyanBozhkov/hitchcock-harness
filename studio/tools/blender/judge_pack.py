@@ -5,7 +5,7 @@
 
 The first makes the pack in <film>/scratch.nosync/judge/<G>-take<N>/ and prints its list, a line a picture:
     overview-<k>.jpg          the whole take, two frames a second, 16 to a sheet: where to look, never what to grade
-    full-<frame>.jpg          the first and the last frame of each shot as rendered, the two sides of every cut; the middles too up to 12
+    full-<frame>.jpg          the first and the last frame of each shot, 720 x 1280, the two sides of every cut; the middles too up to 12
     move-<k>.jpg              8 frames, every second one: at each shot's largest change, across a still stretch, at the moves the
                               scene's record names, then at the next largest changes, as many as there are tokens for
     mouth-<TAG>-<k>.jpg       every frame of the lines TAG speaks, 24 to a sheet, each with its cue's letter and its word
@@ -21,8 +21,8 @@ decoded frames from the clip's start, never by seeking. The shots are the scene'
 the picture. Where a head is comes from the render's <G>-facts.json, which measures it at each shot's start, middle and end and
 at the previz panels: a mouth's tile takes in all of those with room to spare, so it is wide.
 Works with less: with no cue file, no transcript, no record or no facts it makes what it can and says what is missing. It only
-reads the take's folder. A look may cost 100,000 picture tokens (LIMIT); over that the full frames get
-smaller first (SAVINGS), and what is then still left out is named.
+reads the take's folder. A look may cost 100,000 picture tokens (LIMIT); over that the listening
+mouths and the strips get fewer (SAVINGS), and what is then still left out is named.
 Exit codes: 0 written, 1 refused, 2 no film, no such scene id or no such take. Pillow, numpy, ffmpeg and ffprobe on the PATH.
 Tested by tools/blender/test_judge_pack.py."""
 import argparse, itertools, json, math, os, re, subprocess, sys
@@ -54,7 +54,8 @@ EARLY = 2                # frames of a mouth before its line and after it: wheth
 MOUTH = (240, 148)       # px of a mouth's tile
 ROOM = 0.06              # of the head's height (its hat too): the room over and under every place the facts give for a face; at its sides twice that
 # what a pack that is over LIMIT gives up, in this order
-SAVINGS = ({'full': 2 / 3}, {'listens': 8}, {'moves': 6, 'strip': 0.75})      # then movement strips, the smallest change first
+SHOWN = 2 / 3            # of its size: a full frame; one of the EXTRA is whole
+SAVINGS = ({'listens': 8}, {'moves': 6, 'strip': 0.75})      # then movement strips, the smallest change first
 
 
 def tokens(w, h):
@@ -364,7 +365,7 @@ def plan(T, n, mean, share, save=(), more=0):
     tile = lambda f, **more: dict(frame=f, shot=shot(f), **more)
     sheets('overview-%d.jpg', 'overview', [tile(f) for f in range(1, n + 1, max(1, round(T['fps'] / 2)))], *((8, 2) if tall else (4, 4)), (LONGEST, LONGEST), W / H)
     for f in full_frames(shots):
-        size = smaller(*smaller(W, H, LONGEST), S.get('full', 1) * max(smaller(W, H, LONGEST)))
+        size = smaller(*smaller(W, H, LONGEST), SHOWN * max(smaller(W, H, LONGEST)))
         out.append(dict(file=f'full-{f:04d}.jpg', kind='full frame', size=size, tiles=[tile(f)]))
     for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T))):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
@@ -433,13 +434,14 @@ def folder_of(T): return os.path.join(T['F'], 'scratch.nosync', 'judge', T['name
 
 
 def fit(T, n, mean, share):
-    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. What is to spare goes into more movement strips, until
+    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. What is to spare goes into more movement strips when
+    the take's own numbers aren't there (with them every frame was measured, and a strip shows each that is past its limit), until
     every frame lies in one, or between two. When all the savings are not enough, movement strips go, the smallest change first; the two sides of every
     cut stay"""
     for k in range(len(SAVINGS) + 1):
         pictures, shots, off = plan(T, n, mean, share, SAVINGS[:k]); cost = sum(p['tokens'] for p in pictures)
         if cost <= LIMIT: break
-    for more in itertools.count(1) if not k else ():
+    for more in itertools.count(1) if not k and not T.get('counted') else ():
         fuller = plan(T, n, mean, share, (), more)[0]; dearer = sum(p['tokens'] for p in fuller)
         if dearer > LIMIT or len(fuller) == len(pictures): break
         pictures, cost = fuller, dearer
@@ -460,7 +462,7 @@ def pack(T):
         if os.path.isfile(os.path.join(folder, os.path.basename(p['file']))): os.remove(os.path.join(folder, os.path.basename(p['file'])))
     draw(T, pictures, folder)
     row = lambda t: [t['frame'], round((t['frame'] - 1) / T['fps'], 3), t['shot']] + ([t.get('line'), t.get('cue'), t.get('word')] if 'box' in t else [])
-    saved = {'full': 'full frames smaller', 'listens': 'the listening mouths every eighth frame', 'moves': 'fewer movement strips', 'strip': 'movement strips smaller'}
+    saved = {'listens': 'the listening mouths every eighth frame', 'moves': 'fewer movement strips', 'strip': 'movement strips smaller'}
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
              clip=os.path.relpath(T['clip'], T['F']), clip_sha1=sha1, tries=1 + (was.get('tries', 1) if (was.get('clip_sha1'), was.get('faults')) == (sha1, T['faults']) else 0), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
@@ -507,7 +509,7 @@ def said(J, folder):
     for p in J['pictures']:
         fs = [t[0] for t in p['tiles']]; step = {b - a for a, b in zip(fs, fs[1:])}
         what = f'frame {fs[0]}' if len(fs) == 1 else f'frames {fs[0]} to {fs[-1]}' + (f', every {min(step)}' if len(step) == 1 and min(step) > 1 else '')
-        out.append(f'  {p["file"]} · {what} · ' + (p.get('why') or {'full frame': f'shot {p["tiles"][0][2]}, as rendered', 'speaks': f'{p.get("who")} speaks', 'listens': f'{p.get("who")} has no line'}.get(p['kind'], 'the whole take')))
+        out.append(f'  {p["file"]} · {what} · ' + (p.get('why') or {'full frame': f'shot {p["tiles"][0][2]}, smaller than rendered', 'speaks': f'{p.get("who")} speaks', 'listens': f'{p.get("who")} has no line'}.get(p['kind'], 'the whole take')))
     for s in J['still']:
         words = f'{"nobody moves (a mouth may)" if J["numbers"] else "hardly any change (a mouth may move)"}: frames {s["first"]} to {s["last"]}, {(s["last"] - s["first"] + 1) / J["fps"]:.1f} s'
         if s.get('moved'):

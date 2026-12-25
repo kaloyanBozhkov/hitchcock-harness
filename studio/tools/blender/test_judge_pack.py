@@ -152,13 +152,16 @@ class Pack(unittest.TestCase):
                 n = seconds * FPS; self.scene(n, (1080, 1920), starts=[float(t) for t in range(0, seconds, every)], lines=[(f'V{t:02d}', ('ANNA', 'BEN')[t % 2], 'So it goes on and on.', t + 0.05, t + 0.95) for t in range(seconds)])
                 self.clip([np.zeros((32, 18, 3))] * 2); T = jp.read_take(self.film, 'S1', 2); T['size'] = (1080, 1920); share = [1.0] * n; mean = [float(i % 17 + i // 48) for i in range(n)]
                 pictures, shots, _, cost, savings = jp.fit(T, n, mean, share); self.assertLessEqual(cost, most); self.assertEqual(cost, sum(jp.tokens(*p['size']) for p in pictures)); self.assertEqual(len(shots), -(-seconds // every))
-                self.assertEqual(len(savings), 3 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
+                self.assertEqual(len(savings), 2 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
                 self.assertTrue({f for _, a, b in shots for f in (a, b)} <= full, 'both sides of every cut'); gone = jp.left_out(pictures, shots); strips = [t['frame'] for p in pictures if p['kind'] == 'movement' for t in p['tiles']]; self.assertEqual(len(strips), len(set(strips)), 'a frame on two strips')
                 if seconds == 4: self.assertTrue(all({f, f + 1, f + 2, f + 3} & set(strips) for f in range(1, n - 2)), 'room for all of it')
                 if seconds == 15: self.assertGreater(cost, jp.LIMIT - 2 * jp.tokens(1452, 1320)); self.assertGreater(sum(p['kind'] == 'movement' for p in pictures), 14)
                 every_ = {p['file']: p['much'] for p in jp.plan(T, n, mean, share, savings)[0] if p['kind'] == 'movement'}; kept = {p['file'] for p in pictures}
                 self.assertGreaterEqual(min(v for k, v in every_.items() if k in kept), max([v for k, v in every_.items() if k not in kept] or [0]))      # the smallest changes go
                 self.assertEqual(len(gone), 0 if every == 3 else 15 - sum(p['kind'] == 'movement' for p in pictures)); self.assertTrue(all(x.endswith(': a movement strip') for x in gone), gone)
+                if seconds == 15:                                        # with its own numbers it needs no more strips than its shots, a still stretch and what a number asks about
+                    lean, _, _, less, _ = jp.fit(dict(T, counted=dict(numbers=[dict(name='jump', who='ANNA', ok=False, frame=100)], still=[])), n, mean, share); self.assertLess(less, 0.7 * cost); at = [[t['frame'] for t in p['tiles']] for p in lean if p['kind'] == 'movement']
+                    self.assertTrue(all(any(a <= f <= b for fs in at for f in fs) for _, a, b in shots)); self.assertTrue(any(fs[0] <= 100 <= fs[-1] for fs in at)); self.assertEqual({p['size'] for p in lean if p['kind'] == 'full frame'}, {(720, 1280)})
         T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
         with self.assertRaises(jp.Refused): jp.fit(T, 90 * FPS, [1.0] * 90 * FPS, [1.0] * 90 * FPS)
 
