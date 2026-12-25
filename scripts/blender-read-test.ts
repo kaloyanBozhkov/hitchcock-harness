@@ -191,18 +191,23 @@ async function blenderFilm(): Promise<void> {
     check(fl?.on === 'Blender (local)' && fl.model === 'Blender' && words[0] === 'S1 take 1 · Blender · rendering on Blender (local)', `in flight, from ${what}: "${words[0]}"`);
   }
   // its run gone with nobody left to mark it (take.py's own -run.json says whose it is): this test plays the run, then a
-  // process of the same number that started at another time, one that is over, another computer's, and a restart since
+  // process of the same number that started at another time, one that is over, another computer's, and restarts since
   const env = { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
-  const mine = { started: new Date().toISOString(), host: os.hostname(), pid: process.pid, pid_start: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], { env, encoding: 'utf8' }).trim() };
+  const mine = { started: new Date().toISOString(), host: os.hostname(), platform: process.platform, pid: process.pid, pid_start: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], { env, encoding: 'utf8' }).trim() };
   const over = spawnSync('true').pid;
+  const before = new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString();
   const film = { folder: dir } as FilmState['film'];
   const flying = (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes;
   for (const [what, run, gone] of [
     ['its run at work', mine, false],
     ['its number another process\'s now', { ...mine, pid_start: 'Mon Nov 16 10:00:00 2026' }, true],
     ['its run over', { ...mine, pid: over }, true],
-    ['another computer\'s run', { ...mine, pid: over, host: 'elsewhere' }, false],
-    ['the Mac restarted since', { ...mine, started: new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString() }, true],
+    ['its run at work, though the clock jumped since', { ...mine, started: before }, false],
+    ['another computer\'s run', { ...mine, pid: over, host: 'elsewhere', platform: 'other' }, false],
+    ['another computer\'s run, from before this one started', { ...mine, pid: over, host: 'elsewhere', platform: 'other', started: before }, false],
+    ['the Mac restarted since, under another name', { ...mine, host: 'elsewhere', started: before }, true],
+    ['another name, no restart since', { ...mine, host: 'elsewhere' }, false],
+    ['no process on record, and a restart since', { started: before }, true],
   ] as const) {
     await fs.writeFile(path.join(dir, `${TAKE}/S1-take1-run.json`), JSON.stringify(run));
     const t = (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes.find((s) => s.id === 'S1')?.takes.find((x) => x.id === 'take1');

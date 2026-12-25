@@ -1,6 +1,7 @@
 // Whether the run that makes a Blender take (studio/tools/blender/take.py) is still there. The run marks its own take when it
 // fails, and a second process marks it when the run is killed; when both are gone (a log out, the Mac turned off) nobody is
-// left to, and the take would read as rendering for ever. Its -run.json says who makes it: {started, host, pid, pid_start}.
+// left to, and the take would read as rendering for ever. Its -run.json says who makes it: {started, host, platform, pid,
+// pid_start}.
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,13 +18,17 @@ const startOf = (pid: number): Promise<number | null | undefined> => new Promise
 });
 
 /** Why the run of this -run.json is over without a word, or undefined: it is still there, or nobody here can tell (another
- *  computer's). A process that has the run's old number is told by when it started (a second's difference is ps's own). */
+ *  computer's). On this computer its process alone decides; one that has the run's old number is told by when it started (a
+ *  second's difference is ps's own). The Mac's last start decides only for a run with no process on record, and for one
+ *  under another host name on the same platform: a Mac's name can change with its network. */
 export async function runGone(file: string): Promise<string | undefined> {
   const text = await readText(file);
   let run: Record<string, unknown> | undefined;
   try { run = asRecord(JSON.parse(text ?? '')); } catch { return undefined; }
-  if (typeof run?.started === 'string' && Date.parse(run.started) < Date.now() - os.uptime() * 1000) return 'the Mac restarted before the take was done';
-  if (run?.host !== os.hostname() || typeof run.pid !== 'number' || typeof run.pid_start !== 'string') return undefined;
+  if (typeof run?.pid !== 'number' || typeof run.pid_start !== 'string' || !run.pid_start || run.host !== os.hostname()) {
+    const ours = run?.pid === undefined || run.host === os.hostname() || run.platform === process.platform;
+    return ours && typeof run?.started === 'string' && Date.parse(run.started) < Date.now() - os.uptime() * 1000 ? 'the Mac restarted before the take was done' : undefined;
+  }
   const at = await startOf(run.pid), was = Date.parse(`${run.pid_start} UTC`);
   if (at === undefined || Number.isNaN(was)) return undefined;
   return at === null || Math.abs(at - was) > 2000 ? 'the run that made it ended before the take was done' : undefined;

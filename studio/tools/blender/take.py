@@ -443,15 +443,19 @@ def left_over(F, G, gd, previz, script, more):
     """the run before this one, when it never landed its take: its exit code when its render is landed now, else None, and a new
     take is made. A landing that failed is tried once more; one that was stopped doesn't count. A render of the scene as it was
     before a change never takes the boards' place"""
+    def late_card(n, folder):              # in the app's list already: its card, and nothing more
+        try: guarded(folder, lambda: finish(F, G, n, folder, '--no-timeline'))
+        except Refused as e: say(f'{G} take {n} has no card in the app yet: {e}')
     if not takes(gd): return None
-    n, folder = max(takes(gd).items()); J = load(journal_of(folder))
+    *older, (n, folder) = sorted(takes(gd).items())
+    for k, d in older:                     # (a card that failed before is tried on every run)
+        if os.path.exists(clip_of(d)) and (load(journal_of(d)) or {}).get('beauty') and not landed(d): late_card(k, d)
+    J = load(journal_of(folder))
     if not J or J.get('landed'): return None
     if J.get('beauty') and not J.get('useless') and J.get('failed', 0) < 2 and still_true(F, G, J, previz, script, more):
         say(f'{G} take {n} was rendered and never landed: landing it now, nothing is rendered. Run this again for a new take')
         return guarded(folder, lambda: finish(F, G, n, folder))
-    if os.path.exists(clip_of(folder)):    # in the app's list already: its card, and nothing more
-        try: guarded(folder, lambda: finish(F, G, n, folder, '--no-timeline'))
-        except Refused as e: say(f'{G} take {n} has no card in the app: {e}')
+    if os.path.exists(clip_of(folder)): late_card(n, folder)
     else: fail(folder, J.get('why') or ('the scene changed before it landed' if J.get('beauty') else 'the run was killed before the take was done'))
     return None
 
@@ -491,7 +495,7 @@ def make(F, G, gd, script, more):
 def guarded(folder, work):
     """work() on a take's folder; whatever ends it early, the take is marked failed and no part of a clip is left"""
     guard.start(folder)
-    note(folder, host=socket.gethostname(), pid=os.getpid(), pid_start=process_start())
+    note(folder, host=socket.gethostname(), platform=sys.platform, pid=os.getpid(), pid_start=process_start())
     try: return work()
     except BaseException as e:
         why = str(e) if isinstance(e, (Refused, Stopped)) else f'{type(e).__name__}: {e}'
@@ -524,11 +528,11 @@ def minutes_words(q):
     return words(hi) if lo >= hi else f'{lo} to {hi} min' if hi < 60 else f'{words(lo)} to {words(hi)}'
 
 
-def measured(F, G, style):
-    """[(s a frame, s before the first)] of the scene's own takes, rendered with the style as it is now"""
+def measured(F, G, style, previz):
+    """[(s a frame, s before the first)] of the scene's own takes, rendered from this previz with the style as it is now"""
     out = []
     for p in glob.glob(os.path.join(glob.escape(os.path.join(F, 'generations', G)), 'takes', '*', '*-run.json')):
-        J = load(p) or {}; d = load(os.path.join(F, J['beauty'][:-4] + '.json')) if J.get('beauty') else None
+        J = load(p) or {}; d = load(os.path.join(F, J['beauty'][:-4] + '.json')) if J.get('beauty') and J.get('previz') == os.path.relpath(previz, F) else None
         if d and d['beauty']['samples'] == style['render']['samples_final'] and d['beauty']['style'] == {k: style[k] for k in ('id', 'version')}: out.append((d['beauty']['render_s'] / d['frames'], J.get('build_s', 0.0)))
     return out
 
@@ -546,12 +550,12 @@ def stills(F, G, script):
 
 def quote(F, G, script, more):
     """the scene's render quote, a range, as nobody knows how busy the Mac was when it was measured or will be: LOAD's root under
-    the quickest frame, to the slowest, or LOAD times the quickest where that is more. The scene's own takes are the measure;
-    before the first, a few stills of it: another scene can be many times as heavy"""
-    script = scene_script(F, G, take_json(F, G), script)
+    the quickest frame, to the slowest, or LOAD times the quickest where that is more. The scene's own takes of its newest
+    previz are the measure; before the first, a few stills of it: another scene can be many times as heavy"""
+    previz = take_json(F, G); script = scene_script(F, G, previz, script)
     dialogue(F, G); cues_s = cues(F, G, more)
     D, style = track(F, G), styles.load(None, film=F); samples = style['render']['samples_final']
-    takes_ = measured(F, G, style); got = takes_ or stills(F, G, script)
+    takes_ = measured(F, G, style, previz); got = takes_ or stills(F, G, script)
     each, built = zip(*got)
     lo, hi = min(each) / LOAD ** 0.5, max(max(each), LOAD * min(each))
     heard = sum(l['sound'][1] - l['sound'][0] for p in glob.glob(os.path.join(glob.escape(out_dir(F, G)), f'{G}-mouth-*.json'))

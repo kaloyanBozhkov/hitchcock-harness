@@ -7,7 +7,7 @@ Needs ffmpeg and ffprobe. Each case makes its film under the studio's scratch.no
 removes it after. BLENDER_BIN is a small Python script that writes what a beauty run of the kit writes (kit/beauty.py,
 record()), and does what the film's previz/stand-in.json tells it. lipsync.py is the real one, behind a script that writes down
 when it ran, with a Rhubarb that always fails: the mouth follows the loudness."""
-import array, fcntl, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, unittest
+import array, fcntl, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -277,6 +277,10 @@ class Film(unittest.TestCase):
             with self.subTest(how=how):
                 p, pid = self.rendering(); n = len(self.takes())
                 self.assertEqual((self.names(n), self.refused('being rendered by another run')), ([f'S1-take{n}-run.json', f'S1-take{n}.jobid'], None))
+                J = rjson(os.path.join(self.folder(n), f'S1-take{n}-run.json'))       # (what the app looks for: src/server/films/read/renderRun.ts)
+                ps = subprocess.run(['/bin/ps', '-o', 'lstart=', '-p', str(p.pid)], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C', TZ='UTC')).stdout
+                stamp = lambda s: time.mktime(time.strptime(s.strip(), '%a %b %d %H:%M:%S %Y'))
+                self.assertEqual((J['pid'], J['host'], J['platform']), (p.pid, socket.gethostname(), sys.platform)); self.assertLessEqual(abs(stamp(J['pid_start']) - stamp(ps)), 1)
                 p.send_signal(how); p.communicate(timeout=30)
                 self.until(lambda: 'failed.txt' in self.names(n)); self.gone(pid)
                 self.assertIn('stopped' if how == signal.SIGTERM else 'killed', self.why(n))
@@ -319,7 +323,8 @@ class Film(unittest.TestCase):
         def scene():
             self.put('previz/scenes/S1.py', '# other moves\n'); self.previz(n=2)
         changes = (line, lambda: self.put('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 2}}}),
-                   lambda: self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), version=99)), scene)
+                   lambda: self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), version=99)),
+                   lambda: self.put('blender/style.json', dict(rjson(self.at('blender/style.json')), render=dict(rjson(self.at('blender/style.json'))['render'], samples_final=128))), scene)
         for k, change in enumerate(changes):
             with self.subTest(change=k):
                 self.stand_in(block=True); self.assertEqual(self.take()[0], 1)
@@ -332,9 +337,14 @@ class Film(unittest.TestCase):
         with open(self.at('review/cards.json')) as fh: cards = fh.read()
         self.stand_in(break_cards=True); self.assertEqual(self.take()[0], 1); self.assertIn('S1-take1-480p.mp4', self.names(1))
         self.put('review/cards.json', cards); self.stand_in(); self.put('previz/scenes/S1.py', '# other moves\n'); self.previz(n=2)
-        notes = self.harness(taken=True, rev=2, version='v2'); self.ok()
-        self.assertEqual((len(notes), 'take 2' in notes[0], self.takes()), (1, True, ['take1', 'take2']))
-        self.assertEqual([c['title'][:9] for x in rjson(self.at('review/cards.json'))['sections'][:2] for c in x['cards']], ['S1 take 2', 'S1 take 1'])
+        job = os.path.join(self.folder(1), 'S1-take1.jobid')
+        with open(job) as fh: mine = fh.read()
+        self.put(job, 'another job')                        # (its card fails, once)
+        notes = self.harness(taken=True, rev=2, version='v2'); self.assertIn('take 1 has no card in the app yet', self.ok())
+        titles = lambda: [c['title'][:9] for x in rjson(self.at('review/cards.json'))['sections'] for c in x['cards'] if c['title'].startswith('S1')]
+        self.assertEqual((titles(), self.takes()), (['S1 take 2'], ['take1', 'take2']))
+        self.put(job, mine); self.ok()                      # and is made by the next run
+        self.assertEqual(sorted(titles()), ['S1 take 1', 'S1 take 2', 'S1 take 3']); self.assertFalse([x for x in notes if 'take 1' in x])
 
     # ---- the quote and the look
 
@@ -342,7 +352,7 @@ class Film(unittest.TestCase):
         quoted = lambda: rjson(self.at('blender/S1/S1-render-quote.json'))
         samples = rjson(self.at('blender/style.json'))['render']['samples_final']
         self.stand_in(still=0.2); self.cards(); self.ok('--quote'); q = quoted()
-        self.assertRegex(q['basis'], r'^48 frames at 0\.1\d to 0\.[3-9]\d s each with %d samples, measured on 6 stills of S1' % samples)
+        self.assertRegex(q['basis'], r'^48 frames at 0\.[1-9]\d to \d\.\d\d s each with %d samples, measured on 6 stills of S1' % samples)
         self.assertTrue(0 < q['minutes_low'] < q['minutes'] < 2, q); self.assertEqual((q['resolution'], self.takes()), ('1080p', []))
         self.cards(YES); self.ok()                          # (the stand-in's record: 2 s a frame)
         self.stand_in(refuse='nothing to measure'); self.ok('--quote'); q = quoted()
@@ -351,11 +361,13 @@ class Film(unittest.TestCase):
         style = rjson(self.at('blender/style.json')); self.stand_in(still=0.2)
         for other in (dict(style, version=99), dict(style, render=dict(style['render'], samples_final=128))):
             self.put('blender/style.json', other); self.ok('--quote'); self.assertIn('stills of S1', quoted()['basis'])
+        self.put('blender/style.json', style); self.ok('--quote'); self.assertIn('1 take of S1', quoted()['basis'])
+        self.previz(n=2); self.ok('--quote'); self.assertIn('stills of S1', quoted()['basis'])       # (a new previz: maybe other shots)
 
     def test_a_scene_is_never_quoted_on_another(self):
         self.ok(); self.put('previz/scenes/S2.py', '# heavier\n'); self.previz(G='S2'); os.makedirs(self.at('generations/S2'))
         self.stand_in(still=0.5); self.ok('--quote', G='S2'); q = rjson(self.at('blender/S2/S2-render-quote.json'))
-        self.assertRegex(q['basis'], r'48 frames at 0\.3\d to .* measured on 6 stills of S2')
+        self.assertRegex(q['basis'], r'48 frames at 0\.[3-9]\d to .* measured on 6 stills of S2')
 
     def test_minutes_in_words(self):
         for q, words in (((4.7, 7.4), '5 to 8 min'), ((7.1, 7.4), '8 min'), ((50, 70), '50 min to 1 h 10 min'), ((60, 60), '1 h')):

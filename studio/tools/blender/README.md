@@ -2223,7 +2223,7 @@ Start a take in the background, with a time limit well over its quote: a run sto
     landing that failed twice, or a clip that was refused as not whole, is left, and a new take is made.
   - It lands such a render only while the scene is still the one it shows: the same previz take, script, sound, characters
     and style. Otherwise that take is marked failed (or, with its clip in place already, gets its card and no place on the
-    timeline) and the run makes a new one.
+    timeline; a card that fails is tried again on the next run) and the run makes a new one.
   - Two runs on one scene at the same time: the second is refused. (The lock is a file lock, which Docker's shared folders
     don't keep: on the Mac it holds, between two runs in a sandbox it doesn't.)
 - **An hour is the most** a job on the Mac's runner may take. From a sandbox, a scene whose quote goes over it is refused
@@ -2235,10 +2235,10 @@ Start a take in the background, with a time limit well over its quote: a run sto
 `--quote` writes `blender/<G>/<G>-render-quote.json` (`minutes_low` to `minutes`), which the Go page shows and waits for. It is
 measured, not planned:
 
-- **Before the scene's first take** it renders a few stills of the scene (`--check`, three a shot) at the take's own size, with the
+- **Before the scene's first take,** and after a new previz, it renders a few stills of the scene (`--check`, three a shot) at the take's own size, with the
   style's `samples_final`, and times them. That is under a minute for two shots, and it shows early what a render would refuse.
-- **After that** it takes the seconds a frame of the scene's own takes with the same samples and style version, and renders
-  nothing. Another scene's never count: one can take many times as long as another.
+- **After that** it takes the seconds a frame of the scene's own takes of its newest previz, with the same samples and style
+  version, and renders nothing. Another scene's never count: one can take many times as long as another.
 - **It is a range,** because nobody knows how busy the Mac will be. On 2026-12-24 the same 1080p frames took 0.76 s each, and
   1.40 s ten minutes earlier. The low end is a little under the quickest frame measured, the high end the slowest, or 1.9 times
   the quickest when that is more. The mouth cues are in it: Rhubarb needs about a second for each second of a line, and up
