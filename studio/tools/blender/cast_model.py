@@ -166,7 +166,10 @@ def _sums(path):
 
 def _whole(film, part, j):
     """Whether a cast that was cut off had done all of it, and only the tidying up was left: every move, and every JSON file
-    written (the journal says so, or, in the moment before it does, each file holds what the cast wrote)"""
+    written (the journal says so, or, in the moment before it does, each file holds what the cast wrote). Never one that was
+    being taken back already: its lists may be as they were, with every file still in the film"""
+    if j.get('undoing'):
+        return False
     if any(os.path.lexists(os.path.join(part, name)) for name in j['new']):
         return False
     def written(name, change):
@@ -198,6 +201,8 @@ def _take_back(film, part):
         return None                                               # it moved nothing yet, or it was done
     with open(path, encoding='utf-8') as fh:
         j = json.load(fh)
+    # from here on it is never to be finished, wherever this stops
+    models.write_whole(path, _json({**{k: v for k, v in j.items() if k != 'written'}, 'undoing': True}))
     for name, change in reversed(list(j['files'].items())):
         _put_back(os.path.join(film, name), change)
     # a move is one step: still in the part folder, or in the film
@@ -216,6 +221,13 @@ def _take_back(film, part):
     return sorted(stay)
 
 
+def _tidy(part):
+    """The part folder away, its WHO first: cut off in the middle of it, nothing is left that speaks of a cast that was undone"""
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(part, WHO))
+    shutil.rmtree(part, ignore_errors=True)
+
+
 UNDONE = 'The cast of {} was cut off, so it was undone. Cast the character again.'
 
 
@@ -231,7 +243,7 @@ def undo(film):
             for name in j['files']:
                 _clear_writer(os.path.join(film, name))
             try:
-                if _whole(film, part, j):
+                if _whole(film, part, j) and not _problems(film, j['version'], j['tags']):
                     os.rename(path, os.path.join(part, DONE))
                     said.append(f'The cast of {j["who"]} was cut off at its very end. Everything was there, so it is finished now.')
                 else:
@@ -239,16 +251,16 @@ def undo(film):
                     said.append(UNDONE.format(j['who']) + (f' These stayed in the film, since they were changed or used meanwhile: {", ".join(stay)}.' if stay else ''))
             except models.Changed as e:
                 raise ModelError(f'refused: a cast that was cut off could not be settled yet: {e}') from None
-        elif not os.path.isfile(os.path.join(part, DONE)):        # it had moved nothing yet: Blender was at work, most likely
-            said.append(UNDONE.format(_text(os.path.join(part, WHO)) or 'a character'))
-        shutil.rmtree(part, ignore_errors=True)
+        elif os.path.isfile(os.path.join(part, WHO)) and not os.path.isfile(os.path.join(part, DONE)):
+            said.append(UNDONE.format(_text(os.path.join(part, WHO))))   # it had moved nothing yet: Blender was at work, most likely
+        _tidy(part)
     return said
 
 
-def _commit(film, part, new, files, check, who, pin):
+def _commit(film, part, new, files, check, who, pin, version, tags):
     """new (paths in part, as they are to be in the film) moved in, then files ({path: {before, after, keys}}) written, then
     check(), whose problems refuse it. All of it or, on any failure, nothing. Done when the journal is renamed DONE. who: the character
-    in words, pin: [cid, version], for undo()"""
+    in words, pin: [cid, version], version: its folder, tags: its previz tags, for undo()"""
     made = []
     for name in [*new, *files]:
         d = os.path.dirname(name)
@@ -259,7 +271,7 @@ def _commit(film, part, new, files, check, who, pin):
         made += reversed(up)
     journal = os.path.join(part, JOURNAL)
     with open(journal + '.part', 'w', encoding='utf-8') as fh:
-        j = {'who': who, 'pin': pin, 'made': made, 'new': {name: _sums(os.path.join(part, name)) for name in new}, 'files': files}
+        j = {'who': who, 'pin': pin, 'version': version, 'tags': tags, 'made': made, 'new': {name: _sums(os.path.join(part, name)) for name in new}, 'files': files}
         fh.write(_json(j))
         fh.flush()
         os.fsync(fh.fileno())
@@ -279,7 +291,10 @@ def _commit(film, part, new, files, check, who, pin):
             raise ModelError('\n'.join(f'refused: the film would have a problem: {p}' for p in probs))
         os.rename(journal, os.path.join(part, DONE))
     except BaseException as e:
-        _take_back(film, part)
+        try:
+            _take_back(film, part)
+        except (models.Changed, OSError) as x:                    # the journal stays, and undo() goes on from there
+            raise ModelError(f'refused: the character could not be cast, and the film could not be put back yet ({x}). Look at the Characters page again: it finishes that') from None
         if isinstance(e, models.Changed):
             raise ModelError(f'refused: {e}. The film was put back as it was; try again') from None
         if isinstance(e, OSError):
@@ -592,14 +607,14 @@ def _cast(film, cid, ref, name, over, height_was, voice, renamer, folder, meta, 
 
         if approved(ref, files)[1] != meta:                       # the library again, after Blender's seconds
             raise ModelError(f'refused: {meta["id"]} changed in the library while it was being cast; nothing was changed, try again')
-        _commit(film, part, new, changes, lambda: _problems(film, version, tags), f'{name} ({cid})', [cid, k])
+        _commit(film, part, new, changes, lambda: _problems(film, version, tags), f'{name} ({cid})', [cid, k], version, tags)
         return {'cid': cid, 'name': name, 'folder': os.path.join('cast', who), 'version': k, 'tags': tags, 'height': height, 'from': ref,
                 'over': over, 'picture': picture, 'voice': bool(voice)}
     except OSError as e:
         raise ModelError(f'refused: the character could not be copied into the film ({e}); nothing was changed') from None
     finally:
         if not os.path.isfile(os.path.join(part, JOURNAL)):       # one that could not be taken back waits for undo()
-            shutil.rmtree(part, ignore_errors=True)
+            _tidy(part)
 
 
 def _problems(film, version, tags):

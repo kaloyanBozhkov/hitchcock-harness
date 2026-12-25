@@ -376,7 +376,7 @@ class TestAllOrNothing(Case):
     def kill(self, at, after=False):
         """A cast killed at its at-th change: no line of ours runs after it, neither the undoing nor the tidying up"""
         class Killed(BaseException): pass
-        with self.cut(at, [], Killed(), after), mock.patch.object(C, '_take_back'), mock.patch.object(shutil, 'rmtree'), self.assertRaises(Killed):
+        with self.cut(at, [], Killed(), after), mock.patch.object(C, '_take_back'), mock.patch.object(C, '_tidy'), self.assertRaises(Killed):
             self.cast(**self.args)
 
     def test_killed_at_each_step(self):
@@ -396,7 +396,7 @@ class TestAllOrNothing(Case):
                         self.assertEqual(said, [] if (at, after) == (n, True) else [FINISHED])
                         shutil.rmtree(self.film); self.restore()
                     else:
-                        self.assertIn(said, ([UNDONE], ['The cast of a character was cut off, so it was undone. Cast the character again.'], []) if at < 3 else ([UNDONE],))
+                        self.assertIn(said, ([UNDONE], []) if at < 3 else ([UNDONE],))
         self.assertEqual(ends, [False] * (2 * n - 3) + [True] * 3)   # after the last list's write, and around the journal's end
 
     def test_work_done_since_is_kept(self):
@@ -465,6 +465,45 @@ class TestAllOrNothing(Case):
                 self.assertEqual(self.json('previz', 'film.json')['cast']['BRUNO']['height'], 1.7)
                 self.assertEqual(C.left_over(self.film), [])
                 shutil.rmtree(self.film); self.restore()
+
+    def test_a_taking_back_that_is_cut_off_is_never_finished(self):
+        """The lists are put back first and the files after: cut off in between, or held up by a list somebody writes, every
+        file is in the film and the journal had said that all was written"""
+        class Killed(BaseException): pass
+        bad = mock.patch.object(C, '_problems', return_value=['cast.BRUNO: bad'])
+        with bad, mock.patch.object(C, '_still_named', side_effect=Killed()), mock.patch.object(C, '_tidy'), self.assertRaises(Killed):
+            self.cast(**self.args)
+        self.assertTrue(os.path.isfile(os.path.join(self.film, 'cast', 'C03-bruno', 'model', 'v1', 'model.json')))
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'blender', 'cast.json')))
+        self.assertEqual(C.undo(self.film), [UNDONE])
+        self.assertEqual(tree(self.film), self.before)
+        real = C._put_back
+        for held in ('voices/cast.json', 'previz/film.json', 'blender/cast.json'):
+            def put_back(path, change):
+                if path.endswith(held): raise model.Changed('it is being written by another writer')
+                real(path, change)
+            with self.subTest(held=held):
+                with bad, mock.patch.object(C, '_put_back', put_back), self.assertRaisesRegex(model.ModelError, 'could not be put back yet'):
+                    self.cast(**self.args)
+                self.assertEqual(C.undo(self.film), [UNDONE])
+                self.assertEqual(tree(self.film), self.before)
+
+    def test_one_with_problems_is_not_finished(self):
+        """All written and never checked, as the end came first: a result with a problem is taken back, not declared done"""
+        self.kill(self.steps())
+        with mock.patch.object(C, '_problems', return_value=['cast.BRUNO: bad']):
+            self.assertEqual(C.undo(self.film), [UNDONE])
+        self.assertEqual(tree(self.film), self.before)
+
+    def test_cut_off_while_tidying_up(self):
+        """A cast that is there is never called undone, whichever file of its folder went first"""
+        self.kill(self.steps(), after=True)
+        part = C.left_over(self.film)[0]
+        with mock.patch.object(shutil, 'rmtree'):
+            C._tidy(part)
+        os.remove(os.path.join(part, C.DONE))
+        self.assertEqual((C.undo(self.film), C.left_over(self.film)), ([], []))
+        self.assertEqual(self.json('blender', 'cast.json')['cast']['BRUNO']['cid'], 'C03')
 
     def test_killed_in_the_middle_of_a_list(self):
         """The writer's lock and its half-written file go too; those of a writer at work are left alone"""

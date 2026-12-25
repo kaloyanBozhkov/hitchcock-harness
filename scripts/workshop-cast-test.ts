@@ -23,8 +23,10 @@ const films = path.join(studio, 'assets', 'films');
 mkdirSync(library, { recursive: true });
 for (const d of ['tools', 'styles', 'templates']) cpSync(path.join(STUDIO, d), path.join(studio, d), { recursive: true, filter: (f) => !f.includes('__pycache__') });
 const blender = path.join(root, 'blender');
+const put = (file: string, data: unknown = 'x'): string => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return file; };
 Object.assign(process.env, {
   HARNESS_FILM_REPO: studio, HARNESS_DRIVE_ROOT: path.join(studio, 'assets'), HARNESS_LIBRARY: library, HARNESS_DIR: path.join(root, 'harness'),
+  TMPDIR: put(path.join(root, 'tmp', 'x')).slice(0, -2),   // its own: another run beside it leaves folders there too
   HARNESS_ALMA_DRYRUN: '1', HARNESS_ALMA_DRYRUN_FILE: path.join(root, 'told.jsonl'), HARNESS_NO_CUT_WATCH: '1', PYTHONDONTWRITEBYTECODE: '1', BLENDER_BIN: blender,
 });
 for (const k of Object.keys(process.env)) if (k === 'MOCK' || k === 'FAL_KEY' || k.startsWith('HARNESS_FAL_')) delete process.env[k];
@@ -35,7 +37,6 @@ function check(what: string, ok: boolean, got?: unknown): void {
   if (!ok) { console.log(`FAIL · ${what}${got === undefined ? '' : ` · ${JSON.stringify(got).slice(0, 900)}`}`); throw new Error(`failed: ${what}`); }
   console.log(`ok · ${what}`);
 }
-const put = (file: string, data: unknown = 'x'): string => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return file; };
 const json = <T = Record<string, unknown>>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
 /** Every file under a folder with its content: to tell that nothing was written. */
 const tree = (dir: string): string => JSON.stringify((readdirSync(dir, { recursive: true }) as string[]).sort().map((f) => [f, statSync(path.join(dir, f)).isFile() ? readFileSync(path.join(dir, f), 'base64') : '']));
@@ -279,7 +280,7 @@ async function main(): Promise<void> {
   const withGone = `${JSON.stringify({ cast: { ...json<{ cast: object }>(pinsFile).cast, GONE: { cid: 'C06', version: 1 } } }, null, 1)}\n`;
   const cutOff = () => {
     const picture = put(path.join(reel, 'cast', 'C06-gone', 'pick-model.png'), 'a picture');
-    put(path.join(part, 'journal.json'), { who: 'Gone (C06)', pin: ['C06', 1], made: ['cast/C06-gone'], new: { 'cast/C06-gone/pick-model.png': { '': `sha256:${createHash('sha256').update(readFileSync(picture)).digest('hex')}` } }, files: { 'blender/cast.json': { before: pinsNow, after: withGone, keys: [['cast', 'GONE']] } } });
+    put(path.join(part, 'journal.json'), { who: 'Gone (C06)', pin: ['C06', 1], version: 'cast/C06-gone/model/v1', tags: ['GONE'], made: ['cast/C06-gone'], new: { 'cast/C06-gone/pick-model.png': { '': `sha256:${createHash('sha256').update(readFileSync(picture)).digest('hex')}` } }, files: { 'blender/cast.json': { before: pinsNow, after: withGone, keys: [['cast', 'GONE']] } } });
   };
   cutOff();
   r = await list();
@@ -287,10 +288,16 @@ async function main(): Promise<void> {
   cutOff();
   put(pinsFile, withGone);
   put(path.join(reel, 'cast', 'C06-gone', 'mine.txt'), 'work done since');
+  put(path.join(reel, 'cast', 'C06-gone', 'model', 'v1', 'C06-model-v1.blend'));
+  put(path.join(reel, 'cast', 'C06-gone', 'model', 'v1', 'model.json'), { ...json<object>(path.join(reel, 'cast', 'C01-bruno', 'model', 'v1', 'model.json')), id: 'C06', version: 1 });
+  const planFile = path.join(reel, 'previz', 'film.json');
+  const planNow = readFileSync(planFile, 'utf8');
+  put(planFile, { cast: { ...json<{ cast: object }>(planFile).cast, GONE: { name: 'Gone', height: 1 } } });
   r = await list();
   check('one that was cut off with only the tidying up left is finished: nothing done since is lost', /finished now\. Alma has not heard of it/.test(r.body.note ?? '') && existsSync(path.join(reel, 'cast', 'C06-gone', 'mine.txt')) && readFileSync(pinsFile, 'utf8') === withGone && !existsSync(part), r.body);
   rmSync(path.join(reel, 'cast', 'C06-gone'), { recursive: true });
   put(pinsFile, pinsNow);
+  put(planFile, planNow);
 
   console.log(`\n${checks} checks passed`);
 }

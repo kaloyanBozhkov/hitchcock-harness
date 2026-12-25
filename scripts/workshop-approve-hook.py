@@ -78,6 +78,8 @@ FAL = re.compile(r'\b(?:fal|fallib|fal_tts|generate|rig_meshy|rig_hyper3d)\b(?:\
 CAST = re.compile(r'\bmodel\.py[\s,]+cast(?![\w./-])|(?<![\w-])cast_model\.py\s+--|\bcast_model\.(?:cast|undo|rename)\s*\(|\b(?:import|from|import_module|__import__)\b[^\n;]{0,80}\bcast_model\b')
 # …and in a shell command the word cast by itself, wherever it stands, when model.py is named too (a variable, xargs, -m model)
 MODEL = re.compile(r'\bmodel\.py\b|-m\s*(?:[\w.]+\.)?model\b')
+# (the user's own words after an option, --asked "An old wizard who can cast spells", are not read for it)
+WORDS = re.compile(r'''(--[\w-]+(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*')''', re.S)
 CAST_WORD = re.compile(r'(?<![\w./-])cast(?![\w./-])')
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 
@@ -250,8 +252,9 @@ def shell(command, cwd, lib, studio):
         return
     low = held(command)
     # a commit's message may name the command; not where a comment, an escape or a heredoc could hide another one in it
-    does = low if stray else plain('\n'.join(t for t, w in zip(raw, parts) if w[:2] != ['git', 'commit'] or INSIDE.search(t)))
-    if CAST.search(does) or (MODEL.search(does) and CAST_WORD.search(does)):
+    does = command if stray else '\n'.join(t for t, w in zip(raw, parts) if w[:2] != ['git', 'commit'] or INSIDE.search(t))
+    unsaid = WORDS.sub(lambda m: m.group(1) if re.search(r'\S\s+\S', m.group(2)[1:-1]) and not INSIDE.search(m.group(2)) else m.group(0), does)
+    if CAST.search(plain(does)) or (MODEL.search(plain(does)) and CAST_WORD.search(plain(unsaid))):
         raise Refused('cast')
     if OWN.search(low):
         raise Refused('own')
