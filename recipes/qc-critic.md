@@ -93,7 +93,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 **When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
 
-**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`. The judge says what it sees; the studio's `judge_report.py` works out the grade and writes the report, so nobody numbers a round or types a score. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
+**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`. The judge says what it sees; the studio's `judge_report.py` works out the grade and writes the report, so nobody numbers a round or types a score. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the fault list changes after that, the pictures are made again and the judge looks again. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
 
 ### The judge's brief (Alma pastes this, with the blanks filled)
 
@@ -110,16 +110,19 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 >
 > **2. Look.** Your pictures are in `scratch.nosync/judge/<G>-take<N>/`. **Read every one on the list.** A frame has a number, counted from 1: frame f is on screen from second (f - 1) / fps. The number over each tile is its frame; tiles go from left to right, then down.
 > - `overview-…`: the whole take, two frames a second. It shows where to look. Never grade from it.
-> - `full-…`: each shot's first and last frame, and the middle where there is room. A shot's last beside the next one's first are the two sides of a cut.
+> - `full-…`: each shot's first and last frame, in a short take the middle too. A shot's last beside the next one's first are the two sides of a cut.
 > - `move-…`: 8 frames, two apart, and the list says why this moment. Across a still stretch they are further apart: compare the first tile with the last.
-> - `mouth-<NAME>-…`: every frame while NAME speaks, and two before and after. Over each tile: the frame, the letter of the mouth it should show, the word being said. `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has. The words may be a few frames off, and a face may hold a mouth a frame or two longer than its letter.
+> - `mouth-<NAME>-…`: every frame while NAME speaks, and two before and after. Over each tile: the frame, the letter of the mouth it should show (none when the list says the cues are missing), the word being said. `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has. The words may be a few frames off, and a face may hold a mouth a frame or two longer than its letter.
 > - `listens-<NAME>-…`: NAME's mouth in every fourth frame in which NAME has no line. It should keep one shape.
 > - **Up to 4 more frames** wherever you aren't sure, from the studio folder (`<the studio's full path>`): `.venv/bin/python tools/blender/judge_pack.py --film <film> --id <G> --take <N> --frames 81,82`, with `--crop face:<NAME>` or `--crop x,y,w,h` (parts of the picture, 0 to 1) for a part of them. For a jump, ask for the frames right before and after it.
-> A mouth's tile with no mouth in it shows nothing. An entry that needs something the list calls missing is `not checked`, with that reason.
+> - **By their frames only,** the list names the still stretches, the next largest changes that are on no strip, and frames unlike both their neighbours. Ask for a frame of the last two when an entry (`jerky`, `flicker`) hangs on it.
+>
+> Two faces in one mouth tile: NAME is the one nearest the middle. A tile with no mouth in it (a fast turn of the head) shows nothing: go by the others.
+> What the list calls missing, or left out for want of room, you haven't seen. A fault you do see is graded as always. An entry you can't answer without the missing part is `not checked`, with the shots in its note.
 >
 > **3. Write down what you see** before you read any number: for **every** entry of the list, one answer. Go through the list, not through your memory of the pictures. For an entry you can't settle from the pictures, look again (the 4 extra frames) before you answer.
-> - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked` with the reason (no foot in frame, no transcript).
-> - **Really bad needs two neighbouring frames that show it,** unless the entry says that one frame is enough. One frame only: `small`.
+> - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked`. That one is for two cases only, never for want of time: `"reason": "missing"`, the list says that something this entry needs is missing or left out; `"reason": "not in the picture"`, there is nothing of its kind to look at (no foot in frame). `note` says what. When more than a third of the list isn't checked, the tool refuses the answers.
+> - **Really bad needs two neighbouring frames that show it:** two tiles next to each other on a strip, or two frames in a row. One frame only: `small`, unless the entry says that one frame is enough.
 > - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes at the end of what you send back, a line each. It has no grade.
 >
 > **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. Then the last report on this scene, `<the newest qc/take-<G>-r<n>.json, or "none">`: say in a `note` when a fault of it is gone or still there. Change an answer only as this table says, and write in its `note` that the two disagreed:
@@ -130,7 +133,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `small`, never `really bad` |
 > | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins |
 > | The check didn't run | the picture decides, and `note` says so. Can't you tell a hand in front of a body from one in it: `small`, with "depth not measured" |
-> | For three frames or more the mouth on screen isn't the one its letter names | a fault of the studio's tools, not of this take: a line at the end of what you send back |
+> | The mouth on screen isn't the one its letter names | grade what a viewer sees, by the entry. If it differs for three frames or more, add a line at the end of what you send back: a redo may repeat it |
 >
 > **5. Write your answers,** `scratch.nosync/judge/<G>-take<N>/answers.json`, beside the pictures:
 >
@@ -138,7 +141,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > {
 >   "answers": [
 >     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "note": "depth not measured" },
->     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "note": "no foot in frame" },
+>     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "reason": "not in the picture", "note": "no foot in frame" },
 >     { "fault": "frozen", "grade": "fine", "frames": [] }
 >   ],
 >   "misses": [
@@ -154,10 +157,10 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > ```
 >
 > - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
-> - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide. `evidence`: pictures of the pack, by name.
+> - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide. `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
 > - **`next`**: one sentence for the top of the panel, no more: the worst fault and what Alma proposes. She changes nothing by herself.
 >
-> **6. Have them checked,** from the studio folder: `.venv/bin/python tools/blender/judge_report.py --film <film> --id <G> --take <N>`. It names everything that isn't whole: put that right in `answers.json` and run it again. When a reason makes you change a grade, look at the frames again first. It works out the grade and the score, and writes `qc/take-<G>-r<n>.json`, which the app shows.
+> **6. Have them checked,** from the studio folder: `.venv/bin/python tools/blender/judge_report.py --film <film> --id <G> --take <N>`. It names everything that isn't whole: put that right in `answers.json` and run it again. When a reason makes you change a grade, look at the frames again first. It works out the grade and the score from your answers, writes `qc/take-<G>-r<n>.json`, which the app shows, and sets `answers.json` aside: a second look needs new answers.
 >
 > Send back the lines the tool printed, then a line for each thing you noticed that no entry covers, and for each file you missed. Change nothing else in the film folder, start no render, spend nothing, and don't write to the user.
 

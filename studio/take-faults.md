@@ -22,15 +22,15 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a hand, an arm or a head hides the other's face, or a hand lies on the other's body for no reason in the scene.
 - Spot it: the overview, then full frames wherever two characters overlap.
 - Really bad when: the face of the one who is speaking is hidden for 0.3 s or longer.
-- Small when: only a shoulder, an arm or the body is covered, or the face of the one who listens for a moment.
+- Small when: a hand or an arm rests in front of the other's body, or the face of the one who listens is hidden for a moment.
 - Settled by: picture.
 - Redo: placing.
-- Not a fault when: the scene asks for it (a hug, a pat on the shoulder, one behind the other on purpose).
+- Not a fault when: a hand passes in front during a gesture and no face is covered, or the scene asks for it (a hug, a pat on the shoulder, one behind the other on purpose).
 - From: the two-character clip of the reel, 25 Dec 2026.
 
 ## feet-slide-or-float · Feet slide or float
 - Looks like: a foot glides along the floor while it carries the weight, or hangs above the floor.
-- Spot it: movement strips cut to the feet, against a mark on the floor. Only when feet are in frame.
+- Spot it: movement strips, the feet against a mark on the floor; then extra frames cropped to the feet. Only when feet are in frame.
 - Really bad when: it is seen in one whole step, or for longer than 0.3 s.
 - Small when: a foot drifts by less than its own width, or floats by less than its sole's thickness.
 - Settled by: number (foot_slide, foot_height); the picture when they did not run.
@@ -39,18 +39,18 @@ What the judge looks for in every finished Blender take, across films. The app's
 - From: the user's list, 25 Dec 2026.
 
 ## frozen · Nobody moves
-- Looks like: a still picture: no gesture, no breath, no blink. Also when only the mouth moves and the body stands like a statue: a breath of a few pixels that one has to look for is no movement.
-- Spot it: the longest still stretch, 12 frames or more with no change but the mouth's; compare its first and last frame.
-- Really bad when: it lasts 1 s or longer, or comes during a line.
-- Small when: it is shorter, or at the very end of the take.
-- Settled by: picture.
+- Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. A breath or a blink alone is no movement.
+- Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. No still stretch on the list: fine.
+- Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second. A starting value: it rests on one clip.
+- Small when: it is shorter, or only in the take's last second.
+- Settled by: number (how far heads and hands move); the picture when it was not measured.
 - Redo: movement.
-- Not a fault when: the scene asks for a freeze, or one is still for a moment while the other moves.
+- Not a fault when: the scene asks for a freeze, or one who listens is still while the other moves.
 - From: the user's list, 25 Dec 2026.
 
 ## jerky · A jump in a movement
 - Looks like: a limb or a head is somewhere else from one frame to the next, with no cut between.
-- Spot it: movement strips at the largest changes inside a shot, then every frame around the largest. Measured: a fingertip's speed changes by more than 0.055 m from one frame to the next\*.
+- Spot it: movement strips at the largest changes inside a shot; for the frame the list names, and for the next largest changes it names, ask for the frames right before and after. Measured: a fingertip's speed changes by more than 0.055 m from one frame to the next\*.
 - Really bad when: the jump would be seen at normal speed.
 - Small when: a movement only starts or stops a little hard.
 - Settled by: picture.
@@ -61,7 +61,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 ## mouth-off-the-words · The mouth doesn't follow the words
 - Looks like: shut on an open vowel, flapping in a pause, or late by more than two frames.
 - Spot it: the speaker's mouth strips beside the words and their times.
-- Really bad when: three words or more of one line are off, or the mouth stays shut through a line.
+- Really bad when: three words or more of one line are off, or the mouth stays shut through a line. A word is off when its open vowel is shut, or the mouth is open in a pause, for three frames or more.
 - Small when: one or two words of a line are off.
 - Settled by: picture.
 - Redo: talking.
@@ -130,17 +130,17 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## cut-off · Something is cut off by the frame
 - Looks like: a head, or a hand that is making a gesture, is cut by the edge of the picture.
-- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*.
+- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*. Outside these limits with nothing cut: fine.
 - Really bad when: a face is cut, or a hand while its gesture is the point of the moment.
-- Small when: a hat, some hair, an ear or a resting hand is cut.
+- Small when: a good part of the hat or of the hair is cut, or a hand during a gesture that isn't the point of the moment.
 - Settled by: picture.
 - Redo: framing.
-- Not a fault when: the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
+- Not a fault when: arms or hands at rest leave the frame in a close or medium shot, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-size · Something is the wrong size
 - Looks like: a character is too big or too small against the set, a prop or the other one.
-- Spot it: the overview; the heights in `previz/film.json`.
+- Spot it: the overview, then full frames; the heights in `previz/film.json`.
 - Really bad when: anybody would notice it at once.
 - Small when: it is only seen when the two are compared.
 - Settled by: picture.
@@ -160,7 +160,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## flicker · Flicker
 - Looks like: light, a shadow or a texture blinks while nothing moves.
-- Spot it: the brightness from frame to frame; then three neighbouring full frames.
+- Spot it: the frames the list calls unlike the one before and the one after; ask for one of them and its two neighbours. Then the edges and the shadows on the movement strips.
 - Really bad when: it is seen on a face, or over a quarter of the frame.
 - Small when: it is a thin edge, or a small spot in the background.
 - Settled by: picture.
