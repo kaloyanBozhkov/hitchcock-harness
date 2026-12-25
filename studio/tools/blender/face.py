@@ -21,7 +21,7 @@ The texture route, in this order:
      face.json says found_by painted, ratio or given. The eyes: the pair face_find found, or --eyes XL,ZL,XR,ZR
      (head-local, each eye's middle; the found boxes' sizes, else EYE_GIVEN of the head's width), found_by painted,
      given or none;
-  2. the images (mouths.py): the names from the shapes in effect (the model's face.shapes, else the style's), the X
+  2. the images (mouths.py): the names from the shapes in effect (shapes_of(): the model's own face.shapes, else the style's), the X
      cue's first; the art set from the style's materials.texture_filter (Closest pixel, Linear smooth), drawn over a
      backing: the skin around the mouth (pixel), or the face map behind the card, the mouth's cells filled with that
      skin (smooth: face_find.patch(), so the feathered edge meets the face; the card is smooth-shaded); --images
@@ -308,9 +308,11 @@ def key_label(v):
 
 
 def shapes_of(rec, style):
-    """The shapes in effect: the model's own texture face.shapes, else the style's"""
+    """The shapes in effect: the model's own texture face.shapes, else the style's; those a version of its style gave it are
+    the style's, so --again brings a newer map"""
     face = rec.get('face') or {}
-    return dict(face['shapes']) if face.get('mouth') == 'texture' and face.get('shapes') else dict(style['face']['shapes'])
+    own = face.get('shapes') if face.get('mouth') == 'texture' else None
+    return dict(own if own and not models.styles.gave_shapes(rec['style']['id'], own) else style['face']['shapes'])
 
 
 def art_of(style):

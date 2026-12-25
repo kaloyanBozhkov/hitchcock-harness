@@ -194,24 +194,24 @@ class TestFind(unittest.TestCase):
 
 class TestMouths(unittest.TestCase):
     def test_names_x_first_then_cue_order(self):
-        self.assertEqual(mouths.names(BLOCKY['face']['shapes']), ['closed', 'half', 'open'])
+        self.assertEqual(mouths.names(BLOCKY['face']['shapes']), ['closed', 'half', 'wide', 'open', 'round'])
         self.assertEqual(mouths.names(CUTE['face']['shapes']), ['x', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
-        self.assertEqual(mouths.labels(BLOCKY['face']['shapes'], ['closed', 'half', 'open']),
-                         ['A X -> closed', 'B E F G H -> half', 'C D -> open'])
+        self.assertEqual(mouths.labels(BLOCKY['face']['shapes'], ['closed', 'half', 'wide', 'open', 'round']),
+                         ['A X -> closed', 'B G -> half', 'C H -> wide', 'D -> open', 'E F -> round'])
 
     def test_art_follows_the_filter(self):
         self.assertEqual((face.art_of(BLOCKY), face.art_of(CUTE)), ('pixel', 'smooth'))
 
     def test_pixel_images(self):
         rows = {}
-        for n in ('closed', 'half', 'open'):
+        for n in ('closed', 'half', 'open', 'wide', 'round'):
             px = mouths.draw(n, 'pixel', SKIN, None)
             self.assertEqual(px.shape, (8, 16, 4))
             self.assertTrue((px[..., 3] == 1).all())                     # hard-edged: opaque to the card's edge
             dark = np.isclose(px[..., :3], np.array(SKIN) * mouths.DARK).all(axis=2)
             rows[n] = int(dark.any(axis=1).sum())
-            self.assertEqual(bool(np.isclose(px[..., :3], mouths.TEETH).all(axis=2).any()), n == 'open')
-        self.assertEqual(rows, {'closed': 1, 'half': 2, 'open': 4})          # open: 4 rows, the top one with teeth
+            self.assertEqual(bool(np.isclose(px[..., :3], mouths.TEETH).all(axis=2).any()), n in ('open', 'wide'))
+        self.assertEqual(rows, {'closed': 1, 'half': 2, 'open': 4, 'wide': 3, 'round': 4})          # open: 4 rows, the top one with teeth
         np.testing.assert_allclose(mouths.draw('half', 'pixel', SKIN, None, (32, 16))[::2, ::2], mouths.draw('half', 'pixel', SKIN, None))
 
     def test_smooth_images(self):
@@ -494,6 +494,9 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.shapes_of(record(), CUTE), CUTE['face']['shapes'])
         own = {c: 'open' if c in 'CD' else 'closed' for c in 'ABCDEFGHX'}
         self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), own)
+        three = model.styles.DEFAULT_SHAPES['shapes']                       # what blocky v1 to v3 gave: --again brings v4's five
+        old = record(style={'id': 'blocky', 'version': 2}, face={'mouth': 'texture', 'shapes': three})
+        self.assertEqual(face.shapes_of(old, BLOCKY), BLOCKY['face']['shapes'])
 
     def test_ink(self):
         self.assertEqual(face.ink_of(CUTE, [1, 1, 1]), CUTE['materials']['outline']['color'])
@@ -562,7 +565,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.blink_of(CUTE, True, EYES), ('none', 'off: --no-blink', None))
         self.assertEqual(face.blink_of(dict(CUTE, face=dict(CUTE['face'], blink=False)), False, EYES)[:2],
                          ('none', 'off: the style cute has face.blink false'))
-        f = face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'], 'texture')
+        f = face.face_record('texture', BLOCKY['face']['shapes'], mouths.names(BLOCKY['face']['shapes']), 'texture')
         self.assertEqual(f['blink'], 'texture')
         self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
 

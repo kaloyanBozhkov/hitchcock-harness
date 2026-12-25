@@ -189,7 +189,9 @@ render look, how they move, which rig path a new model tries first, and how mout
   integer where a number is wanted.
 - A finished model depends on a few keys only: `modelling.head_to_height` (its proportions), `rig.default` (its rig) and
   `face`'s `lipsync`, `mouth`, `shapes` and `blink` (`MODEL_KEYS` in `style.py`). A model fits every version of its style that
-  has the same ones, so a new look never sets a model aside. `style.py fits --film <film> cute@1` says it for a film.
+  has the same ones, so a new look never sets a model aside. Other `shapes` don't either: a model has its own copy, with the
+  images, and is played by it. They are kept with the rest so that `face.py --again` can tell a map an earlier version gave,
+  which it replaces with the style's, from one made for that model, which stays. `style.py fits --film <film> cute@1` says it for a film.
   `styles/<id>/models.json` keeps those keys for the versions before this one; **raise `version` and change one of them, and the
   version before must be in it**. A style without the file: the owner is asked for each version.
 - Colours are `[r, g, b]`, three numbers from 0 to 1, in linear RGB.
@@ -1328,7 +1330,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **The images** (`mouths.py`): the names from the shapes in effect (the model's own `face.shapes`, else the style's),
   the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
   `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
-  `half` two, `open` four with a row of teeth), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
+  `half` two, `open` four with a row of teeth, `wide` three broad ones with teeth, `round` a small one without), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
   clenched `b` and `g` with round corners and the closed ones shorter than the open ones, so a wide mouth is a small one at rest; the
   ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
   covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
@@ -2210,8 +2212,8 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 
 | The face's `lipsync` | How | Shapes |
 |---|---|---|
-| `visemes` | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
-| `shapes`, `open_close` | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
+| `visemes`, and `shapes` with a mouth the loudness never shows (`blocky`'s five) | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
+| `open_close`, and `shapes` with no more mouths than `A`, `B`, `D` and `X` show (`blocky` before v4: three) | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
 
 - **The face** is the character's pinned model's (`blender/cast.json`), by how many different mouths its `face.shapes`
   names: 2, 3 to 5, or more. A character with no pinned model, or a model with no face yet, has the film's style's `lipsync`.
