@@ -7,7 +7,7 @@
  "take": 1,
  "grade": "really bad",
  "redo": 0,
- "faults": "67251e1d9aa0e169e8d2a29da95fab9a44342b69",
+ "faults": "d31cae20144cc170d478b2e43d5c83b92e477053",
  "model": "opus",
  "at": "now",
  "inputs": [
@@ -70,7 +70,7 @@
    "evidence": [
     {
      "path": "scratch.nosync/judge/S1-take1/move-1.jpg",
-     "note": "frames 1 to 20"
+     "note": "the frame"
     }
    ]
   },
@@ -89,8 +89,8 @@
    "open": true,
    "evidence": [
     {
-     "path": "scratch.nosync/judge/S1-take1/move-1.jpg",
-     "note": "frames 1 to 20"
+     "path": "scratch.nosync/judge/S1-take1/full-0023.jpg",
+     "note": "the frame"
     }
    ]
   }

@@ -5,17 +5,19 @@ recipes/qc-critic.md, "A Blender take"):
     python tools/blender/judge_report.py --faults                               the fault list checked, nothing written
 
 The judge writes what it saw to <film>/scratch.nosync/judge/<G>-take<N>/answers.json, beside its pictures (judge_pack.py):
-    answers   one for every fault of the list: {fault, grade: "fine" | "small" | "really bad" | "not checked", frames, note}
-    misses    one or more for every small or really bad one: {fault, where, title, risk, finding, fix, evidence: [{path, note}]}
+    answers   one for every fault of the list: {fault, grade: "fine" | "small" | "really bad" | "not checked", frames, note},
+              and for "not checked" a reason: "missing" (from the pack) or "not in the picture" (no feet in frame)
+    misses    one or more for every small or really bad one: {fault, where, title, risk, finding, fix, evidence: [{path, note}]},
+              the evidence by the names of the pack's pictures
     next      the sentence for the top of the app's panel
 It decides nothing else. This tool works out the rest: the take's grade (its worst fault), the score that goes with it in the
-app, the part a new try would change (the list's), which look of this take it is, the sums, and what was open in the last
-report and is gone now. It writes <film>/qc/take-<G>-r<n>.json, a new file each time, and prints what goes on the take's card.
+app, the part a new try would change (the list's), which look of this take it is, and what was open in the last report on
+this take, or on the one it was made again from, and is gone now. The grade comes from this take's own answers alone. It writes <film>/qc/take-<G>-r<n>.json, a new file each time, and prints what goes on the take's card.
 Answers that are not whole are refused with every reason, and nothing is written.
 
 The faults are studio/take-faults.md (the app's) with studio/take-faults-owner.md (the user's own) on top: an entry there with an
 id of the first takes its place. Which look it is: a take that the judge had made again has <G>-take<N>-redo.json in its folder,
-{"replaces": <the take it was made for>}; the looks are counted back along these, and a take the user asked for starts again.
+{"replaces": <the take it was made for>}; the looks are counted back along these (a take that failed isn't one), and a take the user asked for starts again.
 Exit codes: 0 written (or the list is whole), 1 refused, 2 no film, no such scene id, take or pack. Standard library only.
 Tested by tools/blender/test_judge_report.py."""
 import argparse, datetime, hashlib, json, os, re, sys
@@ -30,6 +32,7 @@ from kit.film import Film
 from take import clip_of, load, stem, takes, write
 
 LISTS = ('take-faults.md', 'take-faults-owner.md')
+START = 'The entries, from here on:'          # in the user's own file: what stands under it is entries and nothing else
 LINES = ('Looks like', 'Spot it', 'Really bad when', 'Small when', 'Settled by', 'Redo', 'Not a fault when', 'From')
 # the part of a take a redo changes, and the panel's colour group (src/server/types.ts QC_CATEGORIES)
 PARTS = {'set': 'prop', 'placing': 'blocking+fluidity', 'framing': 'camera+geometry', 'movement': 'blocking+fluidity', 'talking': 'lines',
@@ -37,6 +40,9 @@ PARTS = {'set': 'prop', 'placing': 'blocking+fluidity', 'framing': 'camera+geome
 GRADES = ('fine', 'small', 'really bad')
 TAKE = {'fine': ('fine', 'good', 'use'), 'small': ('small things', 'usable', 'use'), 'really bad': ('really bad', 'redo', 'fix')}
                                        # an answer's grade: the take's, findings.md's verdict, <G>-findings.json's
+SKIPPED, REASONS = 'not checked', ('missing', 'not in the picture')
+MOST_SKIPPED = 1 / 3      # of the list: a look that skips more is none
+NEAR = 8                  # frames between two tiles of a mouth's sheet that still are neighbours
 SAYS = ('where', 'title', 'risk', 'finding', 'fix')
 
 
@@ -44,8 +50,14 @@ SAYS = ('where', 'title', 'risk', 'finding', 'fix')
 
 def entries(text, name):
     """({id: {title, lines}}, what is wrong with it) of one list"""
-    out, wrong = {}, []
-    for e in re.split(r'^##(?!#)', text, flags=re.M)[1:]:
+    out, wrong = {}, []; before, *found = re.split(r'^##(?!#)', text, flags=re.M)
+    if name == LISTS[1] and text.strip():         # a heading written another way would be passed over without a word
+        if START not in before: wrong.append(f'{name}: the line "{START}" is gone; put it back above the first entry'); before = ''
+        stray = before.partition(START)[2].splitlines()
+    else: stray = []
+    for e in found: stray += [l for l in e.splitlines()[1:] if not re.match(r'- (?:%s):' % '|'.join(LINES), l)]
+    wrong += [f'{name}: "{l.strip()[:60]}" belongs to no entry (a heading is "## an-id · its name", a line "- Redo: ...")' for l in stray if l.strip()]
+    for e in found:
         head = e.split('\n')[0].strip(); m = re.match(r'^ ([a-z0-9]+(?:-[a-z0-9]+)*) · (\S.*)', e)
         if not m: wrong.append(f'{name}: "{head}" is not "an-id · its name"'); continue
         k = m.group(1); lines = {l: x.group(1).strip() for l in LINES for x in [re.search(rf'^- {l}: *(\S.*)$', e, re.M)] if x}
@@ -75,26 +87,37 @@ def fault_list(folder=STUDIO):
 # ---- the judge's answers
 
 def neighbours(frames, pack):
-    """whether two of the frames are next to each other, in the clip or on one of the pack's strips"""
+    """whether two of the frames are next to each other: in the clip, or as two tiles of one of the pack's strips (a mouth's sheet can go
+    from one line to the next: there no further than NEAR)"""
     have = set(frames); pairs = [(f, f + 1) for f in have]
     for p in pack['pictures']:
-        if p['kind'] not in ('overview', 'full frame'): pairs += [(a[0], b[0]) for a, b in zip(p['tiles'], p['tiles'][1:])]
+        if p['kind'] in ('overview', 'full frame'): continue
+        pairs += [(a[0], b[0]) for a, b in zip(p['tiles'], p['tiles'][1:]) if p['kind'] == 'movement' or b[0] - a[0] <= NEAR]
     return any(a in have and b in have for a, b in pairs)
 
 
-def check(A, faults, pack, find):
-    """everything that is wrong with the judge's answers, a line each. find: a picture's path in the film, None when it isn't there"""
+def check(A, faults, pack):
+    """everything that is wrong with the judge's answers, a line each"""
     if not isinstance(A, dict): return ['answers.json is not {"answers": [...], "misses": [...], "next": "..."}']
-    wrong = []; got = {}; heard = lambda k: 'transcript' in faults[k]['Settled by']       # (a word that is missing has no frame)
-    rows = lambda k: [x for x in A.get(k) or [] if isinstance(x, dict)] if isinstance(A.get(k) or [], list) else []
+    wrong = []; got = {}; named = {}; heard = lambda k: 'transcript' in faults[k]['Settled by']       # (a word that is missing has no frame)
+    shows = {p['file']: {t[0] for t in p['tiles']} for p in pack['pictures']} | {p['file']: {p['frame']} for p in pack['extra']}
+    def rows(k):
+        have = A.get(k) if A.get(k) is not None else []
+        if not isinstance(have, list): wrong.append(f'"{k}" is no list'); return []
+        for i, x in enumerate(have, 1):
+            if not isinstance(x, dict) or not isinstance(x.get('fault'), str): wrong.append(f'{k}, row {i}: not an object with the id of a fault')
+        return [x for x in have if isinstance(x, dict) and isinstance(x.get('fault'), str)]
     for a in rows('answers'):
-        k, g, fs = a.get('fault'), a.get('grade'), a.get('frames') or []
+        k, g, fs = a['fault'], a.get('grade'), a.get('frames') if a.get('frames') is not None else []
         if k not in faults: wrong.append(f'answers: "{k}" is no fault of the list'); continue
         if k in got: wrong.append(f'{k}: answered twice'); continue
-        got[k] = g
-        if g not in GRADES + ('not checked',): wrong.append(f'{k}: the grade "{g}" is none of {", ".join(GRADES)}, not checked'); continue
+        got[k] = g if isinstance(g, str) else None; named[k] = set()
+        if got[k] not in GRADES + (SKIPPED,): wrong.append(f'{k}: the grade "{g}" is none of {", ".join(GRADES)}, {SKIPPED}'); continue
         if not isinstance(fs, list) or any(type(f) is not int or not 1 <= f <= pack['frames'] for f in fs): wrong.append(f'{k}: frames {fs}: the take has frames 1 to {pack["frames"]}'); continue
-        if g == 'not checked' and not a.get('note'): wrong.append(f'{k}: not checked, and no note says why')
+        named[k] = set(fs)
+        if g == SKIPPED:
+            if a.get('reason') not in REASONS or not a.get('note'): wrong.append(f'{k}: {SKIPPED} needs a "reason" ({" or ".join(REASONS)}) and a note that says what')
+            elif a['reason'] == REASONS[0] and not (pack['left_out'] or (pack['lacks'] and faults[k]['part'] == 'talking')): wrong.append(f'{k}: the pack lacks nothing this one needs: look, and answer it')
         if g not in ('small', 'really bad'): continue
         if faults[k][g.capitalize() + ' when'].lower().startswith('never'): wrong.append(f'{k}: the list says it is never {"a small thing" if g == "small" else g}')
         if not fs and not heard(k): wrong.append(f'{k}: {g}, and no frame that shows it')
@@ -103,31 +126,37 @@ def check(A, faults, pack, find):
     wrong += [f'{k}: no answer' for k in faults if k not in got]
     told = set()
     for i, m in enumerate(rows('misses'), 1):
-        k = m.get('fault'); at = f'miss {i} ({k})'
+        k = m['fault']; at = f'miss {i} ({k})'
         if k not in faults: wrong.append(f'{at}: no fault of the list'); continue
         told.add(k)
         if got.get(k) not in ('small', 'really bad'): wrong.append(f'{at}: its answer is "{got.get(k)}"')
         if m.get('part') not in (None, faults[k]['part']): wrong.append(f'{at}: the part "{m["part"]}" is not the list\'s ({faults[k]["part"]})')
         gone = [s for s in SAYS if not (isinstance(m.get(s), str) and m[s].strip())]
         if gone: wrong.append(f'{at}: nothing under {", ".join(gone)}')
-        shown = [e.get('path') if isinstance(e, dict) else None for e in m.get('evidence') or []]
-        if not shown: wrong.append(f'{at}: no evidence')
-        wrong += [f'{at}: there is no picture {p}' for p in shown if not isinstance(p, str) or not find(p)]
+        shown = [e.get('path') if isinstance(e, dict) else None for e in (m.get('evidence') if isinstance(m.get('evidence'), list) else [])]
+        other = [p for p in shown if not isinstance(p, str) or p not in shows]
+        if other: wrong.append(f'{at}: {", ".join(map(str, other))}: no picture of this pack')
+        elif not shown and not heard(k): wrong.append(f'{at}: no evidence')
+        elif named.get(k) and not any(shows[p] & named[k] for p in shown): wrong.append(f'{at}: none of its pictures shows a frame its answer names ({", ".join(map(str, sorted(named[k])))})')
     wrong += [f'{k}: {got[k]}, and no miss tells it' for k in faults if got.get(k) in ('small', 'really bad') and k not in told]
-    if set(got.values()) == {'not checked'}: wrong.append('nothing was checked')
+    skipped = [k for k in faults if got.get(k) == SKIPPED]
+    if len(skipped) > MOST_SKIPPED * len(faults): wrong.append(f'{len(skipped)} of {len(faults)} not checked: more than a third is no look at the take')
     if not (isinstance(A.get('next'), str) and A['next'].strip()): wrong.append('no "next" sentence')
     return wrong
 
 
 # ---- the report
 
-def redo_of(folders, n):
-    """how many times in a row the judge had this take made again: 0 for a first take and for one the user asked for"""
-    count = 0
-    while True:
-        old = (load(os.path.join(folders[n], stem(folders[n]) + '-redo.json')) or {}).get('replaces') if n in folders else None
-        if type(old) is not int or old >= n: return count
-        count += 1; n = old
+def chain(folders, n):
+    """the takes this one was made again from, by the judge, the newest first: [] for a first take and for one the user asked for. A take
+    that failed (no clip) stands in the chain and isn't counted: nobody looked at it"""
+    out = []
+    while n in folders:
+        old = (load(os.path.join(folders[n], stem(folders[n]) + '-redo.json')) or {}).get('replaces')
+        if type(old) is not int or old >= n: break          # (always back to an older one, so it ends)
+        if old in folders and os.path.isfile(clip_of(folders[old])): out.append(old)
+        n = old
+    return out
 
 
 def older(qc, G):
@@ -136,15 +165,32 @@ def older(qc, G):
     return sorted(got)
 
 
-def graded(misses):
-    """(the take's grade, its score in the app) from what is open"""
-    seen = [m['severity'] for m in misses if m['open']]
+def graded(answers):
+    """(the take's grade, its score in the app) from what the judge answered about it, and nothing else"""
+    seen = [a['grade'] for a in answers if a['grade'] in ('small', 'really bad')]
     worst = max(seen, key=GRADES.index, default='fine')
     return worst, 9.5 if worst == 'fine' else 4.0 if worst == 'really bad' else round(max(8.5, 9.5 - 0.1 * len(seen)), 1)
 
 
+def ids(misses, past):
+    """gives each miss its id, the same as in the last report where it is the same fault in the same shot; else the fault's own, numbered on"""
+    shot = lambda m: frozenset(re.findall(r'shots?\s+(\w+)|(?:and|,)\s+(\w+)(?=,|\s|$)', str(m.get('where')).lower()))
+    free = [m for m in past if m['open']]; taken = {m['id'] for m in past}
+    for same in (lambda a, b: shot(a) == shot(b), lambda a, b: True):       # the same shot first, then whichever is left
+        for m in misses:
+            old = None if 'id' in m else next((p for p in free if p['fault'] == m['fault'] and same(p, m)), None)
+            if old: m['id'] = old['id']; free.remove(old)
+    for m in misses:
+        if 'id' in m: continue
+        closed = next((p['id'] for p in past if p['fault'] == m['fault'] and not p['open'] and p['id'] not in {x.get('id') for x in misses}), None)      # back again
+        n = 1
+        while not closed and (m['fault'] if n == 1 else f'{m["fault"]}-{n}') in taken | {x.get('id') for x in misses}: n += 1
+        m['id'] = closed or (m['fault'] if n == 1 else f'{m["fault"]}-{n}')
+    return misses
+
+
 def report(film, gid, n, folder=STUDIO):
-    """(the report written, its path, the judge's list in words); Refused with everything that is wrong"""
+    """(the report written, its path, notes for Alma); Refused with everything that is wrong"""
     try: F = filmpath.film_dir(film, who='judge_report.py')
     except SystemExit as e: raise Refused(2, re.sub(r'^judge_report\.py: ', '', str(e.code)))
     G = scene_id.scene_id_key(gid)
@@ -154,43 +200,50 @@ def report(film, gid, n, folder=STUDIO):
     name = stem(folders[n]); here = os.path.join(F, 'scratch.nosync', 'judge', name); pack = load(os.path.join(here, 'pack.json')); sha1 = filehash.sha1(clip)
     if not pack: raise Refused(2, f'{name} has no pack: run judge_pack.py first')
     if pack['clip_sha1'] != sha1: raise Refused(1, f'the pack shows another clip than {name} has now: run judge_pack.py again, and look again')
-    faults, sums, words = fault_list(folder)
+    faults, sums, _ = fault_list(folder)
+    if pack.get('faults') != sums: raise Refused(1, 'the fault list was changed since the pack was made: run judge_pack.py again, and look again with the list as it is now')
     mine = os.path.join(here, 'answers.json'); A = load(mine)
-    if A is None: raise Refused(1, f'{os.path.relpath(mine, F)} is missing, or is no JSON')
-    rel = lambda p: next((os.path.relpath(q, F) for q in (os.path.join(here, p), os.path.join(F, p)) if os.path.isfile(q) and os.path.realpath(q).startswith(os.path.realpath(F) + os.sep)), None)
-    wrong = check(A, faults, pack, rel)
+    if A is None: raise Refused(1, f'{os.path.relpath(mine, F)} is missing, or is no JSON (the answers of a report that is written are kept as answers-r<n>.json)')
+    wrong = check(A, faults, pack)
     if wrong: raise Refused(1, '\n  '.join([f'the answers are not whole ({len(wrong)}):'] + wrong))
 
-    label = f'{G} take {n}'; got = {a['fault']: a for a in A['answers']}; seen = {}; misses = []
-    for m in sorted(A['misses'], key=lambda m: -GRADES.index(got[m['fault']]['grade'])):
-        k = m['fault']; seen[k] = seen.get(k, 0) + 1; part = faults[k]['part']
-        misses.append(dict(id=k if seen[k] == 1 else f'{k}-{seen[k]}', fault=k, part=part, severity=got[k]['grade'], category=PARTS[part], sub=part, **{s: m[s].strip() for s in SAYS},
-                           open=True, evidence=[dict(path=rel(e['path']), note=str(e.get('note') or '')) for e in m['evidence']]))
-    qc = os.path.join(F, 'qc'); past = older(qc, G); last = (load(past[-1][1]) or {}) if past else {}
-    if last.get('answers'):                                     # (a check from before this judge has no faults to follow)
-        ids = {m['id'] for m in misses}
-        for m in last.get('misses') or []:
-            if m['id'] in ids or m.get('fault') not in faults: continue
-            if m['open'] and got[m['fault']]['grade'] != 'not checked': m = dict(m, open=False, fixedIn=label + (', looked at again' if last.get('take') == n else ''))
-            misses.append(m)
-    worst, score = graded(misses); r = past[-1][0] + 1 if past else 1
+    label = f'{G} take {n}'; got = {a['fault']: a for a in A['answers']}; rel = lambda p: os.path.relpath(os.path.join(here, p), F); notes = []
+    qc = os.path.join(F, 'qc'); past = older(qc, G); r = past[-1][0] + 1 if past else 1; was = chain(folders, n); last = None; newest = n
+    for i, p in past:                                           # the last look at this take, or at one it was made again from: no other take's
+        old = load(p) or {}
+        if isinstance(old.get('answers'), list) and old.get('grade') not in {t[0] for t in TAKE.values()}: notes.append(f'{os.path.basename(p)} wasn\'t written by this tool: it is left as it is, and its faults are not followed'); continue
+        if not old.get('grade'): continue                       # (a check from before this judge)
+        newest = max(newest, old.get('take') or 0)
+        if old.get('take') in [n] + was: last = old
+    before = [m for m in (last or {}).get('misses') or [] if m.get('fault') in faults]
+    misses = ids([dict(fault=m['fault'], part=faults[m['fault']]['part'], severity=got[m['fault']]['grade'], category=PARTS[faults[m['fault']]['part']], sub=faults[m['fault']]['part'],
+                       **{s: m[s].strip() for s in SAYS}, open=True, evidence=[dict(path=rel(e['path']), note=str(e.get('note') or '')) for e in m.get('evidence') or []])
+                  for m in sorted(A.get('misses') or [], key=lambda m: -GRADES.index(got[m['fault']]['grade']))], before)
+    for m in before:
+        if m['id'] in {x['id'] for x in misses}: continue
+        if m['open'] and got[m['fault']]['grade'] == SKIPPED: m = {**{k: v for k, v in m.items() if k != 'severity'}, 'unchecked': True}      # no grade: nobody looked
+        elif m['open']: m = {**{k: v for k, v in m.items() if k != 'unchecked'}, 'open': False, 'fixedIn': label + (', looked at again' if last['take'] == n else '')}
+        misses.append(m)
+    worst, score = graded(A['answers'])
+    if len(was) > 2: notes.append(f'{label} is the redo number {len(was)} in a row, and the judge gets two: the user decides from here')
+    if newest > n: notes.append(f'take {newest} was looked at too: the page goes on showing that one')
     path = os.path.join(qc, f'take-{G}-r{r}.json')
-    R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=redo_of(folders, n), faults=sums, model='opus',
+    R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=min(len(was), 2), faults=sums, model='opus',
              at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), inputs=[dict(path=os.path.relpath(clip, F), sha1=sha1)],
              answers=[dict(fault=k, name=faults[k]['title'], grade=got[k]['grade'], frames=got[k].get('frames') or [], **({'note': str(got[k]['note'])} if got[k].get('note') else {})) for k in faults],
-             misses=misses, next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()))
-    write(path, R)
-    return R, os.path.relpath(path, F), words
+             misses=[dict(id=m['id'], **{k: v for k, v in m.items() if k != 'id'}) for m in misses], next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()))
+    write(path, R); os.replace(mine, os.path.join(here, f'answers-r{r}.json'))        # (handed in once)
+    return R, os.path.relpath(path, F), notes
 
 
-def said(R, path):
+def said(R, path, notes=()):
     """what Alma writes on the take's card and in its two findings files"""
     worst = next(k for k, v in TAKE.items() if v[0] == R['grade']); left = [m for m in R['misses'] if m['open']]
-    one = '; '.join(m['title'].rstrip('.') for m in left if m['severity'] == worst) or 'nothing on the list was seen'
-    skipped = [a['name'] for a in R['answers'] if a['grade'] == 'not checked']
+    one = '; '.join(m['title'].rstrip('.') for m in left if m.get('severity') == worst) or 'nothing on the list was seen'
+    skipped = [a['name'] for a in R['answers'] if a['grade'] == SKIPPED]
     return [f'{path}: {R["label"]}, look {R["redo"] + 1} of 3: {R["grade"]}, {R["score"]:.1f}',
-            f'findings.md: Verdict: {TAKE[worst][1]} — {one}', f'{R["target"]}-findings.json: "verdict": "{TAKE[worst][2]}"'] + \
-        [f'  {m["severity"]} · {m["where"]} · {m["title"]} ({m["id"]}; {m["part"]})' for m in left] + ([f'not checked: {", ".join(skipped)}'] if skipped else [])
+            f'findings.md: Verdict: {TAKE[worst][1]}: {one}', f'{R["target"]}-findings.json: "verdict": "{TAKE[worst][2]}"'] + \
+        [f'  {m.get("severity", "not checked this time")} · {m["where"]} · {m["title"]} ({m["id"]}; {m["part"]})' for m in left] + ([f'not checked: {", ".join(skipped)}'] if skipped else []) + list(notes)
 
 
 def main(argv=None):
@@ -201,7 +254,7 @@ def main(argv=None):
     try:
         if a.faults: print(f'{fault_list()[2]}, all whole'); return 0
         if not a.id or a.take is None: ap.error('--id and --take say which take (or --faults)')
-        R, path, _ = report(a.film, a.id, a.take); print('\n'.join(said(R, path)))
+        print('\n'.join(said(*report(a.film, a.id, a.take))))
     except Refused as e:
         print(f'judge_report.py: {e}', file=sys.stderr); return e.code
     return 0

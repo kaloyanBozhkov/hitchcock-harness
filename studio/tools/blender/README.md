@@ -2268,8 +2268,8 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 | Picture | What is on it |
 |---|---|
 | `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
-| `full-<frame>.jpg` | each shot's first, last and middle frame as rendered; 12 at most, the middles are left out first |
-| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, the longest still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes. At least one a shot, six for 15 s, ten at most |
+| `full-<frame>.jpg` | each shot's first and last frame as rendered, the two sides of every cut; the middles too while there are 12 at most |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes. One a shot, six for 15 s, ten at most unless there are more shots |
 | `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
 | `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
 
@@ -2280,10 +2280,17 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
   tile takes in all of those places with room to spare. On the six talking clips of 25 Dec 2026 (two styles, one and two
   characters, with push-ins) every third tile was looked at, 541 of them: the whole mouth was in each.
 - **A still stretch** is 12 frames or more in which under 3 % of the picture's cells change; a mouth that moves alone doesn't break it,
-  a sway of the body does.
+  a sway of the body does. For each the list says how far heads and hands move, found by following what lies over the eyes and round
+  each hand the facts see, and in which frames nobody's moves by more than 0.5 % of the picture's height. That limit is a starting
+  value. On the seven takes it was tried on, the one graded frozen stays under it for 35 frames of its line; in the others the longest such
+  part of a shot is 22 frames, at the end of a take. A camera that moves counts as movement.
+- **By their frames the list also names** the next largest changes that are on no strip, and frames that differ from both their
+  neighbours (a blink of light). In the seven takes there is none of the second kind.
+- **Letters only from this take's own cues.** `take.py` notes the sums of the mouth cue files it rendered with (`cues_sha1` in
+  `-run.json`). Another run's cues, or a take rendered without any: no letters, and the list says so. With no record of who speaks when, or another one, nobody is shown listening.
 - **`pack.json`** holds each tile's frame, second, shot, line, cue and word, the shots, the lines, the picture tokens, and `missing`: a
   transcript (then the words are spread over their lines by their letters), a cue file, the facts, the render's record, or a
-  scene built again since this take. The tool makes what it can without them.
+  scene built again since this take; `left_out`: what had no room. The tool makes what it can without them.
 - It only reads the take's folder. A new pack takes the place of the old one's pictures and leaves anything else in the folder.
 
 **What it costs.** A picture costs a Claude model one token for each square of 28 pixels, width and height rounded up. Measured on
@@ -2294,13 +2301,15 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 | 4 s, 2 shots, one character | 15 | 29,220 |
 | 14 s, 4 shots, two characters (a 480p clip made larger) | 34 | 69,660 |
 | 15.4 s, 4 shots, one who talks nearly all the time (the same) | 35 | 70,990 |
-| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 64 | 95,248 |
+| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
+| 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
 
 - **One real look** (the 4 s clip, a judge on Opus 5.6): reading the 15 pictures added 29,805 tokens, 2 % over the count above. The
   whole look added about 70,000 to the judge's 24,000 at its start: the pictures, 4 more full frames (10,764), the brief,
   the list and the records, and its own 12,300 tokens of thinking and writing. It took just under two minutes.
 - **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
-  eighth frame, then there are six movement strips at most, one step at a time; the list says which. A take that is still over is refused.
+  eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
+  change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.
 
 ## The judge's report
 
@@ -2312,16 +2321,23 @@ remembers:
 .venv/bin/python tools/blender/judge_report.py --faults                         # the fault list alone: is every entry whole?
 ```
 
-- **Refused, with every reason at once and nothing written:** a fault of the list with no answer, one that isn't on it, a frame the
-  take doesn't have, a small or really bad one that no miss tells, a picture that isn't there, a part that isn't the entry's, a
-  grade the entry says is never given, really bad without two neighbouring frames (unless the entry says one is enough, or it is
-  settled by the transcript), and a pack made from another clip.
-- **The grade is the worst open fault,** and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
+- **Refused, with every reason at once and nothing written:**
+  - a fault of the list with no answer, one that isn't on it, a frame the take doesn't have, a row that is no answer;
+  - a small or really bad one that no miss tells; a part that isn't the entry's; a grade the entry says is never given;
+  - evidence that is no picture of this pack, or none that shows a frame the answer names;
+  - really bad without two neighbouring frames (two in a row, or two tiles side by side on a strip), unless the entry says one is enough or
+    it is settled by the transcript;
+  - `not checked` without a reason: `missing`, when the pack lacks what the entry needs or left something out, or `not in the picture`; and
+    more than a third of the list not checked;
+  - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
+    (`answers-r<n>.json`), so none is handed in twice.
+- **The grade is the worst of this take's own answers,** never another take's, and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
   `really bad` 4.0. The pages show the grade in words.
-- **From look to look:** a fault keeps its id. One that was open in the last report and is answered `fine` now is written as
-  fixed in this take; one that is `not checked` now stays open. A check from before this judge is left as it is.
+- **From look to look,** at the same take or along its redos: a fault keeps its id, by the shot when there are two of a kind. One that was open and is answered `fine` now is written as
+  fixed in this take; one that is `not checked` now stays in sight (`unchecked`), with no grade. A check from before this judge, or a report written by hand, is left as it is.
+- **An older take may be looked at again.** The page goes on showing the newest one's grade.
 - **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
-  `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take the user asked for has none and starts again at look 1.
+  `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take that failed on the way isn't counted. A take the user asked for has none and starts again at look 1.
   Nothing writes that file yet: no redo starts by itself.
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
