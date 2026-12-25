@@ -26,6 +26,7 @@ AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it: 
 SHIFTS = sorted(((i * 0.06, d * 0.08, n) for i in range(7) for d in range(6) for n in (1.0, 0.75, 0.55)), key=lambda v: (v[0] + v[1] + 0.4 * (1 - v[2]), v))
 LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
 JUMP = 0.05                   # body units a hand's speed changes by from one frame to the next, at most: a play that is quicker is slowed (take_check.py's limit is 0.055)
+RAISED = 0.3                  # of a play's size goes into how high the hand is held, all of it into its way from side to side
 PALM = 80                     # deg: the farthest a hand is turned on its arm for its palm to face where the file says (a straight cube arm turns whole)
 OTHER = {'L': 'R', 'R': 'L'}
 _M = []
@@ -71,10 +72,16 @@ def _values(P, part, side, m, size):
     at rest), wrist, the way its palm faces and whether that is said"""
     if part == 'hand':
         sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; at = lambda o: (sh[0] + x * o[0] * P['arm'], sh[1] - o[1] * P['arm'], sh[2] + o[2] * P['arm'])
-        home = body.hand(P, 'side', x, body.HANDS['side'](x)[0]); rigid = P.get('rigid')         # (smaller and larger: from where a hand hangs)
-        return (*K.reach(P, side, _mix(home, at(m['at']), size), K.IN_REACH), *at(m['elbow']), 0.0 if rigid else m['wrist'], *((x * m['palm'][0], -m['palm'][1], m['palm'][2], 1.0) if m['palm'] else (0.0,) * 4))
+        return (*at(m['at']), *at(m['elbow']), 0.0 if P.get('rigid') else m['wrist'], *((x * m['palm'][0], -m['palm'][1], m['palm'][2], 1.0) if m['palm'] else (0.0,) * 4))
     x = 1 if side == 'L' else -1; own = (1.0 if m['own'] else 0.0,) if part == 'head' else ()
     return (size * m['nod' if part == 'head' else 'lean'], size * x * m['turn'], -size * x * m['tilt']) + own      # (+ forward, to its left, to its right: the kit's)
+
+
+def _sized(P, side, tips, size):
+    """a hand's places, their way about their own middle this much of what it is, and the middle itself a little nearer to where a hand hangs,
+    or farther; inside the arm's reach"""
+    x = 1 if side == 'L' else -1; home = body.hand(P, 'side', x, body.HANDS['side'](x)[0]); mid = tuple((min(c) + max(c)) / 2 for c in zip(*tips)); to = _mix(home, mid, 1 + RAISED * (size - 1))
+    return [K.reach(P, side, _add(to, _mul(_sub(p, mid), size)), K.IN_REACH) for p in tips]
 
 
 def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=(), leave=()):
@@ -92,7 +99,7 @@ def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=(), leave=()):
         def close(gone=None):
             """a stretch ends: with the movement, or let go of at gone"""
             if not run: return
-            ts = [t for t, _ in run]; cols = list(zip(*(v for _, v in run))); on = max(t0, ts[0] - fade_in); off = t1 - fade_out if gone is None else gone
+            ts = [t for t, _ in run]; vs = [v for _, v in run]; vs = [(*p, *v[3:]) for p, v in zip(_sized(P, key, [v[:3] for v in vs], size), vs)] if part == 'hand' else vs; cols = list(zip(*vs)); on = max(t0, ts[0] - fade_in); off = t1 - fade_out if gone is None else gone
             out.append((ts, [(c, slopes(ts, c)) for c in cols], (on, on + fade_in), (off, off + fade_out))); run.clear()
         for m in moments:
             if name not in m: continue

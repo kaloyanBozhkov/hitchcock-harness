@@ -71,7 +71,8 @@ class Played(unittest.TestCase):
 
     def test_a_cube_arm_stays_straight(self):
         P = BODIES['blocky']; far = lambda x: math.dist(x[0], body.shoulder(P, 'R')) / P['arm']
-        for d in PLAYS.values(): self.assertTrue(all(far(x) > 0.97 for x in hands(P, V.plan(P, d, 'R', 0.0), 'R', 0.0, 2.0)))
+        for d in PLAYS.values():
+            X = hands(P, V.plan(P, d, 'R', 0.0), 'R', 0.0, 2.0); self.assertTrue(all(far(x) > 0.97 for x in X)); self.assertEqual({x[2:4] for x in X}, {(0.0, 0.0)}, 'its hand is neither bent nor turned on it')
 
     def test_a_palm_faces_where_it_is_told(self):
         """an arm hanging with its elbow back has its palm inward: a quarter turn, one way or the other, and it faces forward or back"""

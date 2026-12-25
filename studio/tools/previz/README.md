@@ -363,7 +363,7 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   are added to the person's own, so a talking face stays on the lens; the hand is the movement's, over a gesture that falls there.
 - **Last.** `talk()` written after a `play()` it would run over stops and says to swap them. A pose keyed into it later shows for a frame, with a `WARN`. A later
   `play()` on the same hand takes over; two at once need different hands.
-- **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes; past 1 it also takes longer.
+- **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes (its way from side to side, and a little of how high the hand is held); past 1 it also takes longer.
   **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much. **`until`:** for a movement with a loop.
 - **In the picture.** Where the shot would cut the hand, the hand is drawn in a little, in front of the body and never before the face. When that is not enough, the movement plays as it
   is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does. An upright frame is narrow: a cube body's wave needs about 1.3 times a `medium`'s distance.
