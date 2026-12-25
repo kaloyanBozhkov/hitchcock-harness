@@ -223,15 +223,40 @@ class TestCast(Case):
 
     def test_the_style(self):
         self.put('blocky', 'Blocky', style={'id': 'blocky', 'version': 2})
-        self.refused('made in blocky v2 and this film is in cute v2', ref='library:blocky@v1')
+        self.refused('made in blocky v2; the film is cute', ref='library:blocky@v1')
         self.put('older', 'Older', style={'id': 'cute', 'version': 1})
-        self.refused('made in cute v1', ref='library:older@v1')
+        e = self.refused(r'made in cute v1; the film is cute v\d \(other proportions\); --made-in 1', ref='library:older@v1')
+        self.assertEqual((e.asks['ask'], e.asks['was'], e.asks['parts']), ('style', 1, ['proportions']))
+        self.refused('--made-in 1', ref='library:older@v1', made_in=2)
         os.remove(os.path.join(self.film, 'blender', 'style.json'))              # not frozen yet: the brief's, as it is now
         self.refused('made in cute v1', ref='library:older@v1')
+        self.cast('C07', 'library:older@v1', made_in=1)
         self.cast()
-        for brief, words in (('- Video: Blender', 'names no style'), ('- Video: Higgsfield', 'not made in Blender'), ('', 'not made in Blender')):
+        for brief, words in (('- Video: Blender', 'names no style yet'), ('- Video: Higgsfield', 'not made in Blender'), ('', 'not made in Blender')):
             self.write(os.path.join(self.film, 'brief.md'), f'# The film\n\n{brief}\n')
             self.refused(words, 'C04')
+
+    def test_a_new_look_asks_nothing(self):
+        """A later version of the style that changes no model (R2's v3: the look only) takes a model made before; the check too"""
+        path = os.path.join(self.film, 'blender', 'style.json')
+        style = self.json(path)
+        style['version'] += 1
+        style['materials']['saturation'] = 0.5
+        style['render']['samples_final'] = 16
+        self.write(path, style)
+        self.cast()
+        self.assertEqual([p for _, probs in model.film_problems(self.film) for p in probs], [])
+        style['face']['blink'] = False
+        self.write(path, style)
+        self.refused(r'\(other face\); --made-in 2', 'C04')
+        with contextlib.redirect_stdout(io.StringIO()) as out:                       # cast before the face changed: said, no problem
+            self.assertEqual(model._check_film(self.film), 0)
+        self.assertIn('other face); the user cast it so', out.getvalue())
+        pins = self.json('blender', 'cast.json')
+        del pins['cast']['GRUMPY_BAKER']['from']                                    # one made in the film is not
+        self.write(os.path.join(self.film, 'blender', 'cast.json'), pins)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(model._check_film(self.film), 1)
 
     def test_twice(self):
         self.cast()

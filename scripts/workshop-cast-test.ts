@@ -117,7 +117,8 @@ async function main(): Promise<void> {
   let r = await list();
   const of = (id: string) => r.body.models.find((m) => m.id === id)!;
   check('the characters that can be cast come first, with their voice, height and picture', r.status === 200 && r.body.models.slice(0, 3).every((m) => !m.cannot) && 'name' in of('baker').voice && (of('baker').voice as { name: string }).name === 'Roger' && of('baker').height === 1 && of('baker').v === 1 && of('baker').picture === 'v1/turntable.png', r.body);
-  check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /^It is made in version 1 of the style Cute, and this film uses version 2/.test(of('early').cannot ?? '') && /no click of yours/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
+  check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /no click of yours/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
+  check('…one made in a version of the style with other proportions can be, and says what differs', !of('early').cannot && JSON.stringify(of('early').older) === JSON.stringify({ made: 1, parts: ['proportions'] }) && !of('baker').older, of('early'));
   check('…and one without a voice says so', 'why' in of('quiet').voice);
   check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex' }]) && r.body.free === 'C03', r.body);
   const no = await list('old');
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
   await refused('not approved', 'waits', { cid: 'C01', v: 1, files: 'x' }, /no version of it is approved/);
   await refused('approved without a click', 'forged', go('forged'), /no click of yours/);
   await refused('another style', 'square', go('square'), /style Blocky/);
-  await refused('another version of the style', 'early', go('early'), /version 1 of the style/);
+  await refused('other proportions, without the owner\'s yes to them', 'early', go('early'), /made in version 1 of this film’s style, and the page did not say so/);
   await refused('other files than the page showed', 'baker', go('baker', { files: 'sha256:x' }), /the page showed you another/);
   await refused('a person who is not there', 'baker', go('baker', { cid: 'C09' }), /not free/);
   await refused('no such character', 'nobody', { cid: 'C01', v: 1 }, /no such model/, 404);
@@ -207,6 +208,17 @@ async function main(): Promise<void> {
   check('…each has their own voice, recording, pin and height', JSON.stringify(rowOf('C01')) === his && rowOf('C02').voice_id.endsWith('#Aria') && readFileSync(path.join(duo, rowOf('C01').preview), 'utf8') === 'a recording' && readFileSync(path.join(duo, rowOf('C02').preview), 'utf8') === 'a recording of Aria'
     && JSON.stringify(json(path.join(duo, 'blender', 'cast.json'))) === JSON.stringify({ cast: { BRUNO: { cid: 'C01', version: 1, from: 'library:baker@v1' }, REX: { cid: 'C02', version: 1, from: 'library:singer@v1' } } })
     && JSON.stringify(json(path.join(duo, 'previz', 'film.json'))) === JSON.stringify({ cast: { BRUNO: { name: 'Bruno', height: 1 }, REX: { name: 'Rex', height: 1.4 } } }) && py('check', '--film', duo).code === 0, both);
+
+  // ---- a new look of the style alone, and one that changes the models
+  const lookFile = path.join(duo, 'blender', 'style.json');
+  spawnSync(python, [path.join(studio, 'tools', 'blender', 'style.py'), 'copy', '--film', duo, 'cute'], { cwd: studio, env: process.env });
+  const look = json<{ version: number; materials: { saturation: number }; face: { blink: boolean } }>(lookFile);
+  put(lookFile, { ...look, version: look.version + 1, materials: { ...look.materials, saturation: 0.3 } });
+  const newer = async () => (await list('duo')).body.models.find((m) => m.id === 'quiet')!;
+  check('the film\'s style got a new look: a character made before it is offered as ever, and the film\'s check passes', !(await newer()).cannot && !(await newer()).older && py('check', '--film', duo).code === 0, await newer());
+  x = await press('early', go('early', { film: 'duo', cid: 'C03', name: 'Older', madeIn: 1 }));
+  const said = py('check', '--film', duo);
+  check('one with other proportions, on the owner\'s yes: cast, and the check says it without a problem', x.body.done?.cid === 'C03' && said.code === 0 && /made in cute v1; the film is cute v\d \(other proportions\); the user cast it so/.test(said.out), [x, said]);
 
   // ---- two at once, and one cut off
   put(`${blender}.wait`);

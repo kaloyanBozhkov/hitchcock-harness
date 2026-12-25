@@ -1054,9 +1054,9 @@ def _film_style(film):
                       f'run tools/blender/style.py check {styles.frozen(film)}')
 
 
-def _pins(film, cast, frozen):
+def _pins(film, cast, frozen, notes):
     """The film's own checks of a valid cast list: each pin finds a good model, in the film's style (frozen, when it
-    has one), under a tag of previz/film.json."""
+    has one: styles.fit()), under a tag of previz/film.json. notes: a list that takes what is only to be said."""
     out, folders = [], _cast_folders(film)
     tags = _previz_tags(film)
     for tag, pin in cast.items():
@@ -1076,13 +1076,17 @@ def _pins(film, cast, frozen):
         data, probs = read(path)
         if probs:
             out.append(f'cast.{tag}: {cid} v{v} has problems ({shown})')
-        elif frozen and (data['style']['id'], data['style']['version']) != (frozen['id'], frozen['version']):
-            out.append(f'cast.{tag}: {cid} v{v} was made in {_label(data["style"])}; the film is {_label(frozen)}')
+        elif frozen:
+            f = styles.fit(data['style'], frozen)
+            if f and (f['why'] == 'style' or 'from' not in pin):
+                out.append(f'cast.{tag}: {cid} v{v} was {f["words"]}')
+            elif f:                                               # an older version the owner cast all the same
+                notes.append(f'cast.{tag}: {cid} v{v} was {f["words"]}; the user cast it so')
     return out
 
 
-def _film_files(film):
-    """film_problems, each file's data with it: (path, data, problems)."""
+def _film_files(film, notes=None):
+    """film_problems, each file's data with it: (path, data, problems). notes: a list that takes what is no problem."""
     out, folders = [], _cast_folders(film)
     for path in sorted(glob.glob(os.path.join(film, 'cast', '*', 'model', 'v*', 'model.json'))):
         data, probs = read(path)
@@ -1097,7 +1101,7 @@ def _film_files(film):
         if broken:
             out.append((styles.frozen(film), None, [broken]))
         data, probs = read(path)
-        out.append((path, data, probs or _pins(film, data['cast'], frozen)))
+        out.append((path, data, probs or _pins(film, data['cast'], frozen, [] if notes is None else notes)))
     return out
 
 
@@ -2259,13 +2263,16 @@ def _check_film(film):
     if not os.path.isdir(film):
         print(f'no such film: {film}', file=sys.stderr)
         return 2
-    files = _film_files(film)
+    notes = []
+    files = _film_files(film, notes)
     for part in glob.glob(os.path.join(glob.escape(film), '.cast-*.nosync', 'journal.json')):
         print(f'{rel(os.path.dirname(part), film)}: a character is being cast into the film, or that was cut off; the Characters page '
               'of the app puts the film back as it was')
     if not files:
         print(f'no models in {film} yet')
     results = [_report(path, data, probs, rel(path, film)) for path, data, probs in files]
+    for note in notes:
+        print(f'blender/cast.json: {note}')
     return 0 if all(results) else 1
 
 
@@ -2373,7 +2380,7 @@ def _cast(A):
         if not (A.cid and A.source):
             print('cast needs <CID> and --from library:<id>@v<n>', file=sys.stderr)
             return 2
-        got_ = cast_model.cast(A.film, A.cid, A.source, A.name, A.files, A.over, A.height_was, A.voice)
+        got_ = cast_model.cast(A.film, A.cid, A.source, A.name, A.files, A.over, A.height_was, A.voice, A.made_in)
     except said.NoModel as e:
         print(e, file=sys.stderr)
         return 2
@@ -2433,6 +2440,7 @@ def main():
     p.add_argument('--name', help='who it is in the film')
     p.add_argument('--files', metavar='SUM', help='the sum of the files that were approved')
     p.add_argument('--over', type=int, metavar='V', help='the version of the character\'s model it takes the place of')
+    p.add_argument('--made-in', type=int, metavar='V', help='the version of the film\'s style it was made in, when that one\'s models differ')
     p.add_argument('--height-was', type=float, metavar='M', help='the height previz/film.json has now, when it is another')
     p.add_argument('--voice', metavar='DIR', help='the folder with its default voice, as the app made it')
     p.add_argument('--json', action='store_true', help='print what was done as JSON')

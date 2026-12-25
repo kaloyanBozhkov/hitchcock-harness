@@ -2,7 +2,8 @@
 // and why another one can't, who in the film each could be, and the owner's press of Cast.
 // - What may be cast is ready.ts's word (castReady: the owner's own click behind the approved version, its files as they
 //   were), asked again at the press, and then model.py's own check of the library at that moment; never `castable` or
-//   `approved`, which say only what meta.json says. The character's style and style version must be the film's.
+//   `approved`, which say only what meta.json says. The character's style must be the film's; a version of it with other
+//   models (proportions, rig, face) takes the owner's yes (style.py fit).
 // - The work is one run of studio/tools/blender/model.py cast (cast_model.py says how): all of it, or the film is as it was.
 //   The default voice goes in with it: giveVoice writes it into a folder of its own first, and the tool moves it in with
 //   the rest. A voice the film chose for that character itself stays.
@@ -45,6 +46,9 @@ export interface CastModel {
   cannot?: string;
   /** What to do about it is in the Workshop (approve a version); a style that differs can't be helped there. */
   mend?: true;
+  /** Made in a version of the film's style whose models are others: the version, and what differs ("proportions"; none when that
+   *  can't be told). It may be cast, and the press sends the version back as the owner's yes. */
+  older?: { made: number; parts: string[] };
   voice: { name: string; words?: string; play?: string } | { why: string };
 }
 /** Someone in the film a character can be cast as. */
@@ -103,16 +107,36 @@ async function voiceOf(m: ModelEntry, ready: CastReady): Promise<CastModel['voic
   return now ? { name: now.name, ...(now.words ? { words: now.words } : {}), ...(now.play ? { play: now.play } : {}) } : { why: 'It has no default voice yet.' };
 }
 
+type Fits = Record<string, { why: 'style' | 'version'; parts: string[] } | null>;
+const fitted = new Map<string, Fits>();
+/** Whether models made in these styles go into the film: the studio's word (style.py fits), which knows what of a style a
+ *  model depends on. A new look alone changes nothing. Asked again when the film's own copy of its style changes. */
+async function fitsOf(film: FilmTarget, now: StyleNow | undefined, models: ModelEntry[]): Promise<Fits> {
+  const refs = [...new Set(models.flatMap((m) => { const s = obj(m.versions.find((x) => x.v === m.approved)?.record?.style); return now && s.id === now.id && num(s.version) !== now.version ? [`${String(s.id)}@${String(s.version)}`] : []; }))].sort();
+  if (!refs.length) return {};
+  const at = (await fs.stat(path.join(film.dir, 'blender', 'style.json')).catch(() => undefined))?.mtimeMs ?? 0;
+  const key = JSON.stringify([film.dir, at, now, refs]);
+  const had = fitted.get(key);
+  if (had) return had;
+  const r = await runTool(pythonBin(), [path.join(studioDir(), 'tools', 'blender', 'style.py'), 'fits', '--film', film.dir, '--json', ...refs], studioDir());
+  // a tool that cannot say leaves it to the owner, as a version nobody knows is
+  const said = r.code === 0 ? (JSON.parse(r.stdout) as Fits) : Object.fromEntries(refs.map((x) => [x, { why: 'version' as const, parts: [] }]));
+  if (fitted.size > 200) fitted.clear();
+  if (r.code === 0) fitted.set(key, said);
+  return said;
+}
+
 /** What stands between a character and this film, in plain words; undefined when nothing does. */
-function against(m: ModelEntry, ready: CastReady, film: StyleNow | undefined, names: Map<string, string>): Pick<CastModel, 'cannot' | 'mend'> {
+function against(m: ModelEntry, ready: CastReady, film: StyleNow | undefined, names: Map<string, string>, fits: Fits): Pick<CastModel, 'cannot' | 'mend' | 'older'> {
   const named = (id: unknown) => names.get(String(id)) ?? String(id);
   if (film && m.meta.style !== film.id) return { cannot: `It is made in the style ${named(m.meta.style)}, and this film is in ${film.name}.` };
   if (ready.v === null) return { cannot: 'No version of it is approved yet.', mend: true };
   if (!ready.ready) return { cannot: `Not ready: ${ready.why}.`, mend: true };
   const made = obj(m.versions.find((x) => x.v === ready.v)?.record?.style);
   if (!film) return { cannot: 'This film has no style yet, so nobody can tell whether it fits. Ask Alma to set the film’s style.' };
-  if (made.id !== film.id || made.version !== film.version) return { cannot: `It is made in version ${String(made.version)} of the style ${named(made.id)}, and this film uses version ${film.version ?? '?'} of ${film.name}.` };
-  return {};
+  const f = fits[`${String(made.id)}@${String(made.version)}`];
+  if (f?.why === 'style') return { cannot: `It is made in the style ${named(made.id)}, and this film is in ${film.name}.` };
+  return f ? { older: { made: num(made.version) ?? 0, parts: f.parts } } : {};
 }
 
 /** The film's people: those of its script, and those with a folder. A look (C01b) is its person's. */
@@ -165,6 +189,7 @@ export async function castables(slug: string): Promise<Castables> {
   if (!(await libraryReachable())) return { models: [], people, free, blocked: 'The library is not there right now, so its characters cannot be shown.' };
   const [style, styles] = [await styleOf(film), new Map((await modelStyles()).map((s) => [s.id, s.name]))];
   const mine = (await listModels()).filter((m) => m.meta.type === 'character' && !isDiscarded(m.meta));
+  const fits = await fitsOf(film, style, mine);
   const models = (await Promise.all(mine.map(async (m): Promise<CastModel | undefined> => {
     const ready = await castReady(m.meta.id);
     if (!ready) return undefined;
@@ -174,7 +199,7 @@ export async function castables(slug: string): Promise<Castables> {
     const files = v === undefined ? undefined : handedInAs(m, v);
     return {
       id: m.meta.id, name: m.meta.name, style: styles.get(m.meta.style) ?? m.meta.style, ...(v ? { v } : {}), ...(files ? { files } : {}), ...(picture ? { picture } : {}),
-      ...(num(record.height) ? { height: num(record.height) } : {}), ...against(m, ready, style, styles), voice: await voiceOf(m, ready),
+      ...(num(record.height) ? { height: num(record.height) } : {}), ...against(m, ready, style, styles, fits), voice: await voiceOf(m, ready),
     };
   }))).filter((m): m is CastModel => !!m).sort((a, b) => Number(!!a.cannot) - Number(!!b.cannot));
   const blocked = stuck ?? (blenderHere() ? undefined : 'Blender was not found on this computer, and the film’s copy of a character is made in it. Settings, Services says how to set it up.');
@@ -183,7 +208,7 @@ export async function castables(slug: string): Promise<Castables> {
 
 // ---- The press
 
-export interface CastInput { film: string; cid: string; name?: string; v: unknown; files: unknown; over?: unknown; heightWas?: unknown }
+export interface CastInput { film: string; cid: string; name?: string; v: unknown; files: unknown; over?: unknown; madeIn?: unknown; heightWas?: unknown }
 /** What was cast, for the page to say. `voice`: it came along, the one the person had stayed, or there is none to use. */
 export interface CastDone {
   cid: string; name: string; model: string; v: number; version: number; height: number; over?: number;
@@ -226,11 +251,13 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     const { v } = ready;
     const files = handedInAs(m, v);
     if (v !== input.v || !files || files !== input.files) throw new ModelRefused(`Not cast: v${v} is the approved version now, and the page showed you another. Look again`);
-    const no = against(m, ready, await styleOf(film), new Map((await modelStyles()).map((s) => [s.id, s.name]))).cannot;
-    if (no) throw new ModelRefused(`Not cast: ${no}`);
+    const style = await styleOf(film);
+    const no = against(m, ready, style, new Map((await modelStyles()).map((s) => [s.id, s.name])), await fitsOf(film, style, [m]));
+    if (no.cannot) throw new ModelRefused(`Not cast: ${no.cannot}`);
+    if (no.older && num(input.madeIn) !== no.older.made) throw new ModelRefused(`Not cast: it is made in version ${no.older.made} of this film’s style, and the page did not say so. Look again`);
     const comes = ready.voice.use && person?.voice !== 'own';
     if (comes) staged = await stageVoice(film, m, { cid: input.cid, name }, v);
-    const more = [...(num(input.over) ? ['--over', String(input.over)] : []), ...(num(input.heightWas) ? ['--height-was', String(input.heightWas)] : []), ...(staged ? ['--voice', staged.dir] : [])];
+    const more = [...(num(input.over) ? ['--over', String(input.over)] : []), ...(no.older ? ['--made-in', String(no.older.made)] : []), ...(num(input.heightWas) ? ['--height-was', String(input.heightWas)] : []), ...(staged ? ['--voice', staged.dir] : [])];
     const r = await castTool([film.dir, input.cid, '--from', `library:${id}@v${v}`, `--name=${name}`, '--files', files, '--json', ...more], 900);
     const got = obj(((): unknown => { try { return JSON.parse(r.stdout.trim().split('\n').at(-1) ?? ''); } catch { return undefined; } })());
     if (got.ask === 'height') return { ask: 'height', was: num(got.was)!, is: num(got.is)! };

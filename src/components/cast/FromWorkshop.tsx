@@ -38,6 +38,7 @@ function Who({ on, disabled, onClick, children }: { on: boolean; disabled: boole
 function Effects({ m, who, name, takes, silent }: { m: CastModel; who?: CastPerson; name: string; takes: number; silent: boolean }) {
   const lines: React.ReactNode[] = [
     who?.now && <><b className="font-medium text-warn">{who.name} has a 3D character already</b>{who.now.name ? `, ${who.now.name}${who.now.v ? ` v${who.now.v}` : ''}` : ''}. {m.name} takes its place. The earlier one is kept in the film’s folder.{takes > 0 && ` The ${takes === 1 ? 'take' : `${takes} takes`} this film has ${takes === 1 ? 'stays as it is, and shows' : 'stay as they are, and show'} the earlier character: make a scene again if it should match.`}</>,
+    m.older && <><b className="font-medium text-warn">It is made in another version of this film’s style</b>{m.older.parts.length ? `, with other rules for its ${m.older.parts.join(' and ')}` : ''}. It may look a little different beside characters made in this one.</>,
     silent ? undefined : who?.voice === 'own' ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.{who?.voice && who.now?.id !== m.id && ` ${who.name}’s lines recorded so far are in the earlier voice, and are recorded again in the new one.`}</> : who?.voice ? <>{m.voice.why} {who.name} keeps the voice they have now.</> : <>{m.voice.why} This film then makes voices for {name} to choose from, in its Voices step.</>,
     <>The film gets a copy of its own. The character in the Workshop stays as it is, and later changes there do not change this film.</>,
   ];
@@ -103,7 +104,7 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
       ) : (
         <span className="flex flex-wrap justify-end gap-2 max-[760px]:[&>button]:h-11 max-[760px]:[&>button]:flex-1 max-[760px]:[&>button]:justify-center">
           <Btn ghost onClick={onNo}>Not now</Btn>
-          <Btn primary data-cast-go="" disabled={already} onClick={() => go()}>{who?.now ? `Replace ${name}’s character` : who && !sameName(name, m.name) ? `Cast as ${name}` : `Cast ${m.name}`}</Btn>
+          <Btn primary data-cast-go="" disabled={already} onClick={() => go()}>{who?.now ? `Replace ${name}’s character` : who && !sameName(name, m.name) ? `Cast as ${name}` : `Cast ${m.name}`}{m.older && ' all the same'}</Btn>
         </span>
       )}
     </div>
@@ -146,7 +147,7 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
     try {
       const r = await almaFetch(s.film.slug, `/api/workshop/${encodeURIComponent(m.id)}/cast`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ film: s.film.slug, cid, name, v: m.v, files: m.files, ...(over ? { over } : {}), ...(heightWas ? { heightWas } : {}) }),
+        body: JSON.stringify({ film: s.film.slug, cid, name, v: m.v, files: m.files, ...(over ? { over } : {}), ...(m.older ? { madeIn: m.older.made } : {}), ...(heightWas ? { heightWas } : {}) }),
       });
       const j = (await r.json().catch(() => ({}))) as { done?: CastDone; ask?: CastAsk; error?: string };
       if (j.ask) setAsk(j.ask);

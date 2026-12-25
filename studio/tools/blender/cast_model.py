@@ -6,13 +6,14 @@ castReady() has said yes; nobody else does, and Alma's shell may not (scripts/wo
 model.py's:
 
     .venv/bin/python tools/blender/model.py cast <film> <CID> --from library:<id>@v<n> [--name "<who, in the film>"]
-        [--files <sum>] [--over <v>] [--height-was <m>] [--voice <folder>] [--json]
+        [--files <sum>] [--over <v>] [--made-in <v>] [--height-was <m>] [--voice <folder>] [--json]
     .venv/bin/python tools/blender/model.py cast <film> --undo
 
 In this order (cast()):
   1. a cast into this film that was cut off is taken back first (undo());
   2. the library version: model.py's check with no problem (its files are as they were handed in, by their sums), approved,
-     and the approved one; a character, not discarded; made in the film's own style and style version. --files: the sum of
+     and the approved one; a character, not discarded; made in the film's own style. A version of that style whose proportions, rig or face differ
+     from the film's needs --made-in, that version (style.py fit(): a new look alone changes no model). --files: the sum of
      what the owner approved (the app's handedInAs), so that it is the very version castReady() spoke of;
   3. the film: on Blender, its cast list and previz/film.json read without problems. A character who has a model already
      is given another only with --over, the version it has now; a height film.json has already is changed only with
@@ -236,27 +237,27 @@ def handed_in_as(sums):
 
 
 def film_style(film):
-    """The style a film is made in, {id, version}: its frozen one, else the one its brief names, as it is now. ModelError
-    when the film is not on Blender, or it cannot be told"""
+    """The style a film is made in (style.py of_film()). ModelError when the film is not on Blender, or it cannot be told"""
     found = film_video.read_film(film)
     video = film_video.brief_video(found[1])[0] if found else None
     if (video or {}).get('backend') != 'blender':
         raise ModelError('refused: this film is not made in Blender, and only a Blender film casts a character from the Workshop')
-    frozen, broken = models._film_style(film)
-    if broken:
-        raise ModelError(f'refused: the film\'s own copy of its style (blender/style.json) has problems, so nothing can be compared with it: {broken}')
-    if frozen is None and not video.get('style'):
-        raise ModelError('refused: the film\'s brief names no style yet, so it cannot be told whether the character fits')
     try:
-        return frozen or models.styles.load(video['style'])
+        return models.styles.of_film(film)
+    except models.styles.NoStyle:
+        raise ModelError('refused: the film names no style yet (its brief, or its frozen copy), so it cannot be told whether the character fits') from None
     except models.styles.StyleError as e:
-        raise ModelError(f'refused: the film\'s style cannot be read: {e}') from None
+        raise ModelError(f'refused: the film\'s style has problems, so nothing can be compared with it: {e}') from None
 
 
-def same_style(record, style):
-    """Refused when a character was made in another style, or style version, than the film's"""
-    if (record['style']['id'], record['style']['version']) != (style['id'], style['version']):
-        raise ModelError(f'refused: it was made in {models._label(record["style"])} and this film is in {models._label(style)}; a character goes into films of its own style only')
+def same_style(record, style, made_in=None):
+    """Refused when a character was made in another style than the film's, or in a version of it whose models differ (style.py
+    fit()) and made_in, the owner's yes, does not name that version"""
+    f, v = models.styles.fit(record['style'], style), record['style']['version']
+    if f and f['why'] == 'style':
+        raise ModelError(f'refused: it was {f["words"]}; a character goes into films of its own style only')
+    if f and made_in != v:
+        raise Ask(f'refused: it was {f["words"]}; --made-in {models.n(v)} casts it all the same', ask='style', was=v, **{'is': style['version']}, parts=f['parts'])
 
 
 def _words(s):
@@ -386,11 +387,11 @@ def in_blender(blend, to, cid):
     return renamed
 
 
-def cast(film, cid, ref, name=None, files=None, over=None, height_was=None, voice=None, renamer=in_blender):
+def cast(film, cid, ref, name=None, files=None, over=None, height_was=None, voice=None, made_in=None, renamer=in_blender):
     """The library version ref (library:<id>@v<n>) cast into film as cid, as the docstring at the top says. name: who the
     character is in the film (default: as the film has them, else the model's own name); files: the sum of the approved
     version's files; over: the version of cid's model it takes the place of; height_was: the height film.json has now, when
-    it is another; voice: the folder of its default voice; renamer: what makes the names (in_blender()). Returns {cid, name,
+    it is another; made_in: the style version it was made in, when that differs; voice: the folder of its default voice; renamer: what makes the names (in_blender()). Returns {cid, name,
     folder, version, tags, height, from, over, picture, voice}. NoModel, ModelError: the film is as it was"""
     film = os.path.abspath(film)
     if not os.path.isdir(film):
@@ -400,7 +401,7 @@ def cast(film, cid, ref, name=None, files=None, over=None, height_was=None, voic
     with only_cast(film):
         undo(film)
         folder, meta, v, record = approved(ref, files)
-        same_style(record, film_style(film))
+        same_style(record, film_style(film), made_in)
         return _cast(film, cid, ref, name, over, height_was, voice, renamer, folder, meta, v, record, files)
 
 

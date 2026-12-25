@@ -161,6 +161,11 @@ yet but lip-sync (`lipsync.py`): the kit's beauty mode, import and animation do,
   takes all its defaults, and a block missing keys takes the defaults for those keys.
 - Types are strict: `true` is not a number; `1.0` is accepted where an integer is wanted (it is a whole number), and an
   integer where a number is wanted.
+- A finished model depends on a few keys only: `modelling.head_to_height` (its proportions), `rig.default` (its rig) and
+  `face`'s `lipsync`, `mouth`, `shapes` and `blink` (`MODEL_KEYS` in `style.py`). A model fits every version of its style that
+  has the same ones, so a new look never sets a model aside. `style.py fits --film <film> cute@1` says it for a film.
+  `styles/<id>/models.json` keeps those keys for the versions before this one; **raise `version` and change one of them, and the
+  version before must be in it**. A style without the file: the owner is asked for each version.
 - Colours are `[r, g, b]`, three numbers from 0 to 1, in linear RGB.
 - `check` names every problem in one run, one `<file>: <key>: <problem>` line each. Bad JSON is one line with its line
   and column.
@@ -1553,7 +1558,8 @@ One of each:
 **`check --film <film>`** checks every `cast/*/model/v*/model.json`, then `blender/cast.json`, one line per file (ok or
 its problems), and also names: a CID with two cast folders; a pin that finds no `cast/<cid>-*/model/v<version>/model.json`,
 or one with problems; a pinned version made in another style than the film's frozen `blender/style.json` ("C01 v2 was
-made in cute v1; the film is blocky v1"); a frozen style with problems (`style.py check` names them); and a tag
+made in cute v1; the film is blocky v1"), or in a version of it whose models differ (`style.py`'s `fit()`; for one cast from the
+library that is a line and no problem, since the owner said yes to it); a frozen style with problems (`style.py check` names them); and a tag
 that `previz/film.json` does not list, when it has a cast. A film
 with neither prints `no models in <film> yet`.
 
@@ -1735,7 +1741,7 @@ its people. It is the owner's press and nobody else's: the app asks `castReady(i
 
 ```sh
 .venv/bin/python tools/blender/model.py cast <film> <CID> --from library:<id>@v<n> [--name "<who, in the film>"]
-    [--files <sum>] [--over <v>] [--height-was <m>] [--voice <folder>] [--json]
+    [--files <sum>] [--over <v>] [--made-in <v>] [--height-was <m>] [--voice <folder>] [--json]
 ```
 
 Alma's shell may not (`scripts/workshop-approve-hook.py`): the command alone cannot see the owner's click. It does this:
@@ -1752,11 +1758,12 @@ Alma's shell may not (`scripts/workshop-approve-hook.py`): the command alone can
 
 **Refused, with nothing written** (exit 1, the reason on stderr; 2 for no such film or model): the library model does not
 pass `check`, now or once Blender is done; `v<n>` is not its approved version, or its files are not those of `--files`; it is
-a prop, or discarded; it was made in another style, or another version of the style, than the film's; the film is not on
-Blender, or its cast list or plan cannot be read; the same version is that character already. Two things need the owner's yes,
-given by naming what is there now: `--over <v>` for a character who has a model (the earlier version stays in its folder, and
+a prop, or discarded; it was made in another style than the film's; the film is not on
+Blender, or its cast list or plan cannot be read; the same version is that character already. Three things need the owner's yes,
+given by naming what is there now: `--made-in <v>` for a character made in a version of the film's style with other
+proportions, rig or face (Styles, Rules; a new look alone asks nothing), `--over <v>` for a character who has a model (the earlier version stays in its folder, and
 takes made with it stay as they are), `--height-was <m>` when `previz/film.json` has another height (`--json` prints
-`{"ask": "height", "was": 1.7, "is": 1.0}`).
+`{"ask": "height", "was": 1.7, "is": 1.0}`, or `"ask": "style"` with its `parts`).
 
 **All or nothing.** Everything is built in `<film>/.cast-<name>.nosync/` and moved in at the end, with a list of the moves
 written first. A failure or a stop signal takes them back at once. After a kill or a power cut the next cast does it, or
