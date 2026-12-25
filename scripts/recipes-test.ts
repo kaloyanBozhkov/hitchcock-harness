@@ -96,7 +96,6 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   // what a branch that is not merged yet brings, by the file it comes in: checked like the rest once that file is there (take the entry out then)
   const COMING: Record<string, string[]> = {
     'previz/kit/talk.py': ['g_two.py', 'g_talk.py', 'talk', 'close_up', 'two_shot', 'stand_together'],
-    'voices/own_voice.py': ['own_voice.py', '--own', '--lines', '--said'],
     'blender/place.py': ['place.py', 'photo.py', 'bakery.py', 'village.py', 'backdrop', '--location', '--wide', '--size'],
   };
   const coming = new Set(Object.entries(COMING).flatMap(([file, names]) => (py.includes(file) ? [] : names)));

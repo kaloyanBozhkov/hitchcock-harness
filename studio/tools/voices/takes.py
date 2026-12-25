@@ -19,6 +19,7 @@ a = sys.argv[1:]
 if not a or a[0] in ('-h', '--help'): print(__doc__); sys.exit(0)
 lid = a[0]
 L = film.load_lines(F); idx = next(k for k, x in enumerate(L) if x.get('id') == lid); l = L[idx]
+if l.get('own'): sys.exit(f'{lid} is a person\'s own recording: hand another one in with own_voice.py (the newest is the line)')
 D = os.path.join(F, 'audio', 'takes'); os.makedirs(D, exist_ok=True)
 takes, texts, i = [], {}, 1
 while i < len(a):
@@ -34,7 +35,7 @@ if takes:
     for name, src in takes:
         raw = src if os.path.isabs(src) else (os.path.join(F, src) if os.path.exists(os.path.join(F, src)) else os.path.abspath(src))
         if not os.path.isfile(raw): sys.exit(f'no such take file: {src}')
-        tr = film.stt_text(raw)
+        tr = film.stt_text(raw, film.language_of(S_, l.get('character')))
         ok = film.canon(tr, EQ) == film.canon(words, EQ) and '[' not in tr and '(' not in tr
         trimmed = os.path.join(D, f'{lid}-take{name}-trim.wav'); film.trim(raw, trimmed)
         out = os.path.join(D, f'{lid}-take{name}.wav')
@@ -55,7 +56,7 @@ if choose:
     l['alternates'] = [x for x in l['alternates'] if x['take'] != choose] + ([dict(take='previous', file=kept)] if kept else [])
     l.update(chosen_take=choose, tts_text=t.get('tts_text') or l.get('tts_text'), transcript=t['transcript'], verified=t['verified'], seconds=round(dur(dst), 2),
              f0=f0(dst), tempo=t.get('tempo', tempo), padded_file=None, padded_seconds=None)
-    l['speech_start'], l['speech_end'] = speech_edges(dst)
+    l['speech_start'], l['speech_end'] = speech_edges(dst); l['edges'] = 'heard'
     l['previous'] = list(l.get('previous', [])) + ([kept] if kept else [])
     if note: l['note'] = note
     l.pop('sig', None)

@@ -15,11 +15,12 @@ const GROUPS: Spec[] = [
   { key: 'music', title: 'Music', note: 'The score takes, their plans and the seeds they grew from.', dirs: ['audio/score', 'audio/music'] },
   { key: 'sfx', title: 'Effects', note: 'Sound effects made for the film.', dirs: ['audio/sfx'] },
   { key: 'lines', title: 'Recorded lines', note: 'The lines recorded in each character’s voice, and their takes.', dirs: ['audio/lines', 'audio/takes', 'voices/lines'] },
+  { key: 'own', title: 'Own recordings', note: 'What a person recorded for a character’s lines, as it was handed in.', dirs: ['audio/own'] },
   { key: 'fixes', title: 'Voice fixes', note: 'Words and names re-voiced or cloned to patch a take.', dirs: ['voices/names'], top: [{ dir: 'voices', re: /^(clone|fix|word)/i }] },
   { key: 'reads', title: 'Table reads', note: 'The whole script read aloud, version by version.', dirs: ['audio/table-reads'], top: [{ dir: 'audio', re: /^table-read/i }] },
   { key: 'stems', title: 'Stems', note: 'Voices and beds pulled apart from takes and cuts.', dirs: ['audio/clean-voices', 'audio/stems', 'cut/stems.nosync'], top: [{ dir: 'social', re: /stem/i }] },
 ];
-const KNOWN_AUDIO = new Set(['master', 'score', 'music', 'sfx', 'lines', 'takes', 'table-reads', 'clean-voices', 'stems', 'history']);
+const KNOWN_AUDIO = new Set(['master', 'score', 'music', 'sfx', 'lines', 'takes', 'own', 'table-reads', 'clean-voices', 'stems', 'history']);
 const CAP = 60;
 
 async function walk(dir: string, rel: string, depth: number, out: string[]): Promise<void> {

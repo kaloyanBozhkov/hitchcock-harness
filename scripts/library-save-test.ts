@@ -178,6 +178,8 @@ async function main(): Promise<void> {
   await put(`${FAL_ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ada', voice_id: refId, voice_type: 'fal', source: 'fal.ai option 1 (r1 round)', preview: 'voices/options/C01-ada-r1-1.mp3', model: 'Chatterbox HD', fal: { endpoint: 'resemble-ai/chatterboxhd/text-to-speech', voice: 'ref:voices/options/C01-ada-r1-1.mp3', settings: {} } } }));
   const refDraft = await voiceDraft(falFilm, 'C01', undefined, 'picked');
   ok('a #ref: fal voice reads as a picked preview with no voice id', refDraft?.meta.voice?.voiceIdKind === 'picked preview' && !refDraft.meta.voice.voiceId, refDraft?.meta.voice);
+  await put(`${FAL_ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ada', voice_type: 'own', source: 'own recording' } }));
+  ok('a person\'s own recordings are never saved as a voice to reuse or clone', (await voiceDraft(falFilm, 'C01', undefined, 'picked')) === undefined);
 
   // a location's pick, on each kind of film: what Alma is told, and whether the place is settled by it
   const { readLocations } = await import('../src/server/films/read/locations');

@@ -178,7 +178,7 @@ export const isLookOf = (s: FilmState, c: CharacterRef): boolean => {
 };
 export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
   return castOf(s).filter(speaks).filter((c) => !c.reused && !isLookOf(s, c)).map((c) => partOf({ id: c.id, name: c.name, rounds: c.voice?.rounds, aims: liveAims(tasks, 'voices', c.id),
-    done: voiceDone(c) ? (c.voice?.pick ? `${/^\d+$/.test(c.voice.pick.candidateId) ? 'option ' : ''}${c.voice.pick.candidateId} picked` : 'picked') : undefined,
+    done: c.voice?.own ? 'own recording' : voiceDone(c) ? (c.voice?.pick ? `${/^\d+$/.test(c.voice.pick.candidateId) ? 'option ' : ''}${c.voice.pick.candidateId} picked` : 'picked') : undefined,
     blocked: faceDone(c) ? undefined : 'after the face pick', strict: true }));
 }
 /** The Character elements step : one row per character, the people and the groups. Only a speaking
