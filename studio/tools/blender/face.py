@@ -307,12 +307,20 @@ def key_label(v):
     return ' + '.join(k if w == 1 else f'{k} {w:g}' for k, w in mix.items()) or 'rest'
 
 
-def shapes_of(rec, style):
-    """The shapes in effect: the model's own texture face.shapes, else the style's; those a version of its style gave it are
-    the style's, so --again brings a newer map"""
-    face = rec.get('face') or {}
-    own = face.get('shapes') if face.get('mouth') == 'texture' else None
-    return dict(own if own and not models.styles.gave_shapes(rec['style']['id'], own) else style['face']['shapes'])
+def shapes_of(rec, style, pictures=()):
+    """(the shapes in effect, a line to WARN of or None): the model's own texture face.shapes, else the style's. Those that an
+    earlier version of its style than the one in hand gave it make way for the style's, so --again brings a newer map; not when
+    pictures, the names in --images, has one for each of the old map's and not for each of the new one's (the owner's own set)"""
+    face, new = rec.get('face') or {}, dict(style['face']['shapes'])
+    own = dict(face['shapes']) if face.get('mouth') == 'texture' and face.get('shapes') else new
+    if own == new:
+        return new, None
+    before = models.styles.shapes_before(style) if rec['style']['id'] == style['id'] else []
+    if before is None:
+        return own, (f'the model keeps its mouth shapes, which are not those of {style["id"]} v{style["version"]}: the style has no models.json, so '
+                     'they may be an earlier version\'s or the model\'s own')
+    whole = lambda shapes: set(shapes.values()) <= set(pictures)
+    return (own if own not in before or whole(own) and not whole(new) else new), None
 
 
 def art_of(style):
@@ -1301,11 +1309,11 @@ def run(A):
     if ext and rt == 'texture' and not ext['arm'].data.bones[ext['bone']].use_deform:
         raise Refused(f'the rig\'s head bone {ext["bone"]} deforms nothing, so a card on it would stay behind: the bone map '
                       f'({rec["rig"]["map"]}) has to drive the head by a deform bone')
-    shapes = shapes_of(rec, style)
-    names, art = mouths.names(shapes), art_of(style)
     own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
     if A.images and not os.path.isdir(A.images):
         raise Refused(f'--images: no folder {A.images}')
+    shapes, kept = shapes_of(rec, style, own)
+    names, art = mouths.names(shapes), art_of(style)
     why = images_refusal(names, art, own) if rt == 'texture' else None
     if why:
         raise Refused(why)
@@ -1323,6 +1331,9 @@ def run(A):
         return 0
     if rt == 'shape_keys':
         return run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0)
+    lost = [] if A.images else (old.get('card') or {}).get('own_images') or []
+    info['warnings'] += ([kept] if kept else []) + ([f'the mouth had pictures of the owner\'s ({", ".join(lost)}), and this run draws the '
+                                                    'style\'s: give --images <folder> to keep them'] if lost else [])
     head = head_box(rec, body)
     S = surface(body)
     fm = face_map(S, head)

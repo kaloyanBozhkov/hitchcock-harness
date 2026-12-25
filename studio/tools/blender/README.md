@@ -190,8 +190,9 @@ render look, how they move, which rig path a new model tries first, and how mout
 - A finished model depends on a few keys only: `modelling.head_to_height` (its proportions), `rig.default` (its rig) and
   `face`'s `lipsync`, `mouth`, `shapes` and `blink` (`MODEL_KEYS` in `style.py`). A model fits every version of its style that
   has the same ones, so a new look never sets a model aside. Other `shapes` don't either: a model has its own copy, with the
-  images, and is played by it. They are kept with the rest so that `face.py --again` can tell a map an earlier version gave,
-  which it replaces with the style's, from one made for that model, which stays. `style.py fits --film <film> cute@1` says it for a film.
+  images, and is played by it. They are kept with the rest so that `face.py --again` can tell a map an earlier version than
+  the film's gave, which it replaces with the style's, from a newer one or one made for that model, which stays (without the
+  file below it stays too, and a WARN says so). `style.py fits --film <film> cute@1` says it for a film.
   `styles/<id>/models.json` keeps those keys for the versions before this one; **raise `version` and change one of them, and the
   version before must be in it**. A style without the file: the owner is asked for each version.
 - Colours are `[r, g, b]`, three numbers from 0 to 1, in linear RGB.
@@ -1418,7 +1419,9 @@ blender tools/blender/figure_check.py -- --film <bench> --model C01@<k>         
 
 (`<k>` is `bench_version` in the approved version's `check/bench.json`; `blender` as in `recipes/model.md`, 5.) Then publish, the review sheet and the hand-in, as for any version. The
 user approves it in the Workshop and casts it again in each film that should have it: it takes the earlier one's place there,
-and takes made before stay as they are. Eyes or a mouth given by hand the first time (`face.json`'s `found_by: given`) are given again.
+and takes made before stay as they are. Eyes or a mouth given by hand the first time (`face.json`'s `found_by: given`) are given again, and so are the
+user's own mouth pictures (`--images`; `card.own_images` names them, and a run without them says so). A folder with a picture for each of the old
+shapes but not for the new ones keeps the old shapes.
 
 **The contract** (`kit/faces.py` keys it, #17 shades it, #37 renders it, #76 reuses it):
 

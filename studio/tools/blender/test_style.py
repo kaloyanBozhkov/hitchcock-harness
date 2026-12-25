@@ -80,6 +80,9 @@ class Check(Case):
         self.assertEqual(style.fit({'id': 'cute', 'version': 2}, look)['parts'], ['rig', 'face'])
         self.assertEqual(style.fit({'id': 'cute', 'version': 77}, now), {'why': 'version', 'words': f'made in cute v77; the film is cute v{now["version"]} (what changed cannot be told)', 'parts': []})
         self.assertEqual(style.fit({'id': 'blocky', 'version': 2}, now)['why'], 'style')
+        for key, other in (('lipsync', 'open_close'), ('mouth', 'shape_keys')):
+            changed = json.loads(json.dumps(now)); changed['version'] += 1; changed['face'][key] = other
+            self.assertEqual(style.fit({'id': 'cute', 'version': 2}, changed)['parts'], ['face'], key)
         self.assertIsNone(style.fit({'id': 'blocky', 'version': 3}, style.load('blocky')))                 # other mouth shapes only: it has its own
 
     def test_the_mouths_width(self):

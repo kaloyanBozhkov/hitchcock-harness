@@ -37,7 +37,7 @@ styles/<id>/models.json holds those keys for each version before this one: {"1":
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
     of_film(film) -> dict                      the resolved style of a film: its frozen copy, else its brief's style as it is now
     MODEL_KEYS, model_keys(style) -> dict      the keys a model depends on, by what they decide; a resolved style's
-    gave_shapes(id, shapes) -> bool            whether a model's face.shapes came from a version of its style
+    shapes_before(style) -> [shapes] | None    the face.shapes that the versions before this one gave
     fit(made, film_style) -> None | {why, words, parts}   whether a model made in {id, version} fits a film's resolved style:
                                                None yes; why "version" (the owner decides) or "style" (never)
 The schema is built with tools/blender/schema.py.
@@ -330,19 +330,15 @@ def _made_in(style_id, version):
         return None
 
 
-def gave_shapes(style_id, shapes):
-    """Whether a model's face.shapes are what a version of its style gave it, the one there is now or one in models.json; a
-    map that none did is the model's own"""
-    found = find(style_id)
-    if not found:
-        return False
-    data, probs = read(found[0])
+def shapes_before(style):
+    """The face.shapes that the versions of a style before the one in hand gave its models (models.json), oldest first; None when
+    the style has no such file, so nobody can tell"""
+    found = find(style['id'])
     try:
         with open(os.path.join(os.path.dirname(found[0]), MODELS), encoding='utf-8') as fh:
-            before = [keys.get('face.shapes') for keys in json.load(fh).values()]
-    except (OSError, ValueError, AttributeError):
-        before = []
-    return shapes in before + ([] if probs else [resolve(data)['face'].get('shapes')])
+            return [keys.get('face.shapes') for v, keys in sorted(json.load(fh).items(), key=lambda kv: int(kv[0])) if int(v) < style['version']]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
 
 
 def of_film(film):

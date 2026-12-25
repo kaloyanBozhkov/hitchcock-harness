@@ -11,7 +11,7 @@ file's prefixed names), the mixes without the keys the mesh lacks, the blink key
 fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
-import json, os, shutil, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -500,12 +500,18 @@ class TestRules(unittest.TestCase):
         self.assertIsNone(face.images_refusal(names, 'pixel', ['grin']))
 
     def test_shapes_in_effect(self):
-        self.assertEqual(face.shapes_of(record(), CUTE), CUTE['face']['shapes'])
+        self.assertEqual(face.shapes_of(record(), CUTE), (CUTE['face']['shapes'], None))
         own = {c: 'open' if c in 'CD' else 'closed' for c in 'ABCDEFGHX'}
-        self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), own)
+        self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), (own, None))
         three = model.styles.DEFAULT_SHAPES['shapes']                       # what blocky v1 to v3 gave: --again brings v4's five
         old = record(style={'id': 'blocky', 'version': 2}, face={'mouth': 'texture', 'shapes': three})
-        self.assertEqual(face.shapes_of(old, BLOCKY), BLOCKY['face']['shapes'])
+        five, v3 = BLOCKY['face']['shapes'], dict(BLOCKY, version=3, face=dict(BLOCKY['face'], shapes=three))
+        self.assertEqual(face.shapes_of(old, BLOCKY), (five, None))
+        self.assertEqual(face.shapes_of(record(style={'id': 'blocky', 'version': 4}, face={'mouth': 'texture', 'shapes': five}), v3), (five, None))   # a v3 film takes none away
+        for pictures, want in ((['closed', 'half', 'open'], three), (['closed', 'half'], five), (['closed', 'half', 'open', 'round', 'wide'], five)):
+            self.assertEqual(face.shapes_of(old, BLOCKY, pictures), (want, None), pictures)                    # the owner's three stay three
+        with unittest.mock.patch.object(model.styles, 'MODELS', 'none.json'):
+            kept, said = face.shapes_of(old, BLOCKY); self.assertEqual(kept, three); self.assertIn('no models.json', said)
 
     def test_ink(self):
         self.assertEqual(face.ink_of(CUTE, [1, 1, 1]), CUTE['materials']['outline']['color'])
@@ -513,7 +519,7 @@ class TestRules(unittest.TestCase):
 
     def test_the_record_passes_model_check(self):
         for st in (BLOCKY, CUTE):
-            shapes = face.shapes_of(record(), st)
+            shapes = face.shapes_of(record(), st)[0]
             f = face.face_record('texture', shapes, mouths.names(shapes))
             self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
         self.assertEqual(face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'])['images'], ['closed', 'half', 'open'])
