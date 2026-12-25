@@ -11,7 +11,7 @@ file's prefixed names), the mixes without the keys the mesh lacks, the blink key
 fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
-import json, os, shutil, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -194,24 +194,24 @@ class TestFind(unittest.TestCase):
 
 class TestMouths(unittest.TestCase):
     def test_names_x_first_then_cue_order(self):
-        self.assertEqual(mouths.names(BLOCKY['face']['shapes']), ['closed', 'half', 'open'])
+        self.assertEqual(mouths.names(BLOCKY['face']['shapes']), ['closed', 'half', 'wide', 'open', 'round'])
         self.assertEqual(mouths.names(CUTE['face']['shapes']), ['x', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
-        self.assertEqual(mouths.labels(BLOCKY['face']['shapes'], ['closed', 'half', 'open']),
-                         ['A X -> closed', 'B E F G H -> half', 'C D -> open'])
+        self.assertEqual(mouths.labels(BLOCKY['face']['shapes'], ['closed', 'half', 'wide', 'open', 'round']),
+                         ['A X -> closed', 'B G -> half', 'C H -> wide', 'D -> open', 'E F -> round'])
 
     def test_art_follows_the_filter(self):
         self.assertEqual((face.art_of(BLOCKY), face.art_of(CUTE)), ('pixel', 'smooth'))
 
     def test_pixel_images(self):
         rows = {}
-        for n in ('closed', 'half', 'open'):
+        for n in ('closed', 'half', 'open', 'wide', 'round'):
             px = mouths.draw(n, 'pixel', SKIN, None)
             self.assertEqual(px.shape, (8, 16, 4))
             self.assertTrue((px[..., 3] == 1).all())                     # hard-edged: opaque to the card's edge
             dark = np.isclose(px[..., :3], np.array(SKIN) * mouths.DARK).all(axis=2)
             rows[n] = int(dark.any(axis=1).sum())
-            self.assertEqual(bool(np.isclose(px[..., :3], mouths.TEETH).all(axis=2).any()), n == 'open')
-        self.assertEqual(rows, {'closed': 1, 'half': 2, 'open': 4})          # open: 4 rows, the top one with teeth
+            self.assertEqual(bool(np.isclose(px[..., :3], mouths.TEETH).all(axis=2).any()), n in ('open', 'wide'))
+        self.assertEqual(rows, {'closed': 1, 'half': 2, 'open': 4, 'wide': 3, 'round': 4})          # open: 4 rows, the top one with teeth
         np.testing.assert_allclose(mouths.draw('half', 'pixel', SKIN, None, (32, 16))[::2, ::2], mouths.draw('half', 'pixel', SKIN, None))
 
     def test_smooth_images(self):
@@ -500,9 +500,18 @@ class TestRules(unittest.TestCase):
         self.assertIsNone(face.images_refusal(names, 'pixel', ['grin']))
 
     def test_shapes_in_effect(self):
-        self.assertEqual(face.shapes_of(record(), CUTE), CUTE['face']['shapes'])
+        self.assertEqual(face.shapes_of(record(), CUTE), (CUTE['face']['shapes'], None))
         own = {c: 'open' if c in 'CD' else 'closed' for c in 'ABCDEFGHX'}
-        self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), own)
+        self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), (own, None))
+        three = model.styles.DEFAULT_SHAPES['shapes']                       # what blocky v1 to v3 gave: --again brings v4's five
+        old = record(style={'id': 'blocky', 'version': 2}, face={'mouth': 'texture', 'shapes': three})
+        five, v3 = BLOCKY['face']['shapes'], dict(BLOCKY, version=3, face=dict(BLOCKY['face'], shapes=three))
+        self.assertEqual(face.shapes_of(old, BLOCKY), (five, None))
+        self.assertEqual(face.shapes_of(record(style={'id': 'blocky', 'version': 4}, face={'mouth': 'texture', 'shapes': five}), v3), (five, None))   # a v3 film takes none away
+        for pictures, want in ((['closed', 'half', 'open'], three), (['closed', 'half'], five), (['closed', 'half', 'open', 'round', 'wide'], five)):
+            self.assertEqual(face.shapes_of(old, BLOCKY, pictures), (want, None), pictures)                    # the owner's three stay three
+        with unittest.mock.patch.object(model.styles, 'MODELS', 'none.json'):
+            kept, said = face.shapes_of(old, BLOCKY); self.assertEqual(kept, three); self.assertIn('no models.json', said)
 
     def test_ink(self):
         self.assertEqual(face.ink_of(CUTE, [1, 1, 1]), CUTE['materials']['outline']['color'])
@@ -510,7 +519,7 @@ class TestRules(unittest.TestCase):
 
     def test_the_record_passes_model_check(self):
         for st in (BLOCKY, CUTE):
-            shapes = face.shapes_of(record(), st)
+            shapes = face.shapes_of(record(), st)[0]
             f = face.face_record('texture', shapes, mouths.names(shapes))
             self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
         self.assertEqual(face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'])['images'], ['closed', 'half', 'open'])
@@ -571,7 +580,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.blink_of(CUTE, True, EYES), ('none', 'off: --no-blink', None))
         self.assertEqual(face.blink_of(dict(CUTE, face=dict(CUTE['face'], blink=False)), False, EYES)[:2],
                          ('none', 'off: the style cute has face.blink false'))
-        f = face.face_record('texture', BLOCKY['face']['shapes'], ['closed', 'half', 'open'], 'texture')
+        f = face.face_record('texture', BLOCKY['face']['shapes'], mouths.names(BLOCKY['face']['shapes']), 'texture')
         self.assertEqual(f['blink'], 'texture')
         self.assertEqual(model.problems(record(face=f, checks={'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'})), [])
 
@@ -619,6 +628,18 @@ class TestRules(unittest.TestCase):
         self.assertEqual({(x, z) for x, z, _ in by_hand}, {at}); self.assertAlmostEqual(by_hand[0][2], 0.29 * head)
         self.assertEqual(face.places(CUTE, at, head, 2.0, eyes, nose, line, given_w=0.05)[1], 'given')
         self.assertEqual([w for *_, w in face.places(CUTE, at, head, 2.0, eyes, None, line, given_w=0.05)[0]], [0.05])
+        close = (0, 0.11)                                                    # right under the eyes, where a wide card would reach over them
+        self.assertEqual({(x, z) for x, z, _ in face.places(CUTE, close, head, 2.0, eyes, None, None, given=True)[0]}, {close})
+        self.assertEqual([w for *_, w in face.places(CUTE, close, head, 2.0, eyes, None, None, given_w=0.09)[0]], [0.09])
+        self.assertEqual(face.places(CUTE, close, head, 2.0, eyes, None, None, given=True, given_w=0.09)[0], [(*close, 0.09)])
+
+    def test_which_eyes_the_card_is_held_against(self):
+        """Those found, and those given by hand that are the found ones; a guessed size gives no number, never 0"""
+        found = [dict(x0=0.03, x1=0.06, z0=0.09, z1=0.13), dict(x0=-0.06, x1=-0.03, z0=0.09, z1=0.13)]
+        given = [[dict(e, measured=m) for e in found] for m in (True, False)]; mixed = [given[0][0], given[1][1]]
+        over, clear = (0, 0.08, 0.1, 0.05), (0, 0.05, 0.1, 0.05)
+        for eyes, at_over, at_clear in ((found, 0.015, 0.0), (given[0], 0.015, 0.0), (given[1], None, None), (mixed, 0.015, None), (None, 0.0, 0.0)):
+            self.assertEqual((face.held_eyes(*over, eyes), face.held_eyes(*clear, eyes)), (at_over, at_clear))
 
     def test_a_wide_head_gets_a_narrower_mouth(self):
         """The first width the check itself passes: a wide head's holds at rest and stands off in a nod, and a width between may fail

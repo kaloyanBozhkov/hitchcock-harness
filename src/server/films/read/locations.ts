@@ -43,6 +43,8 @@ export async function readLocations(
   propScenes: Map<string, Set<string>>,
   sceneLoc: Map<string, string>,
   taste: TastePickX[],
+  /** On a Blender film the picked picture is the place itself: the newest pick settles it, no master is made. */
+  onBlender = false,
 ): Promise<LocationRefX[]> {
   const out: LocationRefX[] = [];
   for (const d of (await list(abs(ctx, 'locations'))).filter((e) => e.dir && LOC_DIR.test(e.name))) {
@@ -121,7 +123,12 @@ export async function readLocations(
     const masters = all.filter((p) => /master/i.test(p.split('/').pop()!) && !/staging/i.test(p)).sort(natCmp);
     const rootMaster = entries.find((e) => !e.dir && /-master\.(png|jpe?g)$/i.test(e.name));
     // before any master is painted, the picked picture is the place's main image (Flow 4: "the pick L0N-<name>-pick.png")
-    const masterPath = rootMaster ? `${folder}/${rootMaster.name}` : masters[masters.length - 1] ?? (flowPick ? `${folder}/${flowPick}` : undefined);
+    const newestPick = onBlender ? (await Promise.all(picks.map(async ({ file }) => ({ file, at: (await statOf(abs(ctx, file)))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at || natCmp(b.file, a.file))[0]?.file : undefined;
+    // …and its round shows it as the pick
+    const pickedId = picks.find((p) => p.file === newestPick)?.candidateId.replace(/-v\d+$/, '');
+    const pickedIn = pickedId && [...styleImages].reverse().find((r) => r.candidates.some((c) => c.id === pickedId));
+    if (pickedIn) pickedIn.pick = pickedId;
+    const masterPath = newestPick ? newestPick : rootMaster ? `${folder}/${rootMaster.name}` : masters[masters.length - 1] ?? (flowPick ? `${folder}/${flowPick}` : undefined);
     const fromPick = !rootMaster && !masters.length && !!flowPick;
     const approvedInTaste = taste.some((t) => new RegExp(`^${lid}\\b.*master`, 'i').test(t.what) && /approved|yes|correct/i.test(t.pick));
     const top = all.filter((p) => /-top(-v\d+)?\.(png|jpe?g)$/i.test(p)).sort(natCmp).pop();
@@ -158,7 +165,7 @@ export async function readLocations(
       name: sceneLocations.get(lid) ?? names.get(lid) ?? titleCase(slug),
       folder,
       styleImages: styleImages.length ? styleImages : undefined,
-      master: masterPath ? { path: masterPath, picked: !!rootMaster || approvedInTaste || fromPick, ...(measured(masterPath) ? { measured: true } : {}) } : undefined,
+      master: masterPath ? { path: masterPath, picked: !!newestPick || !!rootMaster || approvedInTaste || fromPick, ...(measured(masterPath) ? { measured: true } : {}) } : undefined,
       views: views.length ? views : undefined,
       ...(plates.length ? { plates } : {}),
       props: [],

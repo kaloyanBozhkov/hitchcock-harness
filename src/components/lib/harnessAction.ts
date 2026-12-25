@@ -66,7 +66,7 @@ export function actionLabel(a: HarnessAction): string {
         if (!at.candidate) return 'You picked the sounds';
         return at.candidate === 'none' ? `You took none of the tries of ${target}` : `You picked try ${at.candidate} of ${target}`;
       }
-      const what = at.what === 'take' || !at.what ? target : `${target}’s ${at.what === 'location' ? 'master' : at.what}`;
+      const what = at.what === 'take' || !at.what ? target : `${target}’s ${at.what === 'location' ? (/’s background|'s background/.test(a.body) ? 'background' : 'master') : at.what}`;
       const lib = at.source === 'library' ? /picked (.+?) from the library/.exec(a.body)?.[1] : undefined;
       if (lib) return `You picked ${lib} from the library for ${what}`;
       return `You picked ${at.candidate ?? 'one'} for ${what}`;

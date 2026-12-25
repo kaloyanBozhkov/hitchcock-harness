@@ -6,6 +6,7 @@
 // a path outside the film is refused; that the film's later pick of the same face turns the entry to "picked"; and that
 // a later film uses the saved face from the library as its pick. A Blender film's fal voice (#40) reads as a 'fal voice'
 // and is reused by its id on a Blender film, by its preview on a Higgsfield film (pick.py runs, the studio's own).
+// A location's pick: on a Blender film the picture is the background and settles the place; on a Higgsfield film the message is as it was.
 // Nothing reaches Alma, nothing is paid for.
 import { mkdtempSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
@@ -179,6 +180,27 @@ async function main(): Promise<void> {
   ok('a #ref: fal voice reads as a picked preview with no voice id', refDraft?.meta.voice?.voiceIdKind === 'picked preview' && !refDraft.meta.voice.voiceId, refDraft?.meta.voice);
   await put(`${FAL_ONE}/voices/cast.json`, JSON.stringify({ C01: { name: 'Ada', voice_type: 'own', source: 'own recording' } }));
   ok('a person\'s own recordings are never saved as a voice to reuse or clone', (await voiceDraft(falFilm, 'C01', undefined, 'picked')) === undefined);
+
+  // a location's pick, on each kind of film: what Alma is told, and whether the place is settled by it
+  const { readLocations } = await import('../src/server/films/read/locations');
+  const { Warnings } = await import('../src/server/films/util');
+  const place = async (rel: string, slug: string, onBlender: boolean) => {
+    for (const c of ['r1-1', 'r2-1']) await put(`${rel}/locations/L01-bakery/${c.slice(0, 2)}/L01-${c}.png`, `a picture ${c}`);
+    const pick = async (candidate: string) => (await makePick({ kind: 'location', target: 'L01', round: candidate.slice(0, 2), candidate, from: 'the gate page' }, slug, { notify: false })).message;
+    const read = async () => (await readLocations({ dir: path.join(root, rel), warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), [], onBlender))[0];
+    const before = await read();
+    await pick('r2-1');
+    await new Promise((done) => setTimeout(done, 20));
+    return { before, message: await pick('r1-1'), place: await read() };
+  };
+  const bl = await place(FAL_TWO, 'fal-two', true);
+  ok('location pick, a Blender film: the picture stands behind the characters; no master and no plan is asked for',
+    bl.message.includes('name locations/L01-bakery/L01-bakery-pick-r1-1.png in each scene script') && !/make the master|then the plan|review card/.test(bl.message), bl.message);
+  ok('…and the last pick settles the place', !bl.before.master?.picked && bl.place.master?.picked === true && bl.place.master.path === 'locations/L01-bakery/L01-bakery-pick-r1-1.png'
+    && bl.place.styleImages?.map((r) => r.pick).join() === 'r1-1,' && bl.message.includes("for L01's background"), bl);
+  const hf = await place(TWO, 'face-two', false);
+  ok('location pick, a Higgsfield film: the message as it was, and the place waits for its master',
+    hf.message.includes('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place') && !hf.place.master?.picked && hf.message.includes("for L01's master") && hf.message.includes('Yours: the review card for this pick, the row'), hf);
 }
 
 main().then(

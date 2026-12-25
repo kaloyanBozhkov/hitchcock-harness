@@ -27,22 +27,26 @@ export function settingsLine(r: SentRecord): string {
     s.audio === undefined ? '' : `audio ${s.audio ? 'on' : 'off'}`, s.seed === null || s.seed === undefined ? 'no seed' : `seed ${s.seed}`].filter(Boolean).join(' · ');
 }
 
-export function SentPanel({ state, take }: { state: FilmState; take: TakeRef }) {
+const MADE_WITH = 'What Blender made it with';
+
+/** `onBlender`: the scene is Blender's, so nothing was sent: the words before its record is there say so too. */
+export function SentPanel({ state, take, onBlender = false }: { state: FilmState; take: TakeRef; onBlender?: boolean }) {
+  const head = onBlender ? MADE_WITH : 'Sent to the model';
   const url = take.sent ? `/api/films/${state.film.slug}/sent?p=${encodeURIComponent(take.sent)}` : undefined;
   const { data, error, loading } = useJson<SentRecord>(url, state.updatedAt);
   if (!take.sent) {
     return (
-      <section aria-label="What was sent to the model" className="flex flex-col gap-1.5">
-        <span className="lbl">Sent to the model</span>
-        <p className="m-0 text-[12.5px] text-sub">No record of what was sent to the model for this take.</p>
+      <section aria-label={onBlender ? MADE_WITH : 'What was sent to the model'} className="flex flex-col gap-1.5">
+        <span className="lbl">{head}</span>
+        <p className="m-0 text-[12.5px] text-sub">{onBlender ? 'Nothing on record for this take yet.' : 'No record of what was sent to the model for this take.'}</p>
       </section>
     );
   }
   if (!data) {
     return (
-      <section aria-label="What was sent to the model" className="flex flex-col gap-1.5">
-        <span className="lbl">Sent to the model</span>
-        <p className="m-0 text-[12.5px] text-sub">{loading ? 'Reading what was sent…' : `Could not read what was sent: ${error}`}</p>
+      <section aria-label={onBlender ? MADE_WITH : 'What was sent to the model'} className="flex flex-col gap-1.5">
+        <span className="lbl">{head}</span>
+        <p className="m-0 text-[12.5px] text-sub">{loading ? (onBlender ? 'Reading its record…' : 'Reading what was sent…') : `Could not read ${onBlender ? 'its record' : 'what was sent'}: ${error}`}</p>
       </section>
     );
   }
@@ -68,10 +72,10 @@ function SentRecordView({ rec, state, take }: { rec: SentRecord; state: FilmStat
   const madeFrom = [lay?.previzTakeNumber !== undefined ? `previz take ${lay.previzTakeNumber}` : '', lay?.storyboardVersion ? `storyboard ${lay.storyboardVersion}` : ''].filter(Boolean).join(' and ');
 
   return (
-    <section aria-label="What was sent to the model" className="line-in flex min-w-0 flex-col gap-3">
+    <section aria-label={rec.blender ? MADE_WITH : 'What was sent to the model'} className="line-in flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="flex items-baseline gap-2">
-          <span className="lbl">Sent to the model</span>
+          <span className="lbl">{rec.blender ? MADE_WITH : 'Sent to the model'}</span>
           <span className="text-[12px] text-mute">{[at, rec.jobId ? `job ${rec.jobId.slice(0, 8)}` : ''].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="flex min-w-0 items-center gap-2.5">
@@ -165,7 +169,7 @@ function PromptAsSent({ rec, parts, hot, onHot, known }: { rec: SentRecord; part
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <span className="flex flex-wrap items-baseline gap-2">
-        <span className="lbl">Prompt as sent</span>
+        <span className="lbl">{rec.blender ? 'The scene, as it was rendered' : 'Prompt as sent'}</span>
         {rec.prompt.version && <span className="font-mono text-[12px] text-ink">{rec.prompt.version}</span>}
         <span className="text-[12px] text-mute">{rec.prompt.chars.toLocaleString('en-GB')} chars · {lines} lines{rec.prompt.sameAsFile === false ? '' : rec.prompt.file ? ` · the same as ${rec.prompt.file.split('/').pop()}` : ''}</span>
         {rec.prompt.sameAsFile === false && <span className="text-[12px] text-warn">differs from {rec.prompt.file?.split('/').pop() ?? 'the prompt file'}</span>}

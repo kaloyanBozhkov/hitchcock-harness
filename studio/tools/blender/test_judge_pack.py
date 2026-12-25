@@ -242,7 +242,7 @@ class Pack(unittest.TestCase):
 
     def test_a_new_pack_leaves_nothing_of_the_old_one(self):
         self.scene(96, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.pack(); open(os.path.join(self.folder, 'answers-r1.json'), 'w').close(); old = set(os.listdir(self.folder))
-        self.scene(24); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 25)]); J = self.pack(); there = set(os.listdir(self.folder))
+        self.scene(24); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 25)]); J = self.pack(); there = set(os.listdir(self.folder)); self.assertEqual((J['tries'], self.pack()['tries']), (1, 2))      # another clip; the same one again
         self.assertEqual(there, {p['file'] for p in J['pictures']} | {'pack.json', 'answers-r1.json'}); self.assertTrue(old - there)
 
     def test_the_camera_that_moves_is_named(self):

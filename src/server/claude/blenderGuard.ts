@@ -9,7 +9,7 @@
 // The same read says which threads are on Blender for the default model (model.ts), with the guard on or off.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { briefVideo } from '../../lib/video';
+import { briefVideo, type FilmVideo } from '../../lib/video';
 import { harnessConfig, studioDir } from '../config';
 import { filmFolder } from '../films/folder';
 
@@ -32,6 +32,22 @@ export interface RootsDeps {
 
 const readBriefMd = (folder: string): Promise<string | undefined> => fsp.readFile(path.join(folder, 'brief.md'), 'utf8').catch(() => undefined);
 
+/** A film's folder and its route from its brief, read now; undefined for the library thread, no folder, or a brief that
+ *  cannot be read or has no Video line. */
+async function routeOf(film: string, deps: RootsDeps): Promise<{ folder: string; video: FilmVideo } | undefined> {
+  if (film === 'library') return undefined;
+  const folder = await (deps.folder ?? filmFolder)(film);
+  const brief = folder ? await (deps.readBrief ?? readBriefMd)(folder) : undefined;
+  const video = brief === undefined ? undefined : briefVideo(brief);
+  return folder && video ? { folder, video } : undefined;
+}
+
+/** Whether the film itself is made in Blender: its own Video line, not a scene's. A film with one Blender scene line stays
+ *  Higgsfield's, as its pages have it. */
+export async function isBlenderFilm(film: string, deps: RootsDeps = {}): Promise<boolean> {
+  return (await routeOf(film, deps))?.video.backend === 'blender';
+}
+
 /** The folders Blender may use from this thread: the library thread's, a Blender film's, else undefined (the hook then
  *  refuses every Blender tool). There is no film state at a start, so the brief is read here, through the same
  *  briefVideo every reader uses; a brief that cannot be read is not Blender. */
@@ -40,10 +56,9 @@ export async function blenderRoots(film: string, deps: RootsDeps = {}): Promise<
   const library = deps.library ?? harnessConfig().library ?? path.join(harnessConfig().driveRoot, 'library');
   const shared = [path.join(studio, 'scratch.nosync'), path.join(library, 'models')];
   if (film === 'library') return shared;
-  const folder = await (deps.folder ?? filmFolder)(film);
-  const brief = folder ? await (deps.readBrief ?? readBriefMd)(folder) : undefined;
-  const video = brief === undefined ? undefined : briefVideo(brief);
-  if (!folder || !video || (video.backend !== 'blender' && !Object.values(video.scenes).some((s) => s.backend === 'blender'))) return undefined;
+  const route = await routeOf(film, deps);
+  if (!route || (route.video.backend !== 'blender' && !Object.values(route.video.scenes).some((x) => x.backend === 'blender'))) return undefined;
+  const { folder } = route;
   return [path.join(folder, 'blender'), path.join(folder, 'cast', '*', 'model'), ...shared];
 }
 

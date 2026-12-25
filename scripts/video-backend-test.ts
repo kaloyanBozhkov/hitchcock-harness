@@ -172,6 +172,19 @@ async function main(): Promise<void> {
     return { s, rest };
   };
   const higgs = await build('golden', NEW_FILM_BRIEF);
+  // a plain colour in a place's stead: only the places a Blender film's locked script names are waited for
+  const played = async (slug: string, video: string, row: string, lock = true) => {
+    const folder = path.join(repo, 'assets', 'films', slug);
+    cpSync(GOLDEN_FILM, folder, { recursive: true });
+    mkdirSync(path.join(folder, 'locations', 'L01-bakery', 'r1'), { recursive: true });
+    writeFileSync(path.join(folder, 'locations', 'L01-bakery', 'r1', 'L01-r1-1.png'), 'a picture');
+    writeFileSync(path.join(folder, 'script.md'), `# Reel\n\n## IDs\n\n| what | ID | film |\n|---|---|---|\n| character | C01 | C01 Bruno |\n${row}\n## Script\n\n*v1, ${lock ? 'LOCKED by the user on 2026-12-25' : 'draft'}.*\n\n### S1 · Flour\n\n**BRUNO:** "Not again."\n`);
+    const { s } = await build(slug, `# Reel\n\n- Aspect ratio: 9:16\n${video}`);
+    return [s.plainColour ?? false, s.locations.map((l) => l.unused ?? false).join()];
+  };
+  const L = '| location | L01 | L01 the bakery |\n', BL = '- Video: Blender, style cute\n';
+  const got = [await played('p1', BL, L), await played('p2', BL, ''), await played('p3', BL, '', false), await played('p4', '', '')];
+  check('a place: named by a Blender film\'s script, taken out of it, before the lock, and on a Higgsfield film', same(got, [[false, 'false'], [true, 'true'], [false, 'false'], [false, 'false']]), got);
   check('a Higgsfield film (new_film.py\'s): no video key in the state or on the wire', !('video' in higgs.s) && !('video' in higgs.rest), Object.keys(higgs.rest));
   check('…and no Video warning', !higgs.s.warnings.some((w) => /Video/.test(w)), higgs.s.warnings);
   check('…and videoOf says Higgsfield', same(V.videoOf(higgs.s, 'S2.1'), HIGGS));
@@ -203,6 +216,19 @@ async function main(): Promise<void> {
       check(`${what} · ${g}: the same route, answer and warnings`, same(got, { video: ts.video ?? null, of: V.videoOf({ video: ts.video }, g), warnings: ts.warnings }), { py: got, ts: { video: ts.video, of: V.videoOf({ video: ts.video }, g), warnings: ts.warnings } });
     }
   }
+
+  // what an idea says: the New film form has no Blender choice, so the words are all there is
+  const names = ['A Blender film, cute style. A 20-second reel: a grumpy baker complains about flour.', 'Blender: a grumpy baker', 'Блендър филм за сърдит пекар', 'Направи го в блендър', 'Искам филм в Blender за пекар', 'блендерски филм за котка',
+    'No voice-over in this Blender film', 'A silent film with no words in Blender', 'A smoothie goes wrong when the blender explodes.'];
+  const others = ['A baker and his flour', 'Един пекар и неговото брашно', ''];
+  check('an idea with the word Blender in it, in either alphabet', names.every(V.namesBlenderAtAll) && !others.some(V.namesBlenderAtAll), names.filter((x) => !V.namesBlenderAtAll(x)));
+  const { firstMessage } = await import('../src/server/actions/newFilm');
+  const { RECIPES } = await import('../src/server/recipes');
+  const { SETUP_DEFAULTS } = await import('../src/lib/newFilm');
+  const said = (idea: string) => firstMessage('reel', 'Reel', { ...SETUP_DEFAULTS, code: 'RL' } as never, idea, 'made: story');
+  const line = `The idea names Blender. If the user wants the film made in the program Blender, in any language, read ${RECIPES.blender} first and do its step 1 before anything else, no Higgsfield project or balance. If it is a kitchen blender, or they say not Blender, go on as usual. `;
+  check('Alma\'s first message for each of them names the recipe and leaves the judging to her, once and before the setup defaults', names.every((x) => said(x).split(line).length === 2 && said(x).indexOf(line) < said(x).indexOf('Setup defaults') && said(x).endsWith(`${x}\n\nmade: story`)), said(names[0]));
+  check('…and any other idea\'s is as it was', others.every((x) => !said(x).includes('Blender')) && said(names[0]).replace(line, '').replace(names[0], 'X') === said('X'));
   console.log(`\nvideo-backend · ${checks} checks passed`);
 }
 

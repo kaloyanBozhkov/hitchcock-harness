@@ -3,6 +3,7 @@
 // brief, a little playful. A word of the app that must appear (previz, sheet, element, take) is explained in passing.
 // The facts follow GUIDE.md and the stage notes in studio/flow/. A text may hold links written [label](https://…);
 // they open in a new tab.
+import { filmVideo, type FilmVideo } from '@/lib/video';
 
 export const INTRO_KEYS = [
   'idea', 'story', 'loc', 'views', 'shots', 'shotlist', 'shotdetails', 'previz', 'faces', 'clothing', 'sheet', 'voices', 'gate', 'elements',
@@ -37,6 +38,31 @@ export const CHARACTER_BLENDER = {
   cast: 'One character, one page: the 3D character that plays them in every scene, and their voice. To give them another one, cast it on the Cast tab. Boards and takes you have keep the earlier one until they’re made again.',
   none: 'Nobody plays this person yet. This film is made in Blender: cast a 3D character from the Workshop on the Cast tab, and it stands in every scene as them. A voice you chose for it comes along.',
 };
+
+/** The words of a step on a Blender film, where the step's own speak of what only a Higgsfield film has (faces, sheets, video
+ *  elements, prompts, a price a take). A step that is not here says the same on both. The Finish step's are above: they go
+ *  by what made the takes; one person's page has CHARACTER_BLENDER. */
+export const BLENDER_INTROS: Partial<Record<IntroKey, string>> = {
+  loc: 'Pick a picture for each place. It stands behind your characters just as it is, a little out of focus. If none feels right, tell me what to change, or ask for a plain colour.',
+  previz: 'Previz is a rough, free preview of every scene: grey figures the size of your characters, and cameras where the real shots will be. After it I show you each scene quickly in its real look, with its sound. Say what to change, or say yes, and the takes are made.',
+  shotlist: 'Every shot of the film, scene by scene, in the order it plays. Each picture is the version in the film; a place keeps every time I made it, so nothing redone is ever lost. Open one to see how it was made.',
+  shotdetails: 'One shot with its cards on the table: the scene as I staged it, and what Blender made it with. When a shot comes out wrong, the reason is usually on this page.',
+  faces: 'Nothing to pick here: the 3D character you cast brings its own face. To change it, give notes on the character in the Workshop, or cast another one on the Cast tab.',
+  clothing: 'Nothing to pick here: the 3D character already wears its clothes. To change them, give notes on it in the Workshop.',
+  sheet: 'Nothing to approve here: you said yes to the 3D character in the Workshop, and it stands in every scene itself. A character sheet is for films whose video model has never met your cast.',
+  voices: 'A voice you chose in the Workshop comes along with its character, so there’s often nothing to pick. For anyone without one, listen to the few I made and choose. You can also speak a character yourself: tell me who, and attach the recording in the chat.',
+  elements: 'Nobody needs a video element here: the 3D characters are on screen themselves, the same in every scene.',
+  cast: CAST_BLENDER,
+  object: 'One object of your story, on its own page. The characters of a Blender film can’t hold or use one yet, so it isn’t in the takes. Tell me if a scene depends on it, and we’ll find a way to tell it.',
+  go: 'Every scene is here with its shots and how long Blender needs to make it on your own computer. It costs no credits. Your yes to the previz is what starts the first takes.',
+  scene: 'Watch this scene’s takes and pick the keeper. Each take is a separate try; tell me what’s wrong in plain words (“he looks into the camera”). Another take is free: Blender makes it on your own computer, in some minutes.',
+  sound: 'Sound comes once the picture is final, so it fits the cut exactly. The takes hold only the voices, so the music is yours to choose: a track of your own, or a score I make on Higgsfield, with its price. You set the mix on the Edit page.',
+};
+/** The Locations step on a Blender film whose script names no place. */
+const LOC_COLOUR = 'Nothing to pick here: a plain colour stands behind your characters. Would you rather have a place? Tell me which, and I build a picture of it.';
+/** A step's words on this film, for StepIntro's `say`; none on a Higgsfield film, or where the step says the same on both. */
+export const introSay = (s: { video?: FilmVideo; plainColour?: true }, step: IntroKey): string | undefined =>
+  (filmVideo(s).backend !== 'blender' ? undefined : step === 'loc' && s.plainColour ? LOC_COLOUR : BLENDER_INTROS[step]);
 
 export const INTROS: Record<IntroKey, Intro> = {
   idea: {

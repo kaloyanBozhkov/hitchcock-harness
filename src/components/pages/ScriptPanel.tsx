@@ -21,7 +21,7 @@ import Link from 'next/link';
 import type { FilmState, TaskCard } from '@/server/types';
 import { useUI } from '@/components/data/ui';
 import { useFilm } from '@/components/data/film';
-import { clothingDone, faceDone, faceState, needs, lastRound, locationState, roundProgress, scriptScenes, taskFor, type ScriptScene } from '@/components/lib/derive';
+import { clothingDone, faceDone, faceState, needs, lastRound, locationState, placesOf, roundProgress, scriptScenes, taskFor, type ScriptScene } from '@/components/lib/derive';
 import { fmtClock, fmtDate } from '@/components/lib/format';
 import { FILM_TARGET, openOf, qcEntry } from '@/components/lib/qc';
 import { Btn, Card, Dot, type DotState } from '@/components/shell/atoms';
@@ -69,7 +69,7 @@ interface ChainRow { label: string; status: string; dot: DotState }
 /** What the lock starts: chain A (the places) and chain B (the people), from the film as it stands; before anything
  *  exists, from the script's ID table, as "starts at the lock". */
 function chains(s: FilmState, tasks: TaskCard[]): { a: ChainRow[]; b: ChainRow[]; fromIds: boolean } {
-  const a = s.locations.map((l): ChainRow => {
+  const a = placesOf(s).map((l): ChainRow => {
     const st = locationState(l.styleImages, l.master?.picked);
     const p = roundProgress(lastRound(l.styleImages));
     return { label: `${l.id} · style image`, status: st === 'picked' ? 'picked' : st === 'running' ? `${p.landed} of ${p.asked}` : st === 'ready' ? `${p.landed} landed` : 'not started', dot: st === 'running' ? 'running' : st === 'waiting' ? 'waiting' : 'done' };

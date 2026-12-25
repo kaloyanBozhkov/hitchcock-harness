@@ -11,7 +11,7 @@
 //           placed by derive.ts aimOf): what it makes, no count until its round is on disk
 //   card    a card of Alma's being worked on instead of answered (review/cards.json "progress", FeedSummary.working)
 import type { FeedCard, FilmState, Round, TaskCard } from '@/server/types';
-import { castOf, faceDone, lastRound, liveAims, roundProgress, voiceParts, type FlowKey, type TaskAim } from './derive';
+import { castOf, faceDone, lastRound, liveAims, placesOf, roundProgress, voiceParts, type FlowKey, type TaskAim } from './derive';
 
 export interface Making {
   /** The flow step it belongs to. */
@@ -46,7 +46,7 @@ export function makingOf(s: FilmState, tasks: TaskCard[]): Making[] {
 
   // the places: each location's newest round, then each prop's
   const propsDone = new Set<string>(); // a prop used in several places is under each: once
-  for (const l of s.locations) {
+  for (const l of placesOf(s)) {
     const r = lastRound(l.styleImages);
     if (!l.master?.picked && filling(r)) round('loc', l.id, r!, (n) => `Painting ${plural(n, 'look')} for ${nameOf(l.name)}`);
     for (const pr of l.props ?? []) {

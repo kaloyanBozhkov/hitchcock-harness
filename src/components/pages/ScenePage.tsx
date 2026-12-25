@@ -29,6 +29,7 @@ import { Feed, OtherClips } from '@/components/feed/Feed';
 import { refData } from '@/components/lib/refPick';
 import { shotRefOf, takeRefOf } from '@/components/shell/refItems';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { sceneWords } from './takeStanding';
 import { aspectStyle, isWide } from '@/lib/frame';
 import { byShownName, sceneLabel } from '@/lib/scene-id';
 
@@ -49,23 +50,9 @@ function Ruler({ seconds }: { seconds: number }) {
   );
 }
 
-/** Where a take stands, in a word and a sentence: used wherever a take has no clip to show (13 Nov 2026: "no video
- *  file yet" said nothing). */
-function takeStanding(t: TakeRef): { word: string; tone: 'bad' | 'run' | 'warn' | 'ok' | 'idle'; detail: string } {
-  if (t.path) {
-    if (t.verdict === 'redo') return { word: 'Needs a redo', tone: 'warn', detail: t.finding ? `${t.finding}.` : 'Its check says it needs a redo.' };
-    if (t.verdict === 'usable') return { word: 'Usable', tone: 'ok', detail: t.finding ? `${t.finding}.` : 'Its check says it is usable.' };
-    if (t.verdict === 'good') return { word: 'Holds', tone: 'ok', detail: t.finding ? `${t.finding}.` : 'Its check found nothing to redo.' };
-    return { word: 'Landed', tone: 'idle', detail: 'The clip is here. It has not been checked yet.' };
-  }
-  const free = t.cost?.credits === 0 ? ' It cost nothing.' : '';
-  if (t.stopped === 'blocked') return { word: 'Blocked', tone: 'bad', detail: `The video service refused this take, so no clip was made.${free}${t.stoppedWhy ? ` Reason given: ${t.stoppedWhy}.` : ''}` };
-  if (t.stopped === 'failed') return { word: 'Failed', tone: 'bad', detail: `The video service failed on this take, so no clip was made.${free}${t.stoppedWhy ? ` What it said: ${t.stoppedWhy}.` : ''}` };
-  return { word: 'Rendering', tone: 'run', detail: `Sent to the video service${t.date ? ` on ${fmtDate(t.date)}` : ''}. The clip appears here when it lands. If it has been more than a few minutes, ask Alma what became of it.` };
-}
 const STAND_DOT = { bad: 'bg-bad', run: 'bg-ink animate-pulse', warn: 'bg-warn', ok: 'bg-ok', idle: 'bg-mute' } as const;
 
-function TakeBar({ t, seconds, selected, inCut, onClick }: { t: TakeRef; seconds: number; selected: boolean; inCut: boolean; onClick: () => void }) {
+function TakeBar({ t, standing, seconds, selected, inCut, onClick }: { t: TakeRef; standing: ReturnType<typeof sceneWords>['standing']; seconds: number; selected: boolean; inCut: boolean; onClick: () => void }) {
   const w = Math.min(100, ((t.seconds ?? seconds) / seconds) * 100);
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
@@ -73,8 +60,8 @@ function TakeBar({ t, seconds, selected, inCut, onClick }: { t: TakeRef; seconds
       style={{ width: `${w}%` }}>
       {inCut && <span className="hatch absolute inset-y-0 right-0 w-1/3 opacity-60" aria-hidden="true" />}
       <span className="relative flex min-w-0 items-center gap-1.5 truncate">
-        {!t.path && <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', STAND_DOT[takeStanding(t).tone])} />}
-        <span className="truncate">{inCut ? 'in the cut' : !t.path ? `${takeStanding(t).word.toLowerCase()} · no clip` : [fmtSecs(t.seconds), t.verdict ? takeStanding(t).word.toLowerCase() : '', t.cost?.credits ? fmtCost(t.cost, 'credits') : ''].filter(Boolean).join(' · ')}</span>
+        {!t.path && <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', STAND_DOT[standing(t).tone])} />}
+        <span className="truncate">{inCut ? 'in the cut' : !t.path ? `${standing(t).word.toLowerCase()} · no clip` : [fmtSecs(t.seconds), t.verdict ? standing(t).word.toLowerCase() : '', t.cost?.credits ? fmtCost(t.cost, 'credits') : ''].filter(Boolean).join(' · ')}</span>
       </span>
     </button>
   );
@@ -89,6 +76,7 @@ export function ScenePage() {
   const { state, error, ui, base, tasks } = useFilmPage();
   const params = useParams<{ scene: string }>();
   const sc = state?.scenes.find((s) => s.id === params.scene);
+  const words = sceneWords(state ?? {}, sc?.id ?? '');
   const wide = isWide(state?.film.aspect);
   const inCut = sc ? cutTakeIds(sc, state?.cut) : [];
   const worth = (t: TakeRef): number => (t.verdict === 'good' ? 3 : t.verdict === 'usable' ? 2 : t.verdict === 'redo' ? 0 : 1);
@@ -200,7 +188,7 @@ export function ScenePage() {
           <span className="lbl">Stages 6 to 8 · {nm(sc.id)} {sc.title}</span>
           <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{nm(sc.id)} · {sc.title}</h1>
           <p className="m-0 text-[13px] text-sub">Scene {index + 1} of {state.scenes.length}{inCut.length ? ` · in ${cutNameAhead}: ${inCutText}` : outside.length ? ` · ${cutNameAhead} uses ${outside.length === 1 ? 'a test take' : `${outside.length} test takes`} of this scene, shown under Test takes` : sc.takes.length ? (state.cut ? ` · none of its takes is in ${cutNameAhead}` : ' · no cut yet') : ' · no take yet'}{cutFrom}</p>
-          <StepIntro step="scene" width="full" className="pt-2.5" />
+          <StepIntro step="scene" say={words.intro} width="full" className="pt-2.5" />
         </div>
         <div ref={checkRef} className="flex-none scroll-mt-20"><QCChip spec={qcSpec('take')} targets={check} /></div>
       </div>
@@ -217,11 +205,11 @@ export function ScenePage() {
             ) : (
               take ? (
                 <div className="flex flex-col items-center gap-2 px-4 text-center">
-                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium"><span aria-hidden="true" className={cn('size-[7px] rounded-full', STAND_DOT[takeStanding(take).tone])} />{takeLabel(take.id)} · {takeStanding(take).word.toLowerCase()}</span>
-                  <span className="text-[12px] leading-[1.5] text-sub">{takeStanding(take).detail}</span>
+                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium"><span aria-hidden="true" className={cn('size-[7px] rounded-full', STAND_DOT[words.standing(take).tone])} />{takeLabel(take.id)} · {words.standing(take).word.toLowerCase()}</span>
+                  <span className="text-[12px] leading-[1.5] text-sub">{words.standing(take).detail}</span>
                 </div>
               ) : (
-                <span className="px-4 text-center text-[13px] text-sub">No take yet. The prompt and the quote come first; nothing runs until you say go.</span>
+                <span className="px-4 text-center text-[13px] text-sub">{words.none}</span>
               )
             )}
             {take && <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-[4px] bg-black/60 px-1.5 py-px text-[11px] text-ink-3"><span className={cn('size-1.5 rounded-full', take.kind === 'pickup' ? 'bg-warn' : 'bg-sub')} />{take.kind === 'pickup' ? takeLabel(take.id).replace(/^FIX-[^·]+·\s*/, 'FIX ') : takeLabel(take.id)}</span>}
@@ -323,7 +311,7 @@ export function ScenePage() {
             {takes.map((t) => (
               <div key={t.id} className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3" {...refData(takeRefOf(state, sc, t))}>
                 <span className="flex items-center gap-2 text-[12.5px] text-ink-3"><span className="size-1 rounded-full bg-sub" />{takeLabel(t.id)}</span>
-                <TakeBar t={t} seconds={total} selected={take?.id === t.id} inCut={inCut.includes(t.id)} onClick={() => select(t)} />
+                <TakeBar standing={words.standing} t={t} seconds={total} selected={take?.id === t.id} inCut={inCut.includes(t.id)} onClick={() => select(t)} />
               </div>
             ))}
             {pickups.length > 0 && shownPickup && (
@@ -359,7 +347,7 @@ export function ScenePage() {
                 <span className={cn('size-2 rounded-full', take.kind === 'pickup' ? 'bg-warn' : 'bg-sub')} />
                 <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em]">{takeLabel(take.id)}</h2>
                 {inCut.includes(take.id) && <Badge>In the cut</Badge>}
-                {(!take.path || take.verdict) && <span className="inline-flex h-5 items-center gap-1.5 rounded-[10px] border border-edge px-2 text-[11.5px] text-ink-2"><span aria-hidden="true" className={cn('size-1.5 rounded-full', STAND_DOT[takeStanding(take).tone])} />{takeStanding(take).word}</span>}
+                {(!take.path || take.verdict) && <span className="inline-flex h-5 items-center gap-1.5 rounded-[10px] border border-edge px-2 text-[11.5px] text-ink-2"><span aria-hidden="true" className={cn('size-1.5 rounded-full', STAND_DOT[words.standing(take).tone])} />{words.standing(take).word}</span>}
                 {unsure.has(take.id) && <span title={`The cut's clip of this take says "(to confirm)": the record could not settle it. Confirm it on the Edit page.`} className="inline-flex h-5 items-center rounded-[10px] border border-dashed border-warn px-[7px] text-[11px] font-medium text-warn">to confirm</span>}
               </div>
               <p className="-mt-2 m-0 text-[12.5px] text-sub">
@@ -370,13 +358,13 @@ export function ScenePage() {
                   <Btn onClick={() => ui.about({ id: `take:${take.id}`, label: `Duplicate · ${takeLabel(take.id)}` }, `Duplicate ${takeLabel(take.id)} with one change. The user says the change`, 'What one change…')}>Duplicate with one change</Btn>
                 </div>
               )}
-              {(!take.path || take.finding) && <p className="m-0 max-w-[640px] text-[13px] leading-[1.5] text-ink-2">{takeStanding(take).detail}</p>}
+              {(!take.path || take.finding) && <p className="m-0 max-w-[640px] text-[13px] leading-[1.5] text-ink-2">{words.standing(take).detail}</p>}
               {frames.length > 0 && take.path && (
                 <div className="flex flex-col gap-1.5">
                   <div className="scroll flex gap-1.5 overflow-x-auto pb-1">
                     {frames.map((f) => (
                       <button key={f} type="button" onClick={() => seek(f)} aria-label={`Seek to ${f} s`}
-                        style={aspectStyle(state.film.aspect)} className={cn('relative flex aspect-[9/16] flex-none cursor-pointer', wide ? 'w-[96px]' : 'w-[60px]', ' items-end justify-center overflow-hidden rounded-[6px] border bg-tile pb-1.5 font-mono text-[10.5px]', Math.abs(pos - f) < 0.05 ? 'border-ink text-ink' : 'border-line text-mute hover:border-sub')}>
+                        style={aspectStyle(state.film.aspect)} className={cn('relative flex aspect-[9/16] flex-1 cursor-pointer', wide ? 'min-w-[72px] max-w-[96px]' : 'min-w-[44px] max-w-[60px]', ' items-end justify-center overflow-hidden rounded-[6px] border bg-tile pb-1.5 font-mono text-[10.5px]', Math.abs(pos - f) < 0.05 ? 'border-ink text-ink' : 'border-line text-mute hover:border-sub')}>
                         {take.path && <Media path={filmPath(state, take.path)} w={160} t={f} missingLabel="" className="absolute inset-0" />}
                         <span className={cn('relative', take.path && 'rounded-[3px] bg-black/60 px-1 text-ink-3')}>{f.toFixed(1)}</span>
                       </button>
@@ -402,10 +390,10 @@ export function ScenePage() {
                 )}
               </div>
               {/* what went to the model for this take: settings, references, the prompt as sent */}
-              <SentPanel key={take.id} state={state} take={take} />
+              <SentPanel key={take.id} state={state} take={take} onBlender={words.onBlender} />
             </div>
           ) : (
-            <p className="m-0 px-6 py-5 text-[13px] text-sub">No takes yet. The prompt and the quote come first; nothing runs until you say go.</p>
+            <p className="m-0 px-6 py-5 text-[13px] text-sub">{words.noneBelow}</p>
           )}
 
           <div className="px-6 pb-6 empty:hidden max-[760px]:px-4"><OtherClips scene={sc.id} /></div>
