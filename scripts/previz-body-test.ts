@@ -1,9 +1,11 @@
 // npx tsx scripts/previz-body-test.ts
-// A figure's proportions in the previz kit (#14): runs the studio's studio/tools/previz/test_body.py, test_cast.py,
-// test_beauty.py and test_faces.py with the studio's Python. test_body: the mannequin keeps today's numbers exactly, the spike's three landmark fits, the fit of
+// A figure's proportions (#14), its beauty run (#17) and its acting while it talks (#19) in the previz kit: runs the
+// studio's studio/tools/previz/test_body.py, test_cast.py, test_beauty.py, test_faces.py and test_talk.py with
+// the studio's Python. test_body: the mannequin keeps today's numbers exactly, the spike's three landmark fits, the fit of
 // the mannequin's own bones within 2 %, metres and body units round-trip, map() and every hand preset inside reach, and the
 // helpers' sums. test_cast: which body a figure gets (the script's, the pinned model's, the mannequin's), the pins it
 // cannot follow, the height WARN and an external rig refused, on tiny films under the studio's scratch.nosync/, removed after.
+// test_talk: a line's stresses and pauses, the gestures on them, one seed one performance, the hands clear of the body.
 // test_beauty: a beauty run's command line, its numbers, what grey it refuses, its record and its mp4 (#17).
 // test_style_look: the look's rules: no style key passed over, what is refused, the light's levels, the whites (#17).
 // test_faces: which mouth shape a frame shows and for how long, where the blinks go, and speech without its cues refused (#22).
@@ -11,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_style_look.py'];
+const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_talk.py', 'test_style_look.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');

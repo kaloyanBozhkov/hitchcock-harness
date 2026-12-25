@@ -1,0 +1,12 @@
+{
+ "title": "Talking Test",
+ "prefix": "TT",
+ "ratio": "9:16",
+ "fps": 24,
+ "res": 540,
+ "cast": {"BAKER": {"height": 1.0}, "GUEST": {"height": 1.0}},
+ "locations": {
+  "L01": {"name": "a plain corner", "room": {
+   "floor": [-2, -4, 2, 1.2], "height": 3.0, "wall": 0.1, "ceiling": 0, "world": [0.35, 0.35, 0.35],
+   "furniture": []}}}
+}

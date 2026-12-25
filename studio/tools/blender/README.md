@@ -61,6 +61,9 @@ from the studio folder with `.venv/bin/python`.
   `bonemap.py` (the bone maps in `bonemaps/<id>.json`, `meshy`, `mixamo`, `vrm` and `rigify`: the family check, the
   joints) is its plain-Python core, tested by
   `test_bonemap.py` and the app's `scripts/blender-bonemap-test.ts`. `figure_check.py --model C01@<N>` measures it in the kit.
+- `talk_check.py --name <TAG>`: a pinned character's talking gestures (#19, the kit's `talk()`) on its real mesh: no hand in
+  the body or the head, in reach, the arms hanging at rest, no jump, no loop, the face on the lens, and `close_up()`'s framing (the head, whole hands, no feet). `--with <TAG>`: two in a
+  `two_shot()`, judged in the picture (whose arm lies over whom, the heads, the feet), who is seen in each shot and who looks where. Any rig path but an own rig.
 - `clip_check.py --model C01@<N>`: an own rig's gate (#76). It plays every clip of its table and measures the floor, the
   drift, the loop seams, the slide, the stretch and the look against `meshfit.LIMITS['own']` (Models, Import, The clip
   check, below); a Blender script.
@@ -2313,7 +2316,9 @@ Start a take in the background, with a time limit well over its quote: a run sto
     (`FIX-door-S1`) alone is not about S1. A click in the app counts before the card says it. The scene's first take
     also needs the yes to be newer than the previz take; a take rendered again does not;
   - the scene script, or a file it uses, changed or went after its newest previz take: render the previz again first. A
-    take is what its previz shows.
+    take is what its previz shows;
+  - a line the previz acts (the kit's `talk()`: its gestures follow the sound) was recorded or changed after that take: the
+    same answer.
 - **The take** is `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4`. The name is the one every tool finds a take by; the
   picture is 1080p, so it needs no 1080p pass. H.264 with the scene's sound as AAC, every frame, both as long as the scene:
   a clip that is not all of that never lands. Beside it: the job id, `-sent.json` (what it was rendered with), `cuts.json`
