@@ -49,7 +49,7 @@ NEEDS = {'mouth-off-the-words': {'who speaks when', 'mouth strips'}, 'wrong-mout
 STATUE = 24               # frames in which nobody moves: the entry "frozen" calls that really bad
 ASKED = 'the scene asks for it'
 NEXT = 160                # characters: three lines on a phone
-MOST_SKIPPED = 1 / 3      # of the list: a look that skips more is none
+MOST_SKIPPED = 1 / 3      # of the list, "missing" or a fault the user added: a look that skips more is none
 NEAR = 8                  # frames between two tiles of a mouth's sheet that still are neighbours
 SAYS = ('where', 'title', 'risk', 'finding', 'fix')
 
@@ -163,8 +163,9 @@ def check(A, faults, pack):
         elif not shown and not heard(k): wrong.append(f'{at}: no evidence')
         elif named.get(k) and not any(shows[p] & named[k] for p in shown): wrong.append(f'{at}: none of its pictures shows a frame its answer names ({", ".join(map(str, sorted(named[k])))})')
     wrong += [f'{k}: {got[k]}, and no miss tells it' for k in faults if got.get(k) in ('small', 'really bad') and k not in told]
-    skipped = [k for k in faults if got.get(k) == SKIPPED]
-    if len(skipped) > MOST_SKIPPED * len(faults): wrong.append(f'{len(skipped)} of {len(faults)} not checked: more than a third is no look at the take')
+    # (what the tool itself knows can be absent isn't skipped: a silent close shot of one character has seven of those)
+    skipped = [a['fault'] for a in A['answers'] if isinstance(a, dict) and a.get('grade') == SKIPPED and a.get('fault') in got and (a.get('reason') != REASONS[1] or faults[a['fault']].get('added'))] if isinstance(A.get('answers'), list) else []
+    if len(skipped) > MOST_SKIPPED * len(faults): wrong.append(f'{len(skipped)} of {len(faults)} skipped: more than a third is no look at the take')
     if not (isinstance(A.get('next'), str) and A['next'].strip()): wrong.append('no "next" sentence')
     elif len(re.sub(r'^Next:\s*', '', A['next'].strip())) > NEXT: wrong.append(f'"next" has {len(A["next"].strip())} characters: one sentence of {NEXT} at most, the rest belongs in the misses')
     return wrong

@@ -146,7 +146,14 @@ class Report(unittest.TestCase):
             if good: self.assertEqual(self.judge(A)['grade'], 'fine')
             else: self.refused(A, f'{k}: the pack lacks nothing')
         self.assertEqual(self.judge(ask('broken-body', reason='missing', left_out=['shot 9: a movement strip']))['grade'], 'fine')
-        self.refused(ask('feet-slide-or-float', 'wrong-size', 'no-thumb', 'words-wrong', lines=[]), '4 of 9 not checked')
+        self.refused(ask('frozen', 'cut-off', 'broken-body', 'no-thumb', reason='missing', left_out=['shot 9: a movement strip']), '4 of 9 skipped')
+        self.lists(APP, ''.join(entry(k, k) for k in ('no-thumb', 'no-toe', 'no-nose'))); A = self.skip('no-thumb'); A['answers'] += [dict(fault=k, grade='not checked', reason='not in the picture', note='no hand') for k in ('no-thumb', 'no-toe', 'no-nose')]; self.refused(A, '3 of 8 skipped')      # (the user's own count)
+
+    def test_a_silent_close_shot_of_one_character(self):
+        with open(os.path.join(STUDIO, 'take-faults.md'), encoding='utf-8') as fh: self.lists(fh.read())
+        self.take(1, lines=[]); absent = jr.ABSENT + jr.SPOKEN; faults = jr.fault_list(self.dir)[0]; self.assertTrue(set(absent) <= set(faults)); self.assertGreater(len(absent), len(faults) / 3)
+        A = dict(answers=[dict(fault=k, grade='not checked', reason='not in the picture', note='one silent face') if k in absent else dict(fault=k, grade='fine') for k in faults], next='nothing to change.')
+        self.assertEqual(self.judge(A)['grade'], 'fine')
 
     def test_fine_against_the_measured_stillness(self):
         def still(a, b): self.take(1, still=[dict(first=a, last=b, still=[a, b], moved={})])

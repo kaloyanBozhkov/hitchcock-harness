@@ -2386,7 +2386,7 @@ remembers:
   - a `next` sentence of more than 160 characters;
   - `not checked` without a reason. `missing`: the pack lacks what the entry needs, or left something out; a mouth can be judged without
     letters and without a transcript. `not in the picture`: only for feet, covering another, sizes, a jump at a cut, the mouths and the words
-    when nobody speaks (or no speaker is seen), and faults the user added. And more than a third of the list not checked;
+    when nobody speaks (or no speaker is seen), and faults the user added. And more than a third of the list `missing`, faults the user added counted whatever their reason;
   - `frozen` as `fine` when the pack measured 24 frames or more in which nobody moves, not only in the last second, unless its note says
     "the scene asks for it" (the user's own entry for it isn't held to that);
   - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
