@@ -276,12 +276,12 @@ class Redo(unittest.TestCase):
     def test_no_way_to_a_paid_job(self):
         """what the two tools import and start, by name: records and free programs. A paid job would need another one here"""
         paid = {'generate', 'rig_meshy', 'rig_hyper3d', 'fal_tts', 'fal', 'requests', 'urllib', 'http', 'higgsfield'}; free = {'add_row', '_spend_table', 'NO_TABLE', 'FalError'}
-        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_pack.py'):
+        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_pack.py', 'take_check.py', 'measures.py'):
             with open(os.path.join(HERE, name), encoding='utf-8') as fh: tree = ast.parse(fh.read())
             brought = {a.name.split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.Import) for a in x.names} | {(x.module or '').split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.ImportFrom)}
             self.assertFalse(brought & paid, name); self.assertLessEqual({x.attr for x in ast.walk(tree) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == 'fallib'}, free, name)
             started = {x.value.split('/')[-1] for x in ast.walk(tree) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.endswith('.py') and ' ' not in x.value and '-' not in x.value}
-            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_pack.py', 'take.py'}, name)
+            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_pack.py', 'take.py', 'take_check.py'}, name)
         with open(os.path.join(HERE, 'judge_redo.py'), encoding='utf-8') as fh: self.assertNotIn('subprocess', fh.read())
 
 

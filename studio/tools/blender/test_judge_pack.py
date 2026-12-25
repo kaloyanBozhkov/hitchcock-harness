@@ -173,7 +173,7 @@ class Pack(unittest.TestCase):
                         with open(p, 'rb') as fh: out[p] = (hashlib.sha1(fh.read()).hexdigest(), os.stat(p).st_mtime_ns)
             return out
         kinds = lambda J: {p['kind'] for p in J['pictures']}; gone = lambda rel: os.remove(os.path.join(self.film, rel))
-        before = state(); J = self.pack(); self.assertEqual(state(), before); self.assertEqual((len(J['missing']), J['lacks']), (1, ['transcript'])); self.assertIn('transcript', J['missing'][0])
+        before = state(); J = self.pack(); self.assertEqual(state(), before); self.assertEqual((len(J['missing']), J['lacks'], J['numbers'], J['holds']), (2, ['transcript'], None, [])); self.assertIn('whether a hand is in a body or in front of it', J['missing'][0]); self.assertIn('transcript', J['missing'][1])
         gone('generations/S1/blender/S1-mouth-C01.json'); J = self.pack(); self.assertIn("C01's mouth cues: there are none, so its tiles have no letters", J['missing']); self.assertIn('speaks', kinds(J))
         self.assertEqual({t[4] for p in J['pictures'] if p['kind'] == 'speaks' for t in p['tiles']}, {None})
         gone('generations/S1/blender/S1-dialogue.json'); J = self.pack(); self.assertIn('who speaks when', ' '.join(J['missing'])); self.assertEqual(kinds(J), {'overview', 'full frame', 'movement'})       # (nobody is said to listen)
@@ -183,6 +183,23 @@ class Pack(unittest.TestCase):
         self.json('generations/S1/takes/take2/cuts.json', {'cuts': [1.0]}); gone('previz/S1/beauty/S1-beauty-1.json'); J = self.pack()
         self.assertEqual([s['first'] for s in J['shots']], [1, 25]); self.assertIn('cuts.json', ' '.join(J['missing']))
         self.assertEqual(self.run_it(take='7')[0], 2)
+
+    def test_the_numbers_of_the_takes_own_scene_file(self):
+        """a head on its own frame, nobody moving while the camera does, one who talks like a statue, and a strip at a number's worst frame"""
+        self.scene(96, starts=(0.0, 2.0), lines=self.LINES[:1]); self.clip([np.roll(np.random.default_rng(1).integers(0, 255, (320, 180, 3)), f, 1) for f in range(1, 97)]); p = 'previz/S1/beauty/S1-beauty-1.json'
+        R = jp.load(os.path.join(self.film, p)); R['shots'] = [{'id': '1', 'move': {'t1': 2}}, {'id': '2'}]; self.json(p, R); sha1 = jp.filehash.sha1(os.path.join(self.film, self.take + '-480p.mp4'))
+        number = lambda name, fault, ok, frame, frames, who='ANNA', value=0.05: dict(name=name, who=who, fault=fault, value=value, limit=0.02, unit='m', ok=ok, frame=frame, frames=frames)
+        N = dict(clip_sha1=sha1, still=[dict(first=50, last=90, moved={'ANNA': {'head': 6, 'hands': 0}})], still_px=640, not_measured=['BEN\'s feet: not in the picture'],
+                 numbers=[number('hand_depth', 'hand-through-body', True, 3, []), number('foot_slide', 'feet-slide-or-float', False, 37, [[30, 37]]), number('talks_still', 'frozen', False, 14, [[14, 40]], value=27)])
+        heads = {'ANNA': {str(f): [0.2 + 0.006 * f, 0.4, 0.2 + 0.006 * f, 0.42, 0.3, 0.2, 0.55] for f in range(1, 97) if f != 20}}
+        self.json(self.take + '-numbers.json', N); self.json(self.take + '-heads.json', dict(clip_sha1=sha1, heads=heads)); J = self.pack()
+        T = jp.read_take(self.film, 'S1', 2); boxes = jp.face_boxes(T, [('1', 1, 48), ('2', 49, 96)])[0]; mid = lambda f: (boxes[f, 'ANNA'][0] + boxes[f, 'ANNA'][2]) / 2 / 180; self.assertAlmostEqual(mid(10), 0.26); self.assertAlmostEqual(mid(60), 0.56); self.assertNotIn((20, 'ANNA'), boxes)
+        self.assertEqual((J['camera_moves'], J['still'], J['talks_still'], J['holds']), ([], [dict(first=50, last=90, moved={'ANNA': {'head': 3, 'hands': 0}}, still=[50, 90])], [[14, 40, 'ANNA']], ['hand-through-body'])); self.assertNotIn('own numbers', ' '.join(J['missing']))
+        strips = [(p['why'], [t[0] for t in p['tiles']]) for p in J['pictures'] if p['kind'] == 'movement']; self.assertTrue(any('a number asks about frame 37' in why and fs[0] <= 37 <= fs[-1] for why, fs in strips)); self.assertTrue(any('the still stretch from frame 50 to 90' in why for why, _ in strips))
+        self.assertIn('ANNA speaks and does not move: frames 14 to 40', self.out); self.assertNotIn('foot_slide', self.out)                       # (what the numbers say is for after the pictures)
+        with open(os.path.join(self.folder, 'numbers.txt'), encoding='utf-8') as fh: words = fh.read()
+        self.assertIn('foot_slide · ANNA · 0.05 m at frame 37 (limit 0.02): past it in frames 30 to 37', words); self.assertIn("not measured: BEN's feet", words)
+        self.json(self.take + '-numbers.json', dict(N, clip_sha1='another')); J = self.pack(); self.assertEqual((J['numbers'], J['holds'], J['camera_moves']), (None, [], ['1'])); self.assertFalse(os.path.exists(os.path.join(self.folder, 'numbers.txt')))      # another clip's numbers
 
     def test_letters_and_listeners_only_from_this_takes_own_run(self):
         self.scene(48, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 49)]); cue = 'generations/S1/blender/S1-mouth-C01.json'; at = lambda rel: os.path.join(self.film, rel)

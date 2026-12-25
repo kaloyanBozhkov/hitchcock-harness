@@ -336,9 +336,15 @@ def difference(old, new, frames=None):
     return most
 
 
-def look_shows_it(F, G, n, P, look):
-    """the change in the 480p look against take n, in words. Refused when the look is the same picture on the fault's own frames: the change missed
-    the fault. (When the fault has a number of its own in the scene file, J5's take_check.py, it is measured on the look's here and must hold)"""
+def past(numbers, faults):
+    """{(name, who): the number} of what is past its limit, of the faults that a number settles"""
+    settled = {k for k, e in fault_list()[0].items() if e['Settled by'].startswith('number')} & set(faults)
+    return {(x['name'], x['who']): x for x in (numbers or {}).get('numbers') or [] if not x['ok'] and x['fault'] in settled}
+
+
+def look_shows_it(F, G, n, P, look, count=lambda F, G, look: None):
+    """the change in the 480p look against take n, in words. Refused when the change missed the fault: the look is the same picture on the fault's own
+    frames, or a number that settles the fault and was past its limit in take n still is (count: take.look_count(), asked only then)"""
     folder = takes(os.path.join(F, 'generations', G))[n]; R = load(os.path.join(F, P.get('report') or '')) or {}
     frames = sorted({f for a in R.get('answers') or [] if a['fault'] in (P.get('faults') or ()) for f in a['frames']}) or None
     T = load(os.path.join(F, load(journal_of(folder))['beauty'][:-4] + '.json')); at = [round(s['t0'] * T['fps']) + 1 for s in T['shot_plan']] + [T['frames'] + 1]
@@ -347,13 +353,15 @@ def look_shows_it(F, G, n, P, look):
         mine = [f for f in frames if a <= f < b]
         if mine: frames = sorted(set(frames) | set(range(max(a, mine[0] - ROUND), min(b - 1, mine[-1] + ROUND) + 1)))
     d = difference(clip_of(folder), look, frames)
-    look_was = os.path.join(F, 'blender', G, f'{G}-look-missed.mp4')
-    if d < SAME:
-        os.replace(look, look_was)         # (one file, however often)
+    was = past(load(os.path.join(folder, stem(folder) + '-numbers.json')), P.get('faults') or ()) if d >= SAME else {}
+    got = count(F, G, look) if was else None; still = [x for k, x in past(got, P.get('faults') or ()).items() if k in was]
+    if d < SAME or still:
+        look_was = os.path.join(F, 'blender', G, f'{G}-look-missed.mp4'); os.replace(look, look_was)         # (one file, however often)
         S = started(F, G, n); write(pending_of(F, G), dict(S, missed=[*(S.get('missed') or []), P.get('change')]))
-        raise Refused(1, f'{G}: the 480p look shows take {n} again on the fault\'s frames ({f"{len(frames)} from {frames[0]} to {frames[-1]}" if frames else "all of them"}; the largest difference is {d:.1f} of 255, {SAME:g} is the least that counts): '
-                         f'the change missed the fault ({os.path.relpath(look_was, F)}). Nothing was rendered at 1080p')
-    return f'the 480p look differs from take {n} by {d:.0f} of 255 on the fault\'s frames'
+        why = f'the 480p look shows take {n} again on the fault\'s frames ({f"{len(frames)} from {frames[0]} to {frames[-1]}" if frames else "all of them"}; the largest difference is {d:.1f} of 255, {SAME:g} is the least that counts)' if d < SAME \
+            else 'the picture changed, but the number is still past its limit in the 480p look: ' + '; '.join(f'{x["name"]} of {x["who"]}, {x["value"]:g} at frame {x["frame"]} (limit {x["limit"]:g})' for x in still)
+        raise Refused(1, f'{G}: {why}: the change missed the fault ({os.path.relpath(look_was, F)}). Nothing was rendered at 1080p')
+    return f'the 480p look differs from take {n} by {d:.0f} of 255 on the fault\'s frames' + (', and its numbers hold' if got else '')
 
 
 # ---- the two small files

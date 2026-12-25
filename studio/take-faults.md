@@ -13,7 +13,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Spot it: movement strips; then, wherever the overview shows a hand near a body and no strip does, extra frames of that moment. Look for the body's surface closing over the fingers. Measured: deeper than 0.02 m on a body 1.70 m tall\*.
 - Really bad when: it can be seen on two neighbouring frames.
 - Small when: only a sleeve's edge goes in, or less than a finger's width.
-- Settled by: number (hand_depth); the picture when it did not run.
+- Settled by: number (hand_depth, prop_depth); the picture when it did not run.
 - Redo: movement.
 - Not a fault when: the hand lies on the body, or passes in front of it with its whole outline in sight.
 - From: the user's list, 25 Dec 2026.
@@ -39,24 +39,34 @@ What the judge looks for in every finished Blender take, across films. The app's
 - From: the user's list, 25 Dec 2026.
 
 ## frozen · Nobody moves
-- Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. A breath or a blink alone is no movement.
-- Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. No still stretch on the list: fine, but where the list says that the camera moves in a shot: there it can't measure a still body, so go by that shot's movement strips.
-- Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second. A starting value: it rests on one clip.
+- Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. Or the one who speaks stands like a statue while only the other moves. A breath or a blink alone is no movement.
+- Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. The list also names a stretch in which the one who speaks doesn't move. No still stretch on the list: fine, but where the list says that the camera moves in a shot: there it can't measure a still body, so go by that shot's movement strips.
+- Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second; or for as long the one who speaks doesn't move while speaking. A starting value: it rests on one clip.
 - Small when: it is shorter, or only in the take's last second.
-- Settled by: number (how far heads and hands move); the picture when it was not measured.
+- Settled by: number (nobody_moves, talks_still); the picture when it was not measured.
 - Redo: movement.
 - Not a fault when: the scene asks for a freeze, or one who listens is still while the other moves.
 - From: the user's list, 25 Dec 2026.
 
 ## jerky · A jump in a movement
 - Looks like: a limb or a head is somewhere else from one frame to the next, with no cut between.
-- Spot it: movement strips at the largest changes inside a shot; for the frame the list names, and for the next largest changes it names, ask for the frames right before and after. Measured: a fingertip's speed changes by more than 0.055 m from one frame to the next\*.
+- Spot it: movement strips at the largest changes inside a shot; for the frame the list names, and for the next largest changes it names, ask for the frames right before and after. Measured (jump): a hand's or a head's speed changes by more than 0.055 m from one frame to the next, on a body 1.70 m tall\*.
 - Really bad when: the jump would be seen at normal speed.
 - Small when: a movement only starts or stops a little hard.
 - Settled by: picture.
 - Redo: movement.
 - Not a fault when: there is a cut between the two frames, or a quick gesture goes the whole way in even steps.
 - From: the user's list, 25 Dec 2026.
+
+## arm-twisted · An arm is twisted
+- Looks like: an arm that hangs at rest is turned about its own length: its blocks stand askew on one another, in a zigzag, with torn corners; a sleeve is wrung like a cloth.
+- Spot it: full frames and movement strips, the shoulders and the elbows of arms at rest; the two arms against each other. Measured (arm_twist): more than 45 degrees for half a second or longer.
+- Really bad when: the arm looks broken: a corner sticks out at the shoulder or the elbow, or the inside of a block shows, in a close or a medium shot.
+- Small when: one has to look twice, or the character is small in the frame.
+- Settled by: number (arm_twist); the picture when it did not run.
+- Redo: movement.
+- Not a fault when: the arm is making a gesture, is folded or holds something, or only one frame of a swing shows it.
+- From: the review of the blocky baker's talk, 25 Dec 2026.
 
 ## mouth-off-the-words · The mouth doesn't follow the words
 - Looks like: shut on an open vowel, flapping in a pause, or late by more than two frames.

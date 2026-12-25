@@ -17,9 +17,14 @@ import film_video, take
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 BLENDER = '''#!%s
 import glob, json, os, subprocess, sys, time
-a = sys.argv; F = a[a.index('--film') + 1]; script = a[a.index('-P') + 1]; level = a[a.index('--beauty') + 1]
+a = sys.argv; F = a[a.index('--film') + 1]; script = a[a.index('-P') + 1]
+if os.path.basename(script) == 'take_check.py':        # (the numbers of the scene file)
+    do = json.load(open(F + '/previz/stand-in.json')); g = a[a.index('--id') + 1]
+    if do.get('no_numbers'): print('take_check: the scene file is gone'); sys.exit(1)
+    out = a[a.index('--out') + 1] if '--out' in a else '%%s/generations/%%s/takes/take%%s/%%s-take%%s-numbers.json' %% (F, g, a[a.index('--take') + 1], g, a[a.index('--take') + 1])
+    json.dump({'numbers': do.get('numbers', [])}, open(out, 'w')); open(F + '/previz/counted', 'a').write(' '.join(a[a.index('--id'):]) + '\\n'); sys.exit(0)
 G = os.path.basename(script)[:-3]; style = json.load(open(F + '/blender/style.json'))
-do = json.load(open(F + '/previz/stand-in.json'))
+level = a[a.index('--beauty') + 1]; do = json.load(open(F + '/previz/stand-in.json'))
 print('previz kit: beauty', level, flush=True)
 if do.get('refuse'): print('previz kit: ' + G + ': ' + do['refuse'], flush=True); sys.exit(1)
 d = F + '/previz/' + G + '/beauty'; os.makedirs(d + '/check', exist_ok=True)
@@ -157,7 +162,7 @@ class Film(unittest.TestCase):
     def test_a_whole_take(self):
         self.ok()
         d = self.folder(1); clip = os.path.join(d, 'S1-take1-480p.mp4')
-        self.assertEqual([n for n in self.names(1) if not n.startswith('check')], ['S1-take1-480p.mp4', 'S1-take1-action.txt', 'S1-take1-render.json',
+        self.assertEqual([n for n in self.names(1) if not n.startswith('check')], ['S1-take1-480p.mp4', 'S1-take1-action.txt', 'S1-take1-numbers.json', 'S1-take1-render.json',
                          'S1-take1-run.json', 'S1-take1-sent.json', 'S1-take1.jobid', 'cuts.json'])
         self.assertEqual(rjson(os.path.join(d, 'S1-take1-run.json'))['cues_sha1'], {'generations/S1/blender/S1-mouth-C01.json': take.filehash.sha1(self.at('generations/S1/blender/S1-mouth-C01.json'))})      # (judge_pack.py: whose letters)
         s = {x['codec_type']: x for x in json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', clip], capture_output=True).stdout)['streams']}
@@ -209,7 +214,7 @@ class Film(unittest.TestCase):
         self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); p = self.redo('start', '--change', 'a third'); self.assertEqual(p.returncode, 1); self.assertIn('take.py --user-asked', p.stderr)
         self.put('blender/S1/S1-redo.json', dict(replaces=3)); self.put('generations/S1/takes/take3/S1-take3-redo.json', dict(replaces=2)); was = self.runs()                # (a record that lost its reason)
         code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('2 redos were made', last(out)); self.assertTrue(last(out).endswith('If the user asked for this take, run it again with --user-asked'), last(out))
-        out = self.ok(); self.assertIn('written down as number 3 in a row, made after take 3. --method loudness goes on', out); self.assertIn('S1 take 4 counts as redo number 3 in a row. A take the user asks for is made with --user-asked', out.strip().splitlines()[-3:])
+        out = self.ok(); self.assertIn('written down as number 3 in a row, made after take 3. --method loudness goes on', out); self.assertIn('S1 take 4 counts as redo number 3 in a row. A take the user asks for is made with --user-asked', out.strip().splitlines()[-4:])
         self.assertEqual(rjson(os.path.join(self.folder(4), 'S1-take4-run.json'))['flags'], ['--method', 'loudness']); self.judged(4); self.assertIn('S1: ask · take 4 · 3 redos were made', self.redo('next').stdout)      # a plain run is never refused, and never starts the count again
         self.assertNotIn('in a row', self.ok('--user-asked')); self.judged(5); self.assertIn('S1: redo · take 5', self.redo('next').stdout)      # the user can always ask for one
 
@@ -223,6 +228,17 @@ class Film(unittest.TestCase):
         code, out = self.take('--redo-of', '1'); self.assertEqual(code, 1, out); self.assertFalse(os.path.exists(os.path.join(self.folder(2), 'S1-take2-480p.mp4')))
         self.patch = ''; out = self.ok('--redo-of', '1'); self.assertIn('landing it now, nothing is rendered', out); self.assertIn("it is not put in the film, that is the user's to do", out)
         self.assertEqual((self.takes(), len(notes), rjson(self.at('blender/S1/S1-redo.json'))['take']), (['take1', 'take2'], 1, 2))
+
+    HAND = dict(name='hand_depth', who='ANNA', fault='hand-through-body', value=0.05, limit=0.02, unit='m', ok=False, frame=9, frames=[[8, 12]])
+    def test_the_numbers_of_a_take_and_of_its_redos_look(self):
+        """measured after the landing, and they never unmake it; a redo for a fault with a number has to bring the number within its limit in the look"""
+        self.stand_in(numbers=[self.HAND, dict(self.HAND, name='jump', ok=True)]); out = self.ok().strip().splitlines(); self.assertEqual((out[-2:], self.takes()), (['numbers: 1 hold, 1 past their limit: hand_depth (ANNA, frame 9)', 'judge due: S1 take 1'], ['take1']))
+        R = dict(take=1, grade='really bad', inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(1), 'S1-take1-480p.mp4')))], misses=[dict(id='h', fault='hand-through-body', where='shot 1', title='Her hand goes in.', fix='Another.', open=True, severity='really bad')], answers=[dict(fault='hand-through-body', grade='really bad', frames=[8, 9])])
+        self.put('qc/take-S1-r1.json', R); self.assertEqual(self.redo('start', '--change', 'the hand higher').returncode, 0); self.put('previz/scenes/S1.py', '# higher\n'); self.redo('changed'); self.previz(n=2)
+        self.stand_in(color='olive', numbers=[self.HAND]); code, out = self.take('--redo-of', '1'); self.assertEqual((code, self.takes()), (1, ['take1']), out); self.assertIn('the number is still past its limit in the 480p look: hand_depth of ANNA, 0.05 at frame 9 (limit 0.02): the change missed the fault', out)
+        with open(self.at('previz/counted')) as fh: self.assertIn('--blend', fh.read().splitlines()[-1])
+        self.assertEqual(self.redo('start', '--change', 'no hand at all').returncode, 0); self.stand_in(color='olive', numbers=[dict(self.HAND, ok=True)]); self.assertIn('and its numbers hold', self.ok('--redo-of', '1')); self.assertFalse(os.path.exists(self.at('blender/S1/S1-look-numbers.json')))
+        self.stand_in(no_numbers=True); out = self.ok('--user-asked'); self.assertIn('numbers: not measured (take_check: the scene file is gone)', out); self.assertIn('S1 take 3 landed', out)
 
     def test_the_sound_is_in_step(self):
         self.ok()

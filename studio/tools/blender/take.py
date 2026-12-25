@@ -15,7 +15,7 @@ A take, in this order:
   4. the render: the scene script with --beauty final (tools/previz/blender_run.py, or the Mac's job runner from a sandbox)
   5. the clip: the render and the dialogue track, its sound AAC, checked whole, under a name the app doesn't read
   6. cuts.json, record_sent.py, then land.py: the clip gets its name in one step, its card, and its place on the timeline
-  7. verify_clip.py; what it finds never unmakes the take
+  7. verify_clip.py, then take_check.py: the numbers of the scene file it was rendered from. What they find never unmakes the take
 The scene script is --script, else the one the newest previz take was made from. --phonetic (with --quote and --look too) is
 lipsync.py's: for lines that are not English; --method its way of making them.
 
@@ -52,6 +52,7 @@ except ImportError: submit = None         # (a studio folder on its own)
 DIALOGUE, LIPSYNC = os.path.join(HERE, 'dialogue.py'), os.path.join(HERE, 'lipsync.py')
 RENDER = os.path.join(TOOLS, 'previz', 'blender_run.py')
 RECORD, VERIFY = (os.path.join(TOOLS, 'takes', f) for f in ('record_sent.py', 'verify_clip.py'))
+NUMBERS = os.path.join(HERE, 'take_check.py')
 LAND = os.path.join(TOOLS, 'film', 'land.py')
 HOUR = 3600                              # s: the longest job the Mac's runner takes
 QUEUE = 4 * HOUR                         # s to wait there for the jobs before ours
@@ -302,10 +303,14 @@ def scene_script(F, G, previz, given):
 def on_runner(): return not os.path.isfile(blender_run.BLENDER) and not shutil.which(blender_run.BLENDER)
 
 
+def blender_job(script):
+    """the program that runs a script in Blender: the slot wrapper, or the Mac's runner from a sandbox"""
+    return [RENDER, script] if not on_runner() else [submit.__file__, 'blender', '--script', script, '--timeout', str(HOUR), '--wait', str(HOUR + QUEUE)]
+
+
 def render(F, G, script, *flags):
     """(its lines, the seconds Blender ran) of one beauty run of the scene; Refused with its reason"""
-    job = [RENDER, script] if not on_runner() else [submit.__file__, 'blender', '--script', script, '--timeout', str(HOUR), '--wait', str(HOUR + QUEUE)]
-    code, lines = run([sys.executable, *job, '--', '--film', F, '--beauty', *flags])
+    code, lines = run([sys.executable, *blender_job(script), '--', '--film', F, '--beauty', *flags])
     if code in (128 + signal.SIGTERM, 128 + signal.SIGKILL) and on_runner():
         raise Refused(1, f'the Mac\'s job runner stopped the render at its limit of an hour: run it on the Mac itself, or split {G}')
     if code:
@@ -427,6 +432,8 @@ def finish(F, G, n, folder, *flags):
     if again and again.get('plain'): say(f'{G} take {n} counts as redo number {again["number"]} in a row. A take the user asks for is made with --user-asked')
     try: verify(F, folder)
     except Exception as e: say(f'checks: not finished ({e}); the take has landed')
+    try: count(F, G, os.path.join(folder, name + '-numbers.json'), '--take', str(n))
+    except Exception as e: say(f'numbers: not measured ({e}); the take has landed')
     say(f'judge due: {G} take {n}')
     return 3 if code else 0
 
@@ -438,6 +445,14 @@ def verify(F, folder):
     say('checks: ' + ('did not run' if not c else ', '.join([
         'words not heard (no Whisper here)' if 'transcript' not in c else 'every word is there' if c.get('words_match', True) else f'words missing {c["missing"]}, extra {c["extra"]}',
         f'cuts seen at {c["cuts"] or "none"}', f'look at {c["sheet"]}'])))
+
+
+def count(F, G, out, *which):
+    """take_check.py's numbers (which: its flags) as it wrote them to out; None, with the reason said, when it could not"""
+    code, lines = run([sys.executable, *blender_job(NUMBERS), '--', '--film', F, '--id', G, *which], quiet=True); A = load(out) if not code else None
+    if A: bad = [n for n in A['numbers'] if not n['ok']]; say(f'numbers: {len(A["numbers"]) - len(bad)} hold' + (f', {len(bad)} past their limit: ' + ', '.join(f'{n["name"]} ({n["who"]}, frame {n["frame"]})' for n in bad) if bad else ''))
+    else: say('numbers: not measured (' + next((l.strip() for l in reversed(lines) if re.search(r'take_check: |Error|submit: ', l)), f'exit {code}') + ')')
+    return A
 
 
 # ---- the three commands
@@ -508,7 +523,7 @@ def make(F, G, gd, script, more, redo_of=None, asked=False):
         redo = dict(redo, went_in=judge().went_in(F, G, redo_of, previz))
         say(f'{G}: changed since take {redo_of}: {redo["went_in"]}; a look at 480p first')
         small = beauty(F, G, script, 'draft')[0]
-        try: redo['look'] = judge().look_shows_it(F, G, redo_of, redo, small); say(f'{G}: {redo["look"]}')
+        try: redo['look'] = judge().look_shows_it(F, G, redo_of, redo, small, look_count); say(f'{G}: {redo["look"]}')
         finally:                           # (it was for this one question: nothing is left behind, however often)
             for p in (small, small[:-4] + '.json'):
                 with contextlib.suppress(FileNotFoundError): os.remove(p)
@@ -551,6 +566,16 @@ def guarded(folder, work):
             J = load(journal_of(folder)) or {}
             fail(folder, why); note(folder, why=why, failed=J.get('failed', 0) + (bool(J.get('beauty')) and not isinstance(e, Stopped)))
         raise
+
+
+def look_count(F, G, small):
+    """the numbers of a redo's 480p look, on the scene file it was rendered from (which the drafts share)"""
+    out = os.path.join(F, 'blender', G, f'{G}-look-numbers.json'); blend = load(small[:-4] + '.json')['beauty'].get('blend')
+    if not blend: return None
+    try: return count(F, G, out, '--blend', os.path.join(F, blend), '--clip', small, '--out', out)
+    finally:
+        for p in (out, out[:-len('-numbers.json')] + '-heads.json'):
+            with contextlib.suppress(FileNotFoundError): os.remove(p)
 
 
 def look(F, G, script, more):
