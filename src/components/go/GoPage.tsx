@@ -23,8 +23,10 @@ import { takesReady } from '@/components/edit/takesReady';
 import { GoSceneCard } from './GoScene';
 import { fmtCr, goCounts, goLabel, goList, goMessage, goQuote, goSummary, isRender, onlyRenders, threadBalance, totalCredits, useGo } from './lib';
 import { cn } from '@/lib/utils';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { sceneLabel } from '@/lib/scene-id';
+import { filmVideo } from '@/lib/video';
 import { oneApproval } from '@/lib/flow-version';
 
 /** On the phone the thread is a panel fixed at the bottom of the screen: the footer sits right above it. The page's
@@ -74,9 +76,9 @@ export function GoPage() {
   // only Blender renders listed (then the quote is minutes, at 0 credits): the scenes shown, else the film's
   const rendersOnly = onlyRenders(shown.length ? shown : review?.scenes ?? []);
   usePage(state && review ? (shown.length ? `${name} · ${goSummary(ready, rendersOnly)}` : `${name} · every scene has a take`) : undefined,
-    info ? 'Tell Alma what to change in a prompt…' : 'Say go, or tell Alma what to change first…', ready.length ? (info ? ['What changed since the last prompts?'] : [`Quote the go exactly`, 'What changed since the last prompts?']) : []);
+    rendersOnly ? 'Tell Alma what to change in a scene…' : info ? 'Tell Alma what to change in a prompt…' : 'Say go, or tell Alma what to change first…', rendersOnly ? [] : ready.length ? (info ? ['What changed since the last prompts?'] : [`Quote the go exactly`, 'What changed since the last prompts?']) : []);
   if (!state) return <Loading error={error} />;
-  if (!review) return <Loading error={goError ?? 'Reading the prompts, media lists and checks…'} />;
+  if (!review) return <Loading error={goError ?? (filmVideo(state).backend === 'blender' ? 'Reading the scenes and their quotes…' : 'Reading the prompts, media lists and checks…')} />;
 
   const balance = review.balance ?? threadBalance(events) ?? threadFacts?.balance;
   const after = balance ? Math.round((balance.credits - total) * 100) / 100 : undefined;
@@ -88,6 +90,8 @@ export function GoPage() {
   const sel = review.scenes.find((s) => s.id === selected);
   // the scenes with a prompt to check (Higgsfield's)
   const prompted = shown.filter((s) => !isRender(s));
+  // a yes the user gave at Previz: what starts the first takes
+  const saidYes = (state?.feed?.approvals ?? []).some((a) => a.place === 'previz');
   const change = () => {
     const before = info ? 'the first takes' : 'the go for the video', short = info ? 'the first takes' : 'the go';
     if (sel) ui.about({ id: `scene:${sel.id}`, label: `${sel.id} · ${sel.title}${sel.prompt ? ` · prompt ${sel.prompt.version}` : ''}` }, `a change to ${sel.id} before ${before}`, `What should change in ${sel.id} before ${short}…`);
@@ -103,14 +107,15 @@ export function GoPage() {
         <StageTitle kicker={info ? 'Stage 7 · shown as information' : 'Stage 7 · the one hard spend gate'} title={name}
           sub={<>{rendersOnly
             ? info
-              ? <>Every scene the first takes start: its shots and its render quote. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
+              ? <>Every scene the first takes start: its shots and how long it takes to render. {saidYes ? 'You said yes to the quick version, so nothing more is asked here.'
+                : <>They start once you say yes to the quick version, in <Link href={`${base}?open=gate`} className="text-ink">Your picks</Link>.</>}</>
               : 'Every scene the go starts: its shots and its render quote, the time its take holds the Mac. Nothing runs until you send the go to Alma.'
             : info
               ? <>Every scene the first takes start: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
               : 'Every scene the go starts: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Nothing runs until you send the go to Alma.'}{rendersOnly ? ' Blender renders cost 0 credits; the quote is the time they hold the Mac.' : review.rate ? <> Credits at <span title={review.rate.basis} className="cursor-help underline decoration-faint decoration-dotted underline-offset-2">{review.rate.crPerSec} cr/s ({review.rate.resolution})</span>, from spend.md.</> : ' spend.md has no seedance_2_5 rate yet, so there is no quote.'}</>}
           right={prompted.length ? <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
             targets={prompted.map((s) => withPickupCheck(state, 'prompt', { target: s.id, label: `${s.id} prompt${s.prompt ? ` ${s.prompt.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!s.prompt, waitsFor: s.prompt ? `${s.id} prompt ${s.prompt.version}` : `${s.id}'s first prompt` }))} /> : undefined} />
-        <StepIntro step="go" />
+        <StepIntro step="go" say={introSay(state, 'go')} />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-ink-3">
@@ -139,7 +144,7 @@ export function GoPage() {
             <span className="text-[15px] font-medium">{review.scenes.length ? 'Every scene already has a take' : 'No scenes yet'}</span>
             <span className="text-[13px] leading-normal text-sub">
               {review.scenes.length
-                ? <>The first go is behind this film. For a re-run, turn on “Include scenes that already have takes”: each scene shows its newest prompt and media list. Redos and pick-ups keep their own quote and go on the <Link href={`${base}/scenes`} className="text-ink">Scene pages</Link>.</>
+                ? <>The first go is behind this film. For a re-run, turn on “Include scenes that already have takes”: {rendersOnly ? 'each scene shows its shots and how long it takes to render. Another take is free: ask for it on the' : 'each scene shows its newest prompt and media list. Redos and pick-ups keep their own quote and go on the'} <Link href={`${base}/scenes`} className="text-ink">Scene pages</Link>.</>
                 : 'The scenes come from the script; the prompts from the previz.'}
             </span>
           </div>

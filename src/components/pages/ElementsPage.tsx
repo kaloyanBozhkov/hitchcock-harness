@@ -16,8 +16,10 @@ import { Media } from '@/components/media/Media';
 import { useFilmPage, filmMeta, filmPath } from './common';
 import { AskCard, Feed } from '@/components/feed/Feed';
 import { useThread } from '@/components/data/thread';
+import { filmVideo } from '@/lib/video';
 import { elementPart, needs, needsNewElement, speaks } from '@/components/lib/derive';
 import { repoPath } from '@/components/lib/format';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 
 const CUTS: [string, string][] = [['0–1', 'full body, front'], ['1–2', 'full body, back'], ['2–3', 'full body, side'], ['3–4', 'eye macro'], ['4–5', 'hands + feet']];
@@ -29,7 +31,9 @@ export function ElementsPage() {
   // the count is the new video elements only: from the library is done already, the silent and the extras need none
   const speaking = all.filter(needsNewElement);
   const done = speaking.filter((c) => c.element?.state === 'final').length;
-  usePage(state ? `Character elements · ${done} of ${speaking.length} done` : undefined, 'Ask Alma to redo an element, or move on…', done ? ['Play all four', 'Run QC'] : ['What does an element need?'], ['How were the elements made?']);
+  // a Blender film: its 3D characters are on screen themselves, so nobody needs one and nothing about one is explained
+  const none = !!state && filmVideo(state).backend === 'blender';
+  usePage(state ? `Character elements · ${none ? 'none needed' : `${done} of ${speaking.length} done`}` : undefined, none ? undefined : 'Ask Alma to redo an element, or move on…', none ? [] : done ? ['Play all four', 'Run QC'] : ['What does an element need?'], ['How were the elements made?']);
   if (!state) return <Loading error={error} />;
 
   // the element's own jobs; "video elements" in a scene's line is that scene's references, not an element job
@@ -41,11 +45,11 @@ export function ElementsPage() {
     <>
       <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Character elements' }]}
         back={{ label: 'Back to Character elements', href: `${base}?open=elements`, soft: true }}
-        meta={filmMeta(state, `${speaking.length} new video ${speaking.length === 1 ? 'element' : 'elements'}`)} phoneSub={`Character elements · ${done} of ${speaking.length} done`} />
+        meta={filmMeta(state, none ? 'none needed' : `${speaking.length} new video ${speaking.length === 1 ? 'element' : 'elements'}`)} phoneSub={none ? 'Character elements · none needed' : `Character elements · ${done} of ${speaking.length} done`} />
       <PageBody wide>
         <StageTitle kicker="Stage 3b · Character elements" title="Character elements"
-          sub="One 5-second video element for each speaking character, made from the picked sheet and the picked voice. Every scene takes it as a video reference, with the head-to-toe sheet beside it. A silent character or a group of extras has its image element only."
-          right={
+          sub={none ? 'A video element is a short clip that shows a video model what someone looks and sounds like. A film made in Blender needs none.' : "One 5-second video element for each speaking character, made from the picked sheet and the picked voice. Every scene takes it as a video reference, with the head-to-toe sheet beside it. A silent character or a group of extras has its image element only."}
+          right={none ? undefined :
             <div className="flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-7 items-center gap-1.5 rounded-[14px] border border-edge-strong px-2.5 text-[12px] font-medium"><span className="size-1.5 rounded-full bg-ink" />{done} of {speaking.length} done</span>
@@ -54,9 +58,9 @@ export function ElementsPage() {
               {!out && <span className="text-[11.5px] text-mute">from now on the elements QC runs before the 1080p finish</span>}
             </div>
           } />
-        <StepIntro step="elements" />
+        <StepIntro step="elements" say={introSay(state, 'elements')} />
 
-        <Card>
+        {!none && <Card>
           <details open={!out} className="group">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden">
               <span className="lbl flex items-center gap-1.5"><IconChevronRight size={12} className="text-sub transition-transform group-open:rotate-90" />The element · the same for every character</span>
@@ -81,7 +85,7 @@ export function ElementsPage() {
               </div>
             </div>
           </details>
-        </Card>
+        </Card>}
 
         {spend.length > 0 && (
           <details className="text-[12.5px] text-sub">
@@ -95,14 +99,14 @@ export function ElementsPage() {
         <div className="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
           {all.filter((c) => speaks(c) || c.extra || c.silent).map((c) => {
             const part = elementPart(state, tasks, c);
-            if (!needs(c, 'element'))
+            if (none || !needs(c, 'element'))
               return (
                 <Card key={c.id} as="article" dashed className="line-in flex flex-col gap-1.5 p-4" data-element-row={c.id}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-ink" /><span className="font-mono text-[12px] text-sub">{c.id}</span><span className="text-[14px] font-medium">{c.name}</span></span>
-                    <Badge dim dashed>{c.model ? 'None needed' : 'Image element only'}</Badge>
+                    <Badge dim dashed>{none || c.model ? 'None needed' : 'Image element only'}</Badge>
                   </div>
-                  <span className="text-[12.5px] text-sub">{part.line.replace(/^(Image element only · |No video element needed: )/, '')}</span>
+                  <span className="text-[12.5px] text-sub">{none && !c.model ? 'Not cast yet: a 3D character from the Workshop plays them, on the Cast tab' : part.line.replace(/^(Image element only · |No video element needed: )/, '')}</span>
                 </Card>
               );
             // a card that asks about this element (its go, with the sheet, the face and the line) shows in its row

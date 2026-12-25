@@ -19,6 +19,7 @@ import { useJson } from './postCommon';
 import { Media } from '@/components/media/Media';
 import { sceneNow, TONE_BAR, TONE_CHIP, TONE_DOT, type SceneNow } from '@/components/lib/scenes';
 import { cn } from '@/lib/utils';
+import { videoOf } from '@/lib/video';
 import { Feed, ShownLink } from '@/components/feed/Feed';
 import { StepRunning } from '@/components/flow/RunningNow';
 import { qcTargets } from '@/components/qc/targets';
@@ -177,7 +178,7 @@ function useScenes(state: FilmState | undefined, tasks: TaskCard[]) {
   const names = state?.sceneNames;
   const scenes = byShownName(state?.scenes ?? [], names);
   const delivered = state?.film.status === 'delivered';
-  const rows = scenes.map((sc) => ({ sc, now: sceneNow(sc, state?.cut, tasks, delivered, oneApproval(state?.flow?.version)) }));
+  const rows = scenes.map((sc) => ({ sc, now: sceneNow(sc, state?.cut, tasks, delivered, oneApproval(state?.flow?.version), videoOf(state ?? {}, sc.id).backend === 'blender') }));
   const about = (list: FeedCard[] | undefined, id: string): FeedCard[] => (list ?? []).filter((c) => c.ids.includes(id));
   const tests = (id: string): FeedCard[] => (feed?.cards ?? []).filter((c) => c.ids.includes(id) && isTest(c));
   // the film in one sentence: how many scenes stand where
@@ -275,6 +276,9 @@ export function ScenesPage() {
   if (!state) return <Loading error={error} />;
   const delivered = state.film.status === 'delivered';
   const lockedV = state.script?.versions.find((v) => v.locked);
+  // the scenes a prompt is written for: none on a Blender film
+  const prompted = scenes.filter((s) => videoOf(state, s.id).backend !== 'blender' || s.promptVersions.length);
+  const noPrompts = scenes.length > 0 && !prompted.length;
 
   return (
     <>
@@ -286,11 +290,11 @@ export function ScenesPage() {
           <ShownLink places={['scenes']} />
         </>} />
       <PageBody wide>
-        <StageTitle kicker="Stages 6 to 8 · Scene prompts, takes and redos" title="Scenes"
+        <StageTitle kicker={noPrompts ? 'Stages 6 to 8 · Takes and redos' : 'Stages 6 to 8 · Scene prompts, takes and redos'} title="Scenes"
           sub={<ScenesSummary state={state} tasks={tasks} />}
           right={<span className="flex flex-wrap items-center gap-2">
-            <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
-              targets={scenes.map((s) => { const p = s.promptVersions[s.promptVersions.length - 1]; return withPickupCheck(state, 'prompt', { target: s.id, label: `${sceneLabel(state.sceneNames, s.id)} prompt${p ? ` ${p.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!p, waitsFor: p ? `${s.id} prompt ${p.version}` : `${s.id}'s first prompt` }); })} />
+            {!noPrompts && <QCChip spec={qcSpec('prompt')} chipLabel="prompts"
+              targets={prompted.map((s) => { const p = s.promptVersions[s.promptVersions.length - 1]; return withPickupCheck(state, 'prompt', { target: s.id, label: `${sceneLabel(state.sceneNames, s.id)} prompt${p ? ` ${p.version}` : ''}`, entry: qcEntry(state, 'prompt', s.id), ready: !!p, waitsFor: p ? `${s.id} prompt ${p.version}` : `${s.id}'s first prompt` }); })} />}
             {/* the take checks' chip, as the Scenes step under the flow showed it beside the prompts' */}
             <QCChip spec={qcSpec('take')} chipLabel="take checks" targets={qcTargets(state, 'take')} />
           </span>} />

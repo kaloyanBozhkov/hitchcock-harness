@@ -6,8 +6,8 @@ Reads the scene's dialogue track, <G>-dialogue.json (dialogue.py: run it first),
 who speaks, <G>-mouth-<CID>.json: its cues in scene seconds, covering the whole scene, each a Rhubarb letter (A to H, X).
 The shape: tools/blender/README.md, Mouth cues. Each line is heard in its own file, so nobody else's voice is in it.
 How a line's cues are made follows the character's face (its pinned model's face, else the film's style):
-    visemes               Rhubarb Lip Sync, told the line's words
-    shapes, open_close    the line's loudness between 300 and 3000 Hz: D loud, B softer, A nearly shut
+    more mouths than loudness can show    Rhubarb Lip Sync, told the line's words (all nine; blocky's five)
+    no more than those                    the line's loudness between 300 and 3000 Hz: D loud, B softer, A nearly shut
 --method picks one for every line. Either way the mouth is at rest (X) outside the line's sound and in every silence of
 PAUSE or more; where Rhubarb rests in the middle of sound, the loudness fills in; a shape shorter than CRUMB joins its
 neighbour. The line's sound is its speech (the track's), and up to REACH more on either side where a soft first or last
@@ -45,6 +45,7 @@ PATIENCE = (60, 15)                      # Rhubarb's time limit: s, and s for ea
 # fixtures/mouth-cues/measure_cues.py: the tests do not hold them all (README, How well it is timed)
 CRUMB = 40                               # a shorter shape is not seen (a frame at 24 fps is 42)
 BAND = (300, 3000)                       # Hz: strong in open vowels, weak in m, b, p, s and f
+BY_LOUDNESS = 'XABD'                     # the only letters it gives: a face with other mouths too needs Rhubarb
 LOUD, SHUT = -8, -16                     # dB under the band's loud parts: D above LOUD, A below SHUT, else B
 
 
@@ -174,19 +175,26 @@ def rhubarb(d, samples, words):
 
 # ---- the scene ----
 
+def way(shapes):
+    """How a face's cues are made: by Rhubarb when its shapes have a mouth that the loudness never shows, else by loudness."""
+    mouths = lambda letters: {json.dumps(shapes[c], sort_keys=True) for c in letters}
+    return 'rhubarb' if mouths(styles.LETTERS) > mouths(BY_LOUDNESS) else 'loudness'
+
+
 def faces(F):
-    """{cid: how many mouths its pinned models show, as a style's lipsync}, and the film's style's own lipsync."""
+    """{cid: (how many mouths its pinned models show, as a style's lipsync; its way())}, and the film's style's own two."""
     try:
-        own = styles.load(None, F)['face']['lipsync']
+        face = styles.load(None, F)['face']
+        own = face['lipsync'], way(face['shapes']) if face.get('shapes') else 'rhubarb' if face['lipsync'] == 'visemes' else 'loudness'
         cast = models.cast_list(F) if os.path.isfile(models.cast_file(F)) else {}
         out = {}
         for pin in cast.values():
             path = models.version_file(F, pin['cid'], int(pin['version']))
             face = (models.load(path) if path else {}).get('face') or {}
-            if face.get('mouth') == 'bone': out[pin['cid']] = 'open_close'
+            if face.get('mouth') == 'bone': out[pin['cid']] = 'open_close', 'loudness'
             elif face.get('shapes'):
                 n = len({json.dumps(v, sort_keys=True) for v in face['shapes'].values()})
-                out[pin['cid']] = next((m for m in ('open_close', 'shapes') if n <= styles.MOUTH_IMAGES[m][1]), 'visemes')
+                out[pin['cid']] = next((m for m in ('open_close', 'shapes') if n <= styles.MOUTH_IMAGES[m][1]), 'visemes'), way(face['shapes'])
         return out, own
     except (styles.StyleError, models.ModelError) as e:
         raise Refused(1, str(e))
@@ -230,11 +238,11 @@ def build(F, G, d, method=None, phonetic=False):
     out, gone = {}, None                 # gone: why Rhubarb cannot be asked any more
     given = rhubarb_setting(); wrong = given and not program(given)
     for l in T['lines']:
-        cid = l['character']; mode = own.get(cid, style)
+        cid = l['character']; mode, usual = own.get(cid, style)
         c = out.setdefault(cid, dict(mode=mode, lines=[], talk=[], warnings=[]))
         samples = decode(os.path.join(F, l['file']))
         pieces, silences = hear(samples)
-        how = method or ('rhubarb' if mode == 'visemes' else 'loudness')
+        how = method or usual
         if not pieces:
             how = 'loudness'
             c['warnings'].append(f'{G} {l["id"]}: no voice in {l["file"]}, so the mouth stays at rest: listen to it, and record it again')

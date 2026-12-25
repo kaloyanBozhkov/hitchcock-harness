@@ -25,6 +25,7 @@ import { readAnswers } from '../actions/answers';
 import { approvedByButton } from '@/components/lib/approve';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { aboutLook, answeredStanding } from '@/components/lib/derive';
+import { filmVideo } from '@/lib/video';
 import { soundCounts } from './read/sound';
 import { readResearch } from './read/research';
 import { readStory } from './read/story';
@@ -153,7 +154,14 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
       propScenes.get(p)!.add(s.id);
     }
   }
-  const locations = await readLocations(ctx, script?.names ?? new Map(), sceneLocations, propScenes, sceneLoc, taste);
+  const onBlender = filmVideo({ video: brief?.video }).backend === 'blender';
+  const readLocs = await readLocations(ctx, script?.names ?? new Map(), sceneLocations, propScenes, sceneLoc, taste, onBlender);
+  // a Blender film can play before a plain colour: once its script is locked, only the places it names (its ID table, a scene's
+  // heading, a scene file) are waited for
+  const colourKnown = onBlender && !!script?.versions.some((v) => v.locked);
+  const named = new Set([...(script?.names.keys() ?? []), ...sceneLoc.values(), ...(script?.markdown.match(/^### S.*$/gm) ?? []).flatMap((h) => h.match(/\bL\d+\b/g) ?? [])].filter((id) => /^L\d/.test(id)));
+  const locations = colourKnown ? readLocs.map((l) => (named.has(l.id) ? l : { ...l, unused: true as const })) : readLocs;
+  const plainColour = colourKnown && !named.size;
 
   // a character's rows: its ID in the row's label (C01, E-C01, whole word), never a name in the purpose
   const charCosts: Record<string, Cost> = {};
@@ -220,6 +228,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
       : undefined,
     characters,
     locations,
+    ...(plainColour ? { plainColour } : {}),
     scenes,
     spend: { lines: spendLines, total: spend?.total ?? {}, charged: spend?.charged, refunded: spend?.refunded },
     taste,

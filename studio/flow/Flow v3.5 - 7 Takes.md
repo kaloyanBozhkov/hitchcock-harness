@@ -7,6 +7,8 @@ status: live
 
 **Purpose.** Turn each generation's approved prompt into a landed, checked take in its own folder (uploaded, quoted, generated, shown in the Hitchcock Harness, transcribed, checked), with a record of exactly what was sent to the model; put each take in its boards' place on the film's timeline the moment it lands, before its checks; once every generation has a take on the timeline, render the whole film at 480p and have the user watch it for the full-video check.
 
+**On a Blender film** a take is made by `tools/blender/take.py`, at 1080p and 0 credits; no prompt and no media list.
+
 ## Inputs
 - `$FILM`: the full path to the film folder, `assets/films/<film>` under the studio folder, in every command. `<G>` is a generation (`S1`, `S2`…; a pick-up is `FIX-<name>`), `<N>` a take number, `vN` a prompt version.
 - The generation's approved prompt `$FILM/generations/<G>/prompt/<G>-prompt-vN.txt` and its media list `<G>-media-vN.json` beside it (shape: `templates/generation/media.json`), through the pre-submit check, and the user's yes to "Go for the video?" ([[Flow v3.5 - 6 Scene prompts]]). A pick-up comes from its own folder `$FILM/generations/FIX-<name>/`, built in [[Flow v3.5 - 8 Redos]].

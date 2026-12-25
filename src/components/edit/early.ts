@@ -4,7 +4,7 @@
 // here holds a film rule: how many takes, what needs a go and what a check must score are the flow's notes.
 import { oneApproval } from '@/lib/flow-version';
 import type { FilmState, Timeline } from '@/server/types';
-import { faceDone, needs } from '@/components/lib/derive';
+import { faceDone, needs, PLAIN_COLOUR, placesOf } from '@/components/lib/derive';
 import { fmtDate } from '@/components/lib/format';
 import { hasPlanned, plannedCounts, sceneKinds } from './planned';
 import { takesReady } from './takesReady';
@@ -58,8 +58,9 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
   }
 
   // 2. places: a main image picked for each
-  const locs = s.locations;
-  if (!locs.length) steps.push({ id: 'places', done: false, facts: locked ? 'no places yet' : after('the script'), row: { kind: 'page', page: 'locations' } });
+  const locs = placesOf(s);
+  if (s.plainColour) steps.push({ id: 'places', done: true, facts: PLAIN_COLOUR, row: { kind: 'page', page: 'locations' } });
+  else if (!locs.length) steps.push({ id: 'places', done: false, facts: locked ? 'no places yet' : after('the script'), row: { kind: 'page', page: 'locations' } });
   else {
     const picked = locs.filter((l) => !!l.master?.picked || !!l.master?.path).length;
     const views = locs.reduce((k, l) => k + (l.views?.length ?? 0), 0);

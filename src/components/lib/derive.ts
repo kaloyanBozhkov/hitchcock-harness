@@ -5,7 +5,7 @@ import { cutTakeIds as timelineTakeIds } from './cut';
 import { needs, speaks } from './needs';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
-import { videoOf } from '@/lib/video';
+import { filmVideo, videoOf } from '@/lib/video';
 import { scriptCards } from '@/lib/script-cards';
 import { currentScriptText, sectionSpan, storyVersionOf } from '@/lib/script-edit';
 import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
@@ -118,6 +118,10 @@ export const voiceDone = (c: CharacterRef) => !!(c.voice?.pick || c.voice?.eleme
 export const voiceStepFor = (c: CharacterRef) => speaks(c) && !c.reused && faceDone(c);
 /** The master is settled when it is picked, or when views were made from it. */
 export const locationSettled = (l: LocationRef) => !!(l.master?.picked || l.views?.length);
+/** The places the film plays in: all it has, but on a Blender film not one its script no longer names. */
+export const placesOf = (s: Pick<FilmState, 'locations'>): LocationRef[] => s.locations.filter((l) => !l.unused);
+/** What a Blender film with no place says in a place's stead. */
+export const PLAIN_COLOUR = 'a plain colour';
 
 export type PartState = 'done' | 'ready' | 'running' | 'queued' | 'waiting';
 /** One character, location or scene on a node: its state and one line. */
@@ -201,11 +205,12 @@ export function elementParts(s: FilmState, tasks: TaskCard[]): Part[] {
   return s.characters.filter((c) => (cast.has(c) || c.extra) && !isLookOf(s, c)).map((c) => elementPart(s, tasks, c));
 }
 export function locationParts(s: FilmState, tasks: TaskCard[]): Part[] {
-  return s.locations.map((l) => {
+  const onBlender = filmVideo(s).backend === 'blender';
+  return placesOf(s).map((l) => {
     const rounds = l.styleImages;
     const picked = [...(rounds ?? [])].reverse().find((r) => r.pick);
     return partOf({ id: l.id, name: l.name, rounds, aims: liveAims(tasks, 'loc', l.id),
-      done: locationSettled(l) ? (picked?.pick ? `${picked.pick} picked as the master` : 'master settled') : undefined });
+      done: locationSettled(l) ? (picked?.pick ? `${picked.pick} picked${onBlender ? '' : ' as the master'}` : onBlender ? 'picked' : 'master settled') : undefined });
   });
 }
 
@@ -269,14 +274,15 @@ export function gateItems(s: FilmState, tasks: TaskCard[]): GateItem[] {
   const cast = castOf(s);
   // after the lock the location pick is the first thing put in front of the user (Flow v3.5): the masters
   // come before the faces
+  const place = filmVideo(s).backend === 'blender' ? 'background' : 'master';
   for (const lp of locationParts(s, tasks)) {
     if (lp.state === 'done') continue;
     const l = s.locations.find((x) => x.id === lp.id)!;
     const r = lp.round;
     const p = r ? roundProgress(r) : undefined;
     items.push({
-      key: `pick:${l.id}`, id: l.id, title: `${l.name} master`, chip: `${l.id} · ${l.name} master`, state: pickState(lp.state),
-      meta: r ? `Round ${roundNo(r)} · ${p?.asked} candidates${lp.state === 'ready' ? ` landed ${fmtDate(r.date)}` : ''}` : 'Round 1',
+      key: `pick:${l.id}`, id: l.id, title: `${l.name} ${place}`, chip: `${l.id} · ${l.name} ${place}`, state: pickState(lp.state),
+      meta: r ? `Round ${roundNo(r)} · ${p?.asked} ${p?.asked === 1 ? 'candidate' : 'candidates'}${lp.state === 'ready' ? ` landed ${fmtDate(r.date)}` : ''}` : 'Round 1',
       round: r, progress: p, prediction: lp.state === 'ready' ? r?.prediction : undefined, predictionNote: r && lp.state === 'ready' ? predictionNote(r) : undefined,
       group: 'chains', kind: 'master',
     });

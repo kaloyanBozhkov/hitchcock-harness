@@ -112,6 +112,9 @@ export interface LocationRef {
    *  11). Undefined when the film keeps no colour plates. */
   plates?: string[];
   props?: PropRef[];
+  /** On a Blender film: no scene of the locked script plays here (a plain colour took its place). Its pictures stay, and nothing
+   *  waits on it. */
+  unused?: true;
 }
 /** A prop (props/<PID>-<name>/): its candidate rounds, made on its own or cut out of a place, and the pick
  *  (pick.png, the copy of one candidate). Rounds and pick added 8 Nov for "props both ways" on Locations. */
@@ -234,6 +237,8 @@ export interface FilmState {
   script?: { versions: ScriptVersion[]; current?: string; lines: ScriptLine[]; markdown?: string };
   characters: CharacterRef[];
   locations: LocationRef[];
+  /** A Blender film whose locked script names no place: a plain colour stands behind the characters, and none is waited for. */
+  plainColour?: true;
   scenes: SceneRef[];
   spend: { lines: SpendLine[]; total: Cost; charged?: Cost; refunded?: Cost };   // total is net: refund rows ("+72 cr") count negative (9 Nov)
   taste: TastePick[];

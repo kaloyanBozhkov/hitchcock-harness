@@ -9,6 +9,8 @@ status: live
 
 In this note "a Seedance draft" means a draft of the default video model ([[Flow v3.5 - 13 Services and costs#The default video model]]); the finalize route below is the one seen on Seedance 2.5 and is tested again on a new model.
 
+**A Blender film's takes** are full size already: no finalize and no upscale.
+
 ## Inputs
 - The cut on the Edit page (`cut/v<n>.json`, the newest version) when the user says the film is ready for 1080p, or a standing word covers the pass ([[Flow v3.5 - 9 Edit]], step 10). The edit does not change in this stage, except as step 13 says. The music, the effects and the mix go on the 1080p timeline in [[Flow v3.5 - 11 Sound and music]]; a title card, where the user asked for one, plays from its full-size original (step 10).
 - The user's go for the 1080p spend, given on its card against your quote, or a standing word (step 2); resolution needs its own say-so ([[Flow v3.5 - 0 Standing rules#Drafts only]]).

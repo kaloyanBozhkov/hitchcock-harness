@@ -33,6 +33,10 @@ export const STYLE_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const namesBlender = (markdown: string): boolean =>
   /^[ \t>*-]*video(?:[ \t]+for[ \t]+[^\s:=]+)?\**[ \t]*[:=–—-][ \t*]*blender\b/im.test(markdown);
 
+/** Whether an idea has the word Blender in it, in either alphabet, whatever it means by it: the New film form has no Blender
+ *  choice, so Alma reads the idea and judges (newFilm.ts firstMessage). No `\b`: it does not know Cyrillic letters. */
+export const namesBlenderAtAll = (idea: string): boolean => /blender|бленд[ъе]р/i.test(idea);
+
 /** The words after a line that starts as a Video line but is not one. */
 const NOT_A_LINE = 'does not read as a Video line ("- Video: Blender, style <id>" or "- Video for S3: Higgsfield"); the line is ignored';
 
