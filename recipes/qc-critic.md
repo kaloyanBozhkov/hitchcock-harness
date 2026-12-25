@@ -2,6 +2,8 @@
 
 Alma reads this file when a QC round is due and hands the brief below to one sub-agent. A round is due in two ways: by itself, with nobody asking, as soon as a generation's previz and boards are made and again on each scene prompt before the video gate (the stage notes say so); and whenever the user asks ("Run QC on <target> …", "Run QC round n on <target> …"). The harness only reads what the critic writes; it never grades anything itself.
 
+A finished take made in Blender has its own part, "A Blender take", at the end: read that part and paste its brief, not the one below.
+
 ## How Alma spawns it
 
 - Tool: Agent. `model: "opus"`, `run_in_background: true`. Description: `QC · <target>` (the task card then reads `Alma › QC · <target>`), for example `QC · S1 boards v4`.
@@ -84,3 +86,93 @@ Alma reads this file when a QC round is due and hands the brief below to one sub
 - Fixes cost 0 credits when they change previz, boards, prompts or text. A fix that needs a paid generation is named as such in `fix`; whether Alma quotes it first, and whether it needs a go card, is the flow's alone (its card and the standing rules note, "Spending"; for a redo also the flow note 8 Redos).
 - Up to three rounds, or until 8.5. A pass with an open miss reads "8.6 · 1 open flag" and does not count as locked.
 - The checks live in the rules, `studio/flow/` (the live Film Flow, loaded by the `studio-film` skill); this recipe only says how to run the critic and what it writes. Where the stage note has no written standard yet (camera design and action fluidity), the critic uses the bullets above and says in the finding which rule it applied.
+
+## A Blender take
+
+The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the studio's list that grows from the user's words. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
+
+**When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there, also when the panel says that she applies the fixes by herself.
+
+**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. She fills in the blanks, and pastes the brief below. The fault list is not pasted: the judge reads the file itself, so a new entry counts from the next look on.
+
+### The judge's brief (Alma pastes this, with the blanks filled)
+
+> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one report and your own pictures, nothing else.
+>
+> **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **Round:** `<n>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
+>
+> **1. Read** (paths from the film folder):
+> - the fault list, `<the studio's full path>/take-faults.md`, all of it, with its first lines;
+> - what the scene should show: `<the scene's part of script.md, or its scene file>`;
+> - where the cuts are: `cuts.json` in the take's folder, the seconds at which a new shot starts (at second c, its first frame is c × fps + 1, rounded);
+> - who speaks when: `generations/<G>/blender/<G>-dialogue.json` (`lines`: `who`, `spoken`, `speech` in seconds) and, for each speaker, `<G>-mouth-<CID>.json` beside it (`cues`: which mouth, from when to when: `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has).
+> A file that isn't there: go on, and say in `next` what is missing. Don't open the take's `check.json`, a `*-facts.json` or an earlier report yet.
+>
+> **2. Look.** Make pictures in `scratch.nosync/judge/<G>-take<N>/` with ffmpeg, and read every one. **A frame has a number, counted from 1:** frame f is on screen from second (f - 1) / fps. ffmpeg counts from 0, so its `n` is f - 1. Pictures stay at 2000 pixels or less on the longer side; a larger one is made smaller when it is read. Every sheet ends with `:padding=4:color=white` in its `tile`, or two tiles run into each other.
+> - *The overview*, two frames a second, 16 to a sheet: `ffmpeg -v error -i CLIP -vf "select='not(mod(n\,12))',scale=244:-2,tile=8x2:padding=4:color=white" -fps_mode passthrough overview-%d.png`. It shows where to look. Never grade from it.
+> - *Full frames*, as rendered: the first, the middle and the last of each shot, 12 at most: `ffmpeg -v error -i CLIP -vf "select='eq(n\,80)'" -fps_mode passthrough -frames:v 1 f0081.png` is frame 81.
+> - *Movement strips*, 8 frames, every second one: `… -vf "select='between(n\,80\,94)*not(mod(n-80\,2))',scale=360:-2,tile=4x2:padding=4:color=white" -fps_mode passthrough -frames:v 1 move-0081.png` starts at frame 81; tile k is frame 81 + 2 (k - 1), left to right, then down. One at each gesture and step, one across the longest still stretch, at least one a shot, ten at most. The still stretches of 0.4 s or more: `ffmpeg -i CLIP -vf "freezedetect=n=-50dB:d=0.4" -an -f null - 2>&1 | grep freeze_` (a mouth that moves alone still counts as still).
+> - *Mouth strips*, 24 frames in a row: `… -vf "select='between(n\,24\,47)',crop=W:H:X:Y,scale=240:-2,tile=8x3:padding=4:color=white" …`. Set the crop from a full frame **of the same shot**, wide enough that the mouth stays in it when the head moves or the camera comes closer; a line that goes across a cut needs one strip a shot. A strip with no mouth in it shows nothing: make it again. **Every** frame of every line for the one who speaks; every fourth frame of the same time for everybody else in the picture.
+> - The last frame before each cut and the first after it, as full frames.
+> - Up to 4 more frames or crops wherever you aren't sure.
+>
+> **3. Write down what you see** before you read any number: for **every** entry of the list, one answer. Go through the list, not through your memory of the pictures. For an entry you can't settle from the pictures, look again (the 4 extra frames) before you answer.
+> - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked` with the reason (no foot in frame, no transcript).
+> - **Really bad needs two neighbouring frames that show it,** unless the entry says that one frame is enough. One frame only: `small`.
+> - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes into `next` in one sentence. It has no grade.
+>
+> **4. Now the numbers.** Read `check.json` in the take's folder (the words heard against the lines and the time after the last word; its `cuts` may miss a cut between two alike shots, which is no fault: `cuts.json` is right) and any other check of this take you were given: `<the files, or "none">`. Then the last report on this scene, `<qc/take-<G>-r<n-1>.json, or "none">`: a fault that is still there keeps its id. Change an answer only as this table says, and write in its `note` that the two disagreed:
+>
+> | | Then |
+> |---|---|
+> | The number fails and you saw it | your grade stays |
+> | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `small`, never `really bad` |
+> | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins |
+> | The check didn't run | the picture decides, and `note` says so. Can't you tell a hand in front of a body from one in it: `small`, with "depth not measured" |
+> | The mouth on screen isn't the one its cue file names | a fault of the studio's tools, not of this take: say it in `next`, for the user |
+>
+> **5. Write the report,** `qc/take-<G>-r<n>.json`:
+>
+> ```json
+> {
+>   "stage": "take", "target": "S1", "label": "S1 take 2", "round": 1, "score": 4.0, "take": 2,
+>   "at": "2026-12-25T15:20:00Z",
+>   "inputs": [{ "path": "generations/S1/takes/take2/S1-take2-480p.mp4", "sha1": "…" }],
+>   "answers": [
+>     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "note": "depth not measured" },
+>     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "note": "no foot in frame" },
+>     { "fault": "frozen", "grade": "fine", "frames": [] }
+>   ],
+>   "misses": [
+>     { "id": "m1", "fault": "hand-through-body", "category": "blocking+fluidity", "sub": "movement", "where": "shot 2, 3.3 s",
+>       "title": "Her right hand sinks into her apron while she points at herself.",
+>       "risk": "The viewer sees the fingers vanish and come back.",
+>       "finding": "Frames 81 to 86: the fingers are gone behind the apron's surface up to the second joint.",
+>       "fix": "Movement: another gesture on \"me\" in shot 2 of the scene script.", "open": true,
+>       "evidence": [{ "path": "scratch.nosync/judge/S1-take2/f0081.png", "note": "frame 81" }, { "path": "scratch.nosync/judge/S1-take2/f0082.png", "note": "frame 82" }] }
+>   ],
+>   "next": "Next: the take is really bad (her hand). Alma proposes another gesture in shot 2 and waits for your word."
+> }
+> ```
+>
+> - **`answers`**: every entry of the list, by its id, each once. A report with an entry missing is not finished.
+> - **`misses`**: one for every answer that is `small` or `really bad`, the worst first. `category`: `camera+geometry` for framing and size, `blocking+fluidity` for placing, movement and cuts, `prop` for the set, its things and a broken character, `lines` for words and mouths, `audio+effect` for light and look. `sub`: the entry's "Redo". `fix`: one change to that part, never of the words, the shots, their times or the film's style file. For the entries of `the owner`, say what the user has to decide. The other fields are as in the brief above: `title` one plain sentence of at most 16 words.
+> - **`score`** follows from the worst answer: nothing 9.5; only small things 8.5 to 9.4; something really bad 4.0. `null` when the clip can't be read.
+> - `inputs`: each file you read with its SHA-1 (`shasum -a 1`), the fault list among them. `at`: now, ISO. Don't set `locked`.
+>
+> End with one line: the report's name, the score, and the faults by their ids with their seconds. Change nothing else in the film folder, start no render, spend nothing, and don't write to the user.
+
+### When the report is in (Alma)
+
+1. Open the frames of every really bad fault yourself; the judge's word is a claim.
+2. Write it on the take's card, in `findings.md` and in `<G>-findings.json`, as for any take (the flow note 7 Takes, step 15).
+3. Say it in one or two lines, with the change you propose, and wait for the user's word.
+
+### The fault list grows
+
+`take-faults.md`, in the studio folder, is Alma's to change, on the user's word only; the judge and other sub-agents never write it. Read it again right before you change it, and show the user the new text in the thread.
+
+- **The user names a fault the judge missed:** a sharper line in the entry it belongs to, or a new entry at the end of the list, with their words, the date, the film, the take and the second in "From". Look through the whole list first: two entries for one fault give two answers.
+- **The user says a flagged thing is fine:** one more "Not a fault when" in that entry, with their words. An entry is taken out only when the user says so.
+- **Then check it:** `cd "$HARNESS_APP" && npm run -s recipes:test` names an entry with a line missing, a part it doesn't know or an id used twice. Put it right before the next look.
+- When the numbers and the judge disagree about the same entry for the third time, propose a change of its limit. Never change a limit by yourself.
