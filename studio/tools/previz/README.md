@@ -506,16 +506,23 @@ folder, the clock, the lines, each character's model with its meshes, and what t
 `kit/style.py` puts the film's frozen style (`tools/blender/README.md`, Styles) on the scene. Its doc has the how; what to know:
 - **The light is the style's,** not the script's: the scene's own lamps, suns and candles go out (the record's `look.lights_off`
   names them). One sun as the key, from the backdrop's bright side when `kit/backdrop.py` gives one, else from the lens's
-  right, and at most 36° to the side of where the faces look, so a talking face is mostly lit. It stays where it is through
-  the cut. The view's exposure is left at the script's: leave it at 0.
+  right, and at most 36° to the side of where every face looks, so a talking face is mostly lit. It stays where it is through
+  the cut. **One light can't do that for two who face each other,** in singles or side by side: it then comes from the
+  cameras' side, both are lit alike with a shadow side each, and the run names each shot and face with its angle (the
+  record's `look.key.far`). The view's exposure is left at the script's: leave it at 0 (the run warns, by shot, when it isn't).
 - **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
   backdrop a character with no ink line (`flat`) is lit up to a quarter less, or its lit side would melt into it.
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
-  other. `white_balance` takes it out by the whites it finds. A character with hardly any white is left as it is.
+  other. `white_balance` takes it out by the whites it finds: bright, cream or grey, and not the colour of the face's own
+  skin, so light skin stays as it is. It goes no further than the skin can bear (three quarters of its warmth stay), and a
+  character with hardly any white is left alone. A large correction is printed.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
-- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height.
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round a
+  see-through part (a visor, a cut-out).
+- **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
+  its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
 - **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that
   differ and the command that brings the film up to date, and the record has it (`look.newer_style`).
 - **Left alone:** the backdrop, things that glow, a character's own materials with `principled`.
@@ -534,14 +541,25 @@ and the head's top below 8 % of the frame. `--backdrop` takes a picture in the f
 `--who ANNA,BEN --shots two` puts two in the frame, the first one speaking; each number is then the worse one's.
 
 **How far a head must stand off** is one distance in OKLab, where lightness and colour together are as far apart as they look:
-the middle one along the head's edge, 0.085 at least. Brightness alone was the first measure (0.10 of the picture's own scale),
-and it failed a peach head on a blue sky. 0.085 is that same step between two greys, so nothing got easier for a head that
-differs in brightness only. It was set on stills made to fail: the blocky baker close before its own skin colour, two
-shades of tan, a warm grey and a grey green came to 0.023 to 0.078, and there the head does melt; the plain colours of
-`kit/backdrop.py` came to 0.091 and more.
-Lightness must differ by 0.04 of it all the same, for a dim phone and for eyes that see colours otherwise: with the stills
-turned grey, an edge at 0.02 was gone and one at 0.065 still there, and 0.04 lies between them. What fails here wants another
-colour behind the head, or a deeper one; a rim light does not help a flat face seen from the front (tried on the blocky one).
+the middle one along the head's left edge, its right edge and its top, each 0.085 at least, so a head that melts on one side
+doesn't pass by its other. The colours compared are the head's and the background's own, a little way in from the edge, with
+an ink line left out: it is neither's, and a style without one is held to the same.
+- **Why 0.085:** brightness alone was the first measure (0.10 of the picture's own scale), and it failed a peach head on a blue
+  sky. 0.085 is that same step between two greys, so nothing got easier for a head that differs in brightness only. Stills made
+  to fail do: the blocky baker close before its own skin colour, a tan, a pink and a warm grey came to 0.041 to 0.080.
+- **The floor for lightness** is 0.04, over the whole edge, for a dim phone and for eyes that see colours otherwise: with the
+  stills turned grey, an edge at 0.021 or 0.030 was gone and one at 0.057 still there.
+- **What fails here** wants another colour behind the head, or a deeper one. A rim light does not help a flat face seen from
+  the front (tried on the blocky one).
+A background counts as too busy only when it has more fine detail than the face and is not calm in itself (`busy`, 0.01: a
+picture blurred by 4 pixels of a 1080 frame is under it). The limits and the measuring are in `kit/stills.py`.
+
+**After a change to `kit/style.py`** run the check that reads the look back in Blender: settings, light, nodes, materials and the
+outline's real width, on a small scene of its own. It renders nothing, needs no film, and takes some 10 s. The gates have no
+Blender, so neither this nor `look_check.py` is in them.
+```bash
+.venv/bin/python tools/previz/blender_run.py tools/previz/style_check.py
+```
 
 Seconds a frame at 1080x1920 on the owner's M4 Max, one character and a plain backdrop, the frames written as PNG:
 

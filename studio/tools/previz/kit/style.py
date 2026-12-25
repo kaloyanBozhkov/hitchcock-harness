@@ -3,8 +3,9 @@ style's materials, outline, lights and render settings on what is there and retu
 
 The light. One key, a sun, so every place in the scene is lit alike whatever the character's size: from B.background's light
 when it gives one ({'compass', 'rgb', 'fill', 'behind'}, all optional: beauty.py), else from the lens's right,
-turned by the rig's own angle (RIGS); never more than MOST to the side of where the faces look (faced()), so a talking face is
-mostly lit. The scene script's own lights are for the previz and go out. Nothing is placed for a
+turned by the rig's own angle (RIGS); within MOST degrees of where every face looks (faced()), so a talking face is mostly lit.
+One sun cannot do that for two who face each other: then it comes from the cameras' side, both are lit alike, each with a shadow
+side, and the run names the shots and faces. The scene script's own lights are for the previz and go out. Nothing is placed for a
 shot: the light stays where it is through the cut. The levels are set so that a face turned to the lens shows its texture's own
 colours at LIT, a little under white: skin is not blown out by any style.
 The shaders, on the characters' and the scene's own materials (their base colour and alpha are kept, the rest is replaced):
@@ -14,17 +15,18 @@ The shaders, on the characters' and the scene's own materials (their base colour
                 own fill and rim: the rig gives the key's direction and size
     principled  the body's materials stay as they are; the rig lights them
 On the way in the base colour is balanced (white_balance: a generated texture has warm light painted into it, so its whites are
-cream; balance()) and its saturation scaled.
+cream; balance(), which leaves the face's own skin tone out of the whites) and its saturation scaled.
 The face's own meshes (hh_face) are shaded as the skin around them: they take the skin's normals, evened out over the card
 (sit()), so a moulded eye under a closed lid does not show; the eye itself sinks with the blink
 (shut()); an even skin colour behind the drawing (clean()), or, in pixel art,
 no skin at all where nothing painted has to be covered (open_up()). No outline is drawn round them. A painted eye with no light
 of its own gets a small one on the key's side (glint(), toon only); it is painted on the eye, so a closed lid covers it.
+A material whose base colour cannot be read stays as it is, and the run names it.
 The outline is the body's shell, pushed out along its normals and seen from inside, as wide as width_px of a 1080 frame at any
 distance and lens (outline()).
 Left alone: what stands behind (hh_backdrop), glows, volumes; the view's exposure; the lens.
 The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/previz/test_style_look.py."""
-import math
+import math, shlex
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
@@ -42,24 +44,66 @@ FOLD = 0.012            # outline(): a fold shallower than this share of the cha
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
 FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
+SKIN = 0.05             # and at least this far, in OKLab, from the face's own skin
+WARM = 0.72             # the share of its warmth the skin keeps
 
 
 class Texture:
-    """a material's base colour as numbers: its image (rows from the bottom), or one colour"""
+    """a material's base colour as numbers, sRGB: its image (px, rows from the bottom) with the tints on its way multiplied in, or
+    one colour (rgb), or neither when it cannot be read (a noise, an attribute): at() is None then, and nobody guesses"""
     def __init__(self, socket):
         import numpy as np
-        node = socket.links[0].from_node if getattr(socket, 'links', None) else None; self.px = None; self.rgb = None
-        if node is not None and node.type == 'TEX_IMAGE' and node.image is not None:
-            w, h = node.image.size; px = np.empty(w * h * 4, np.float32); node.image.pixels.foreach_get(px); self.px = (px.reshape(h, w, 4)[..., :3] * 255 + 0.5).astype(np.uint8)
-        elif node is None: self.rgb = np.array([srgb(x) for x in socket.default_value[:3]])
+        self.px = self.rgb = None; image, tint = colour_of(socket)
+        if image is None: self.rgb = None if tint is None else np.array([srgb(min(1.0, x)) for x in tint])
+        else:
+            px = pixels(image)[..., :3]; table = np.array([[round(255 * srgb(min(1.0, linear(v / 255) * t))) for t in tint] for v in range(256)], np.uint8)
+            self.px = np.stack([table[px[..., i], i] for i in range(3)], -1)
     def at(self, u, v):
         if self.px is None: return self.rgb
         h, w = self.px.shape[:2]; return self.px[int(v % 1 * h) % h, int(u % 1 * w) % w] / 255
 
 
+def pixels(image):
+    """an image's pixels, (h, w, 4) of 0 to 255, rows from the bottom"""
+    import numpy as np
+    (w, h), n = image.size, image.channels; px = np.empty(w * h * n, np.float32); image.pixels.foreach_get(px); px = (np.clip(px.reshape(h, w, n), 0, 1) * 255 + 0.5).astype(np.uint8)
+    return px if n == 4 else np.dstack([px[..., :3] if n == 3 else np.repeat(px[..., :1], 3, 2), np.full((h, w, 1), 255, np.uint8)])
+
+
+def colour_of(socket):
+    """(the image behind a colour socket or None, the linear tint on it; without an image the colour itself, None when unknown).
+    A multiply by a plain colour (a glTF's baseColorFactor) is a tint; through any other node it is the first image behind it,
+    as tools/blender/face.py finds it"""
+    if not socket.links: return None, tuple(socket.default_value[:3])
+    n = socket.links[0].from_node; seen, todo = set(), [n]
+    if n.type == 'TEX_IMAGE' and n.image is not None and min(n.image.size): return n.image, (1.0, 1.0, 1.0)
+    if n.type == 'RGB': return None, tuple(n.outputs[0].default_value[:3])
+    if n.type in ('MIX', 'MIX_RGB') and n.blend_type in ('MIX', 'MULTIPLY') and getattr(n, 'data_type', 'RGBA') == 'RGBA':
+        f, a, b = (n.inputs[0], n.inputs[6], n.inputs[7]) if n.type == 'MIX' else n.inputs[:3]
+        if not f.links:
+            f = f.default_value; (ia, ta), (ib, tb) = colour_of(a), colour_of(b)
+            if n.blend_type == 'MIX' and f in (0.0, 1.0): return (ib, tb) if f else (ia, ta)
+            if n.blend_type == 'MULTIPLY' and (ia is None or ib is None) and None not in (ta, tb):      # (a x (1 - f + f b); a image b does not say what f < 1 leaves)
+                if ib is None: return ia, tuple(x * (1 - f + f * y) for x, y in zip(ta, tb))
+                if f == 1.0: return ib, tuple(x * y for x, y in zip(ta, tb))
+    while todo:
+        n = todo.pop(0)
+        if n.name in seen: continue
+        seen.add(n.name)
+        if n.type == 'TEX_IMAGE' and n.image is not None and min(n.image.size): return n.image, (1.0, 1.0, 1.0)
+        todo += [l.from_node for i in n.inputs for l in i.links]
+    return None, None
+
+
 # ---------------------------------------------------------------- the rules
 def srgb(x): return 12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
 def linear(x): return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+def oklab(rgb):
+    """sRGB (0 to 1; n x 3) as OKLab: lightness 0 to 1 and two of colour, where equal distances look equally far apart"""
+    import numpy as np
+    c = np.asarray(rgb, float); c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    lms = np.cbrt(c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619], [0.5363325363, 0.6806995451, 0.2817188376], [0.0514459929, 0.1073969566, 0.6299787005]]))
+    return lms @ np.array([[0.2104542553, 1.9779984951, 0.0259040371], [0.7936177850, -2.4285922050, 0.7827717662], [-0.0040720468, 0.4505937099, -0.8086757660]])
 def full(c):
     """a colour at its largest channel 1"""
     m = max(c); return [x / m for x in c] if m > 0 else [1.0, 1.0, 1.0]
@@ -79,7 +123,8 @@ def refusals(style):
 
 
 def unused(style):
-    """the style's keys that its own choices leave without effect, for the record: nothing is passed over in silence"""
+    """the style's keys that its own choices leave without effect, for the record: nothing is passed over in silence (texture_filter
+    is every shader's)"""
     m, li = style['materials'], style['lighting']; out = []
     if m['shader'] != 'toon': out.append('materials.toon')
     if m['shader'] == 'principled': out += ['materials.saturation', 'materials.white_balance']
@@ -100,7 +145,7 @@ def newer_style(style, folder=None):
             if isinstance(b[k], dict): yield from diff(a.get(k) or {}, b[k], at + k + '.')
             elif a.get(k) != b[k]: yield '%s%s %s, now %s' % (at, k, a.get(k), b[k])
     changed = [d for block in ('materials', 'lighting', 'render') for d in diff(style[block], now[block], block + '.')]
-    return dict(version=now['version'], changed=changed, command='.venv/bin/python tools/blender/style.py copy --film %s --replace' % (folder or '<film>')) if changed else None
+    return dict(version=now['version'], changed=changed, command='.venv/bin/python tools/blender/style.py copy --film %s --replace' % (shlex.quote(folder) if folder else '<film>')) if changed else None
 
 
 def levels(style, light=None, turn=None):
@@ -110,21 +155,33 @@ def levels(style, light=None, turn=None):
     tint = full(light.get('rgb') or (1, 1, 1)); sky = [(1 + x) / 2 for x in even_light(li['world'])]
     if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
     top = (LIT if m['shader'] != 'principled' else GLOSS) * li['key_power']; fill = li['fill_ratio']
-    front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side'] if turn is None else min(75.0, abs(turn))))      # how square the faces are to the key
+    front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side'] if turn is None else min(50.0, abs(turn))))      # how square the faces are to the key
     behind = light.get('behind'); top *= 1 - DIM * min(1.0, max(0.0, (srgb(behind) - 0.6) / 0.2)) if behind is not None and m['shader'] != 'toon' else 1; rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))
-    key = top / (front + fill) if m['shader'] != 'toon' else 1.0
+    warm = max(1.0, (front * tint[0] + fill * sky[0]) / (front + fill))      # (a warm light adds red, and red is what blows skin out)
+    key = top / (front + fill) / warm if m['shader'] != 'toon' else 1.0
     return dict(key=key, ambient=0.0 if m['shader'] == 'toon' else key * fill, tint=tint, sky=sky, lit=[top * c for c in tint],
                 dark=[top * math.sqrt(fill) * a * min(1.15, (1 + b) / 2) for a, b in zip(m['toon']['shadow_tint'], sky)], rim=min(1.0, rim))
 
 
-def balance(texels, amount):
+def balance(texels, amount, tone=None):
     """the gains (linear r, g, b) that take the warm light painted into a texture out of it: its whites (the bright texels that
-    are nearly grey; sRGB, n x 3), when there are enough of them, go `amount` of the way to white. 1, 1, 1 with none"""
+    are nearly grey or cream; sRGB, n x 3), when there are enough of them, go `amount` of the way to white. tone: the face's own
+    skin (sRGB). What is as near to it as light skin is to itself is skin, not cloth, and the gains stop where the skin would lose
+    more than a quarter of its warmth. 1, 1, 1 when there is nothing to take out"""
     import numpy as np
-    t = np.asarray(texels, float).reshape(-1, 3); hi, lo = t.max(1), t.min(1)
-    white = t[(hi > 0.88) & (hi - lo < CREAM * hi)]
-    if amount <= 0 or not len(white) or len(white) < 0.04 * len(t): return [1.0, 1.0, 1.0]
-    w = [linear(x) for x in np.median(white, axis=0)]; return [round((max(w) / x) ** (amount * k), 4) for x, k in zip(w, (1, PINK, 1))]
+    none = [1.0, 1.0, 1.0]; t = np.asarray(texels, float).reshape(-1, 3); hi, lo = t.max(1), t.min(1); white = t[(hi > 0.88) & (hi - lo < CREAM * hi)]
+    if amount <= 0 or not len(white): return none
+    lab = oklab(white); warm = (np.hypot(lab[:, 1], lab[:, 2]) < 0.02) | ((lab[:, 2] > 0.7 * lab[:, 1]) & (lab[:, 1] > -0.4 * lab[:, 2]))     # (a pink bow is no cream)
+    if tone is not None: skin = oklab(tone); warm &= np.linalg.norm((lab - skin) * (0.5, 1, 1), axis=1) > SKIN       # (lightness at half: skin has its lights and shades)
+    white = white[warm]
+    if len(white) < 0.04 * len(t): return none
+    w = [linear(x) for x in np.median(white, axis=0)]
+    for part in np.linspace(1, 0, 51):
+        gains = [float(round((max(w) / x) ** (amount * part * k), 4)) for x, k in zip(w, (1, PINK, 1))]
+        if tone is None or np.hypot(*skin[1:]) < 0.005: break
+        now = oklab([srgb(min(1.0, linear(x) * g)) for x, g in zip(tone, gains)])
+        if now[1:] @ skin[1:] >= WARM * (skin[1:] @ skin[1:]): break
+    return gains
 
 
 # ---------------------------------------------------------------- nodes
@@ -150,14 +207,56 @@ def _dot(nt, a, v):
 
 
 def base(m):
-    """(its base colour's socket, its alpha's or None, its output node) of a material the look can shade; None for the rest"""
+    """(its base colour's socket, its alphas, its output node) of a material the look can shade; None for the rest. The alphas
+    multiply: [(a socket, whether it says how much is clear instead)], the shader's own and those of the mixes with a transparent
+    shader on the way out (how Blender brings in a glTF's unlit cutouts)"""
     nt = m.node_tree
     if nt is None: return None
     out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)
     for kind, colour, alpha in (('BSDF_PRINCIPLED', 'Base Color', 'Alpha'), ('BSDF_DIFFUSE', 'Color', None), ('EMISSION', 'Color', None)):
         n = next((n for n in nt.nodes if n.type == kind), None)
-        if n is not None and out is not None: return n.inputs[colour], n.inputs[alpha] if alpha else None, out
+        if n is not None and out is not None: return n.inputs[colour], ([(n.inputs[alpha], False)] if alpha else []) + (_mixed(out.inputs['Surface'], n) or []), out
     return None
+
+
+def _mixed(socket, shader):
+    """the factors of the mixes with a transparent shader between a surface socket and a shader node, as base()'s alphas; None
+    when the shader is not behind the socket. (A mix by the kind of ray is about light, not about alpha)"""
+    n = socket.links[0].from_node if socket.links else None
+    if n is None: return None
+    if n == shader: return []
+    if n.type != 'MIX_SHADER': return None
+    for i, other in ((2, 1), (1, 2)):
+        got = _mixed(n.inputs[i], shader)
+        if got is None: continue
+        clear = n.inputs[other].links and n.inputs[other].links[0].from_node.type == 'BSDF_TRANSPARENT'; f = n.inputs[0]; ray = f.links and f.links[0].from_node.type == 'LIGHT_PATH'
+        return got + ([(f, i == 1)] if clear and not ray else [])
+    return None
+
+
+def empty(m):
+    """the name of an image node of a material that has no picture to give (a lost file), where its colour should come from; else None"""
+    got = base(m); todo, seen = [l.from_node for l in got[0].links] if got else [], set()
+    while todo:
+        n = todo.pop(0)
+        if n.name in seen: continue
+        seen.add(n.name)
+        if n.type == 'TEX_IMAGE' and (n.image is None or not min(n.image.size)): return n.image.name if n.image else n.name
+        todo += [l.from_node for i in n.inputs for l in i.links]
+    return None
+
+
+def see_through(m):
+    """whether some of a material is clear: an alpha under 1, or an image's alpha with clear texels in it; one that cannot be read
+    counts as clear"""
+    for a, clear in (base(m) or (None, [], None))[1]:
+        if not a.links: x = 1 - a.default_value if clear else a.default_value
+        else:
+            l = a.links[0]
+            if l.from_node.type != 'TEX_IMAGE' or l.from_socket.name != 'Alpha' or l.from_node.image is None or clear: return True
+            x = 1.0 if (pixels(l.from_node.image)[::4, ::4, 3] < 243).mean() < 0.002 else 0.0
+        if x < 0.99: return True
+    return False
 
 
 def glows(m):
@@ -172,11 +271,15 @@ def _card_normal(nt, card):
     return n.outputs[0]
 
 
+def sift(m, style, card=None):
+    """the style's texture_filter on a material's images, whatever the shader"""
+    for n in m.node_tree.nodes if m.node_tree else ():
+        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Linear' if max(n.image.size) > FINE and card is None else style['materials']['texture_filter']
+
+
 def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
     """material m in the style's shader; card: the UV map of a face mesh (sit()'s normals), eyes: glint()'s"""
-    mt = style['materials']; colour, alpha, out = base(m); nt = m.node_tree; new, link = nt.nodes.new, nt.links.new
-    for n in nt.nodes:
-        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Linear' if max(n.image.size) > FINE and card is None else mt['texture_filter']
+    mt = style['materials']; colour, alphas, out = base(m); nt = m.node_tree; new, link = nt.nodes.new, nt.links.new
     if colour.links: c = colour.links[0].from_socket
     else: rgb = new('ShaderNodeRGB'); rgb.outputs[0].default_value = colour.default_value; c = rgb.outputs[0]
     if tuple(gains) != (1, 1, 1): c = _mix(nt, 1.0, c, gains, 'MULTIPLY')
@@ -198,10 +301,11 @@ def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
             c = _mix(nt, _math(nt, 'MULTIPLY', edge, L['rim']), c, [0.95 * x for x in L['tint']])
         for e in eyes: c = _mix(nt, _glint(nt, *e), c, (0.95, 0.95, 0.95))
         em = new('ShaderNodeEmission'); link(c, em.inputs['Color']); surf = em.outputs[0]
-    if alpha is not None and (alpha.links or alpha.default_value < 1):
-        mx = new('ShaderNodeMixShader'); link(new('ShaderNodeBsdfTransparent').outputs[0], mx.inputs[1]); link(surf, mx.inputs[2]); surf = mx.outputs[0]
-        if alpha.links: link(alpha.links[0].from_socket, mx.inputs[0])
-        else: mx.inputs[0].default_value = alpha.default_value
+    for a, clear in alphas:
+        if not a.links and a.default_value == (0.0 if clear else 1.0): continue
+        mx = new('ShaderNodeMixShader'); link(new('ShaderNodeBsdfTransparent').outputs[0], mx.inputs[2 if clear else 1]); link(surf, mx.inputs[1 if clear else 2]); surf = mx.outputs[0]
+        if a.links: link(a.links[0].from_socket, mx.inputs[0])
+        else: mx.inputs[0].default_value = a.default_value
     link(surf, out.inputs['Surface'])
 
 
@@ -235,14 +339,49 @@ class Skin:
         if tex is None or (tex.px is not None and self.uv is None): return n.normalized(), None
         u = sum((self.uv.data[l].uv * x for l, x in zip(ls, w)), Vector((0, 0))) if tex.px is not None else (0, 0); return n.normalized(), tex.at(*u)
     def corners(self, loops):
-        """the base colour at each of these corners of the mesh"""
+        """the base colour at each of these corners of the mesh, nan where it is not known"""
         import numpy as np
         mat = np.zeros(len(self.me.loops), int)
         for p in self.me.polygons: mat[p.loop_start:p.loop_start + p.loop_total] = p.material_index
-        grey = np.full(3, 0.5); return np.array([(lambda t: grey if t is None or (t.px is not None and self.uv is None) else t.at(*(self.uv.data[l].uv if t.px is not None else (0, 0))))(self.tex[mat[l]] if mat[l] < len(self.tex) else None) for l in loops])
+        none = np.full(3, np.nan); out = []
+        for l in loops:
+            t = self.tex[mat[l]] if mat[l] < len(self.tex) else None; rgb = None if t is None or (t.px is not None and self.uv is None) else t.at(*(self.uv.data[l].uv if t.px is not None else (0, 0))); out.append(none if rgb is None else rgb)
+        return np.array(out)
+    def hit(self, p, way):
+        """(how far off, the base colour) of the surface a ray from p along way meets; None past it"""
+        q, _, i, _ = self.tree.ray_cast(self.M @ p, (self.M.to_3x3() @ way).normalized())
+        if q is None: return None
+        q = self.M.inverted() @ q; return (q - p).length, self.near(q)[1]
     def texels(self):
         import numpy as np
         return np.concatenate([(t.px[::16, ::16].reshape(-1, 3) / 255 if t.px is not None else np.array([t.rgb] * 16)) for t in self.tex if t is not None and (t.px is not None or t.rgb is not None)] or [np.zeros((0, 3))])
+
+
+def complexion(fig, skins):
+    """the colour of a figure's face (sRGB; fig its tag), as it stands now: rays at the face from in front, and of what they meet the colour that
+    the others are nearest to (brows, eyes, a fringe are the few); None when nothing there has a colour that can be read, and
+    for an own rig. skins: its body's surfaces, posed()'s"""
+    import numpy as np
+    from .clips import is_own
+    from .figures import FIGS, eyes_world, head_world
+    if is_own(fig): return None
+    arm = FIGS[fig]['arm']; b = arm.pose.bones['head']; foot, top = arm.matrix_world @ b.head, arm.matrix_world @ b.tail; up = top - foot; tall = up.length; up = up.normalized()
+    way = eyes_world(fig, 0.0) - head_world(fig, 0.0); way = (way - up * way.dot(up)).normalized(); side = way.cross(up); got = []
+    for x in np.linspace(-0.24, 0.24, 9):
+        for y in np.linspace(0.08, 0.44, 7):
+            hits = [h for h in (s.hit(foot + side * (x * tall) + way * (1.5 * tall) + up * (y * tall), -way) for s in skins) if h is not None]
+            if hits and min(hits, key=lambda h: h[0])[1] is not None: got.append(min(hits, key=lambda h: h[0])[1])
+    if len(got) < 9: return None
+    got = np.array(got); return got[np.linalg.norm(got[:, None] - got[None], axis=-1).sum(1).argmin()]
+
+
+def posed(meshes):
+    """the meshes as they stand at the scene's frame, as Skins placed in the world"""
+    import bpy
+    dg = bpy.context.evaluated_depsgraph_get(); out = []
+    for o in meshes:
+        c = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(o.evaluated_get(dg))); c.matrix_world = o.matrix_world; s = Skin(c).place(o.matrix_world.inverted()); s.body = c; out.append(s)
+    return out
 
 
 class Patches:
@@ -334,7 +473,9 @@ def calm(home, patches, skin):
         d, at, out, _ = around(home, patches, g, skin); far = np.hypot(*at.T); a = patches.frame(g)[1]
         near = np.where((far < 1.9)[vi] & (np.abs(d @ out) < 1.2 * np.linalg.norm(a))[vi] & (own @ out > 0.1))[0]
         if not len(near): continue
-        rgb = skin.corners(near); tone = np.median(rgb[far[vi[near]] > 1.1], axis=0) if (far[vi[near]] > 1.1).any() else rgb.mean(0)
+        rgb = skin.corners(near); near, rgb = near[~np.isnan(rgb[:, 0])], rgb[~np.isnan(rgb[:, 0])]       # (a colour nobody can read: left as it is)
+        if not len(near): continue
+        tone = np.median(rgb[far[vi[near]] > 1.1], axis=0) if (far[vi[near]] > 1.1).any() else rgb.mean(0)
         w = np.clip((1.9 - far[vi[near]]) / 0.7, 0, 1) * np.clip((0.30 - np.linalg.norm(rgb - tone, axis=1)) / 0.10, 0, 1)
         want = np.c_[np.ones(len(near)), d[vi[near]]] @ q; want /= np.linalg.norm(want, axis=1)[:, None]; own[near] += (want - own[near]) * w[:, None]
     own /= np.linalg.norm(own, axis=1)[:, None]; nor = own @ np.linalg.inv(R).T; nor /= np.linalg.norm(nor, axis=1)[:, None]; me.normals_split_custom_set(nor.tolist())
@@ -424,25 +565,32 @@ def between(a, b):
 
 
 def faced(way, lens, faces):
-    """the key's compass: way (where the light would come from) brought within MOST degrees of where the faces look, so that its
-    shadow falls beside a talking face and not across it. faces: their compasses over the cut; people turned from the lens, or
-    to each other, are left out of it"""
-    near = [f for f in faces if abs(between(f, lens)) < 75]
-    if not near: return way, lens
-    x, y = (sum(g(math.radians(f)) for f in near) / len(near) for g in (math.cos, math.sin))
-    if math.hypot(x, y) < 0.85: return way, lens
-    face = math.degrees(math.atan2(y, x)); return face + max(-MOST, min(MOST, between(way, face))), face
+    """(the key's compass, how far it is from the farthest of the faces): way, where the light would come from, brought within MOST
+    degrees of where every face looks (their compasses), so that its shadow falls beside a talking face and not across it. When
+    one light cannot be near them all (two who face each other), it comes from the cameras' side, as far from the one as from
+    the other: lit alike. No faces: way as it is, measured from the lens"""
+    if not faces: return way, abs(between(way, lens))
+    off = lambda c: max(abs(between(c, f)) for f in faces)
+    if off(way) <= MOST: return way, off(way)
+    near = [c for c in (f + d for f in faces for d in (-MOST, MOST)) if off(c) <= MOST + 1e-6]
+    if near: at = min(near, key=lambda c: abs(between(c, way)))
+    else: at = min((lens + d for d in range(-90, 91)), key=lambda c: (round(off(c)), abs(between(c, lens))))
+    return at, off(at)
 
 
 def looks(tags):
-    """the compass each of these figures' faces looks at, three times a shot"""
-    from .cameras import SHOTS, PLAN
+    """where the faces look: [(tag, shot, compass)], the middle one over a shot, for each of these figures' faces the shot's camera
+    sees (not a back)"""
+    from .cameras import SHOTS, PLAN, cam_state
     from .figures import eyes_world, head_world
     out = []
     for tag in tags:
-        for _, i, t0, t1 in PLAN:
+        for lab, i, t0, t1 in PLAN:
             if tag not in SHOTS[i]['in_frame']: continue
-            for k in (0.15, 0.5, 0.85): t = t0 + (t1 - t0) * k; d = eyes_world(tag, t) - head_world(tag, t); out.append(math.degrees(math.atan2(d.y, d.x)))
+            x = y = 0.0
+            for k in (0.15, 0.5, 0.85): t = t0 + (t1 - t0) * k; d = eyes_world(tag, t) - head_world(tag, t); r = math.hypot(d.x, d.y) or 1.0; x += d.x / r; y += d.y / r
+            e = eyes_world(tag, (t0 + t1) / 2); pos = cam_state(SHOTS[i], (t0 + t1) / 2)[0]; at = math.degrees(math.atan2(y, x))
+            if abs(between(at, math.degrees(math.atan2(pos[1] - e.y, pos[0] - e.x)))) < 100: out.append((tag, lab, at))
     return out
 
 
@@ -453,7 +601,8 @@ def light(style, given, tags=()):
     li = style['lighting']; rig = RIGS[li['rig']]; front = to_lens(); toon = style['materials']['shader'] == 'toon'
     off = [o for o in S.sc.objects if o.type == 'LIGHT']
     for o in off: o.animation_data_clear(); o.hide_render = True
-    at = (given or {}).get('compass'); at, face = faced(front + rig['side'] if at is None else float(at), front, looks(tags)); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, between(at, face))
+    at = (given or {}).get('compass'); faces = looks(tags); at, turn = faced(front + rig['side'] if at is None else float(at), front, [f for _, _, f in faces]); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, turn)
+    far = [dict(who=t, shot=lab, degrees=round(abs(between(at, f)))) for t, lab, f in faces if abs(between(at, f)) > MOST + 0.5]
     k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
         sun('look-fill', front - side * 50, 15, math.pi * L['ambient'], L['sky'], 40); L['ambient'] *= 0.38; sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
@@ -461,13 +610,14 @@ def light(style, given, tags=()):
     amb = nt.nodes.new('ShaderNodeBackground'); amb.inputs['Color'].default_value = (*L['sky'], 1); amb.inputs['Strength'].default_value = L['ambient']      # what lights is not what is seen
     ray, mx = nt.nodes.new('ShaderNodeLightPath'), nt.nodes.new('ShaderNodeMixShader')
     for a, b in ((ray.outputs['Is Camera Ray'], mx.inputs[0]), (amb.outputs[0], mx.inputs[1]), (seen.outputs[0], mx.inputs[2]), (mx.outputs[0], nt.nodes['World Output'].inputs['Surface'])): nt.links.new(a, b)
-    back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off]); return L
+    back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off], far=far); return L
 
 
-def outline(style, meshes, height):
+def outline(style, meshes, height, clear=()):
     """an ink line round each mesh: its shell as posed, pushed out by the line's width at its distance from the lens, its faces
     turned in, so only the far side shows, past the body's edge. The shell also stands FOLD of the character's height further back, so a crease shallower than that draws
-    no line. An object of its own: it casts no shadow on the body"""
+    no line. The parts in the clear materials (see_through()) have none, or the shell would show through them as a dark pane.
+    An object of its own: it casts no shadow on the body"""
     import bpy
     from .core import S, F, fcurve, set_interp
     from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
@@ -481,12 +631,14 @@ def outline(style, meshes, height):
         for k, v in inputs.items(): link(v, n.inputs[int(k[1:]) if k[1:].isdigit() else k])
         return n
     shape = node('GeometryNodeObjectInfo', Object=new('NodeGroupInput').outputs['Body']); lens = node('GeometryNodeObjectInfo', Object=new('GeometryNodeInputActiveCamera').outputs[0])
-    shape.transform_space = lens.transform_space = 'RELATIVE'; wide = new('ShaderNodeValue')
+    shape.transform_space = lens.transform_space = 'RELATIVE'; solid = shape.outputs['Geometry']; wide = new('ShaderNodeValue')
+    for c in clear:
+        pick = new('GeometryNodeMaterialSelection'); pick.inputs['Material'].default_value = c; cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=pick.outputs[0]); cut.domain = 'FACE'; solid = cut.outputs[0]
     far = node('ShaderNodeVectorMath', 'DISTANCE', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location'])
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0])
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
     away.inputs['Scale'].default_value = FOLD * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
-    bare = node('GeometryNodeRemoveAttribute', Geometry=node('GeometryNodeSetPosition', Geometry=shape.outputs['Geometry'], Offset=push.outputs[0]).outputs[0]); bare.inputs['Pattern Mode'].default_value = 'Wildcard'; bare.inputs['Name'].default_value = '*'      # (the body's normals and UVs, a second time a frame, for nothing)
+    bare = node('GeometryNodeRemoveAttribute', Geometry=node('GeometryNodeSetPosition', Geometry=solid, Offset=push.outputs[0]).outputs[0]); bare.inputs['Pattern Mode'].default_value = 'Wildcard'; bare.inputs['Name'].default_value = '*'      # (the body's normals and UVs, a second time a frame, for nothing)
     shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0])
     shell.inputs['Material'].default_value = m; link(shell.outputs[0], new('NodeGroupOutput').inputs[0])
     for _, i, t0, t1 in PLAN:       # the line's width a metre from the lens, for the lens of each shot (every frame of a zoom)
@@ -495,7 +647,7 @@ def outline(style, meshes, height):
             d = cam_state(SHOTS[i], (f - 1) / S.fps)[4]; wide.outputs[0].default_value = ink['width_px'] / 1080 * 2 * math.tan(math.radians(min(hfov(d), vfov(d)) / 2)); wide.outputs[0].keyframe_insert('default_value', frame=f)
     set_interp(g, 'CONSTANT')
     for o in meshes:
-        h = bpy.data.objects.new(o.name + '-ink', bpy.data.meshes.new(o.name + '-ink')); h.data.materials.append(m); S.sc.collection.objects.link(h); h.visible_shadow = False
+        h = bpy.data.objects.new(o.name + '-ink', bpy.data.meshes.new(o.name + '-ink')); h.data.materials.append(m); S.sc.collection.objects.link(h); h.visible_shadow = False; h['hh_ink'] = True
         if o.get('character'): h['fig'] = o['character']        # (a figure's, for the sight check)
         md = h.modifiers.new('look-ink', 'NODES'); md.node_group = g; getattr(md.properties.inputs, body).value = o; h.hide_render = o.hide_render; fc = fcurve(o, 'hide_render')
         for kp in (fc.keyframe_points if fc else ()): h.hide_render = kp.co.y > 0.5; h.keyframe_insert('hide_render', frame=int(kp.co.x))
@@ -508,14 +660,19 @@ def settle(m, card):
     if p is not None: nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
 
 
-def dress(style, L, meshes, height):
-    """a character's meshes in the style: {white: balance()'s gains, glints: how many eyes got a light}"""
-    mt = style['materials']; cards = [o for o in meshes if o.get('hh_face')]; body = [o for o in meshes if o not in cards]; eyes = []; gains = (1, 1, 1); own = mt['shader'] == 'principled'
-    home = body[0] if len(body) == 1 or not cards else min(body, key=lambda b: _off(b, cards[0]))      # the mesh the face's meshes lie on
+def dress(style, L, tag, meshes, height):
+    """a character's meshes in the style: {white: balance()'s gains, glints: how many eyes got a light, unshaded: its materials the
+    look cannot read}"""
+    from .core import S
+    mt = style['materials']; cards = [o for o in meshes if o.get('hh_face')]; body = [o for o in meshes if o not in cards]; eyes = []; gains = [1.0, 1.0, 1.0]; own = mt['shader'] == 'principled'
+    solid = [o for o in body if not all(s.material is not None and see_through(s.material) for s in o.material_slots) or not o.material_slots] or body
+    home = solid[0] if len(solid) == 1 or not cards else min(solid, key=lambda b: _off(b, cards[0]))      # the mesh the face's meshes lie on (not a visor before it)
     skin = Skin(home)
     if mt['white_balance'] > 0 and not own:
-        import numpy as np
-        gains = balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'])
+        import bpy, numpy as np
+        S.sc.frame_set(1); stand = posed(body); tone = complexion(tag, stand); gains = balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'], tone)
+        for s in stand: me = s.body.data; bpy.data.objects.remove(s.body); bpy.data.meshes.remove(me)
+        if max(gains) > 1.25: print('previz kit: %s: white balance: green x%.2f, blue x%.2f in all its colours, for the cream in its whites (materials.white_balance 0 turns it off)' % (tag, *gains[1:]))
     for o in cards:
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
@@ -523,17 +680,19 @@ def dress(style, L, meshes, height):
         pixel = redraw(o, patches, skin, gains)
         if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
         sit(o, patches, skin); calm(home, patches, skin)
-    mine = {}
+    mine, left, clear = {}, [], []
     for o in body + cards:          # (on copies: another character may wear the same material)
         for sl in o.material_slots:
             m = sl.material
-            if m is None or not base(m): continue
+            if m is None: continue
             if m.name in mine: sl.material = mine[m.name]; continue
-            m = mine[m.name] = sl.material = m.copy(); uv = o.data.uv_layers[0].name if o in cards else None
-            if not own: shade(m, style, L, gains, uv, eyes if o is home else ())
-            elif uv: settle(m, uv)
-    if mt['outline']['on']: outline(style, body, height)
-    return dict(white=list(gains), glints=len(eyes))
+            m = mine[m.name] = sl.material = m.copy(); uv = o.data.uv_layers[0].name if o in cards else None; sift(m, style, uv)
+            if o in body and see_through(m): clear.append(m)        # (asked before shade() rebuilds it)
+            if own and uv: settle(m, uv)
+            elif not own and base(m): shade(m, style, L, gains, uv, eyes if o is home else ())
+            elif not own: left.append(m.name)
+    if mt['outline']['on']: outline(style, body, height, clear)
+    return dict(white=list(gains), glints=len(eyes), unshaded=left)
 
 
 def _off(body, card):
@@ -544,19 +703,33 @@ def _off(body, card):
 
 def apply(B):
     """the beauty run's second call point: the style on the scene (the module doc)"""
-    from .beauty import Refused, SOLID
+    from .beauty import Refused, SOLID, is_grey
+    from .cameras import SHOTS
     from .core import S
+    from .figures import clear_probes
     style, r, mt = B.style, B.style['render'], B.style['materials']; bad = refusals(style)
     if bad: raise Refused('the film\'s style asks what the look cannot do:\n' + '\n'.join('  ' + b for b in bad))
-    vs = S.sc.view_settings; vs.view_transform = r['view_transform']; vs.look = r['look']; S.sc.render.filter_size = r['filter_px']; S.sc.render.use_motion_blur = r['motion_blur']
-    if vs.exposure: print('previz kit: WARN the scene\'s exposure is %g: the look lights for 0, and this lifts or sinks the whole picture' % vs.exposure)
-    L = light(style, (B.background or {}).get('light'), list(B.models)); who = {tag: dress(style, L, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
-    if mt['shader'] != 'principled':
-        theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}
-        rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.name.endswith('-ink') for s in o.material_slots if s.material is not None}
-        for m in sorted(rest - theirs, key=lambda m: m.name):
-            if base(m) and not m.get('kit_grey') and not glows(m): shade(m, style, L)
+    vs = S.sc.view_settings; vs.view_transform = r['view_transform']
+    try: vs.look = r['look']
+    except TypeError as e: raise Refused('the film\'s style asks what the look cannot do:\n  render.look: this Blender\'s %s view has no look "%s": %s' % (r['view_transform'], r['look'], str(e).split('not found in')[-1].strip()))
+    S.sc.render.filter_size = r['filter_px']; S.sc.render.use_motion_blur = r['motion_blur']
+    lifted = sorted({'shot %s by %g' % (s['id'], s['exposure']) for s in SHOTS if s['exposure']}) or (['the scene by %g' % vs.exposure] if vs.exposure else [])
+    if lifted: print('previz kit: WARN the look lights for an exposure of 0; the script lifts or sinks the whole picture, backdrop and all: %s' % ', '.join(lifted))
+    lost = sorted({'%s: material %s has no picture (%s)' % (o.name, s.material.name, empty(s.material)) for o in S.sc.objects if o.type in SOLID and not o.hide_render for s in o.material_slots if s.material is not None and empty(s.material)})
+    if lost: raise Refused('a texture is missing, so what wears it would render black:\n' + '\n'.join('  ' + x for x in lost))
+    L = light(style, (B.background or {}).get('light'), list(B.models)); who = {tag: dress(style, L, tag, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
+    theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}; left = [n for w in who.values() for n in w['unshaded']]
+    rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.get('hh_ink') for s in o.material_slots if s.material is not None}
+    for m in sorted(rest - theirs, key=lambda m: m.name):
+        if is_grey(m) or glows(m): continue
+        sift(m, style)
+        if mt['shader'] != 'principled':
+            if base(m): shade(m, style, L)
+            else: left.append(m.name)
+    clear_probes()
+    if left: print('previz kit: WARN not in the style\'s %s shader, as the look can read no base colour in them: %s' % (mt['shader'], ', '.join(left)))
+    if L['far']: print('previz kit: NOTE one light cannot be within %d degrees of every face in this scene: %s. It comes from the cameras\' side, so they are lit alike, each with a shadow side' % (MOST, ', '.join('shot %(shot)s, %(who)s (%(degrees)d)' % f for f in L['far'])))
     idle = unused(style); newer = newer_style(style, S.film_dir)
     if newer: print('previz kit: NOTE the film\'s style is %s v%d, frozen; v%d is there and renders otherwise: %s. To take it: %s' % (style['id'], style['version'], newer['version'], '; '.join(newer['changed']), newer['command']))
     print('previz kit: look %s: %s, the key from %d°%s%s' % (style['id'], mt['shader'], round(L['compass']), '; the script\'s own lights are out: ' + ', '.join(L['off']) if L['off'] else '', '; no effect here: ' + ', '.join(idle) if idle else ''))
-    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']]), lights_off=L['off'], unused=idle, characters=who, **(dict(newer_style=newer) if newer else {}))
+    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(newer_style=newer) if newer else {}))

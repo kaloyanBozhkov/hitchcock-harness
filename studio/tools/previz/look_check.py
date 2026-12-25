@@ -11,11 +11,12 @@ blink. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: 
 --times: seconds a frame at each number of samples, on the first shot, rendered as a take is; the still at each is kept,
 <name>-<n>samples.png.
 Writes previz/LOOK/beauty/check/<name>-<shot>-<face>.png, <name>.png (all of them in a row, a row a shot) and <name>.json, and
-prints one line a still. The numbers (LIMITS), read off each still where a ray through the pixel says what it shows:
+prints one line a still. The numbers (kit/stills.py), read off each still where a ray through the pixel says what it shows:
     blown       the share of the face's skin with a channel at 250 or more of 255
-    edge        how far the head stands off what is behind it: the middle distance across its edge in OKLab, lightness and
-                colour together; edge_light, the lightness alone, has a small floor of its own (README, The look: why)
-    detail      the fine detail (past an 8-bit step) behind the character as a share of the face's
+    edge        how far the head stands off what is behind it, in OKLab, lightness and colour together: the middle distance of
+                its worst side (left, right, top), an ink line left out; light is lightness alone, over all three
+    detail      the fine detail (past an 8-bit step) behind the character as a share of the face's; in brackets the background's
+                own (a calm one is never too busy)
     chin, top   the chin's and the head's top's place down the frame (close and turned: the framing rule)
 Exit 0 when every still holds, 1 when one does not."""
 import importlib, json, math, os, sys, time
@@ -24,10 +25,10 @@ from kit import *
 from kit import beauty, cast
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
-from kit.style import Skin
+from kit.stills import LIMITS, measure, verdict, worst
+from kit.style import complexion, posed
 import numpy as np
 
-LIMITS = dict(blown=0.01, edge=0.085, edge_light=0.04, detail=1.0, chin=0.65, top=0.08)
 SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50)}   # head heights in the frame, the chin's place down it, degrees round
 BEHIND = {'mint': ((0.55, 0.80, 0.70), (0.25, 0.50, 0.55)), 'light': ((0.93, 0.90, 0.84), (0.80, 0.84, 0.90)), 'dark': ((0.05, 0.05, 0.09), (0.02, 0.02, 0.04)),
           'sky': ((0.45, 0.72, 0.95), (0.62, 0.84, 0.98)), 'peach': ((0.98, 0.62, 0.52), (0.40, 0.55, 0.80))}
@@ -61,72 +62,33 @@ def save(px, path):
     im = bpy.data.images.new('sheet', px.shape[1], px.shape[0]); im.pixels.foreach_set(np.dstack([px, np.ones(px.shape[:2])]).astype(np.float32).ravel()); im.filepath_raw = path; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
 
 
+def near(skins, p):
+    """the base colour of the nearest of a character's surfaces to a world point"""
+    return min(((s.M.inverted() @ s.tree.find_nearest(s.M @ p)[0] - p).length, i, s) for i, s in enumerate(skins))[2].near(p)[1]
+
+
 def seen(c, people):
     """what each ray of a GRID wide grid through camera c meets: 0 what is behind, 1 a character's body, 2 its head, 3 the skin
-    of its face (rows from the bottom), one map for each of people (person()'s, by tag), where the other is a 1"""
+    of its face, -1 only the ink of an outline (rows from the bottom), one map for each of people (person()'s, by tag), where the
+    other is a 1"""
     dg = bpy.context.evaluated_depsgraph_get(); w, h = GRID, GRID * S.sc.render.resolution_y // S.sc.render.resolution_x; out = np.zeros((h, w), int); whose = np.full((h, w), -1); order = list(people); f = c.data.view_frame(scene=S.sc); M = c.matrix_world; turn = M.to_3x3()
     lo, hi = Vector((min(v.x for v in f), min(v.y for v in f), f[0].z)), Vector((max(v.x for v in f), max(v.y for v in f), f[0].z))
     back = {t: (p['arm'].matrix_world @ p['arm'].pose.bones['head'].matrix).inverted() for t, p in people.items()}
     for y in range(h):
         for x in range(w):
-            d = (turn @ Vector((lo.x + (hi.x - lo.x) * (x + 0.5) / w, lo.y + (hi.y - lo.y) * (y + 0.5) / h, lo.z))).normalized(); at = M.translation.copy()
-            for _ in range(6):
+            d = (turn @ Vector((lo.x + (hi.x - lo.x) * (x + 0.5) / w, lo.y + (hi.y - lo.y) * (y + 0.5) / h, lo.z))).normalized(); at = M.translation.copy(); ink = False
+            for _ in range(8):
                 hit, p, _, _, ob, _ = S.sc.ray_cast(dg, at, d)
-                if not hit or ob.get('hh_backdrop'): break
-                if ob.name.endswith('-ink') or ob.hide_render: at = p + d * 1e-4; continue
+                if not hit or ob.get('hh_backdrop'): out[y, x] = -1 if ink else 0; break
+                if ob.get('hh_ink') or ob.hide_render: ink = ink or bool(ob.get('hh_ink')); at = p + d * 1e-4; continue
                 who = people.get(ob.get('character')); out[y, x] = 1
                 if who is None: break
                 q = back[ob['character']] @ p; out[y, x] = 1 if q.y < 0 else 2; whose[y, x] = order.index(ob['character'])
                 if q.y > 0 and not ob.get('hh_face'):       # skin: the texture's own colour there, near the face's
-                    rgb = who['skin'].near(p)[1]
-                    if rgb is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < 0.22: out[y, x] = 3
+                    rgb = near(who['skins'], p)
+                    if rgb is not None and who['rgb'] is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < 0.22: out[y, x] = 3
                 break
     return [np.where((out > 0) & (whose != i), 1, out) for i in range(len(order))]
-
-
-def oklab(rgb):
-    """sRGB (0 to 1) as OKLab: lightness 0 to 1 and two of colour, where equal distances look equally far apart"""
-    c = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    lms = np.cbrt(c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619], [0.5363325363, 0.6806995451, 0.2817188376], [0.0514459929, 0.1073969566, 0.6299787005]]))
-    return lms @ np.array([[0.2104542553, 1.9779984951, 0.0259040371], [0.7936177850, -2.4285922050, 0.7827717662], [-0.0040720468, 0.4505937099, -0.8086757660]])
-
-
-def measure(px, what):
-    """a still's numbers from its pixels and seen()"""
-    h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
-    skin = big == 3; blown = float((px[skin].max(1) >= 250 / 255).mean()) if skin.any() else None; pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
-    fine = np.maximum(0, np.abs(4 * pool[1:-1, 1:-1] - pool[:-2, 1:-1] - pool[2:, 1:-1] - pool[1:-1, :-2] - pool[1:-1, 2:]) - 0.004); inner = big[k // 2::k, k // 2::k][:h // k, :w // k][1:-1, 1:-1]
-    def within(m, k=4):       # (well inside: the head's own edge is neither's detail)
-        for _ in range(k): m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
-        return m
-    back, face = within(inner == 0), within(inner >= 2)
-    detail = float(fine[back].mean() / max(1e-6, fine[face].mean())) if back.any() and face.any() else None
-    spots = ((np.arange(gh) * h // gh)[:, None] + h // gh // 2, np.arange(gw) * w // gw + w // gw // 2); lab = oklab(px[spots]); steps = []
-    for y in range(gh):
-        row = what[y]
-        for x in range(3, gw - 3):
-            for s in (1, -1):
-                if row[x] >= 2 and (row[x + s * np.arange(1, 4)] == 0).all() and row[x - s * 2] >= 2:
-                    into, out = x - s * np.arange(3), x + s * np.arange(1, 4); steps.append(lab[y, into].mean(0) - lab[y, out].mean(0))
-    rows = np.where((what >= 2).any(1))[0]; steps = np.array(steps); dist = np.linalg.norm(steps, axis=1) if len(steps) else None
-    return dict(blown=blown, edge=float(np.median(dist)) if dist is not None else None, edge_light=float(np.median(np.abs(steps[:, 0]))) if dist is not None else None, detail=detail, top=round(1 - (rows.max() + 1) / gh, 3) if len(rows) else None)
-
-
-def worst(each):
-    """the numbers of a still with several characters: for each number the one it is worst for"""
-    low = lambda k: min((n for n in each if n[k] is not None), key=lambda n: n[k], default=each[0]); high = lambda k: max((n[k] for n in each if n[k] is not None), default=None)
-    return dict(blown=None if any(n['blown'] is None for n in each) else high('blown'), edge=low('edge')['edge'], edge_light=low('edge')['edge_light'], detail=high('detail'), top=low('top')['top'])
-
-
-def verdict(n, framed):
-    """what of a still's numbers does not hold, in words"""
-    bad = []
-    if n['blown'] is None or n['blown'] > LIMITS['blown']: bad.append('blown skin')
-    if n['edge'] is None or n['edge'] < LIMITS['edge']: bad.append('the head melts into the background: another colour behind it, or a deeper one')
-    elif n['edge_light'] < LIMITS['edge_light']: bad.append('only colour sets the head off, no brightness: a deeper or a paler background')
-    if n['detail'] is not None and n['detail'] >= LIMITS['detail']: bad.append('the background is busier than the face')
-    if framed and (n['chin'] > LIMITS['chin'] or n['top'] < LIMITS['top']): bad.append('the framing')
-    return bad
 
 
 def person(tag):
@@ -150,14 +112,10 @@ def framed(n, people):
     size = (apart + 0.62 * (a['wide'] + b['wide']) / 2) * tallest; low = min(a['chin'], b['chin']); return size, Vector((0, 0, low + 0.08 * size)), 0
 
 
-def skin_of(p, meshes):
-    """what seen() needs of a character as it stands: its surface, its face's own skin colour, its mouth card and lids"""
-    part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); home = max((o for o in meshes if not o.get('hh_face')), key=lambda o: len(o.data.vertices))
-    ev = home.evaluated_get(bpy.context.evaluated_depsgraph_get()); posed = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(ev)); posed.matrix_world = home.matrix_world     # as it stands: the scene does not move
-    skin = Skin(posed).place(posed.matrix_world.inverted())
-    way = eyes_world(p['fig'], 0.0) - head_world(p['fig'], 0.0); way.z = 0; way.normalize(); side = Vector((way.y, -way.x, 0)); foot = p['arm'].matrix_world @ p['arm'].pose.bones['head'].head
-    front = [skin.near(foot + side * (x * p['tall']) + way * p['tall'] + Vector((0, 0, k * p['tall'])))[1] for x in (-0.2, -0.12, 0, 0.12, 0.2) for k in (0.12, 0.2, 0.3, 0.4)]; front = np.array([c for c in front if c is not None])
-    return dict(skin=skin, rgb=front[np.linalg.norm(front[:, None] - front[None], axis=-1).sum(1).argmin()] if len(front) else np.zeros(3), mouth=part('mouth'), lids=part('lids'))
+def skin_of(tag, meshes):
+    """what seen() needs of a character as it stands: its surfaces, its face's own skin colour, its mouth card and lids"""
+    part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); skins = posed([o for o in meshes if not o.get('hh_face')])
+    return dict(skins=skins, rgb=complexion(tag, skins), mouth=part('mouth'), lids=part('lids'))
 
 
 def main():
@@ -186,7 +144,7 @@ def main():
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
     od = os.path.join(beauty.out_dir(), 'check'); os.makedirs(od, exist_ok=True); S.sc.frame_set(1)
-    for t, p in people.items(): p.update(skin_of(p, B.models[t]['meshes']))
+    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']))
     out, rows, ok = [], [], True
     for i, n in enumerate(which):
         S.sc.frame_set(F(i * D)); c = SHOTS[i]['obj']; S.sc.camera = c; row = []
@@ -202,7 +160,7 @@ def main():
             bpy.context.view_layer.update(); p = os.path.join(od, '%s-%s-%s.png' % (name, n, f)); S.sc.render.filepath = p; t = time.time(); bpy.ops.render.render(write_still=True); t = time.time() - t
             px = pixels(p); r = worst([measure(px, w) for w in what]); r['chin'] = round(max(project(SHOTS[i], i * D, (one['at'][0], one['at'][1], one['chin']))[1] for one in people.values()), 3); bad = verdict(r, n in ('close', 'turned', 'two')); ok = ok and not bad
             out.append(dict(shot=n, face=f, seconds=round(t, 2), holds=not bad, why=bad, **r)); row.append(px)
-            print('LOOK %-7s %-5s blown %s  edge %s (light %s)  detail %s  chin %.2f  top %s  %.2f s  %s' % (n, f, *('%.4f' % r[k] if r[k] is not None else '-' for k in ('blown', 'edge', 'edge_light', 'detail')), r['chin'], r['top'], t, ', '.join(bad) or 'ok'))
+            print('LOOK %-7s %-5s blown %s  edge %s (light %s)  detail %s (%s)  chin %.2f  top %s  %.2f s  %s' % (n, f, *('%.4f' % r[k] if r[k] is not None else '-' for k in ('blown', 'edge', 'edge_light', 'detail', 'busy')), r['chin'], r['top'], t, ', '.join(bad) or 'ok'))
         rows.append(np.concatenate(row, 1))
     save(np.concatenate(rows[::-1], 0), os.path.join(od, name + '.png')); times = {}
     for s in [int(x) for x in (arg('--times') or '').split(',') if x]:
