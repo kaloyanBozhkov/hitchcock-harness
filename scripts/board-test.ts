@@ -6,6 +6,8 @@
 import { castSampleState } from '../src/fixtures/cast';
 import { BOX_OF, defaultOpen, flowOf, ORDER, PEOPLE, PLACES, THEN, type Flow } from '../src/components/lib/flow';
 import { castBoxLines, castLine } from '../src/components/characters/Cards';
+import { gateItems } from '../src/components/lib/derive';
+import { backgroundLine } from '../src/components/pages/backgroundLine';
 import { castByKind } from '../src/components/lib/castKinds';
 import { BLENDER_INTROS, INTROS, introSay, type IntroKey } from '../src/components/intro/intros';
 import { noTakeYet, takeStanding } from '../src/components/pages/takeStanding';
@@ -37,6 +39,12 @@ bl.locations = bl.locations.map((l) => ({ ...l, views: undefined }));
 const fb = flowOf(bl, []);
 ok('a Blender film: Locations, Shots, Previz, with no Views', fb.places.join() === 'loc,shots,previz' && fb.nodes.views.state === 'done', [fb.places, fb.nodes.views.state]);
 
+// …a place's picture is the background there, and a Higgsfield film's still becomes its master
+const round = { id: 'r1', candidates: [{ id: 'r1-1', path: 'a.png' }] };
+const waits = (s: FilmState) => gateItems({ ...s, film: { ...s.film, status: 'in-progress' }, sentKeys: [], locations: [{ id: 'L01', name: 'the bakery', folder: 'locations/L01-bakery', styleImages: [round] }] }, []).find((g) => g.kind === 'master')?.title;
+ok('Your picks: "the bakery background" on a Blender film, "the bakery master" on a Higgsfield one', waits(bl) === 'the bakery background' && waits(base) === 'the bakery master', [waits(bl), waits(base)]);
+ok('Locations on a Blender film: before the pick and after it', backgroundLine(round, 1, false, false) === 'One picture of the place. The one you pick stands behind the characters.'
+  && backgroundLine({ ...round, pick: 'r1-1' }, 2, true, false) === 'Round 1 of 2: one picture of the place. You picked r1-1: it stands behind the characters.', [backgroundLine(round, 1, false, false), backgroundLine({ ...round, pick: 'r1-1' }, 2, true, false)]);
 // …Alma's words at each step there: none names what only a Higgsfield film has, and that film's steps keep their own
 const HIGGSFIELD_ONLY = /3D room|video model\b(?! has never)|the prompt|one of three outfits|five-second|pick your cast|before a credit|has its own price|ready-made voices/i;
 const steps: IntroKey[] = ['loc', 'previz', 'shotlist', 'shotdetails', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'cast', 'object', 'go', 'scene'];

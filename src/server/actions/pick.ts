@@ -377,7 +377,7 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
     ...(input.prediction ? [['prediction', input.prediction]] : []),
     ...(fromLibrary ? [['source', 'library'], ['library-id', input.libraryId ?? '']] : []),
   ].map(([k, v]) => `${k}="${String(v).replace(/"/g, '&quot;')}"`).join(' ');
-  const whose = kind === 'take' ? `${target}` : `${target}'s ${kind === 'location' ? 'master' : kind}`;
+  const whose = kind === 'take' ? `${target}` : `${target}'s ${kind === 'location' ? (filmVideo(ft).backend === 'blender' ? 'background' : 'master') : kind}`;
   const message = [
     `<harness-action ${attrs}/> The user picked ${fromLibrary ? `${libEntry!.meta.name} from the library (${libEntry!.meta.film.title})` : defuse(candidate)} for ${whose} on ${where}. Continue the flow from there.`,
     '',

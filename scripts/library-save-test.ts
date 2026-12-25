@@ -185,19 +185,20 @@ async function main(): Promise<void> {
   const place = async (rel: string, slug: string, onBlender: boolean) => {
     for (const c of ['r1-1', 'r2-1']) await put(`${rel}/locations/L01-bakery/${c.slice(0, 2)}/L01-${c}.png`, `a picture ${c}`);
     const pick = async (candidate: string) => (await makePick({ kind: 'location', target: 'L01', round: candidate.slice(0, 2), candidate, from: 'the gate page' }, slug, { notify: false })).message;
-    const read = async () => (await readLocations({ dir: path.join(root, rel), warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), [], onBlender))[0].master;
+    const read = async () => (await readLocations({ dir: path.join(root, rel), warn: new Warnings() }, new Map(), new Map(), new Map(), new Map(), [], onBlender))[0];
     const before = await read();
     await pick('r2-1');
     await new Promise((done) => setTimeout(done, 20));
-    return { before, message: await pick('r1-1'), master: await read() };
+    return { before, message: await pick('r1-1'), place: await read() };
   };
   const bl = await place(FAL_TWO, 'fal-two', true);
   ok('location pick, a Blender film: the picture stands behind the characters; no master and no plan is asked for',
     bl.message.includes('name locations/L01-bakery/L01-bakery-pick-r1-1.png in each scene script') && !/make the master|then the plan/.test(bl.message), bl.message);
-  ok('…and the last pick settles the place', !bl.before?.picked && bl.master?.picked === true && bl.master.path === 'locations/L01-bakery/L01-bakery-pick-r1-1.png', bl);
+  ok('…and the last pick settles the place', !bl.before.master?.picked && bl.place.master?.picked === true && bl.place.master.path === 'locations/L01-bakery/L01-bakery-pick-r1-1.png'
+    && bl.place.styleImages?.map((r) => r.pick).join() === 'r1-1,' && bl.message.includes("for L01's background"), bl);
   const hf = await place(TWO, 'face-two', false);
   ok('location pick, a Higgsfield film: the message as it was, and the place waits for its master',
-    hf.message.includes('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place') && !hf.master?.picked, hf);
+    hf.message.includes('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place') && !hf.place.master?.picked && hf.message.includes("for L01's master"), hf);
 }
 
 main().then(

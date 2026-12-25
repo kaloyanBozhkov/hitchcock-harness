@@ -124,6 +124,10 @@ export async function readLocations(
     const rootMaster = entries.find((e) => !e.dir && /-master\.(png|jpe?g)$/i.test(e.name));
     // before any master is painted, the picked picture is the place's main image (Flow 4: "the pick L0N-<name>-pick.png")
     const newestPick = onBlender ? (await Promise.all(picks.map(async ({ file }) => ({ file, at: (await statOf(abs(ctx, file)))?.mtimeMs ?? 0 })))).sort((a, b) => b.at - a.at || natCmp(b.file, a.file))[0]?.file : undefined;
+    // …and its round shows it as the pick
+    const pickedId = picks.find((p) => p.file === newestPick)?.candidateId.replace(/-v\d+$/, '');
+    const pickedIn = pickedId && [...styleImages].reverse().find((r) => r.candidates.some((c) => c.id === pickedId));
+    if (pickedIn) pickedIn.pick = pickedId;
     const masterPath = newestPick ? newestPick : rootMaster ? `${folder}/${rootMaster.name}` : masters[masters.length - 1] ?? (flowPick ? `${folder}/${flowPick}` : undefined);
     const fromPick = !rootMaster && !masters.length && !!flowPick;
     const approvedInTaste = taste.some((t) => new RegExp(`^${lid}\\b.*master`, 'i').test(t.what) && /approved|yes|correct/i.test(t.pick));
