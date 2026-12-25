@@ -324,7 +324,7 @@ def main(argv=None):
         else:
             P, script, kept = start(*x, a.change or ''); n = P['replaces']
             print(f'{x[1]}: a redo of take {n} is started ({P["part"]}: {P["change"]}); nothing is rendered yet. Its script is kept: {os.path.relpath(kept, x[0])}\n'
-                  f'  1. change {script}: only the {P["part"]}. The words, the shots and their times stay\n  2. render its previz again\n  3. take.py --film {x[0]} --id {x[1]} --redo-of {n}')
+                  f'  1. change {script}: only the {P["part"]}{" (or nothing there, and give take.py --method or --phonetic)" if P["part"] == "talking" else ""}. The words, the shots and their times stay\n  2. render its previz again, when the script changed\n  3. take.py --film {x[0]} --id {x[1]} --redo-of {n}')
         return 0
     except (Refused, styles.StyleError) as e:
         print(f'judge_redo.py: {e}', file=sys.stderr); return getattr(e, 'code', 1)
