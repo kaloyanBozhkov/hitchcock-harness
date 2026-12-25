@@ -510,7 +510,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   right, and at most 36° to the side of where every face looks, so a talking face is mostly lit. It stays where it is through
   the cut. **One light can't do that for two who face each other,** in singles or side by side: it then comes from the
   cameras' side, both are lit alike with a shadow side each, and the run names each shot and face with its angle (the
-  record's `look.key.far`). The view's exposure is left at the script's: leave it at 0 (the run warns, by shot, when it isn't).
+  record's `look.key.far`). Who turns more than 60° away from the light within a shot is named too (`look.key.turns`); the
+  light doesn't follow. The view's exposure is left at the script's: leave it at 0 (the run warns, by shot, when it isn't).
 - **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
   backdrop a character with no ink line (`flat`) is lit up to a quarter less, or its lit side would melt into it.
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
@@ -520,8 +521,10 @@ folder, the clock, the lines, each character's model with its meshes, and what t
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
-- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round a
-  see-through part (a visor, a cut-out).
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
+  see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
+  The run names what goes without one and how much of it (the record's `unlined`, by character). Through a hole in a hollow
+  body the ink of its far side shows, dark.
 - **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
   its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
 - **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that
@@ -551,12 +554,12 @@ an ink line left out: it is neither's, and a style without one is held to the sa
 - **The floor for lightness** is 0.04, over the whole edge, for a dim phone and for eyes that see colours otherwise: with the
   stills turned grey, an edge at 0.021 or 0.030 was gone and one at 0.057 still there.
 - **What fails here** wants another colour behind the head, or a deeper one. A rim light does not help a flat face seen from
-  the front (tried on the blocky one).
+  the front (tried on the blocky one). A pale character needs more care: the Meshy test baker, close on mint, comes to 0.076.
 A background counts as too busy only when it has more fine detail than the face and is not calm in itself (`busy`, 0.01: a
 picture blurred by 4 pixels of a 1080 frame is under it). The limits and the measuring are in `kit/stills.py`.
 
 **After a change to `kit/style.py`** run the check that reads the look back in Blender: settings, light, nodes, materials and the
-outline's real width, on a small scene of its own. It renders nothing, needs no film, and takes some 10 s. The gates have no
+outline's real width, on a small scene of its own. It renders nothing, needs no film, and takes some 20 s. The gates have no
 Blender, so neither this nor `look_check.py` is in them.
 ```bash
 .venv/bin/python tools/previz/blender_run.py tools/previz/style_check.py

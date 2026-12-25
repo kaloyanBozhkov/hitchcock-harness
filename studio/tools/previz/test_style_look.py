@@ -166,6 +166,17 @@ class Colour(unittest.TestCase):
         for s in (noise, lost, self.mix(noise, Socket((1, 1, 1, 1)))): self.assertEqual(look.colour_of(s), (None, None)); self.assertIsNone(look.Texture(s).at(0, 0))
 
 
+class Alpha(unittest.TestCase):
+    def test_a_masks_alpha_is_worked_out(self):
+        """a glTF's alphaMode MASK: 1 - (alpha < 0.5), on a picture clear in its lower half"""
+        px = np.ones((4, 4, 4), np.float32); px[:2, :, 3] = 0.2; image = SimpleNamespace(size=(4, 4), channels=4, pixels=SimpleNamespace(foreach_get=lambda out: out.__setitem__(slice(None), px.ravel()))); where = np.array([(0.5, 0.1), (0.5, 0.9)])
+        def link(node, name='Value'): return SimpleNamespace(default_value=0.0, links=[SimpleNamespace(from_node=node, from_socket=SimpleNamespace(name=name))])
+        def sum_(op, a, b): return SimpleNamespace(type='MATH', operation=op, inputs=[a, b])
+        alpha = link(SimpleNamespace(type='TEX_IMAGE', image=image), 'Alpha'); mask = link(sum_('SUBTRACT', Socket(1.0), link(sum_('LESS_THAN', alpha, Socket(0.5)))))
+        self.assertTrue(np.allclose(look.number_at(alpha, where), (0.2, 1), atol=0.01)); self.assertTrue(np.allclose(look.number_at(mask, where), (0, 1)))
+        self.assertIsNone(look.number_at(link(SimpleNamespace(type='TEX_NOISE')), where)); self.assertTrue(np.allclose(look.number_at(Socket(0.25), where), 0.25))
+
+
 class Stills(unittest.TestCase):
     """the check's numbers on drawn stills: an oval head on two halves of background"""
     HEAD, BLUE = (0.8, 0.6, 0.5), (0.1, 0.2, 0.4)

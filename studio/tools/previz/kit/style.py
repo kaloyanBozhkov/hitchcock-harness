@@ -36,6 +36,7 @@ GLOSS = 0.74            # the same with the model's own materials, which shine o
 RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(side=42, up=35, hard=3, soft=18),
         'soft_key': dict(side=34, up=34, hard=5, soft=30)}
 MOST = 36               # the key is at most this many degrees to the side of where the faces look
+SHADED = 60             # past this from the key a face is mostly in shade
 STEP, EDGE = 0.20, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share where the shadow ends, and half its edge
 GLINTS = ((0.24, 0.34, 0.27), (-0.28, -0.34, 0.13)) # a painted eye's lights: across (to the key), up, radius, in half eyes
 WIDER = 1.25            # shut(): the lid is made this much wider, its drawing as it was, so it covers the whole slope of the eye
@@ -43,6 +44,7 @@ LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times 
 FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
 FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
+CLEAR = 0.9             # clear_faces(): a face covered less than this is see-through, and has no ink line
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
 SKIN = 0.05             # and at least this far, in OKLab, from the face's own skin
 WARM = 0.72             # the share of its warmth the skin keeps
@@ -246,17 +248,38 @@ def empty(m):
     return None
 
 
-def see_through(m):
-    """whether some of a material is clear: an alpha under 1, or an image's alpha with clear texels in it; one that cannot be read
-    counts as clear"""
-    for a, clear in (base(m) or (None, [], None))[1]:
-        if not a.links: x = 1 - a.default_value if clear else a.default_value
-        else:
-            l = a.links[0]
-            if l.from_node.type != 'TEX_IMAGE' or l.from_socket.name != 'Alpha' or l.from_node.image is None or clear: return True
-            x = 1.0 if (pixels(l.from_node.image)[::4, ::4, 3] < 243).mean() < 0.002 else 0.0
-        if x < 0.99: return True
-    return False
+def number_at(socket, uv):
+    """a number socket's value at each of these places on a texture (n x 2): a value, an image's alpha, or sums and comparisons of
+    those (how Blender brings in a glTF's alphaMode MASK); None when something else feeds it"""
+    import numpy as np
+    if not socket.links: return np.full(len(uv), float(socket.default_value))
+    l = socket.links[0]; n = l.from_node
+    if n.type == 'TEX_IMAGE' and l.from_socket.name == 'Alpha' and n.image is not None and min(n.image.size):
+        px = pixels(n.image)[..., 3]; h, w = px.shape; return px[(uv[:, 1] % 1 * h).astype(int) % h, (uv[:, 0] % 1 * w).astype(int) % w] / 255
+    does = dict(ADD=np.add, SUBTRACT=np.subtract, MULTIPLY=np.multiply, LESS_THAN=lambda x, y: (x < y) * 1.0, GREATER_THAN=lambda x, y: (x > y) * 1.0, ROUND=lambda x, y: np.round(x))
+    if n.type != 'MATH' or n.operation not in does: return None
+    x, y = number_at(n.inputs[0], uv), number_at(n.inputs[1], uv); return None if x is None or y is None else does[n.operation](x, y)
+
+
+def clear_faces(o):
+    """which faces of a mesh are see-through, written on it as look_clear: the ones less than CLEAR covered by their material's
+    alpha, over ten places on each triangle; all of a material's when its alpha cannot be read. Returns [(material's name, the
+    share of its surface that is clear)], those with some"""
+    import numpy as np
+    me = o.data; n = len(me.polygons); clear = np.zeros(n, bool); area = np.empty(n); mat = np.empty(n, int); me.polygons.foreach_get('area', area); me.polygons.foreach_get('material_index', mat); out = []
+    me.calc_loop_triangles(); tri = np.empty(3 * len(me.loop_triangles), int); me.loop_triangles.foreach_get('loops', tri); tri = tri.reshape(-1, 3); of = np.empty(len(tri), int); me.loop_triangles.foreach_get('polygon_index', of)
+    uv = np.zeros((len(me.loops), 2)); flat = np.empty(2 * len(me.loops)); layer = me.uv_layers.active
+    if layer: layer.data.foreach_get('uv', flat); uv = flat.reshape(-1, 2)
+    on = np.array([(i, j, 3 - i - j) for i in range(4) for j in range(4 - i)]) / 3 * 0.9 + 0.1 / 3
+    for i, m in enumerate(s.material for s in o.material_slots):
+        got = base(m) if m is not None else None; mine = mat[of] == i
+        if not got or not mine.any() or all(not a.links and a.default_value == (0.0 if inv else 1.0) for a, inv in got[1]): continue
+        at = np.einsum('kc,tcd->tkd', on, uv[tri[mine]]).reshape(-1, 2); cover = np.ones(len(at))
+        for a, inv in got[1]: x = number_at(a, at); cover = cover * 0 if x is None else cover * (1 - x if inv else x)
+        sums = np.bincount(of[mine], cover.reshape(-1, len(on)).mean(1), n); count = np.bincount(of[mine], minlength=n); here = (mat == i) & (count > 0) & (sums < CLEAR * count); clear |= here
+        if here.any(): out.append((m.name, float(area[here].sum() / max(1e-12, area[mat == i].sum()))))
+    if 'look_clear' in me.attributes: me.attributes.remove(me.attributes['look_clear'])
+    me.attributes.new('look_clear', 'BOOLEAN', 'FACE').data.foreach_set('value', clear); return out
 
 
 def glows(m):
@@ -328,7 +351,7 @@ class Skin:
         from mathutils.bvhtree import BVHTree
         me = body.data; me.calc_loop_triangles(); self.me, self.uv, self.turned = me, me.uv_layers.active, [n.vector.copy() for n in me.corner_normals]; self.place(Matrix())
         self.tris = [(tuple(t.vertices), tuple(t.loops), t.material_index) for t in me.loop_triangles]; self.co = [v.co.copy() for v in me.vertices]
-        self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris])
+        self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris]); c = me.attributes.get('look_clear'); self.clear = [c.data[t.polygon_index].value for t in me.loop_triangles] if c else None
         found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(f[0]) if f else None for f in found]
     def place(self, M): self.M, self.N = M, M.inverted().to_3x3(); return self
     def near(self, p):
@@ -348,9 +371,14 @@ class Skin:
             t = self.tex[mat[l]] if mat[l] < len(self.tex) else None; rgb = None if t is None or (t.px is not None and self.uv is None) else t.at(*(self.uv.data[l].uv if t.px is not None else (0, 0))); out.append(none if rgb is None else rgb)
         return np.array(out)
     def hit(self, p, way):
-        """(how far off, the base colour) of the surface a ray from p along way meets; None past it"""
-        q, _, i, _ = self.tree.ray_cast(self.M @ p, (self.M.to_3x3() @ way).normalized())
-        if q is None: return None
+        """(how far off, the base colour) of the surface a ray from p along way meets, see-through faces passed; None past it"""
+        at, d = self.M @ p, (self.M.to_3x3() @ way).normalized()
+        for _ in range(16):
+            q, _, i, _ = self.tree.ray_cast(at, d)
+            if q is None: return None
+            if not (self.clear and self.clear[i]): break
+            at = q + d * 1e-4 / max(1e-9, self.M.inverted().median_scale)
+        else: return None
         q = self.M.inverted() @ q; return (q - p).length, self.near(q)[1]
     def texels(self):
         import numpy as np
@@ -585,7 +613,7 @@ def faced(way, lens, faces):
 
 
 def looks(tags):
-    """where the faces look: [(tag, shot, compass)], the middle one over a shot, for each of these figures' faces the shot's camera
+    """where the faces look: [(tag, shot, compass, [the compasses near its start, middle and end])], the middle one over a shot, for each of these figures' faces the shot's camera
     sees (not a back)"""
     from .cameras import SHOTS, PLAN, cam_state
     from .figures import eyes_world, head_world
@@ -593,10 +621,10 @@ def looks(tags):
     for tag in tags:
         for lab, i, t0, t1 in PLAN:
             if tag not in SHOTS[i]['in_frame']: continue
-            x = y = 0.0
-            for k in (0.15, 0.5, 0.85): t = t0 + (t1 - t0) * k; d = eyes_world(tag, t) - head_world(tag, t); r = math.hypot(d.x, d.y) or 1.0; x += d.x / r; y += d.y / r
+            x = y = 0.0; each = []
+            for k in (0.15, 0.5, 0.85): t = t0 + (t1 - t0) * k; d = eyes_world(tag, t) - head_world(tag, t); r = math.hypot(d.x, d.y) or 1.0; x += d.x / r; y += d.y / r; each.append(math.degrees(math.atan2(d.y, d.x)))
             e = eyes_world(tag, (t0 + t1) / 2); pos = cam_state(SHOTS[i], (t0 + t1) / 2)[0]; at = math.degrees(math.atan2(y, x))
-            if abs(between(at, math.degrees(math.atan2(pos[1] - e.y, pos[0] - e.x)))) < 100: out.append((tag, lab, at))
+            if abs(between(at, math.degrees(math.atan2(pos[1] - e.y, pos[0] - e.x)))) < 100: out.append((tag, lab, at, each))
     return out
 
 
@@ -607,8 +635,9 @@ def light(style, given, tags=()):
     li = style['lighting']; rig = RIGS[li['rig']]; front = to_lens(); toon = style['materials']['shader'] == 'toon'
     off = [o for o in S.sc.objects if o.type == 'LIGHT']
     for o in off: o.animation_data_clear(); o.hide_render = True
-    at = (given or {}).get('compass'); faces = looks(tags); at, turn = faced(front + rig['side'] if at is None else float(at), front, [f for _, _, f in faces]); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, turn)
-    far = [dict(who=t, shot=lab, degrees=round(abs(between(at, f)))) for t, lab, f in faces if abs(between(at, f)) > MOST + 0.5]
+    at = (given or {}).get('compass'); faces = looks(tags); at, turn = faced(front + rig['side'] if at is None else float(at), front, [f[2] for f in faces]); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, turn)
+    far = [dict(who=t, shot=lab, degrees=round(abs(between(at, f)))) for t, lab, f, _ in faces if abs(between(at, f)) > MOST + 0.5]
+    turns = [dict(who=t, shot=lab, degrees=round(max(abs(between(at, e)) for e in each))) for t, lab, f, each in faces if abs(between(at, f)) <= MOST + 0.5 and max(abs(between(at, e)) for e in each) > SHADED]
     k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
         sun('look-fill', front - side * 50, 15, math.pi * L['ambient'], L['sky'], 40); L['ambient'] *= 0.38; sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
@@ -616,13 +645,13 @@ def light(style, given, tags=()):
     amb = nt.nodes.new('ShaderNodeBackground'); amb.inputs['Color'].default_value = (*L['sky'], 1); amb.inputs['Strength'].default_value = L['ambient']      # what lights is not what is seen
     ray, mx = nt.nodes.new('ShaderNodeLightPath'), nt.nodes.new('ShaderNodeMixShader')
     for a, b in ((ray.outputs['Is Camera Ray'], mx.inputs[0]), (amb.outputs[0], mx.inputs[1]), (seen.outputs[0], mx.inputs[2]), (mx.outputs[0], nt.nodes['World Output'].inputs['Surface'])): nt.links.new(a, b)
-    back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off], far=far); return L
+    back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off], far=far, turns=turns); return L
 
 
-def outline(style, meshes, height, clear=()):
+def outline(style, meshes, height):
     """an ink line round each mesh: its shell as posed, pushed out by the line's width at its distance from the lens, its faces
     turned in, so only the far side shows, past the body's edge. The shell also stands FOLD of the character's height further back, so a crease shallower than that draws
-    no line. The parts in the clear materials (see_through()) have none, or the shell would show through them as a dark pane.
+    no line. The see-through faces (clear_faces()) have none, or the shell would show through them as a dark pane.
     An object of its own: it casts no shadow on the body"""
     import bpy
     from .core import S, F, fcurve, set_interp
@@ -638,8 +667,7 @@ def outline(style, meshes, height, clear=()):
         return n
     shape = node('GeometryNodeObjectInfo', Object=new('NodeGroupInput').outputs['Body']); lens = node('GeometryNodeObjectInfo', Object=new('GeometryNodeInputActiveCamera').outputs[0])
     shape.transform_space = lens.transform_space = 'RELATIVE'; solid = shape.outputs['Geometry']; wide = new('ShaderNodeValue')
-    for c in clear:
-        pick = new('GeometryNodeMaterialSelection'); pick.inputs['Material'].default_value = c; cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=pick.outputs[0]); cut.domain = 'FACE'; solid = cut.outputs[0]
+    pick = new('GeometryNodeInputNamedAttribute'); pick.data_type = 'BOOLEAN'; pick.inputs['Name'].default_value = 'look_clear'; cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=pick.outputs['Attribute']); cut.domain = 'FACE'; solid = cut.outputs[0]
     far = node('ShaderNodeVectorMath', 'DISTANCE', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location'])
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0])
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
@@ -668,15 +696,16 @@ def settle(m, card):
 
 def dress(style, L, tag, meshes, height):
     """a character's meshes in the style: {white: balance()'s gains, glints: how many eyes got a light, unshaded: its materials the
-    look cannot read}"""
+    look cannot read, unlined: its see-through parts, with no outline, and the share of each}"""
     from .core import S, F
     mt = style['materials']; cards = [o for o in meshes if o.get('hh_face')]; body = [o for o in meshes if o not in cards]; eyes = []; gains = [1.0, 1.0, 1.0]; own = mt['shader'] == 'principled'
-    solid = [o for o in body if not all(s.material is not None and see_through(s.material) for s in o.material_slots) or not o.material_slots] or body
+    glass = {o.name: clear_faces(o) for o in body}; whole = lambda o: sum(c.value for c in o.data.attributes['look_clear'].data) > 0.5 * len(o.data.polygons)
+    solid = [o for o in body if not whole(o)] or body
     home = solid[0] if len(solid) == 1 or not cards else min(solid, key=lambda b: _off(b, cards[0]))      # the mesh the face's meshes lie on (not a visor before it)
     skin = Skin(home)
     if mt['white_balance'] > 0 and not own:
         import bpy, numpy as np
-        t = seen_at(tag); S.sc.frame_set(F(t)); stand = posed(body); tone = complexion(tag, stand, t); gains = [1.0, 1.0, 1.0] if tone is None else balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'], tone)
+        t = seen_at(tag); S.sc.frame_set(F(t)); stand = posed(solid); tone = complexion(tag, stand, t); gains = [1.0, 1.0, 1.0] if tone is None else balance(np.concatenate([(skin if b is home else Skin(b)).texels() for b in body]), mt['white_balance'], tone)
         for s in stand: me = s.body.data; bpy.data.objects.remove(s.body); bpy.data.meshes.remove(me)
         if tone is None: print('previz kit: NOTE %s: no white balance, as its face\'s own colour cannot be read' % tag)
         if max(gains) > 1.25: print('previz kit: %s: white balance: green x%.2f, blue x%.2f in all its colours, for the cream in its whites (materials.white_balance 0 turns it off)' % (tag, *gains[1:]))
@@ -687,19 +716,20 @@ def dress(style, L, tag, meshes, height):
         pixel = redraw(o, patches, skin, gains)
         if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
         sit(o, patches, skin); calm(home, patches, skin)
-    mine, left, clear = {}, [], []
+    mine, left = {}, []
     for o in body + cards:          # (on copies: another character may wear the same material)
         for sl in o.material_slots:
             m = sl.material
             if m is None: continue
             if m.name in mine: sl.material = mine[m.name]; continue
             m = mine[m.name] = sl.material = m.copy(); uv = o.data.uv_layers[0].name if o in cards else None; sift(m, style, uv)
-            if o in body and see_through(m): clear.append(m)        # (asked before shade() rebuilds it)
             if own and uv: settle(m, uv)
             elif not own and base(m): shade(m, style, L, gains, uv, eyes if o is home else ())
             elif not own: left.append(m.name)
-    if mt['outline']['on']: outline(style, body, height, clear)
-    return dict(white=list(gains), glints=len(eyes), unshaded=left)
+    bare = [dict(part=n, share=round(k, 3)) for g in glass.values() for n, k in g] if mt['outline']['on'] else []
+    if mt['outline']['on']: outline(style, body, height)
+    if bare: print('previz kit: NOTE %s: no outline round what is see-through: %s' % (tag, ', '.join('%s (%s)' % (b['part'], 'all of it' if b['share'] > 0.995 else '%.2g %% of it' % (100 * b['share'])) for b in bare)))
+    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare)
 
 
 def _off(body, card):
@@ -736,7 +766,8 @@ def apply(B):
     clear_probes()
     if left: print('previz kit: WARN not in the style\'s %s shader, as the look can read no base colour in them: %s' % (mt['shader'], ', '.join(left)))
     if L['far']: print('previz kit: NOTE one light cannot be within %d degrees of every face in this scene: %s. It comes from the cameras\' side, so they are lit alike, each with a shadow side' % (MOST, ', '.join('shot %(shot)s, %(who)s (%(degrees)d)' % f for f in L['far'])))
+    if L['turns']: print('previz kit: NOTE who turns away from the light within a shot, and is in shade there: %s' % ', '.join('shot %(shot)s, %(who)s (%(degrees)d degrees from it)' % f for f in L['turns']))
     idle = unused(style); newer = newer_style(style, S.film_dir)
     if newer: print('previz kit: NOTE the film\'s style is %s v%d, frozen; v%d is there and renders otherwise: %s. To take it: %s' % (style['id'], style['version'], newer['version'], '; '.join(newer['changed']), newer['command']))
     print('previz kit: look %s: %s, the key from %d°%s%s' % (style['id'], mt['shader'], round(L['compass']), '; the script\'s own lights are out: ' + ', '.join(L['off']) if L['off'] else '', '; no effect here: ' + ', '.join(idle) if idle else ''))
-    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(newer_style=newer) if newer else {}))
+    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far'], turns=L['turns']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(newer_style=newer) if newer else {}))
