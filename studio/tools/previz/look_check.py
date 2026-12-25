@@ -16,7 +16,7 @@ prints one line a still. The numbers (LIMITS), read off each still where a ray t
     detail      the fine detail (past an 8-bit step) behind the character as a share of the face's
     chin, top   the chin's and the head's top's place down the frame (close and turned: the framing rule)
 Exit 0 when every still holds, 1 when one does not."""
-import json, math, os, sys, time
+import importlib, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 from kit import beauty, cast
@@ -141,7 +141,7 @@ def main():
             for q in path: at = at[q]
             at[last] = json.loads(v)
         return d
-    sys.modules['kit.faces'].apply = lambda B: None         # (the stills set the mouth and the lids themselves)
+    importlib.import_module('kit.faces').apply = lambda B: None         # (the stills set the mouth and the lids themselves)
     beauty.film_style = style; sys.modules['kit.backdrop'].apply = sys.modules['kit.backdrop'].apply if real_back else behind
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
