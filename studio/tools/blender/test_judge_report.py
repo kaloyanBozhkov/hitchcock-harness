@@ -225,6 +225,14 @@ class Report(unittest.TestCase):
         self.judge(self.answers(frozen=('really bad', [1, 7]))); clip = 'generations/S1/takes/take1/S1-take1-480p.mp4'; self.put(clip, 'another clip')
         pack = os.path.join(self.film, 'scratch.nosync/judge/S1-take1/pack.json'); self.put(pack, dict(jr.load(pack), clip_sha1=filehash.sha1(os.path.join(self.film, clip)))); self.assertEqual(self.judge(self.answers())['misses'], [])
 
+    def test_what_was_measured(self):
+        """a hand that is in no body by the numbers is never really bad, and one who talks like a statue is never fine"""
+        self.lists(APP + entry('hand-through-body', 'A hand goes in', 'movement', settled='number (hand_depth)')); got = self.answers(); hand = lambda g: dict(got, answers=got['answers'] + [dict(fault='hand-through-body', grade=g, frames=[1, 7])], misses=[dict(self.answers(frozen=('small', [1, 7]))['misses'][0], fault='hand-through-body')])
+        self.take(1, holds=['hand-through-body']); self.refused(hand('really bad'), "hand-through-body: the take was measured (numbers.txt), and nothing goes in or slides"); self.assertEqual(self.judge(hand('small'))['grade'], 'small things')
+        self.take(1, past=['hand-through-body']); fine = lambda **note: dict(got, answers=got['answers'] + [dict(fault='hand-through-body', grade='fine', **note)]); self.refused(fine(), 'hand-through-body: a number of it is past its limit'); self.assertEqual(self.judge(fine(note='hand_rests at frame 9: nothing is seen'))['grade'], 'fine')
+        self.take(2); self.assertEqual(self.judge(hand('really bad'), 2)['grade'], 'really bad')                       # not measured: the picture decides
+        self.take(3, talks_still=[[13, 60, 'ANNA']]); self.refused(dict(got, answers=got['answers'] + [dict(fault='hand-through-body', grade='fine')]), "frozen: ANNA speaks and doesn't move in frames 13 to 60, 48 of them", n=3)
+
     def test_the_chain_of_redos(self):
         self.redo(2, 1); self.redo(3, 1); os.remove(os.path.join(self.film, 'generations/S1/takes/take2/S1-take2-480p.mp4')); self.assertEqual(self.judge(self.answers(), 3)['redo'], 1)      # take 2 failed
         self.redo(3, 2); self.assertEqual(self.judge(self.answers(), 3)['redo'], 1)                               # made again from the failed one: still one look before it

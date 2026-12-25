@@ -492,6 +492,7 @@ def retarget(arm, key, rig, model):
     arm.data.pose_position = pos
     bpy.context.view_layer.update()
     rides = kit_of(carry, {b.name: b.parent.name if b.parent else None for b in rig.data.bones})
+    rig['kit_of'] = json.dumps(rides)        # for whoever opens the .blend (tools/blender/take_check.py)
     RIGGED[key] = dict(rig=rig, arm=arm, bake=_bake_external, drive=drive, empties=empties, K0=K0, F0=F0, kit_of=rides, head0=head0, baked=None)
     print('previz kit: %s: path C drives %s by %d Empties on the kit\'s bones (its hips %.1f mm from the kit\'s at rest)' % (
         key, rig.name, len(empties), hips * 1000))

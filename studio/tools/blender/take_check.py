@@ -1,0 +1,371 @@
+"""A finished Blender take measured on the scene file it was rendered from (#155 J5): what a flat picture can't show. A Blender script,
+through the slot wrapper (from the sandbox, the Mac's runner):
+    .venv/bin/python tools/previz/blender_run.py tools/blender/take_check.py -- --film <film> --id <G> --take <N>
+    ... --id <G> --blend <scene file> --clip <mp4> --out <json>      another render of the scene: a redo's 480p look (take.py)
+take.py runs it after a take has landed. It opens the scene file, goes through every frame, renders nothing and saves nothing but its two
+files, beside the take:
+    <G>-take<N>-numbers.json    the numbers below: {name, who, fault, value, limit, unit, ok, frame (the worst), frames ([first, last] of each
+                                stretch past the limit), values (on each of those frames, or one for the stretch), note}; what was not measured, and why; the stretches in which nobody moves
+    <G>-take<N>-heads.json      where each head is on every frame, for the mouths' pictures (judge_pack.py)
+Only what the picture shows counts: a hand out of the frame is in nobody's body. fault: the entry of take-faults.md it speaks for.
+
+    hand_depth      m, how deep a hand or its forearm goes into a body: one's own, its arms left out, or another's; limit 0.02 *. Under 0 it stays
+                    outside, that far off at its nearest
+    hand_rests      the same while the hand lies still on that body for seven frames, on the hips, round somebody: 0.04, on a small body too.
+                    Past hand_depth's limit (sure) it holds, but doesn't rule the fault out: a small hand can be sunk in a belly by then
+    prop_depth      the same for a thing held in a hand
+    arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
+                    half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
+                    41 at most where not
+    foot_slide      m, how far a foot of a body that stands slides in one go while it touches the floor, by the part of its sole that moves least: 0.05 *
+    foot_height     m, how far the lowest part of a body is above what is under it (0.03 *), or a foot below it (not of a leg that kneels or lies)
+    jump            m, the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out: 0.055 *. The whole body's is
+                    held to as much, half its speed taken off: in a run it goes up and down with every step
+    nobody_moves    frames in a row in which no head and no hand moves by more than 0.5 % of the picture's height, the camera's own movement taken out:
+                    under 24; the take's last second doesn't count
+    talks_still     the same of the one who speaks, while they speak, whatever the others do
+    looks           degrees the face is off the lens, off another one's eyes, and off all that lies between the two: the middle of a line's frames;
+                    26 alone, 30 with others in the scene
+    framing         the lowest a chin stands (0.65 of the picture's height) and the highest a head's top (0.08), in a close shot
+    mouth_cues      frames in a row in which the mouth isn't the one its cues ask for: 2. A fault of the tools, not of the scene
+    blown, edge     one frame a shot of the clip: the burnt share of the face's skin, how far the head stands off what is behind it (kit/stills.py)
+* on a body 1.70 m tall. An own rig (an animal) isn't measured, nor a body whose own middle doesn't read as inside.
+Prints TAKE CHECK <name> <who> <value> <limit> a line; exit 0 when it measured, whatever it found. Tested by tools/blender/test_take_check.py
+(on a small built scene too, where there is a Blender); talk_check.py measures a character alone with the same functions (measures.py)."""
+import functools, json, math, os, subprocess, sys, time
+from types import SimpleNamespace
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('previz', 'lib')]
+import numpy as np
+import filehash, measures
+from judge_report import STATUE
+
+TWIST, HANGS, STRAIGHT, TURNED = 45, 30, 30, 12      # degrees (arm_twist), and the frames in a row it takes: an arm that swings past is none
+SLIDE, FLOAT = 0.05, 0.03               # m
+TOUCHES = 0.012                         # m: a sole nearer to the floor than this stands on it
+RESTING, NEAR = 0.03, 3               # m a hand moves against the body it lies on, at most, in the frames this near on either side
+LEANS = 0.5                             # a shin that leans more than 60 degrees carries nobody: one who kneels, sits on the floor or lies
+STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; parts of the picture's height (judge_pack.py's)
+DIFFERS = 2                             # frames
+CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
+CONTROLS = (('spine', 0.5), ('head', 0.5))
+Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
+LEFT = {'L': 'left', 'R': 'right'}
+
+
+# ---- plain Python: from what was measured on each frame to a number
+
+def number(name, who, fault, each, limit, unit, ok=lambda v, lim: v <= lim, worst=max, places=4, note=None, least=1, **more):
+    """one number from each: [(value, frame, words)]; frames: the stretches of least frames or more past the limit, and values what was measured
+    on each frame of them; with none the number holds"""
+    v, f, words = worst(each, key=lambda e: e[0]); bad = [r for r in measures.runs({f for x, f, _ in each if not ok(x, limit)}) if r[1] - r[0] + 1 >= least]
+    at = {}
+    for x, g, _ in each: at[g] = worst(at.get(g, x), x)
+    if bad and not any(a <= f <= b for a, b in bad): v, f, words = worst((e for e in each if any(a <= e[1] <= b for a, b in bad)), key=lambda e: e[0])
+    return dict(name=name, who=who, fault=fault, value=round(float(v), places), limit=limit, unit=unit, ok=not bad, frame=f, frames=[list(r) for r in bad],
+                values=[[round(float(at[f]), places) for f in range(a, b + 1)] for a, b in bad], **({'note': note or words} if note or words else {}), **more)
+
+
+def jumps(way, cuts, body=None):
+    """[(m, frame)]: how much a point's speed changes at each frame, against the body's (its hips' way) or, with none, less half of its speed. way:
+    {frame: (3,)} where it is in the picture; cuts: the shots' first frames"""
+    change = lambda w, f: w[f + 1] - 2 * w[f] + w[f - 1]; speed = lambda w, f: min(np.linalg.norm(w[f] - w[f - 1]), np.linalg.norm(w[f + 1] - w[f]))
+    return [(float(np.linalg.norm(change(way, f) - change(body, f))) if body else max(0.0, float(np.linalg.norm(change(way, f)) - speed(way, f) / 2)), f)
+            for f in way if f - 1 in way and f + 1 in way and not {f, f + 1} & set(cuts)]
+
+
+def resting(each, shot_of=lambda f: 0):
+    """(those that move, those at rest) of a hand's depths, [(m, frame, words, side, where the hand is by the body it goes into)]: at rest is one that
+    hardly moves there in the frames around, of the same shot"""
+    at = {(side, f): p for _, f, _, side, p in each}
+    still = lambda f, side, p: all(np.linalg.norm(at[side, g] - p) <= RESTING for g in range(f - NEAR, f + NEAR + 1) if (side, g) in at and shot_of(g) == shot_of(f))
+    out = [], []
+    for d, f, words, side, p in each: out[still(f, side, p)].append((d, f, words))
+    return out
+
+
+def still_parts(shots, way, last):
+    """for each shot its longest stretch in which nobody moves: [{first, last, moved: {who: {head, hands}}}], those of STILL frames or more. way: {who:
+    {head | hands: (frames, points, 2), in parts of the picture's height, through a camera that stands}}"""
+    out = []
+    for _, a, b in shots:
+        every = [w[a - 1:b] for parts in way.values() for w in parts.values() if np.isfinite(w[a - 1:b]).any()]
+        got = measures.longest_still(np.concatenate(every, 1), STAYS) if every else None
+        if got is None or got[1] - got[0] + 1 < STILL: continue
+        i, j = a + got[0], a + got[1]; moved = {}
+        for who, parts in way.items():
+            for k, w in parts.items():
+                w = w[i - 1:j]
+                if np.isfinite(w).any(): moved.setdefault(who, {})[k] = round(float(np.nanmax(np.linalg.norm(np.fmax.reduce(w) - np.fmin.reduce(w), axis=-1))), 5)
+        out.append(dict(first=i, last=j, moved=moved, end=i > last))
+    return out
+
+
+def talking_still(shots, parts, spans):
+    """[(frames, its first frame, words)]: in each line, and in each shot of it, the longest stretch in which the one who speaks doesn't move. spans: [(first, last, words)]"""
+    out = []
+    for a, b, words in spans:
+        for _, x, y in shots:
+            i, j = max(a, x), min(b, y)
+            if j < i: continue
+            w = [w[i - 1:j] for w in parts.values() if np.isfinite(w[i - 1:j]).any()]; got = measures.longest_still(np.concatenate(w, 1), STAYS) if w else None
+            if got: out.append((got[1] - got[0] + 1, i + got[0], words))
+    return out
+
+
+def differs(shown, asked):
+    """[(length of its stretch, frame)] of the frames on which the mouth shown isn't the one asked for"""
+    bad = [f for f, (a, b) in enumerate(zip(shown, asked), 1) if a != b]; return [(b - a + 1, a) for a, b in measures.runs(bad)]
+
+
+def said(n):
+    """a number in words, a line"""
+    v = 'not measured' if n['value'] is None else f'{n["value"]:g}{" " + n["unit"] if n["unit"] else ""}'
+    lim = n['limit'] if isinstance(n['limit'], str) else f'limit {n["limit"]:g}'
+    spans = list(dict.fromkeys(map(tuple, n['frames']))); where = ', '.join(f'{a}' if a == b else f'{a} to {b}' for a, b in spans[:4]) + (' and more' if len(spans) > 4 else '')
+    return f'{n["name"]} · {n["who"]} · {v} at frame {n["frame"]} ({lim}): ' + (f'past it in frames {where}' if not n['ok'] else 'holds, but deep enough that your eye decides' if n['value'] > n.get('sure', n['value']) else 'holds') + (f' · {n["note"]}' if n.get('note') else '')
+
+
+# ---- in Blender
+
+def main():
+    import bpy
+    from mathutils import Vector
+    import kit
+    from kit.core import S, arg
+    from kit.film import Film
+    began = time.time(); F = os.path.abspath(arg('--film')); G = arg('--id'); film = Film(F); gd = film.generation_dir(G); load = lambda p: json.load(open(p, encoding='utf-8'))
+    if arg('--take'):
+        name = f'{G}-take{int(arg("--take"))}'; folder = os.path.join(gd, 'takes', name.split('-')[-1]); J = load(os.path.join(folder, name + '-run.json')); mp4 = os.path.join(F, J['beauty'])
+        T = load(mp4[:-4] + '.json'); blend = os.path.join(F, T['beauty']['blend']); clip = os.path.join(folder, name + '-480p.mp4'); out = os.path.join(folder, name + '-numbers.json')
+    else: blend, clip, out = (os.path.abspath(arg(k)) for k in ('--blend', '--clip', '--out')); J = {}; T = load(clip[:-4] + '.json')
+    if not os.path.isfile(blend): sys.exit(f'take_check: the scene file is gone: {blend}')
+    if J.get('blend_sha1') and J['blend_sha1'] != filehash.sha1(blend): sys.exit(f'take_check: {os.path.basename(blend)} was changed since the take was rendered from it: its numbers would be another scene\'s')
+    bpy.ops.wm.open_mainfile(filepath=blend, load_ui=False, use_scripts=False); sc = bpy.context.scene
+    S.sc, S.film, S.film_dir, S.gen, S.fps, S.nf = sc, film, F, G, sc.render.fps, sc.frame_end
+    nf, fps, (W, H) = sc.frame_end, sc.render.fps, (sc.render.resolution_x, sc.render.resolution_y); asp = W / H
+    if (nf, fps) != (T['frames'], T['fps']): sys.exit(f'take_check: {os.path.basename(blend)} has {nf} frames at {fps}, the take {T["frames"]} at {T["fps"]}: it is another scene file')
+    first = [round(s['t0'] * fps) + 1 for s in T['shot_plan']]; shots = [(str(s['label']), a, b) for s, a, b in zip(T['shot_plan'], first, [x - 1 for x in first[1:]] + [nf]) if b >= a]
+    shot_of = lambda f: next(s for s in shots if s[1] <= f <= s[2]); numbers, missing = [], ['whether the scene file is still the take\'s: its hash was not noted when it was rendered'] if arg('--take') and not J.get('blend_sha1') else []
+
+    # who is there
+    who = {}
+    for arm in sorted((o for o in sc.objects if o.type == 'ARMATURE' and 'body' in o), key=lambda o: o.name):
+        tag = arm.name; meshes = [o for o in sc.objects if o.type == 'MESH' and o.get('character') == tag]; body = [o for o in meshes if not o.get('hh_face')]
+        rig = next((o for o in arm.children_recursive if o.type == 'ARMATURE'), None); kit_of = json.loads(rig['kit_of']) if rig and 'kit_of' in rig else None
+        if not body or (rig and not kit_of): missing.append(f'{tag}: ' + ('it has no body of its own in the scene file' if not body else 'its scene file is from before its rig\'s bones were written down')); continue
+        P = json.loads(arm['body']); X = np.vstack([measures.weights(o, rig, kit_of) for o in body]); tris = measures.faces(body); main_ = X.argmax(1); arms = np.isin(main_, ARMS); on = lambda b: np.nonzero(X[:, Z.index(b)] > 0.5)[0]
+        who[tag] = SimpleNamespace(tag=tag, arm=arm, P=P, height=P['height'], body=body, meshes=meshes, on={b: on(b) for b in Z}, tris=tris, torso=tris[~arms[tris].any(1)], zone=main_,
+                                   mouth=next((o for o in meshes if o.get('hh_face') == 'mouth'), None))
+        kit.figures.FIGS[tag] = dict(arm=arm, T={}, scale=arm.scale[0], height=P['height'], props={}, body=P)
+    for o in sc.objects:
+        if o.get('character') and o['character'] not in who and not any(m.startswith(o['character'] + ':') for m in missing): missing.append(f'{o["character"]}: an own rig is not measured')
+    held = [(o, c, [m for m in [o] + list(o.children_recursive) if m.type == 'MESH' and not m.hide_render]) for o in sc.objects for c in o.constraints if c.type == 'CHILD_OF' and c.target and c.target.name in who and c.subtarget.startswith('hand.')]
+    mk = sorted((m.frame, m.camera) for m in sc.timeline_markers if m.camera) or [(1, sc.camera)]; camera = lambda f: [c for a, c in mk if a <= f][-1]
+
+    def lens(c):
+        """f(points) -> (n, 3): where they are in camera c's picture now (from the top left, 0 to 1) and how far off"""
+        c = c.evaluated_get(bpy.context.evaluated_depsgraph_get()); M = np.array(c.matrix_world.inverted()); fr = [v[:] for v in c.data.view_frame(scene=sc)]; lo, hi = np.min(fr, 0), np.max(fr, 0)
+        def see(p):
+            p = np.atleast_2d(p) @ M[:3, :3].T + M[:3, 3]; far = np.where(p[:, 2] < 0, -p[:, 2], np.nan); q = p[:, :2] / far[:, None] * -lo[2]
+            return np.stack([(q[:, 0] - lo[0]) / (hi[0] - lo[0]), (hi[1] - q[:, 1]) / (hi[1] - lo[1]), far], 1)
+        return see
+    seen = lambda q: (q[:, 0] >= 0) & (q[:, 0] <= 1) & (q[:, 1] >= 0) & (q[:, 1] <= 1)
+
+    def under(p, up):
+        """the height of what is under a point, from `up` above it: figures, backdrops and hidden things passed; 0, the kit's floor, with nothing there"""
+        o_ = Vector(p) + Vector((0, 0, up)); dg = bpy.context.evaluated_depsgraph_get()
+        for _ in range(32):
+            hit, q, _, _, ob, _ = sc.ray_cast(dg, o_, Vector((0, 0, -1)))
+            if not hit: return 0.0, False
+            if not (ob.get('character') or ob.get('hh_ink') or ob.get('hh_backdrop') or ob.hide_render or any(ob in ms for _, _, ms in held)): return q.z, True
+            o_ = q - Vector((0, 0, 1e-4))
+        return 0.0, False
+
+    def in_sight(cam, pts, deep, i):
+        """whether the picture shows the place where point i is that deep: the line from the lens to one of the points round it ends at it, or no farther
+        before it than it is deep"""
+        eye = cam.matrix_world.translation; dg = bpy.context.evaluated_depsgraph_get(); pts = pts[np.linalg.norm(pts - pts[i], axis=1) <= deep + 0.03]
+        for p in pts[::max(1, len(pts) // 24)]:
+            v = Vector(p) - eye; at, d = eye.copy(), v.normalized()
+            for _ in range(8):
+                hit, q, _, _, ob, _ = sc.ray_cast(dg, at, d)
+                if not hit or (Vector(p) - q).length <= deep + 0.03 or (q - eye).length > v.length: return True
+                if not (ob.get('hh_ink') or ob.hide_render): break
+                at = q + d * 1e-4
+        return False
+
+    # every frame, once
+    depths, props, twists, steps, heights, paths, tracks, heads, gaze, mouths = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
+    turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
+    middle = {}
+    for l, a, b in shots: sc.frame_set((a + b) // 2); middle[l] = lens(camera((a + b) // 2))       # a camera that stands: the shot's own, at its middle
+    for f in range(1, nf + 1):
+        sc.frame_set(f); cam = camera(f); see = lens(cam); label = shot_of(f)[0]; posed = {}
+        there = [w for w in who.values() if any(not o.hide_render for o in w.body)]
+        for w in there: posed[w.tag] = measures.points(w.body)
+        def shape(tag, whole):
+            tris = who[tag].tris if whole else who[tag].torso
+            if (tag, whole) not in outer: outer[tag, whole] = measures.outside(posed[tag], tris)          # (as it stands when it is first asked)
+            return measures.solid(posed[tag], tris, outer[tag, whole])
+        solid = functools.lru_cache(None)(shape)
+        for w in there:
+            v = posed[w.tag]; q = see(v); shows = seen(q); M = np.array(w.arm.matrix_world); pb = w.arm.pose.bones; up = lambda limit: measures.scaled(limit, w.height)
+            bone = lambda b, u: np.array(w.arm.matrix_world @ pb[b].head.lerp(pb[b].tail, u)); HM = M @ np.array(pb['head'].matrix); on_head = lambda y, z: (HM @ np.array([0, y, z, 1.0]))[:3]
+            if f == 1 or w.tag not in was.get('control', set()):
+                was.setdefault('control', set()).add(w.tag)
+                if any(measures.depth(solid(w.tag, False), np.array([bone(b, u)])) <= 0 for b, u in CONTROLS): bad_body.add(w.tag); missing.append(f'{w.tag}: its body is too open to say what is inside it, so nothing is measured against it')
+            eyes, top, chin, mid = (on_head(*w.P[k]) for k in ('eyes', 'top', 'chin', 'head_c'))
+            # where the head is
+            e, t, c, m = see(np.array([eyes, top, chin, mid]))
+            if np.isfinite([*e, *t, *c]).all() and seen(np.array([e, m])).any(): heads.setdefault(w.tag, {})[f] = [round(float(x), 4) for x in (*e[:2], *m[:2], abs(t[1] - c[1]) * 1.15, t[1], c[1])]
+            # what moves, through the camera that stands
+            fixed = middle[label]; row = lambda k, pts: tracks.setdefault(w.tag, {}).setdefault(k, np.full((nf, len(pts), 2), np.nan)).__setitem__(f - 1, np.where(seen(see(pts))[:, None], fixed(pts)[:, :2] * [asp, 1], np.nan))
+            row('head', (eyes + top)[None] / 2); row('hands', np.array([bone('hand.' + sd, 0.35) for sd in 'LR']))
+            for k, p in (('left hand', bone('hand.L', 1)), ('right hand', bone('hand.R', 1)), ('head', eyes), ('body', bone('hips', 0))):
+                if k == 'body' or seen(see(p))[0]: paths.setdefault((w.tag, k), {})[f] = p
+            # hands and held things
+            for sd in 'LR':
+                limb = np.concatenate([w.on['hand.' + sd], w.on['farm.' + sd]]); limb = limb[shows[limb]]; limb = limb[::min(4, max(1, len(limb) // 300))]
+                for o in there if len(limb) else ():
+                    if o.tag in bad_body: continue
+                    d, i = measures.deepest(solid(o.tag, o is not w), v[limb])
+                    if d > up(measures.INSIDE) and not in_sight(cam, v[limb], d, i): unseen.add('hand-through-body'); continue
+                    by = np.linalg.inv(np.array(o.arm.matrix_world) @ np.array(o.arm.pose.bones['spine'].matrix)) @ np.array([*bone('hand.' + sd, 0.35), 1.0])
+                    depths.setdefault((w.tag, o.tag), []).append((d, f, f'the {LEFT[sd]} hand, ' + ('in' if d > 0 else 'outside, nearest to') + (' their own body' if o is w else f' {o.tag}\'s body'), sd, by[:3] * o.arm.scale[0]))
+                swing = [math.degrees(Vector(x.bone.tail_local - x.bone.head_local).angle((turn(w, y).inverted() @ turn(w, x.name)) @ Vector(x.bone.tail_local - x.bone.head_local))) for x, y in ((pb['uarm.' + sd], 'spine'), (pb['farm.' + sd], 'uarm.' + sd))]
+                arm_ = np.concatenate([w.on['uarm.' + sd], w.on['farm.' + sd]])
+                if len(arm_) and shows[arm_].mean() > 0.25 and swing[0] <= HANGS and swing[1] <= STRAIGHT:
+                    x = pb['uarm.' + sd]; tw = measures.twist(turn(w, 'spine').inverted() @ turn(w, x.name), (x.bone.tail_local - x.bone.head_local).normalized()); twists.setdefault(w.tag, []).append((abs(tw), f, f'the {LEFT[sd]} arm'))
+            for prop, con, ms in held:
+                if con.target is not w.arm or con.influence <= 0.5 or not ms: continue
+                pv = measures.skin(measures.points(ms), measures.faces(ms)); pv = pv[seen(see(pv))]
+                for o in there if len(pv) else ():
+                    if o.tag in bad_body: continue
+                    d, i = measures.deepest(solid(o.tag, o is not w), pv)
+                    if d > up(measures.INSIDE) and not in_sight(cam, pv, d, i): unseen.add('hand-through-body'); continue
+                    props.setdefault((w.tag, o.tag), []).append((d, f, f'{prop.name}, ' + ('in' if d > 0 else 'outside, nearest to') + (' their own body' if o is w else f' {o.tag}\'s body')))
+            # the feet, when one is in the picture
+            soles = {sd: w.on['foot.' + sd] for sd in 'LR'}; now_ = {}
+            if any(shows[i].any() for i in soles.values()):
+                feet_seen.add(w.tag); stands = {}
+                for z in Z:
+                    i = w.on[z]
+                    if len(i): low = v[i][v[i][:, 2].argmin()]; floor, real = under(low, 0.15 * w.height); grounded = grounded and real; stands[z] = low[2] - floor
+                    if len(i) and z.startswith('foot'): now_[z] = (v[i], v[i][:, 2] - floor <= up(TOUCHES))
+                upright = lambda sd: (lambda d: d[2] > LEANS * np.linalg.norm(d))(bone('shin.' + sd, 0) - bone('shin.' + sd, 1))       # (the toes of one who kneels go into the floor, and nobody sees it)
+                least = min(stands, key=stands.get); sunk = min(((stands[z], z) for z in stands if z.startswith('foot') and upright(z[-1])), default=(0, None))
+                heights.setdefault(w.tag, []).append((-sunk[0], f, 'a foot is in the floor') if -sunk[0] > max(up(TOUCHES), stands[least]) else (stands[least], f, f'the lowest is the {least.split(".")[0]}'))
+                before = was.get(w.tag, {}); on_feet = all(stands.get(z, 1) > up(FLOAT) for z in ('hips', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R'))
+                for z in now_ if on_feet and f not in first else ():
+                    touch = now_[z][1] & before[z][1] if z in before else np.zeros(1, bool)
+                    if touch.any(): steps.setdefault(w.tag, {}).setdefault(z, {})[f] = float(np.linalg.norm((now_[z][0] - before[z][0])[touch, :2], axis=1).min())
+            was[w.tag] = now_
+            # the eyes
+            if w.tag in heads and f in heads[w.tag]:
+                face = eyes - mid; face /= np.linalg.norm(face); others = [(np.array(o.arm.matrix_world) @ np.array(o.arm.pose.bones['head'].matrix) @ np.array([0, *o.P['eyes'], 1.0]))[:3] for o in who.values() if o is not w]
+                gaze.setdefault(w.tag, {})[f] = measures.off(face, np.array(cam.matrix_world.translation) - eyes, [p - eyes for p in others])      # (one who isn't in the shot can still be looked at)
+            if w.mouth: mouths.setdefault(w.tag, []).append(list(w.mouth['hh_images'])[int(w.mouth['hh_mouth'])])
+            else: mouths.setdefault(w.tag, []).append({k.name: k.value for o in w.meshes if o.data.shape_keys for k in o.data.shape_keys.key_blocks})
+    print(f'TAKE CHECK {nf} frames gone through in {time.time() - began:.0f} s')
+
+    # the numbers
+    lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
+    for (a, b), each in sorted(depths.items()):
+        strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
+        for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):
+            if some: numbers.append(number(name, a if a == b else f'{a} and {b}', 'hand-through-body', some, lim, 'm', **more))
+    for (a, b), each in sorted(props.items()): lim = round(measures.scaled(measures.INSIDE, who[a].height), 4); numbers.append(number('prop_depth', a if a == b else f'{a} and {b}', 'hand-through-body', each, lim, 'm'))
+    for t, w in who.items():
+        up = lambda limit: round(measures.scaled(limit, w.height), 4)
+        if t in twists: numbers.append(number('arm_twist', t, 'arm-twisted', twists[t], TWIST, 'degrees', places=0, least=TURNED))
+        if t in heights: numbers.append(number('foot_height', t, 'feet-slide-or-float', heights[t], up(FLOAT), 'm', least=3, **({} if grounded else {'floor': 'the kit\'s own, at 0: the scene has none to be seen'})))
+        if t in steps:
+            slid = sorted((a, b, d, z) for z, st in steps[t].items() for a, b, d in measures.slides(st)); far = max(slid, key=lambda s: s[2], default=(1, 1, 0.0, 'foot.')); lim = up(SLIDE); bad = [s for s in slid if s[2] > lim]
+            numbers.append(dict(name='foot_slide', who=t, fault='feet-slide-or-float', value=round(far[2], 4), limit=lim, unit='m', ok=not bad, frame=far[1], frames=[[a, b] for a, b, *_ in bad], values=[round(d, 4) for _, _, d, _ in bad], **({'note': f'the {LEFT[far[3][-1]]} foot'} if slid else {})))
+        elif t not in feet_seen: missing.append(f'{t}\'s feet: not in the picture')
+        hips = paths.get((t, 'body')); each = [(d, f, f'the {k}') for (x, k), way in paths.items() if x == t for d, f in jumps(way, first, None if k == 'body' else hips) if k != 'body' or f in heads.get(t, {})]
+        if each: numbers.append(number('jump', t, 'jerky', each, up(measures.JUMP), 'm'))
+        for l in [l for l in lines if l['tag'] == t]:
+            got = [gaze[t][f] for f in range(round((l['t'][0] + 0.3) * fps) + 1, min(nf, round(l['t'][1] * fps)) + 1) if f in gaze.get(t, {})]
+            if got: lim = measures.LOOKS[len(who) > 1]; v = float(np.median(got)); f = round((l['t'][0] + l['t'][1]) / 2 * fps) + 1; numbers.append(dict(name='looks', who=t, fault='eyes-at-nothing', value=round(v), limit=lim, unit='degrees', ok=v <= lim, frame=f, frames=[] if v <= lim else [[round(l['t'][0] * fps) + 1, min(nf, round(l['t'][1] * fps))]], note=f'as they say "{str(l.get("text"))[:30]}"'))
+        close = [(h, f) for f, h in heads.get(t, {}).items() if h[4] >= CLOSE]
+        if close:
+            numbers.append(number('framing', t, 'cut-off', [(h[6], f, 'the chin') for h, f in close], 0.65, 'of the height'))
+            numbers.append(number('framing', t, 'cut-off', [(h[5], f, 'the head\'s top') for h, f in close], 0.08, 'of the height', ok=lambda v, lim: v >= lim, worst=min))
+    whole = not any(o.get('character') and o['character'] not in who for o in sc.objects)      # (somebody who isn't measured may be the one who moves)
+    still = still_parts(shots, tracks, nf - fps) if whole else []; most = max((s for s in still), key=lambda s: (not s['end'], s['last'] - s['first']), default=None)
+    if tracks and whole:
+        n = most and most['last'] - most['first'] + 1; v = n if most else 0
+        numbers.append(dict(name='nobody_moves', who='everybody', fault='frozen', value=v, limit=STATUE - 1, unit='frames', ok=v < STATUE or most['end'], frame=most['first'] if most else 1, frames=[[s['first'], s['last']] for s in still if s['last'] - s['first'] + 1 >= STATUE and not s['end']], values=[s['last'] - s['first'] + 1 for s in still if s['last'] - s['first'] + 1 >= STATUE and not s['end']]))
+    for t in tracks:
+        got = talking_still(shots, tracks[t], [(round(l['t'][0] * fps) + 1, min(nf, round(l['t'][1] * fps)), f'as they say "{str(l.get("text"))[:30]}"') for l in lines if l['tag'] == t])
+        if got: v, f, words = max(got); numbers.append(dict(name='talks_still', who=t, fault='frozen', value=v, limit=STATUE - 1, unit='frames', ok=v < STATUE, frame=f, frames=[[f, f + n - 1] for n, f, _ in got if n >= STATUE], values=[n for n, _, _ in got if n >= STATUE], note=words))
+    numbers += mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing)
+    try: numbers += picture_numbers(clip, shots, heads, who, camera, sc)
+    except subprocess.CalledProcessError: missing.append('the light on the faces: the clip can\'t be read')
+    except Exception as e: missing.append(f'the light on the faces: {type(e).__name__}: {e}')
+    base = out[:-len('-numbers.json')] if out.endswith('-numbers.json') else out[:-5]; about = 'measured on the scene file it was rendered from (tools/blender/take_check.py). Frames are counted from 1.'
+    A = dict(about=f'What a take\'s numbers say, {about}', generation=G, clip_sha1=filehash.sha1(clip), blend=os.path.relpath(blend, F), frames=nf, fps=fps, seconds=round(time.time() - began, 1), numbers=numbers, not_measured=missing, unseen=sorted(unseen),
+             still=[dict({k: s[k] for k in ('first', 'last')}, moved={t: {k: round(v * H) for k, v in m.items()} for t, m in s['moved'].items()}) for s in still] if tracks and whole else None, still_px=H)
+    for p, body in ((out, A), (base + '-heads.json', dict(about=f'Where each head is, {about} [the eyes\' x and y, the head\'s, how tall it is, its top, its chin], parts of the picture.', clip_sha1=A['clip_sha1'], heads=heads))):
+        with open(p + '.part', 'w', encoding='utf-8') as fh: json.dump(body, fh, ensure_ascii=False, indent=None if 'heads' in body else 1); fh.write('\n')
+        os.replace(p + '.part', p)
+    for n in numbers: print('TAKE CHECK ' + said(n))
+    for m in missing: print('TAKE CHECK not measured: ' + m)
+    print(f'TAKE CHECK DONE {out} · {sum(n["ok"] for n in numbers)} hold, {sum(not n["ok"] for n in numbers)} past their limit · {A["seconds"]} s')
+
+
+def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
+    """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py)"""
+    import model as models, style as styles
+    from kit import beauty, faces as kf
+    lip = T['beauty'].get('lipsync') or {}
+    if lip.get('mode') in (None, 'none') and not T.get('lines'): return []
+    again = [p for p, h in (J.get('cues_sha1') or {}).items() if not os.path.isfile(os.path.join(F, p)) or filehash.sha1(os.path.join(F, p)) != h]
+    if again: missing.append(f'the mouths against their cues: {", ".join(map(os.path.basename, again))} was made again since'); return []
+    M = {}
+    for t, c in T['beauty']['cast'].items():
+        try: M[t] = dict(cid=c['cid'], version=c['version'], data=models.load(models.version_file(F, c['cid'], c['version'])))
+        except Exception as e: missing.append(f'{t}\'s mouth against its cues: its model\'s record can\'t be read ({e})')
+    B = SimpleNamespace(lines=sorted(T.get('lines') or [], key=lambda l: l['t'][0]), folder=gd, gen=G, fps=fps, frames=nf, models=M); out = []
+    try: cues = kf.spoken(B, F)[0]
+    except beauty.Refused as e: missing.append(f'the mouths against their cues: {e}'); return []
+    hold = styles.load(None, film=F)['face']['min_hold_frames']
+    for t, m in M.items():
+        face = m['data'].get('face') or {}
+        if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED or len(mouths[t]) != nf: continue
+        asked = kf.play(face, cues.get(t), fps, nf, hold)[1]
+        if face['mouth'] == 'shape_keys':
+            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; shown = [at(d) for d in mouths[t]]; asked = [at(kf.mix(s)) for s in asked]
+        else: shown = mouths[t]
+        bad = differs(shown, asked); v, f = max(bad, default=(0, 1))
+        out.append(dict(name='mouth_cues', who=t, fault=None, value=v, limit=DIFFERS, unit='frames', ok=v <= DIFFERS, frame=f, frames=[[f, f + n - 1] for n, f in bad if n > DIFFERS], note='' if v <= DIFFERS else 'a fault of the tools, not of the scene: a redo would repeat it, tell the user'))
+    return out
+
+
+def picture_numbers(clip, shots, heads, who, camera, sc):
+    """the light on the faces, on the middle frame of each shot of the clip, with what each part of it shows by the scene file"""
+    import bpy, look_check
+    from kit.stills import LIMITS, measure
+    at = [(a + b) // 2 for _, a, b in shots]; w, h = sc.render.resolution_x, sc.render.resolution_y; out = {}
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', clip, '-an', '-vf', 'select=' + '+'.join(f'eq(n\\,{f - 1})' for f in at) + f',scale={w}:{h},format=rgb24', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], stdin=subprocess.DEVNULL, capture_output=True, check=True)
+    px = np.frombuffer(r.stdout, np.uint8).reshape(-1, h, w, 3)
+    for f, im in zip(at, px):
+        there = [t for t in who if f in heads.get(t, {}) and any(not o.hide_render for o in who[t].body)]
+        if not there: continue
+        sc.frame_set(f); cam = camera(f); people = {t: dict(arm=who[t].arm, **look_check.skin_of(t, who[t].meshes)) for t in there}
+        what = look_check.seen(cam, people); bpy.context.view_layer.update()
+        for t, m in zip(people, what):
+            n = measure(im[::-1] / 255.0, m)
+            if n['blown'] is not None: out.setdefault((t, 'blown'), []).append((n['blown'], f, None))
+            if n['edge'] is not None: out.setdefault((t, 'edge'), []).append((n['edge'], f, f'the {n["side"]} side'))
+    for o in [o for o in bpy.data.objects if o.name.startswith('look-posed')]: bpy.data.objects.remove(o)
+    got = [number('blown', t, 'face-blown-out', each, LIMITS['blown'], 'of the skin') if k == 'blown' else number('edge', t, 'melts-into-background', each, LIMITS['edge'], '', ok=lambda v, lim: v >= lim, worst=min) for (t, k), each in sorted(out.items())]
+    of = lambda f: next([a, b] for _, a, b in shots if a <= f <= b); return [dict(n, frames=[of(f) for f, _ in n['frames']], values=[v[0] for v in n['values']]) for n in got]      # (one frame speaks for its shot)
+
+
+if __name__ == '__main__': main()
