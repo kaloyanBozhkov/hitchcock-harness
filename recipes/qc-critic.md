@@ -93,6 +93,8 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 **When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
 
+**A take the user asks for** is made with `take.py --user-asked`, every time: without it the take counts as one of the judge's two redos in a row (`tools/blender/README.md`, "Made again after the judge").
+
 **How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`. The judge says what it sees; the studio's `judge_report.py` works out the grade and writes the report, so nobody numbers a round or types a score. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the fault list changes after that, the pictures are made again and the judge looks again. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
 
 ### The judge's brief (Alma pastes this, with the blanks filled)

@@ -30,7 +30,7 @@ if do.get('sleep'): open(F + '/previz/pid', 'w').write(str(os.getpid())); time.s
 T = json.load(open(sorted(glob.glob(F + '/previz/' + G + '/' + G + '-previz-take-*.json'))[-1])); T.update(do.get('take', {}))
 n = 1 + len([x for x in os.listdir(d) if x.endswith('.mp4')]); mp4 = d + '/%%s-beauty-%%d.mp4' %% (G, n)
 short = 1080 if level == 'final' else 480; size = do.get('size') or [short, {1080: 1920, 480: 854}[short]]
-subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=%%dx%%d:r=%%d' %% (*size, T['fps']), '-frames:v', str(T['frames']),
+subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=%%s:s=%%dx%%d:r=%%d' %% (do.get('color', 'navy'), *size, T['fps']), '-frames:v', str(T['frames']),
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', mp4], check=True)
 open(mp4[:-4] + '.blend', 'w').close()
 T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast={t: dict(p, rig='auto_weights') for t, p in json.load(open(F + '/blender/cast.json'))['cast'].items()}, background=None,
@@ -177,6 +177,52 @@ class Film(unittest.TestCase):
         card = rjson(self.at('review/cards.json'))['sections'][0]['cards'][0]
         self.assertEqual((card['file'], card['sub']), (os.path.relpath(clip, self.film), 'Blender · 2.0 s · 1080x1920 · 0 credits'))
         with open(self.at('cues.log')) as fh: self.assertEqual(fh.read(), '1 False\n')      # the cues, after the track
+
+    # ---- made again after the judge (judge_redo.py; the stop rules are in test_judge_redo.py)
+
+    def judged(self, n, grade='really bad'):
+        """the judge's report on take n: nobody moves in frames 5 to 40"""
+        self.put(f'qc/take-S1-r{n}.json', dict(take=n, grade=grade, inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(n), f'S1-take{n}-480p.mp4')))], misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
+                 answers=[dict(fault='frozen', grade='really bad', frames=[5, 40])]))
+    def redo(self, *args): return subprocess.run([sys.executable, os.path.join(HERE, 'judge_redo.py'), *args, '--film', self.film, '--id', 'S1'], env=self.env(), capture_output=True, text=True)
+    def runs(self): return len([x for x in os.listdir(self.at('previz/S1/beauty')) if x.endswith(('.mp4', '.json'))]) if os.path.isdir(self.at('previz/S1/beauty')) else 0
+
+    def test_a_redo_changes_something_and_there_is_no_third(self):
+        self.assertEqual(self.ok().strip().splitlines()[-1], 'judge due: S1 take 1'); self.judged(1); one = {n: self.sha(f'generations/S1/takes/take1/{n}') for n in self.names(1)}
+        again = lambda n, *more: self.take('--redo-of', str(n), *more); last = lambda out: out.strip().splitlines()[-1]
+        code, out = again(1); self.assertEqual((code, self.takes()), (1, ['take1'])); self.assertIn('was not started', last(out))
+        p = self.redo('start', '--change', 'she waves'); self.assertEqual(p.returncode, 0, p.stderr); was = self.runs()
+        code, out = again(1); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1']), out); self.assertIn('nothing was changed since take 1', last(out))        # refused before any render
+        def change(text, n): self.put('previz/scenes/S1.py', text); p = self.redo('changed'); self.assertEqual(p.returncode, 0, p.stderr); self.previz(n=n)
+        self.put('previz/scenes/S1.py', '# the user was here\n'); self.previz(n=2); code, out = again(1); self.assertEqual((code, self.runs()), (1, was)); self.assertIn("nobody said that this is the redo's own change", last(out))
+        change('# the scene, a comment more\n', 2); code, out = again(1); self.assertEqual((code, self.takes(), self.runs()), (1, ['take1'], was), out); self.assertIn('the 480p look shows take 1 again', last(out))      # …and by the look, which leaves one clip to see
+        self.assertTrue(os.path.isfile(self.at('blender/S1/S1-look-missed.mp4'))); self.assertEqual(self.redo('start', '--change', 'she waves at him').returncode, 0)
+        self.stand_in(color='olive'); code, out = again(1, '--method', 'loudness'); self.assertEqual(code, 0, out); self.assertEqual(last(out), 'judge due: S1 take 2')
+        R = rjson(os.path.join(self.folder(2), 'S1-take2-redo.json')); self.assertEqual((R['replaces'], R['change'], R['faults'], R['went_in']), (1, 'she waves at him', ['frozen'], 'script (S1.py), cues (S1-mouth-C01.json)')); self.assertIn('differs from take 1 by', R['look'])
+        self.assertEqual({n: self.sha(f'generations/S1/takes/take1/{n}') for n in one}, one); self.assertIn('take 1 made again', self.rows()[1]); self.assertIn('judge · take 2', self.redo('next').stdout)
+        self.assertEqual(rjson(os.path.join(self.folder(2), 'S1-take2-run.json'))['flags'], ['--method', 'loudness'])
+        # the second one fails at its look: it goes on from the files
+        self.judged(2); self.assertIn('--method loudness goes on', self.redo('start', '--change', 'she turns').stdout); change('# she turns\n', 3); self.stand_in(refuse='no room')
+        code, out = again(2); self.assertEqual((code, self.takes()), (1, ['take1', 'take2']), out); self.assertIn('started: she turns', self.redo('next').stdout)
+        self.stand_in(color='red'); code, out = again(2); self.assertEqual(code, 0, out); self.judged(3)
+        self.assertEqual(rjson(os.path.join(self.folder(3), 'S1-take3-run.json'))['flags'], ['--method', 'loudness'])                        # (what mended take 2 stays)
+        self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); p = self.redo('start', '--change', 'a third'); self.assertEqual(p.returncode, 1); self.assertIn('take.py --user-asked', p.stderr)
+        self.put('blender/S1/S1-redo.json', dict(replaces=3)); self.put('generations/S1/takes/take3/S1-take3-redo.json', dict(replaces=2)); was = self.runs()                # (a record that lost its reason)
+        code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('2 redos were made', last(out)); self.assertTrue(last(out).endswith('If the user asked for this take, run it again with --user-asked'), last(out))
+        out = self.ok(); self.assertIn('written down as number 3 in a row, made after take 3. --method loudness goes on', out); self.assertIn('S1 take 4 counts as redo number 3 in a row. A take the user asks for is made with --user-asked', out.strip().splitlines()[-3:])
+        self.assertEqual(rjson(os.path.join(self.folder(4), 'S1-take4-run.json'))['flags'], ['--method', 'loudness']); self.judged(4); self.assertIn('S1: ask · take 4 · 3 redos were made', self.redo('next').stdout)      # a plain run is never refused, and never starts the count again
+        self.assertNotIn('in a row', self.ok('--user-asked')); self.judged(5); self.assertIn('S1: redo · take 5', self.redo('next').stdout)      # the user can always ask for one
+
+    def test_a_redo_is_put_in_the_film_by_the_user_alone(self):
+        """the boards are in the cut again (the user undid take 1's place, or it never had one): no redo takes it, not even one the next run lands"""
+        notes = self.harness(taken=True, rev=2); self.ok(); self.assertEqual(len(notes), 1); shutil.rmtree(self.at('cut/alma')); self.judged(1)
+        self.assertEqual(self.redo('start', '--change', 'she waves').returncode, 0); self.put('previz/scenes/S1.py', '# she waves\n'); self.redo('changed'); self.previz(n=2); self.stand_in(color='olive')
+        self.patch = 'real = take.beauty\ndef beauty(F, *a):\n    out = real(F, *a); take.write(F + "/blender/S1/S1-hold.json", dict(take=1, words="I like it")); return out\ntake.beauty = beauty'
+        code, out = self.take('--redo-of', '1'); self.assertEqual((code, self.takes()), (1, ['take1']), out); self.assertIn('the user said to leave it ("I like it")', out); os.remove(self.at('blender/S1/S1-hold.json'))      # said while the look was rendered
+        self.patch = 'real = take.run\ndef run(cmd, quiet=False):\n    if take.LAND in cmd: raise take.Stopped("the run was stopped")\n    return real(cmd, quiet)\ntake.run = run'
+        code, out = self.take('--redo-of', '1'); self.assertEqual(code, 1, out); self.assertFalse(os.path.exists(os.path.join(self.folder(2), 'S1-take2-480p.mp4')))
+        self.patch = ''; out = self.ok('--redo-of', '1'); self.assertIn('landing it now, nothing is rendered', out); self.assertIn("it is not put in the film, that is the user's to do", out)
+        self.assertEqual((self.takes(), len(notes), rjson(self.at('blender/S1/S1-redo.json'))['take']), (['take1', 'take2'], 1, 2))
 
     def test_the_sound_is_in_step(self):
         self.ok()
