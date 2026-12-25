@@ -39,6 +39,7 @@ import { repoPath } from '@/components/lib/format';
 
 export function castStatus(c: CharacterRef, tasks: TaskCard[]): { text: string; dot: DotState } {
   if (c.extra) return { text: c.sheet?.approved ? 'group sheet · done' : 'group sheet · waiting', dot: c.sheet?.approved ? 'done' : 'waiting' };
+  if (c.model) return { text: c.model.id ? '3D character from the Workshop' : '3D character', dot: 'done' };
   const st = faceState(c, tasks);
   const p = roundProgress(lastRound(c.face?.rounds));
   if (c.silent && c.sheet?.approved) return { text: c.imageElement ? 'done · no lines, image element' : 'sheet approved · no lines', dot: 'done' };
@@ -292,7 +293,7 @@ export function CharacterPage() {
         actions={<ShownLink places={['faces', 'clothing', 'sheet', 'voices', 'elements']} />} />
       <PageBody wide>
         <StepBar waiting={flow.waiting} step={member?.name ?? c.name} deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)}
-          right={<QCChip spec={qcSpec('sheet')} targets={{ target: c.id, label: `${c.id} sheet`, entry: qcEntry(state, 'sheet', c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : faceDone ? 'the sheet' : 'the face pick, then the sheet' }} />} />
+          right={!c.model && <QCChip spec={qcSpec('sheet')} targets={{ target: c.id, label: `${c.id} sheet`, entry: qcEntry(state, 'sheet', c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : faceDone ? 'the sheet' : 'the face pick, then the sheet' }} />} />
 
         <StepIntro step="character" />
         <div className="flex min-w-0 flex-col gap-5">

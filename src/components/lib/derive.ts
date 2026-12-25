@@ -38,7 +38,7 @@ export function taskFor(tasks: TaskCard[], job: string, target: string): TaskCar
 }
 
 export function faceState(c: CharacterRef, tasks: TaskCard[]): PickState {
-  if (c.face?.pick) return 'picked';
+  if (c.face?.pick || c.model) return 'picked';
   const r = lastRound(c.face?.rounds);
   if (!r) {
     const t = taskFor(tasks, 'faces', c.id);

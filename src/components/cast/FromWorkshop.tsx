@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FilmState } from '@/server/types';
 import type { Castables, CastAsk, CastDone, CastModel, CastPerson } from '@/server/workshop/cast';
 import { almaFetch } from '@/components/data/almaOutbox';
-import { modelFileUrl, Question, useFresh } from '@/components/workshop/common';
+import { bringIntoView, modelFileUrl, Question, useFresh } from '@/components/workshop/common';
 import { fmtNum } from '@/components/lib/format';
 import { PlayButton } from '@/components/media/Sound';
 import { Btn } from '@/components/shell/atoms';
@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils';
 import { CastGlyph } from './parts';
 
 const metres = (m: number): string => `${fmtNum(Math.round(m * 100) / 100)} m`;
+/** Whether the film says this person has no lines: then no voice is spoken of. */
+const silentIn = (s: FilmState, cid: string): boolean => !!s.characters.find((c) => c.id === cid)?.silent;
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** The person a character is most likely for: one with its name, else the first who has no 3D character yet; else someone new. */
 const firstGuess = (m: CastModel, people: CastPerson[]): string | undefined => (people.find((p) => !p.now && sameName(p.name, m.name)) ?? people.find((p) => !p.now))?.cid;
@@ -33,10 +35,10 @@ function Who({ on, disabled, onClick, children }: { on: boolean; disabled: boole
 }
 
 /** What the press will do, in the order it matters. */
-function Effects({ m, who, name, takes }: { m: CastModel; who?: CastPerson; name: string; takes: number }) {
+function Effects({ m, who, name, takes, silent }: { m: CastModel; who?: CastPerson; name: string; takes: number; silent: boolean }) {
   const lines: React.ReactNode[] = [
     who?.now && <><b className="font-medium text-warn">{who.name} has a 3D character already</b>{who.now.name ? `, ${who.now.name}${who.now.v ? ` v${who.now.v}` : ''}` : ''}. {m.name} takes its place. The earlier one is kept in the film’s folder.{takes > 0 && ` The ${takes === 1 ? 'take' : `${takes} takes`} this film has ${takes === 1 ? 'stays as it is, and shows' : 'stay as they are, and show'} the earlier character: make a scene again if it should match.`}</>,
-    who?.voice === 'own' ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.{who?.voice && who.now?.id !== m.id && ` ${who.name}’s lines recorded so far are in the earlier voice, and are recorded again in the new one.`}</> : who?.voice ? <>{m.voice.why} {who.name} keeps the voice they have now.</> : <>{m.voice.why} This film then makes voices for {name} to choose from, in its Voices step.</>,
+    silent ? undefined : who?.voice === 'own' ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.{who?.voice && who.now?.id !== m.id && ` ${who.name}’s lines recorded so far are in the earlier voice, and are recorded again in the new one.`}</> : who?.voice ? <>{m.voice.why} {who.name} keeps the voice they have now.</> : <>{m.voice.why} This film then makes voices for {name} to choose from, in its Voices step.</>,
     <>The film gets a copy of its own. The character in the Workshop stays as it is, and later changes there do not change this film.</>,
   ];
   return <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[12.5px] leading-normal text-sub">{lines.filter(Boolean).map((l, i) => <li key={i} className="grid grid-cols-[10px_minmax(0,1fr)] gap-1.5"><span aria-hidden="true">·</span><span>{l}</span></li>)}</ul>;
@@ -78,7 +80,7 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
   const already = who?.now?.id === m.id && who.now.v === m.v;
   const takes = s.scenes.reduce((n, x) => n + x.takes.length, 0);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { bringIntoView(box.current); box.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true }); }, []);
   const go = (heightWas?: number) => onCast(cid, name, who?.now?.version, heightWas);
   return (
     <div ref={box} data-choose={m.id} className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-well px-3.5 py-3">
@@ -89,7 +91,7 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
           <Who on={!who} disabled={busy || !!ask} onClick={() => setCid(data.free)}>Someone new{data.people.length ? '' : `, ${m.name}`}</Who>
         </span>
       </div>
-      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} who={who} name={name} takes={takes} />}
+      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} who={who} name={name} takes={takes} silent={silentIn(s, cid)} />}
       {error && <p role="alert" className="m-0 text-[13px] leading-normal text-bad">{error}</p>}
       {busy ? (
         <p role="status" data-casting="" className="m-0 flex items-center gap-2 text-[13px] leading-normal"><CastGlyph m="run" />Casting {m.name}. Blender makes the film’s own copy, usually in a few seconds. You can leave this page.</p>
@@ -109,17 +111,19 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
 }
 
 /** What was done, and what comes next. */
-function Done({ d, base, onClose }: { d: CastDone; base: string; onClose: () => void }) {
+function Done({ d, silent, base, onClose }: { d: CastDone; silent: boolean; base: string; onClose: () => void }) {
   const as = sameName(d.name, d.model) ? d.model : `${d.model} is ${d.name} now`;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { bringIntoView(box.current); }, []);
   return (
-    <div role="status" data-cast-done={d.cid} className="flex items-start gap-2.5 rounded-[10px] border border-ok/50 px-4 py-3 text-[13px] leading-normal duration-200 animate-in fade-in-0 motion-reduce:animate-none">
+    <div ref={box} role="status" data-cast-done={d.cid} className="flex items-start gap-2.5 rounded-[10px] border border-ok/50 px-4 py-3 text-[13px] leading-normal duration-200 animate-in fade-in-0 motion-reduce:animate-none">
       <IconCheck size={14} className="mt-[3px] flex-none text-ok" />
       <span className="min-w-0 flex-1">
-        <b className="font-medium">{sameName(d.name, d.model) ? `${as} is in the film` : as}, {metres(d.height)} tall{d.voice === 'came' && d.voiceName ? `, with its voice, ${d.voiceName}` : ''}.</b>{' '}
+        <b className="font-medium">{sameName(d.name, d.model) ? `${as} is in the film` : as}, {metres(d.height)} tall{!silent && d.voice === 'came' && d.voiceName ? `, with its voice, ${d.voiceName}` : ''}.</b>{' '}
         <span className="text-sub">
-          {d.voice === 'came' ? `Next, ${d.name}’s lines are recorded in that voice, once the script is ready.`
+          {silent ? 'Next come the scenes.' : d.voice === 'came' ? `Next, ${d.name}’s lines are recorded in that voice, once the script is ready.`
             : d.voice === 'kept' ? `${d.name} keeps the voice they had. Next come the scenes.`
-              : <>Next, choose a voice for {d.name} if they speak: Alma makes a few to hear, in the <Link href={`${base}?open=voices`} className="text-ink underline underline-offset-2">Voices step</Link>.</>}
+              : <>Next, choose a voice for {d.name}: Alma makes a few to hear, in the <Link href={`${base}?open=voices`} className="text-ink underline underline-offset-2">Voices step</Link>.</>}
           {' '}{d.untold ? `Alma did not get the message about it (${d.untold}): tell her in the chat.` : 'Alma knows, and goes on from here.'}
         </span>
       </span>
@@ -167,14 +171,14 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
   ));
   return (
     <section data-from-workshop="" aria-label="Cast from the library" className="flex min-w-0 flex-col gap-2.5">
-      {done && <Done d={done} base={base} onClose={() => setDone(undefined)} />}
+      {done && <Done d={done} silent={silentIn(s, done.cid)} base={base} onClose={() => setDone(undefined)} />}
       <div className="flex min-w-0 flex-col rounded-[10px] border border-edge bg-panel">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3.5 py-3">
           <span className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
             <span className="text-[14px] font-medium">3D characters from the Workshop</span>
             <span role="status" className={cn('flex items-center gap-1.5 text-[12.5px] leading-normal text-sub', (data?.blocked || (!data && error)) && 'text-warn')}>{elsewhere && <CastGlyph m="run" />}<span>{line}</span></span>
           </span>
-          <Btn primary={!open && can.length > 0} aria-expanded={open} data-open-castables="" disabled={!data || (busy && open)} onClick={() => { setOpen((x) => !x); choose(); }} className="max-[760px]:h-11 max-[760px]:flex-[1_1_100%] max-[760px]:justify-center">
+          <Btn primary={!open && can.length > 0 && (!data?.people.length || data.people.some((p) => !p.now))} aria-expanded={open} data-open-castables="" disabled={!data || (busy && open)} onClick={() => { setOpen((x) => !x); choose(); }} className="max-[760px]:h-11 max-[760px]:flex-[1_1_100%] max-[760px]:justify-center">
             {open ? 'Close' : 'Cast from the library'}<IconChevronDown size={13} className={cn('transition-transform duration-200', open && 'rotate-180')} />
           </Btn>
         </div>
