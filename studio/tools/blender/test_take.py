@@ -182,7 +182,7 @@ class Film(unittest.TestCase):
 
     def judged(self, n, grade='really bad'):
         """the judge's report on take n: nobody moves in frames 5 to 40"""
-        self.put(f'qc/take-S1-r{n}.json', dict(take=n, grade=grade, misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
+        self.put(f'qc/take-S1-r{n}.json', dict(take=n, grade=grade, inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(n), f'S1-take{n}-480p.mp4')))], misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
                  answers=[dict(fault='frozen', grade='really bad', frames=[5, 40])]))
     def redo(self, *args): return subprocess.run([sys.executable, os.path.join(HERE, 'judge_redo.py'), *args, '--film', self.film, '--id', 'S1'], env=self.env(), capture_output=True, text=True)
     def runs(self): return len([x for x in os.listdir(self.at('previz/S1/beauty')) if x.endswith(('.mp4', '.json'))]) if os.path.isdir(self.at('previz/S1/beauty')) else 0
@@ -209,7 +209,8 @@ class Film(unittest.TestCase):
         self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); p = self.redo('start', '--change', 'a third'); self.assertEqual(p.returncode, 1); self.assertIn('take.py --user-asked', p.stderr)
         self.put('blender/S1/S1-redo.json', dict(replaces=3)); self.put('generations/S1/takes/take3/S1-take3-redo.json', dict(replaces=2)); was = self.runs()                # (a record that lost its reason)
         code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('2 redos were made', last(out)); self.assertTrue(last(out).endswith('If the user asked for this take, run it again with --user-asked'), last(out))
-        self.assertIn('written down as number 3 in a row, made after take 3', self.ok()); self.judged(4); self.assertIn('S1: ask · take 4 · 3 redos were made', self.redo('next').stdout)      # a plain run is never refused, and never starts the count again
+        out = self.ok(); self.assertIn('written down as number 3 in a row, made after take 3. --method loudness goes on', out); self.assertIn('S1 take 4 counts as redo number 3 in a row. A take the user asks for is made with --user-asked', out.strip().splitlines()[-3:])
+        self.assertEqual(rjson(os.path.join(self.folder(4), 'S1-take4-run.json'))['flags'], ['--method', 'loudness']); self.judged(4); self.assertIn('S1: ask · take 4 · 3 redos were made', self.redo('next').stdout)      # a plain run is never refused, and never starts the count again
         self.assertNotIn('in a row', self.ok('--user-asked')); self.judged(5); self.assertIn('S1: redo · take 5', self.redo('next').stdout)      # the user can always ask for one
 
     def test_a_redo_is_put_in_the_film_by_the_user_alone(self):

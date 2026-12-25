@@ -2440,7 +2440,7 @@ remembers:
 
 | `next` says | When |
 |---|---|
-| `judge` | the newest take has no report |
+| `judge` | the newest take has no report about its own clip (a deleted take's number is given again) |
 | `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
 | `ask` | two redos were made, or one was and its folder is gone; two changes missed the fault; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); the fault a redo was made for could not be checked; or the scene's records or its report can't be read (the other scenes are still told) |
 | `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
@@ -2453,7 +2453,7 @@ remembers:
   take that waits.
 - **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders (`replaces`, `number`; also in `-run.json`), so nobody has
   to remember, and a clip or a folder deleted for room loses nothing. A third is refused by `take.py --redo-of` itself. A plain `take.py` on a take the
-  judge found really bad is not refused: it says so in a line and is counted as the next one. A take the user asks for is made with
+  judge found really bad is not refused: it says so, at the start and at the end, goes on with take N's `--method`, and is counted as the next one. A take the user asks for is made with
   `--user-asked`, always: it is never refused for the judge's count, and only it starts the count again. The refusals say so too.
 - **`start`** keeps the script take N was rendered from, `<G>-take<N>-scene.py` beside it, and writes `blender/<G>/<G>-redo.json`. The same change
   as last time is refused. Stopped half way, `next` goes on from there.

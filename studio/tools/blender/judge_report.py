@@ -184,6 +184,17 @@ def finished(folder):
     return os.path.isfile(clip_of(folder)) or landed(folder)
 
 
+def same_clip(sha1, clip):
+    """whether a clip is the one with this hash: a deleted take's number is given again, and what is on file about it isn't the new one's. A
+    clip that was deleted can't be asked"""
+    return not os.path.isfile(clip) or sha1 == filehash.sha1(clip)
+
+
+def seen_clip(R):
+    """the hash of the clip a report is about"""
+    return next((x.get('sha1') for x in R.get('inputs') or [] if isinstance(x, dict)), None)
+
+
 def chain(folders, n):
     """the takes this one was made again from, by the judge, the newest first: [] for a first take and for one the user asked for. A take
     that failed stands in the chain and isn't counted: nobody looked at it"""
@@ -260,7 +271,7 @@ def report(film, gid, n, folder=STUDIO):
         if not shape or (isinstance(old.get('answers'), list) and old.get('grade') not in [t[0] for t in TAKE.values()]): notes.append(f'{os.path.basename(p)} wasn\'t written by this tool: it is left as it is, and its faults are not followed'); continue
         if not old.get('grade'): continue                       # (a check from before this judge)
         newest = max(newest, old['take'] if type(old.get('take')) is int else 0)
-        if old.get('take') in [n] + was: last = old
+        if old.get('take') in [n] + was and same_clip(seen_clip(old), clip_of(folders[old['take']])): last = old
     before = [m for m in (last or {}).get('misses') or [] if isinstance(m, dict) and m.get('fault') in faults and isinstance(m.get('id'), str) and 'open' in m]
     misses = ids([dict(fault=m['fault'], part=faults[m['fault']]['part'], severity=got[m['fault']]['grade'], category=PARTS[faults[m['fault']]['part']], sub=faults[m['fault']]['part'],
                        **{s: m[s].strip() for s in SAYS}, open=True, evidence=[dict(path=rel(e['path']), note=str(e.get('note') or '')) for e in m.get('evidence') or []])

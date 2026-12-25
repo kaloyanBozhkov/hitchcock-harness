@@ -31,6 +31,7 @@ class Redo(unittest.TestCase):
     def sha(self, rel, how='sha1', k=None):
         with open(self.at(rel), 'rb') as fh: return getattr(hashlib, how)(fh.read()).hexdigest()[:k]
 
+    CLIP = 'generations/S1/takes/take%d/S1-take%d-480p.mp4'
     def say(self, sound):
         """the scene's one line, recorded so"""
         self.put('audio/lines.json', [dict(id='V01', character='C01', file='audio/lines/V01.wav')]); self.put('audio/lines/V01.wav', sound)
@@ -42,13 +43,13 @@ class Redo(unittest.TestCase):
                  beauty=dict(cast={t: dict(c, rig='x') for t, c in jr.load(self.at('blender/cast.json'))['cast'].items()}, style=dict(id=style['id'], version=style['version']), background=dict(shots=[dict(picture='locations/L01/a.png', sha1=self.sha('locations/L01/a.png'))]))))
         self.put(d + '-run.json', dict(beauty=f'previz/S1/beauty/S1-beauty-{n}.mp4', previz='previz/S1/S1-previz-take-1.json', script=mac + 'previz/scenes/S1.py', landed='2026-12-25T10:00:00Z' if clip else None, recordings={'V01': self.sha('audio/lines/V01.wav')},
                  wav_sha1=self.sha('generations/S1/blender/S1-dialogue.wav'), cues_sha1={'generations/S1/blender/S1-mouth-C01.json': self.sha('generations/S1/blender/S1-mouth-C01.json')}))
-        if clip: self.put(d + '-480p.mp4', f'clip {n}')
+        if clip: self.put(d + '-480p.mp4', clip if isinstance(clip, str) else f'clip {n}')
         if replaces: self.put(d + '-redo.json', dict(replaces=replaces, **redo))
 
     def report(self, n, r=None, grade=None, **bad):
         """the judge's report on take n: {fault: its grade}"""
         misses = [dict(id=k.replace('_', '-'), fault=k.replace('_', '-'), where='shot 1, 1 s', title=f'What {k} is.', fix=f'mend {k}', open=True, severity=g) for k, g in bad.items()]
-        self.put(f'qc/take-S1-r{r or n}.json', dict(take=n, grade=grade or ('really bad' if 'really bad' in bad.values() else 'small things' if bad else 'fine'), misses=misses,
+        self.put(f'qc/take-S1-r{r or n}.json', dict(take=n, inputs=[dict(path=self.CLIP % (n, n), sha1=self.sha(self.CLIP % (n, n)))], grade=grade or ('really bad' if 'really bad' in bad.values() else 'small things' if bad else 'fine'), misses=misses,
                  answers=[dict(fault=k, grade=bad.get(k.replace('-', '_'), 'fine'), frames=[5, 6] if k.replace('-', '_') in bad else []) for k in FAULTS]))
 
     def next(self):
@@ -68,7 +69,7 @@ class Redo(unittest.TestCase):
     def test_the_step_for_each_state(self):
         os.makedirs(self.at('generations/S1'), exist_ok=True); self.says('nothing', 'no finished take')
         self.take(1); self.assertEqual(self.says('judge', 'nobody has looked')['take'], 1)
-        for tries, step in ((1, 'judge'), (2, 'ask')): pack = 'scratch.nosync/judge/S1-take1/pack.json'; self.put(pack, dict(tries=tries)); self.says('nothing', 'being looked at'); t = os.stat(self.at(pack)).st_mtime - 16 * 60; os.utime(self.at(pack), (t, t)); self.says(step)      # (a judge may still be at it)
+        for tries, step in ((1, 'judge'), (2, 'ask')): pack = 'scratch.nosync/judge/S1-take1/pack.json'; self.put(pack, dict(tries=tries, clip_sha1=self.sha(self.CLIP % (1, 1)))); self.says('nothing', 'being looked at'); t = os.stat(self.at(pack)).st_mtime - 16 * 60; os.utime(self.at(pack), (t, t)); self.says(step)      # (a judge may still be at it)
         self.report(1); self.says('nothing', 'fine'); self.report(1, frozen='small'); self.says('nothing', 'small things')
         self.report(1, frozen='really bad', cut_off='small'); S = self.says('redo', 'What frozen is (shot 1, 1 s)'); self.assertEqual((S['part'], S['faults'], S['fix']), ('movement', ['frozen'], ['mend frozen']))
         self.take(2); self.says('judge'); self.report(1, 2, frozen='really bad'); self.assertEqual(self.says('judge')['take'], 2)              # a later look at an older take says nothing about this one
@@ -137,6 +138,12 @@ class Redo(unittest.TestCase):
             three(); lose(); self.says('ask', '2 redos were made'); self.refused('2 redos were made', self.ready, 3); shutil.rmtree(self.at('generations/S1/takes')); os.remove(self.at('blender/S1/S1-redo.json')); shutil.rmtree(self.at('qc'))
         three(); shutil.rmtree(folder(3)); self.says('ask', 'take 3 was made from it, and is gone'); self.refused('take 3 was made from it', self.ready, 2)
         self.take(3, 2, number=2); run = os.path.join(folder(3), 'S1-take3-run.json'); jr.write(run, dict(jr.load(run), redo=dict(replaces=2, number=2))); os.remove(os.path.join(folder(3), 'S1-take3-redo.json')); self.says('ask', '2 redos were made')
+
+    def test_a_number_given_again_is_another_take(self):
+        """take 2 judged really bad, its folder deleted, a new take 2 the user asked for: neither the old report nor the old pictures are its own"""
+        self.bad(); self.take(2); self.report(2, frozen='really bad'); self.put('scratch.nosync/judge/S1-take2/pack.json', dict(tries=2, clip_sha1=self.sha(self.CLIP % (2, 2)))); self.says('redo')
+        shutil.rmtree(self.at('generations/S1/takes/take2')); self.take(2, clip='another clip'); self.assertEqual(self.says('judge', 'nobody has looked')['take'], 2); self.assertIsNone(jr.follows(*jr.take.film_and_scene(self.film, 'S1')))
+        self.report(2, 3); self.says('nothing', 'fine')
 
     def test_a_deleted_clip_is_not_made_again(self):
         self.bad(); os.remove(self.at('generations/S1/takes/take1/S1-take1-480p.mp4')); self.stop('its clip was deleted'); shutil.rmtree(self.at('qc')); self.says('nothing', 'deleted before the judge')
@@ -260,7 +267,7 @@ class Redo(unittest.TestCase):
         for n in ('S2', 'S3'):
             for root, _, files in os.walk(self.at(f'generations/{n}')):
                 for f in files: os.rename(os.path.join(root, f), os.path.join(root, f.replace('S1-', n + '-')))
-            R = jr.load(self.at('qc/take-S1-r1.json')); self.put(f'qc/take-{n}-r1.json', R)
+            R = jr.load(self.at('qc/take-S1-r1.json')); self.put(f'qc/take-{n}-r1.json', R)       # (its clip is a copy of S1's)
         run = 'generations/S2/takes/take1/S2-take1-run.json'; J = jr.load(self.at(run)); self.put(run, dict(J, beauty='previz/S2/beauty/S2-beauty-9.mp4')); got = lines()
         self.assertEqual([l[:9] for l in got], ['S1: redo ', 'S2: ask ·', 'S3: redo ']); self.assertIn('no record of its render', got[1])
         self.put('qc/take-S2-r1.json', {k: v for k, v in R.items() if k != 'answers'}); self.assertIn("S2: ask · the report qc/take-S2-r1.json can't be read", lines()[1]); self.put('qc/take-S2-r1.json', '{"gra'); self.assertIn("can't be read", lines()[1])

@@ -397,7 +397,7 @@ def finish(F, G, n, folder, *flags):
     J, name = load(journal_of(folder)), stem(folder)
     mp4, wav = os.path.join(F, J['beauty']), os.path.join(out_dir(F, G), f'{G}-dialogue.wav')
     data, clip, part = load(mp4[:-4] + '.json'), clip_of(folder), clip_of(folder) + '.part'
-    again = 'redo' in J                    # (a redo is put in the film by the user alone, whatever stands in its place now)
+    again = J.get('redo')                  # (a redo is put in the film by the user alone, whatever stands in its place now)
     if again: flags = {*flags, '--no-timeline'}
     if not os.path.exists(clip):
         mux(mp4, wav, part)
@@ -414,8 +414,9 @@ def finish(F, G, n, folder, *flags):
     if code not in (0, 2) or not os.path.exists(clip): raise Refused(1, next((l for l in reversed(lines) if l.strip()), 'land.py failed'))
     note(folder, landed=now())
     with contextlib.suppress(FileNotFoundError): os.remove(os.path.join(folder, 'failed.txt'))
-    if again: judge().came(F, G, n, J['redo'])
+    if again: judge().came(F, G, n, again)
     say(f'{G} take {n} landed: {os.path.relpath(clip, F)}, 0 credits' + ('; it is not put in the film, that is the user\'s to do' if again else ''))
+    if again and again.get('plain'): say(f'{G} take {n} counts as redo number {again["number"]} in a row. A take the user asks for is made with --user-asked')
     try: verify(F, folder)
     except Exception as e: say(f'checks: not finished ({e}); the take has landed')
     say(f'judge due: {G} take {n}')
@@ -480,8 +481,8 @@ def same_flags(old, new):
 def make(F, G, gd, script, more, redo_of=None, asked=False):
     """the take (see the module doc); the exit code. redo_of: the take the judge has made again; asked: the user asked for this one"""
     can_land(F)
-    redo = judge().ready(F, G, gd, redo_of) if redo_of is not None else None
-    if redo: more = same_flags((load(journal_of(takes(gd)[redo_of])) or {}).get('flags') or [], more)
+    redo = judge().ready(F, G, gd, redo_of) if redo_of is not None else None if asked else judge().follows(F, G, gd)
+    if redo: more = same_flags((load(journal_of(takes(gd)[redo['replaces']])) or {}).get('flags') or [], more)
     previz = take_json(F, G)
     first = not any(os.path.exists(clip_of(d)) and (landed(d) or not load(journal_of(d))) for d in takes(gd).values())
     go = previz_yes(F, G, previz, first)
@@ -495,7 +496,7 @@ def make(F, G, gd, script, more, redo_of=None, asked=False):
     if old is not None: return old
     cues(F, G, more)
     D = track(F, G)
-    if redo:
+    if redo_of is not None:
         redo = dict(redo, went_in=judge().went_in(F, G, redo_of, previz))
         say(f'{G}: changed since take {redo_of}: {redo["went_in"]}; a look at 480p first')
         small = beauty(F, G, script, 'draft')[0]
@@ -504,15 +505,14 @@ def make(F, G, gd, script, more, redo_of=None, asked=False):
             for p in (small, small[:-4] + '.json'):
                 with contextlib.suppress(FileNotFoundError): os.remove(p)
         judge().ready(F, G, gd, redo_of)   # (the look took minutes: the user may have been at the scene)
-    elif not asked:
-        redo = judge().follows(F, G, gd)
-        if redo: say(f'{G}: the judge\'s redos go on: this take is written down as number {redo["number"]} in a row, made after take {redo["replaces"]}. If the user asked for it, stop this and run it with --user-asked')
+    elif redo:
+        say(f'{G}: the judge\'s redos go on: this take is written down as number {redo["number"]} in a row, made after take {redo["replaces"]}. {(" ".join(more) + " goes on. ") if more else ""}If the user asked for it, stop this and run it with --user-asked')
     n, folder = claim(gd)
     job = str(uuid.uuid4()); again = f'take {redo["replaces"]} made again' if redo else ''
     def work():
         if redo: write(os.path.join(folder, f'{G}-take{n}-redo.json'), redo)
         note(folder, job=job, started=now(), previz=os.path.relpath(previz, F), script=script, flags=more, recordings={l['id']: l['sha1'] for l in D['lines']},
-             **({'redo': {k: redo[k] for k in ('replaces', 'number')}} if redo else {}))
+             **({'redo': dict({k: redo[k] for k in ('replaces', 'number')}, plain=redo_of is None)} if redo else {}))
         write(os.path.join(folder, f'{G}-take{n}.jobid'), job + '\n')
         with locked(os.path.join(F, 'blender', '.landing.lock')):
             fallib.add_row(F, {'date': datetime.date.today().isoformat(), 'stage': '7 Takes', 'service': 'Blender (local) · EEVEE 1080p', 'job id': job,

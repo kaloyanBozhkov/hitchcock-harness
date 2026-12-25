@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('lib', 'previz')]
 import filehash, style as styles, take
 from dialogue import Refused
-from judge_report import STUDIO, TAKE, chain, fault_list, finished, older, redo_number, redo_of
+from judge_report import STUDIO, TAKE, chain, fault_list, finished, older, redo_number, redo_of, same_clip, seen_clip
 from take import clip_of, here, journal_of, load, now, pinned, stem, takes, write
 
 REDOS = 2                                # in a row
@@ -63,11 +63,12 @@ def done(gd):
 
 
 def report_on(F, G, n):
-    """the newest report on take n, and its file; (None, None) without one. Refused when a newer one can't be read: it may be this take's"""
+    """the newest report on take n's own clip, and its file; (None, None) without one. Refused when a newer one can't be read: it may be this take's"""
+    clip = clip_of(takes(os.path.join(F, 'generations', G))[n])
     for _, p in reversed(older(os.path.join(F, 'qc'), G)):
         R = load(p); rel = os.path.relpath(p, F)
         if not isinstance(R, dict) or (R.get('grade') and not all(isinstance(R.get(k), list) for k in ('answers', 'misses'))): raise Refused(1, f'the report {rel} can\'t be read: look at the file, or have the take judged again')
-        if R.get('take') == n and R.get('grade'): return R, rel
+        if R.get('take') == n and R.get('grade') and same_clip(seen_clip(R), clip): return R, rel
     return None, None
 
 
@@ -242,7 +243,7 @@ def step(F, G, gd):
     if not (load(journal_of(folder)) or {}).get('beauty'): return say('nothing', n, 'it was not rendered by take.py: the judge has no part in it')
     if not R:
         if not os.path.isfile(clip_of(folder)): return say('nothing', n, 'its clip was deleted before the judge looked at it')
-        pack = os.path.join(F, 'scratch.nosync', 'judge', stem(folder), 'pack.json'); tries = (load(pack) or {}).get('tries', 0)
+        pack = os.path.join(F, 'scratch.nosync', 'judge', stem(folder), 'pack.json'); K = load(pack) or {}; tries = K.get('tries', 0) if same_clip(K.get('clip_sha1'), clip_of(folder)) else 0
         if tries and time.time() - os.stat(pack).st_mtime < AT_IT: return say('nothing', n, 'it is being looked at')
         if tries >= TRIES: return say('ask', n, f'the judge was started {tries} times and left no report: tell the user')
         return say('judge', n, 'nobody has looked at it yet' + ('' if not tries else ': its pictures were made once, and no report came'))
