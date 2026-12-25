@@ -24,7 +24,8 @@ The measures (world metres; a limit times height / 1.70 where it says so):
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
   rest.bend            a rigid-parts body only: how much otherwise its elbows and wrists are bent at rest than the scene left them, the
-                       close-ups' tucked arms too: <= 5 degrees (its blocks stand on one another only as stand() puts them)
+                       close-ups' tucked arms too: <= 5 degrees (its blocks stand on one another only as stand() puts them;
+                       take_check.py's arm_twist sees an upper arm turned about its own length, not this)
   lens                 how far the face is from its shot's lens in the close-ups, the middle of the frames without a glance: <= 9 degrees
   hands.*              the frames of a close_up() size with a resting or a held-up hand cut by its edge (its box 12 to 88 %
                        in the frame): 0
@@ -133,9 +134,9 @@ def seeds():
                 for sd in 'LR': p.setdefault(sd, []).append(np.array(e.matrix_world @ e.pose.bones['hand.' + sd].tail))
             for sd, v in p.items():
                 for i, x in enumerate(np.linalg.norm(np.diff(np.array(v), 2, axis=0), axis=1)):
-                    if not cuts & {i + 2, i + 3}: worst = max(worst, (float(x) * 1.70 / FIGS[a.name]['height'], '%s %s hand, seed %d at %.2fs' % (a.name, sd, seed, sec(i + 2))))
+                    if not cuts & {i + 2, i + 3}: worst = max(worst, (float(x) / measures.scaled(1, FIGS[a.name]['height']), '%s %s hand, seed %d at %.2fs' % (a.name, sd, seed, sec(i + 2))))
         clear_probes()
-    measure('seeds.jump', worst[0], '<= 0.055 (at 1.70 m)', worst[0] <= 0.055, worst[1])
+    measure('seeds.jump', worst[0], '<= %.3f (at %.2f m)' % (measures.JUMP, measures.TALL), worst[0] <= measures.JUMP, worst[1])
 
 
 def pair():
