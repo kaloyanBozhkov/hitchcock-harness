@@ -73,7 +73,7 @@ def dim(B, share, lit=lambda t: False):
             v = full if lit(sec(f)) else full * share
             if v != last: setattr(x, k, v); x.keyframe_insert(k, frame=f); last = v
     for d in [o.data for o in S.sc.objects if o.type == 'LIGHT'] + [m.node_tree for m in seen] + [S.sc.world.node_tree]: set_interp(d, 'CONSTANT')
-def dark(B): dim(B, 0.07)
+def dark(B): dim(B, 0.07 if C['world'] == 'cute' else 0.025)       # (blocks have black eyes and mouths, which show longest)
 def plain(B):                                                  # (no line round them either, which would hold them apart)
     for o in S.sc.objects:
         if o.get('hh_ink'): o.animation_data_clear(); o.hide_render = True
