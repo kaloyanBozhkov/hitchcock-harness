@@ -488,7 +488,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
     return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=home, rests=rests, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
                 drift={k: [(p * R.uniform(0.9, 1.1), R.uniform(0, math.tau)) for p in (2.3, 3.7, 6.1)]
                        for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift', 'sway', 'Lx', 'Ly', 'Lz', 'Rx', 'Ry', 'Rz')},
-                breath=R.uniform(0, math.tau), hang=hang)
+                breath=R.uniform(0, math.tau), hang=hang, clear={s: hang and within(P, s, *home[s]) < 1e-3 for s in 'LR'})
 
 
 def _home(home, rests, s, t):
@@ -531,7 +531,9 @@ def _hand(S_, s, t):
         if t >= g['cut'] - 1e-6: at, w, on = home, 0.0, False; continue
         d = g['hit'] - g['on']; v = t - g['on'] - late; u = ease(v / d)
         top = (_mix(home[0], h['tip'], g['big']), h['pole'], h['palm'], h['wrist'])
-        at = to(at, top, u, u - 0.05 * hump(v, 0.02, 0.2) + 0.05 * hump(v, d + 0.03, 0.2))    # drawn back first, and a little past at the hit
+        least = min(x * at[0][0], x * top[0][0])
+        at = to(at, top, u, u - 0.05 * hump(v, 0.02, 0.2) + 0.05 * hump(v, d + 0.03, 0.2))    # drawn back first, and a little past at the hit; never in toward the body for it
+        at = ((x * max(x * at[0][0], least),) + at[0][1:],) + at[1:]
         w = max(w * (1 - u), u); on = True
         move = [_track([(a[0] - a[1], a[1], a[k]) for a in g['again']], t - late) * A for k in (2, 3, 4)]
         beat = 0.2 * A * S_['energy'] * sum(b['s'] * _beat(t - late, b['at']) for b in S_['beats'] if g['hit'] + 0.3 < b['at'] < g['off'] + 0.05)
@@ -544,8 +546,9 @@ def _hand(S_, s, t):
     tip = _add(tip, _mul(sway, amp))
     if w < 1:                                                # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
-    if w > 1e-3:
-        out = settle(P, s, tip, pole, wrist, 6, 0.97); k = ease(w / 0.4); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
+    k = 1.0 if S_['clear'][s] and home[0] == S_['rest'][s][0] else ease(w / 0.4)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
+    if k > 1e-4:
+        out = settle(P, s, tip, pole, wrist, 6, 0.97); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
     return reach(P, s, tip, STRAIGHT[bool(P.get('rigid'))]), pole, palm, wrist
 
 
