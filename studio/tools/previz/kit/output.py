@@ -30,6 +30,7 @@ from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_p
 from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state, frame_on, lens_mm, vfov, camera_line, shot_record, _cam_data
 from .core import fcurve
 from . import beauty as _beauty
+from .talk import HEARD as _HEARD
 
 
 def _no_markers():
@@ -318,6 +319,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if _cast.RIGGED: data['rigs'] = {k_: r_['baked'] for k_, r_ in _cast.RIGGED.items()}   # path C: each bake's follow and keys digest
     own = _clips.record()
     if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
+    heard = json.loads(sc.get(_HEARD) or '[]')
+    if heard: data['heard'] = heard          # the lines talk() acted, each with its sound then: take.py compares them
     data.update(extra or {})
     if B:
         data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))

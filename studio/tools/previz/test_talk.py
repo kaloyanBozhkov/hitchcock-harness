@@ -55,10 +55,12 @@ class Hearing(unittest.TestCase):
         self.assertAlmostEqual(W[4]['t1'], 11.5, 1); self.assertAlmostEqual(W[5]['t0'], 12.2, 1)
         top = max(W, key=lambda w: w['s']); self.assertTrue(10.55 <= top['at'] <= 10.75, top)
 
-    def test_whispers_words_are_taken_as_they_are(self):
-        db = K.level([math.sin(i * 0.7) for i in range(8000)], 8000)
-        W = K.hear('Not again', (5, 6), dict(db=db, hop=0.01, start=5.0), [dict(text='Not', start=0.1, end=0.3), dict(text='again', start=0.6, end=0.9)])
-        self.assertEqual([(round(w['t0'], 3), round(w['t1'], 3)) for w in W], [(5.1, 5.3), (5.6, 5.9)])
+    def test_a_breath_before_the_speech_is_not_heard(self):
+        rate = 8000; x = [0.0] * (3 * rate)
+        for a, b, v in ((0.2, 0.6, 0.9), (1.1, 1.6, 0.3), (1.9, 2.4, 0.3)):             # a loud breath, then two words
+            for i in range(int(a * rate), int(b * rate)): x[i] = v * math.sin(i * 0.7)
+        first = lambda **k: K.hear('Not again', (5.0, 6.3), dict(db=K.level(x, rate, **k), hop=0.01, start=3.9))[0]['t0']
+        self.assertAlmostEqual(first(), 4.1, 1); self.assertAlmostEqual(first(span=(1.1, 2.4)), 5.0, 1)
 
     def test_stress(self):
         W = {w['text']: w['s'] for w in K.hear('I said NOT the butter', (0, 2))}
@@ -149,8 +151,28 @@ class Body(unittest.TestCase):
                 if not K.can(P, g): continue
                 for s in 'LR':
                     tip, pole, off = K.aim(P, s, g); sh = body.shoulder(P, s)
-                    self.assertLess(off, 0.004, (n, g)); self.assertLessEqual(math.dist(tip, sh), K.IN_REACH * P['arm'] + 1e-6, (n, g))
+                    self.assertLess(off, 0.004, (n, g)); self.assertLess(math.dist(tip, sh), 0.925 * P['arm'], (n, g, 'the elbow keeps a bend'))
+                    if g != 'chest': self.assertLess(math.dist(K.aim(P, s, g, (0.0, 0.7, 0.0))[0], sh), 0.925 * P['arm'], (n, g, 'asked past its reach'))
         self.assertTrue(K.can(BODIES['mannequin'], 'chest')); self.assertFalse(K.can(BODIES['blocky'], 'chest'))
+
+    def test_a_hand_put_into_the_head_or_a_leg_is_moved_out_of_it(self):
+        for n, P in BODIES.items():
+            (_, x1), (y0, _), lo, hi = K.head_box(P); sh = body.shoulder(P, 'L'); near = (0.0, y0 + 0.06, lo + 0.3 * (hi - lo))
+            got = K.settle(P, 'L', near, (sh[0] + 0.5, sh[1], sh[2] - 0.5), most=1.5)[0]; mid = body.bones(P)['head'][0][1]
+            self.assertGreater((got[0] / x1) ** 2 + ((got[1] - mid) / (y0 - mid)) ** 2 + ((got[2] - (lo + hi) / 2) / ((hi - lo) / 2)) ** 2, 1.0, (n, 'head', got))       # (out of the ball in the head's box)
+            leg = (P['hip_x'], P['hip_y'] - 0.02, P['hip_h'] * 0.75); got = K.settle(P, 'L', leg, (sh[0] + 0.5, sh[1] + 0.3, sh[2] - 0.5), most=1.5)[0]
+            e = (P.get('extents') or {}).get('thigh.L'); wide, front = (e['left'], e['front']) if e else (P['thigh_r'],) * 2
+            self.assertTrue(got[0] > P['hip_x'] + wide or got[1] < P['hip_y'] - front, (n, 'leg', got))
+
+    def test_an_arm_at_rest_still_hangs(self):
+        """in a body wider than its arms hang (a raw model's egg), the arm lies against it: it does not stick out like a T"""
+        for n, P in BODIES.items():
+            for wide in (0.0, 0.1, 0.2):
+                Q = P if not wide else dict(P, half_width=P['half_width'] + wide, extents={k: dict(e, left=e['left'] + wide * (k in ('spine', 'hips')), right=e['right'] + wide * (k in ('spine', 'hips'))) for k, e in P['extents'].items()} if P.get('extents') else None)
+                rest = {s: (body.hand(Q, 'side', x, body.HANDS['side'](x)[0]), body.elbow(Q, 'side', x, body.HANDS['side'](x)[1])) for s, x in (('L', 1), ('R', -1))}
+                for s, (tip, _) in K.at_rest(Q, rest)[0].items():
+                    sh = body.shoulder(Q, s); a, b = ([v - u for u, v in zip(sh, p)] for p in (rest[s][0], tip)); cos = sum(u * v for u, v in zip(a, b)) / math.hypot(*a) / math.hypot(*b)
+                    self.assertLess(math.degrees(math.acos(min(1.0, cos))), 45, (n, wide)); self.assertLess(tip[2], sh[2] - 0.6 * math.dist(tip, sh), (n, wide))
 
     def test_the_whole_way_is_clear_and_smooth(self):
         for n, P in BODIES.items():
@@ -170,10 +192,19 @@ class Body(unittest.TestCase):
         self.assertFalse([g for s in range(20) for g in score(BODIES['blocky'], s)['gestures'] if g['name'] == 'chest'])
 
     def test_a_shot_that_cannot_hold_the_hands(self):
-        S = score(inside=lambda side, t, tip: -1.0 if t > 3.5 else abs(tip[0]), cuts=[3.5]); G = S['gestures']
-        self.assertTrue(all(not g['hands'] for g in G if g['hit'] > 3.5)); self.assertTrue(any(g['hands'] for g in G if g['hit'] < 3.5))
-        home = K.frame(S, 7.9)['hands']
-        for s in 'LR': self.assertLess(math.dist(K.frame(S, 3.5)['hands'][s][0], home[s][0]), 0.05, 'down when the next shot starts')
+        up = 0
+        for seed in range(12):                                            # the cut falls while a gesture is held: its hand is down when the next shot starts
+            first = next(g for g in score(seed=seed, inside=lambda side, t, tip: abs(tip[0]))['gestures'] if g['hands']); cut = first['hit'] + 0.3
+            S = score(seed=seed, inside=lambda side, t, tip: -1.0 if t >= cut else abs(tip[0]), cuts=[cut]); G = S['gestures']
+            self.assertTrue(all(not g['hands'] for g in G if g['hit'] >= cut)); self.assertTrue(any(g['hands'] for g in G if g['hit'] < cut))
+            for s in first['hands']:
+                before, after = (math.dist(K.frame(S, t)['hands'][s][0], S['rest'][s][0]) for t in (cut - 1 / 24, cut)); up += before > 0.12; self.assertLess(after, 0.05, (seed, s))
+        self.assertGreater(up, 8, 'the hands were up right before the cut')
+
+    def test_a_hand_rests_elsewhere_while_a_shot_is_on(self):
+        P = body.MANNEQUIN; rest = {s: (body.hand(P, 'side', x, body.HANDS['side'](x)[0]), body.elbow(P, 'side', x, body.HANDS['side'](x)[1])) for s, x in (('L', 1), ('R', -1))}
+        there = K.swung(P, 'L', K.at_rest(P, rest)[0]['L'][0], 0, 30); S = K.plan(P, [], 0.0, 9.0, rests={'L': [(3.0, 6.0, there, rest['L'][1])]}, heard=[dict(words=K.hear(*TEXT[0]))])
+        for t in (2.95, 3.0, 5.95, 6.0): self.assertEqual(math.dist(K.frame(S, t)['hands']['L'][0], there) < 0.05, 3.0 <= t < 6.0, t)
 
 
 if __name__ == '__main__':

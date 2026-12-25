@@ -11,6 +11,7 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        winding number of the mesh without its arms; the forearm's half toward the elbow left out, it lies
                        against the side at rest): <= 0.02. Below 0 it is outside, that far from the body at its nearest
   rest.inside          the same between the gestures: reported (the pose the scene gave it)
+  rest.moved           how far an arm at rest is turned from the pose the scene gave it: <= 45 degrees (it hangs, it is no T)
   control.*            the middle of the torso and of the head read as inside: > 0
   reach                how far a fingertip is from its target: <= 0.02 (past it, the arm is stretched)
   jump                 the most a fingertip's speed changes from one frame to the next, a cut aside: <= 0.055 (a pop)
@@ -19,14 +20,22 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        (talk() leans such a body whole, about the hips; a bent waist opens a crack across it)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
+  lens                 how far the face is from its shot's lens in the close-ups, the middle of the frames without a glance: <= 9 degrees
+  hands.*              the frames of a close_up() size with a resting or a held-up hand cut by its edge (its box 12 to 88 %
+                       in the frame): 0
+  feet.*               where the highest foot is in it: >= 1 (below the picture), but for a body whose head is too big (its WARN)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
---with <TAG>: instead, NAME and that one side by side in a two_shot() (stand_together()), each saying two lines, judged in the
-camera's picture, every third frame (in frame widths, and heights for the feet):
+--with <TAG>: instead, NAME and that one side by side (stand_together()), each saying two lines: both in a two_shot(), each alone
+in a close_up(), both again. The two-shots judged in the camera's picture, every third frame (in frame widths, and heights
+for the feet), and every shot for who is in it and where each looks:
   own_side.<TAG>       how far a hand or a forearm goes over the other's body, when it is the nearer to the lens: <= 0.03
   heads_apart          the gap between the two heads: >= 0
   apart                the nearest the two come in space (m, a third of the vertices): >= 0.02
   feet                 where the highest foot is: >= 1 (below the picture)
   frame.<TAG>          the framing rule for each head (its side may touch the picture's: 0.05)
+  seen.<shot>          who is in the picture on its first and its last frame: those it is of, no one else
+  looks.<TAG>          how far off the lens it looks toward the other, the least of its lines and the other's (the middle of a
+                       line's frames, + toward where the other stands, or stood in the shot of both): 5 to 38 degrees
 Writes <film>/previz/TALKCHK/talk-check.json, prints TALK CHECK PASS, or TALK CHECK FAIL <the measures> (exit 1)."""
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +46,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 from kit import *  # noqa: F401,F403
 from kit import cast as kcast
-from kit.cameras import SHOTS, project
+from kit.cameras import SHOTS, cam_state, project
 from kit.figures import FIGS, _body, clear_probes
 import face as faces, meshfit, rig as rigs
 K = sys.modules['kit.talk']
@@ -83,19 +92,37 @@ def verts(body_):
     return np.vstack(out)
 
 
+def hand_box(sh, t, arm_, P, sd):
+    """the share of a hand's box in the picture"""
+    M_ = arm_.matrix_world; b = arm_.pose.bones['hand.' + sd]; r_ = K.thick(P, 'hand') * arm_.scale[0]; a = S.aspect[1] / S.aspect[0]; xs, ys = [], []
+    for p in (M_ @ b.head, M_ @ b.tail):
+        x, y, _ = project(sh, t, p); h = abs(project(sh, t, p + Vector((0, 0, r_)))[1] - y); xs += [x - h * a, x + h * a]; ys += [y - h, y + h]
+    return max(0.0, min(1, max(xs)) - max(0, min(xs))) * max(0.0, min(1, max(ys)) - max(0, min(ys))) / ((max(xs) - min(xs)) * (max(ys) - min(ys)))
+
+
+def off_lens(sh, t, arm_):
+    """(how far the face is from the lens; its turn from the lens and the way to point p's, + to the picture's right (deg)) at t"""
+    b = arm_.pose.bones['head']; e = eyes_world(arm_, t); lens = (cam_state(sh, t)[0] - e).normalized()
+    look = ((arm_.matrix_world @ b.matrix).to_3x3() @ (b.bone.matrix_local.to_3x3().inverted() @ Vector((0, -1, 0)))).normalized()
+    turn = lambda v: (math.degrees(math.atan2(v.y, v.x) - math.atan2(lens.y, lens.x)) + 180) % 360 - 180
+    return math.degrees(look.angle(lens)), turn(look), lambda p: turn(Vector(p) - e)
+
+
 def pair():
     """--with: the two in one picture"""
     global HT
     setup('TALKCHK', 14.0, title='talk check %s and %s' % (NAME, WITH)); who = [figure(NAME)[0], figure(WITH)[0]]; HT = max(FIGS[a.name]['height'] for a in who)
     stand_together(*who, facing=270)
     lines = [dict(who=n, text=x, t=[t, t + 2.6]) for n, x, t in ((NAME, SAID[1], 0.5), (WITH, SAID[0], 3.8), (NAME, SAID[3], 7.2), (WITH, SAID[4], 10.6))]
-    two_shot(*who, 0.0, 14.0, id='1'); scores = [talk(a, lines, seed=SEED) for a in who]
+    two_shot(*who, 0.0, 7.0, id='1'); close_up(who[0], 'medium close-up', 7.0, 8.7, id='2'); close_up(who[1], 'close-up', 8.7, 10.5, id='3'); two_shot(*who, 10.5, 14.0, id='4')
+    scores = {a.name: talk(a, lines, seed=SEED) for a in who}
     make_cameras(); clear_probes()
     if kcast.beauty(): kcast.bake_all()
-    sh = SHOTS[0]; P_ = {a.name: (meshes(a), None) for a in who}; P_ = {n: (o, np.vstack([weights(x, kcast.RIGGED.get(n)) for x in o])) for n, (o, _) in P_.items()}
+    P_ = {a.name: (meshes(a), None) for a in who}; P_ = {n: (o, np.vstack([weights(x, kcast.RIGGED.get(n)) for x in o])) for n, (o, _) in P_.items()}
     has_ = lambda W, bones: W[:, [Z.index(b) for b in bones]].sum(1) > 0.5; worst = {NAME: (-9.0, None), WITH: (-9.0, None)}; gap = (9.0, None); foot = near = (9.0, None)
     for fr in range(1, S.nf + 1, 3):
-        S.sc.frame_set(fr); t = sec(fr)
+        S.sc.frame_set(fr); t = sec(fr); sh = next(s for s in SHOTS if F(s['t0']) <= fr < F(s['t1']) or s is SHOTS[-1])
+        if len(sh['close_up']) < 2: continue
         V = {n: verts(o) for n, (o, _) in P_.items()}; X = {n: np.array([project(sh, t, p) for p in v]) for n, v in V.items()}
         tree = KDTree(len(V[NAME][::3]))
         for i, p in enumerate(V[NAME][::3]): tree.insert(p, i)
@@ -111,6 +138,20 @@ def pair():
         foot = min(foot, min((float(X[n][has_(P_[n][1], ('foot.L', 'foot.R'))][:, 1].min()), '%s at %.2fs' % (n, t)) for n in P_))
     for n, (d, note) in worst.items(): measure('own_side.' + n, d, '<= 0.03', d <= 0.03, note)
     measure('heads_apart', gap[0], '>= 0', gap[0] >= 0, gap[1]); measure('apart', near[0], '>= 0.02', near[0] >= 0.02, near[1]); measure('feet', foot[0], '>= 1', foot[0] >= 1, foot[1])
+    for sh in SHOTS:                                              # who is there
+        got = []
+        for f in (F(sh['t0']), F(sh['t1']) - 1): S.sc.frame_set(f); got.append(sorted(n for n, (o, _) in P_.items() if any(not x.hide_render for x in o)))
+        measure('seen.' + sh['id'], len(got[0]), ', '.join(sh['close_up']), got == [sorted(sh['close_up'])] * 2, ' then '.join(', '.join(g) or 'no one' for g in got))
+    for a, b in (who, who[::-1]):                                 # and where each looks: toward the other, not past CHEAT, the glances aside
+        lines_ = []
+        for l in lines:
+            v = []
+            for f in range(F(l['t'][0] + 0.8), F(l['t'][1]) + 1, 2):
+                t = sec(f); sh = next(s for s in SHOTS if F(s['t0']) <= f < F(s['t1']) or s is SHOTS[-1])
+                if a.name not in sh['close_up'] or any(g['on'] < t < g['back'] + 0.3 for g in scores[a.name]['glances']): continue
+                S.sc.frame_set(f); _, x, to = off_lens(sh, t, a); v.append(math.copysign(1, to(eyes_world(b, t))) * x)
+            if v: lines_.append((float(np.median(v)), 'as %s says "%s"' % (l['who'], l['text'][:24])))
+        least, most = min(lines_), max(lines_); measure('looks.' + a.name, least[0], '5 to 38 deg', least[0] >= 5 and most[0] <= 38, '%s; the most %.1f' % (least[1], most[0]))
     for n in (NAME, WITH):
         f = K.framing('1', n); measure('frame.' + n, f['chin'], 'top >= 0.08, chin <= 0.65, sides in', f['top'] >= K.TOP and f['chin'] <= K.CHIN and f['left'] >= -0.05 and f['right'] <= 1.05, ', '.join('%s %.2f' % kv for kv in f.items()))
     report()
@@ -128,6 +169,7 @@ END = 4.2 * len(PLAYED) + 0.5; S.dur = END + 6.0; S.nf = int(S.dur * S.fps)
 LINES.append(dict(who=NAME, text='And now the same again, close to the lens. How does that look? Not bad at all.', t=[END + 0.3, END + 5.7]))
 e = eyes_world(arm, 0.0); shot('0', 0.0, END, 63, ring(e, 270, 3.0 * HT), e, in_frame=[NAME])       # wide: it holds every gesture
 for i, size in enumerate(K.CLOSE): close_up(arm, size, END + 2 * i, END + 2 * i + 2, id=size.replace(' ', '-'), side=(0, 15, -15)[i])
+given = {sd: ((T['hand.' + sd].location - arm.data.bones['uarm.' + sd].head_local).normalized()) for sd in 'LR'}                 # the arms as the scene left them
 score = talk(arm, LINES, seed=SEED)
 make_cameras(); clear_probes(); C = kcast.RIGGED.get(NAME)
 if kcast.beauty(): kcast.bake_all()
@@ -171,7 +213,7 @@ if P.get('rigid'):                                            # the vertices tha
     up, low = (np.nonzero(W[:, Z.index(b)] > 0.5)[0] for b in ('spine', 'hips')); rest = np.vstack([np.array([(o.matrix_basis @ q.co)[:] for q in o.data.vertices]) for o in body_]); tree = KDTree(len(low))
     for i in low: tree.insert(rest[i], int(i))
     tree.balance(); near = [(int(i), tree.find(rest[i])) for i in up]; waist = [(i, q[1]) for i, q in near if q[2] < 2e-3]; opened = (0.0, None)
-worst = {}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
+worst = {}; moved = (0.0, None); lens = []; cut_ = {s['id']: 0 for s in SHOTS[1:]}; feet = {s['id']: 9.0 for s in SHOTS[1:]}; tips = {'L': [], 'R': []}; gap = (0.0, None); limb = {}
 for sd in 'LR':
     h, f = Z.index('hand.' + sd), Z.index('farm.' + sd); limb[sd] = (np.nonzero(W[:, h] > 0.5)[0], np.nonzero(W[:, f] > 0.5)[0])
 for fr in range(1, S.nf + 1):
@@ -179,6 +221,13 @@ for fr in range(1, S.nf + 1):
     for sd in 'LR':
         tip = arm.matrix_world @ arm.pose.bones['hand.' + sd].tail; tips[sd].append(np.array(tip)); gap = max(gap, ((tip - T['hand.' + sd].matrix_world.translation).length, '%s hand at %.2fs' % (sd, t)))
     if fr % 3: continue
+    sh = next((x for x in SHOTS[1:] if F(x['t0']) <= fr < F(x['t1'])), None); w = K.frame(score, t)['w']
+    if sh is None and w < 0.03:
+        for sd in 'LR': b = arm.pose.bones; moved = max(moved, (math.degrees((b['hand.' + sd].tail - b['uarm.' + sd].head).angle(given[sd])), '%s arm at %.2fs' % (sd, t)))
+    if sh:
+        if not any(g['on'] < t < g['back'] + 0.3 for g in score['glances']): lens.append(off_lens(sh, t, arm)[0])
+        cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR') if w < 0.03 or w > 0.95 else 0
+        feet[sh['id']] = min([feet[sh['id']]] + [project(sh, t, arm.matrix_world @ arm.pose.bones['foot.' + sd].head)[1] for sd in 'LR'])
     v = verts(body_)
     if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
     for sd in 'LR':
@@ -187,6 +236,7 @@ for fr in range(1, S.nf + 1):
         if d > worst.get(g, (-99,))[0]: worst[g] = (d, '%s hand at %.2fs' % (sd, t))
 lim = 0.02 * HT / 1.70
 for g, (d, note) in sorted(worst.items()): measure('%s.inside' % g, d, 'reported' if g == 'rest' else '<= %.3f' % lim, g == 'rest' or d <= lim, note)
+measure('rest.moved', moved[0], '<= 45 deg', moved[0] <= 45, moved[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
 short = [g for g in PLAYED if g not in worst]
 measure('gestures_played', len(PLAYED) - len(short), 'all %d its arms make' % len(PLAYED), not short, ', '.join(short) or None)
 measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
@@ -202,5 +252,6 @@ w = np.stack([X[i:i + 12].ravel() for i in range(len(X) - 12)]); same = sum(any(
 measure('repeat', same, '0', same == 0)
 for size in K.CLOSE:
     f = K.framing(size.replace(' ', '-')); ok = f['top'] >= K.TOP and f['chin'] <= K.CHIN and f['left'] >= 0 and f['right'] <= 1
-    measure('frame.' + size.replace(' ', '-'), f['chin'], 'top >= 0.08, chin <= 0.65, sides in', ok, ', '.join('%s %.2f' % kv for kv in f.items()))
+    n = size.replace(' ', '-'); measure('hands.' + n, cut_[n], '0', cut_[n] == 0); big = next(x for x in SHOTS if x['id'] == n).get('feet'); measure('feet.' + n, feet[n], 'reported' if big else '>= 1', big or feet[n] >= 1)
+    measure('frame.' + n, f['chin'], 'top >= 0.08, chin <= 0.65, sides in', ok, ', '.join('%s %.2f' % kv for kv in f.items()))
 report()

@@ -7,8 +7,7 @@ theirs to each other.
 
 talk() has three steps, the first two plain Python (tools/previz/test_talk.py runs them outside Blender):
   1. hear(): when each word of a line is spoken and how strongly. A recorded line (audio/lines.json, found as
-     tools/blender/dialogue.py finds it) is heard: its pauses, its loud syllables, its cached Whisper word times when there
-     are some. A line without a recording is timed from its text over its t.
+     tools/blender/dialogue.py finds it) is heard between its speech_start and speech_end: its pauses, its loud syllables. A line without a recording is timed from its text over its t.
   2. plan(): the score. Accents (the stressed words, ACCENT_GAP apart), phrases (the words between two pauses), and one or
      two gestures a line (one more for every LONG seconds past six), each landing on an accent and chosen by the line's words (MEANS), never the same twice in a row, held while
      its phrase lasts and back to rest in the pause. frame(score, t) is the whole pose at t: a sum of eased moves and slow
@@ -35,7 +34,7 @@ STEADY = 0.6                  # the head's share of the torso's sway it takes ba
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
 SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
-TUCK = 0.35                   # arms: a resting hand the shot would cut is held this much farther out, past the frame's edge
+SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
 IDLE = 0.3                    # the style's idle_amount when the film has no style (tools/blender/style.py's default)
@@ -124,10 +123,13 @@ def timed(toks, segs):
     return out
 
 
-def level(samples, rate, hop=0.01):
-    """a sound's loudness (dB under its loudest, one value every hop s, smoothed over 50 ms): what its syllables stand out in"""
+def level(samples, rate, hop=0.01, span=(0.0, None)):
+    """a sound's loudness (dB under its loudest, one value every hop s, smoothed over 50 ms): what its syllables stand out in.
+    span: where its speech is (s): a breath or a knock before or after it is not heard"""
     import numpy as np
-    x = np.asarray(samples, np.float64); n = max(1, int(rate * hop)); x = x[:len(x) // n * n].reshape(-1, n)
+    x = np.array(samples, np.float64); x[:int(max(0.0, span[0] - 0.03) * rate)] = 0.0
+    if span[1]: x[int((span[1] + 0.05) * rate):] = 0.0
+    n = max(1, int(rate * hop)); x = x[:len(x) // n * n].reshape(-1, n)
     p = np.convolve((x * x).mean(1), np.hanning(7)[1:-1] / np.hanning(7).sum(), 'same')
     return 10 * np.log10(np.maximum(p, 1e-12) / max(1e-12, p.max()))
 
@@ -141,24 +143,21 @@ def voiced(db, hop=0.01, floor=-32.0):
     return [tuple(s) for s in out if s[1] - s[0] > 0.05]
 
 
-def hear(text, t, sound=None, stt=None):
+def hear(text, t, sound=None):
     """a line's words on the scene's clock: [{text, end, t0, t1, at: its loudest moment, s: how strongly it is said, 0 to 1}].
-    t: the line's (t0, t1). sound: {db: level(), hop, start: where the file's first sample lies on the clock}; stt: Whisper's
-    words of the file [{text, start, end}], used when they are as many as the line's"""
+    t: the line's (t0, t1). sound: {db: level(), hop, start: where the file's first sample lies on the clock}"""
     toks = tokens(text)
     if not toks: return []
     db = sound and sound['db']; hop = sound['hop'] if sound else 0.01; at0 = sound['start'] if sound else 0.0
-    if sound and stt and len(stt) == len(toks): times = [(at0 + w['start'], at0 + w['end']) for w in stt]
-    else:
-        segs = [(at0 + a, at0 + b) for a, b in voiced(db, hop)] if sound else []
-        if not segs:                                         # no sound: the punctuation's silences, all of it scaled to t
-            w = [0.35 + syllables(k['text']) for k in toks]; gaps = [k['gap'] for k in toks[:-1]] + [0.0]
-            r = (t[1] - t[0]) / (0.17 * sum(w) + sum(gaps)); x = t[0]; segs = [[x, x]]
-            for w_, g in zip(w, gaps):
-                segs[-1][1] = x = x + 0.17 * w_ * r
-                if g * r >= PAUSE: x += g * r; segs.append([x, x])
-            segs = [[t[0] + (v - t[0]) * (t[1] - t[0]) / (x - t[0]) for v in g] for g in segs]
-        times = timed(toks, segs)
+    segs = [(at0 + a, at0 + b) for a, b in voiced(db, hop)] if sound else []
+    if not segs:                                         # no sound: the punctuation's silences, all of it scaled to t
+        w = [0.35 + syllables(k['text']) for k in toks]; gaps = [k['gap'] for k in toks[:-1]] + [0.0]
+        r = (t[1] - t[0]) / (0.17 * sum(w) + sum(gaps)); x = t[0]; segs = [[x, x]]
+        for w_, g in zip(w, gaps):
+            segs[-1][1] = x = x + 0.17 * w_ * r
+            if g * r >= PAUSE: x += g * r; segs.append([x, x])
+        segs = [[t[0] + (v - t[0]) * (t[1] - t[0]) / (x - t[0]) for v in g] for g in segs]
+    times = timed(toks, segs)
     loud = [None] * len(toks); mean = 0.0
     if sound:
         for i, (a, b) in enumerate(times):
@@ -305,17 +304,38 @@ def aim(P, side, name, vary=(0.0, 0.0, 0.0), inside=None):
             if g['tip'] is None and i < 7 and _len(_sub(t_, sh)) > 0.95 * IN_REACH * A: continue          # as far across as the arm goes
             got = settle(P, side, t_, at((out - 0.2 * pull, fwd, up)), wrist)
             if got[2] < 0.004: break
-        if not inside or all(inside(p) >= x * p[0] - 0.015 for p in (got[0], arm(P, side, got[0], got[1], wrist)[1])): return got
+        if not inside or held(P, side, got[0], got[1], wrist, inside): return got
     return None, None, 0.0
+
+
+def held(P, side, tip, pole, wrist, inside):
+    """whether the shot holds the hand whole, its wrist too (inside: aim()'s)"""
+    return all(inside(p) >= abs(p[0]) - 0.005 for p in (tip, arm(P, side, tip, pole, wrist)[1]))
 
 
 def at_rest(P, rest):
     """(home, hang): the resting hands {side: (tip, pole)} as talk() holds them, and whether they hang. Hanging ones get a little
-    bend in the arm (rigid parts none) and lie against a wide body's sides, not in them; hands on a lap or a table stay there"""
+    bend in the arm (rigid parts none), and an arm that hangs in a wide body is swung out about its shoulder until it lies
+    against it, SWING deg at most, so it still hangs; hands on a lap or a table stay there"""
     A = P['arm']; hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
     if not hang: return dict(rest), False
-    bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A)
-    return {s: settle(P, s, _add(rest[s][0], bend), rest[s][1], most=0.97, snug=SNUG[bool(P.get('rigid'))])[:2] for s in 'LR'}, True
+    bend = (0.0, 0.0, 0.0) if P.get('rigid') else (0.0, -0.09 * A, 0.04 * A); out = {}
+    for s in 'LR':
+        tip, pole = reach(P, s, _add(rest[s][0], bend), 0.97), rest[s][1]
+        out[s] = next(((q, pole) for a in range(0, SWING + 1, 3) for q in [swung(P, s, tip, a)] if within(P, s, q, pole, SNUG[bool(P.get('rigid'))]) < 1e-3), (swung(P, s, tip, SWING), pole))
+    return out, True
+
+
+def swung(P, side, tip, out, back=0.0):
+    """a hanging hand's tip with its arm swung about the shoulder: out to its side and back, deg"""
+    sh = body.shoulder(P, side); x, y, z = _sub(tip, sh); k = 1 if side == 'L' else -1; a, b = math.radians(out), math.radians(back)
+    x, z = k * (k * x * math.cos(a) - z * math.sin(a)), z * math.cos(a) + k * x * math.sin(a); return _add(sh, (x, y * math.cos(b) - z * math.sin(b), z * math.cos(b) + y * math.sin(b)))
+
+
+def within(P, side, tip, pole, snug=1.0):
+    """how deep the hand, the wrist and the forearm are in the torso or the legs (body units)"""
+    torso, legs, _ = regions(P); rh, rf = snug * thick(P, 'hand'), snug * thick(P, 'farm'); el, wr = arm(P, side, tip, pole)
+    return max(_len(push(R, p, r_, True)) for p, r_ in ((_mix(wr, tip, 0.75), rh), (_mix(wr, tip, 0.2), rh), (_mix(el, wr, 0.6), rf)) for R in (torso, legs))
 
 
 def can(P, name):
@@ -361,18 +381,19 @@ def _strokes(line):
     return out or [max(ws, key=lambda w: w['s'])]
 
 
-def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None, cuts=(), heard=()):
+def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None, cuts=(), heard=(), rests=None):
     """the score of a figure's lines [{text, words: hear()'s[, gestures]}, ...] between t0 and t1: a dict frame() plays.
     rest: {side: (tip, pole)}, the hands before and between the gestures (default the 'side' preset's). inside(side, t, tip): how far from its
     middle a hand may be there to stay in the shot that is on (None: no limit); a gesture the shot cannot hold is the body's
     and the head's alone (its hands {}). cuts: when
     the shot changes: a hand still up that the next shot cannot hold is down when it starts. heard: the others' lines
-    [{words}, ...] it listens to: it leans in as each begins and nods as its phrases end. One seed, one score"""
+    [{words}, ...] it listens to: it leans in as each begins and nods as its phrases end. rests: {side: [(from, to, tip, pole)]},
+    where a hand rests instead while a shot is on. One seed, one score"""
     R = random.Random('talk %s' % seed); A = P['arm']; dirs = {'L': 1, 'R': -1}
     rest = rest or {s: (body.hand(P, 'side', x, body.HANDS['side'](x)[0]), body.elbow(P, 'side', x, body.HANDS['side'](x)[1])) for s, x in dirs.items()}
     lines = sorted((dict(l, accents=accents(l['words'])) for l in lines if l['words']), key=lambda l: l['words'][0]['t0'])
     words = [w for l in lines for w in l['words']]; ph = phrases(words)
-    home, hang = at_rest(P, rest)
+    home, hang = at_rest(P, rest); rests = rests or {}
     def play(name, hand, hit, asks):
         """a gesture's hands at hit, the first the hand's: {side: {tip, pole, palm, wrist, late, room, off}}; {} when the shot cannot hold them"""
         two = name in BOTH and (name != 'open' or asks or R.random() < 0.67); G_ = GESTURES[name]; out = {}
@@ -380,7 +401,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
             v = (R.uniform(-0.05, 0.05), R.uniform(-0.06, 0.03), R.uniform(-0.05, 0.05) - 0.05 * i); x = dirs[s]
             tip, pole, off = aim(P, s, name, v, inside and (lambda p: inside(s, hit, p)))
             if tip is None: return out if i and name == 'open' else {}      # one of a shrug's two hands is no shrug; an open hand is one alone too
-            room = min(1.0, (inside(s, hit, _add(tip, (x * 0.3 * A, 0.0, 0.0))) - x * tip[0]) / A) if inside else 1.0     # arms it may still go outward
+            room = min(1.0, min((inside(s, hit, _add(p, (x * 0.3 * A, 0.0, 0.0))) - x * p[0]) / A for p in (tip, arm(P, s, tip, pole, G_['wrist'])[1]))) if inside else 1.0     # arms it may still go outward
             out[s] = dict(tip=tip, pole=pole, palm=G_['palm'] * R.uniform(0.85, 1.1), wrist=0.0 if P.get('rigid') else G_['wrist'],       # (rigid parts come apart at a bent wrist)
                           late=R.uniform(0.04, 0.09) if i else 0.0, room=room, off=off)
         return out
@@ -398,9 +419,11 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
             while not hs and not asks and set(tried) < set(GESTURES):         # the shot cannot hold it: one it can
                 other = _pick(R, l, w, tried); tried += (other,); hs = either(other, hit, False); name = other if hs else name
             last = name; hand = next(iter(hs), hand)
-            far = max((_len(_sub(h['tip'], home[q][0])) + (TUCK * A if inside and inside(q, hit, home[q][0]) < abs(home[q][0][0]) else 0.0) for q, h in hs.items()), default=0.0)       # a longer way takes longer, from past the frame's edge too
+            far = max((_len(_sub(h['tip'], _home(home, rests, q, hit)[0])) for q, h in hs.items()), default=0.0)       # a longer way takes longer
             prep = min(PREP * _clip(math.sqrt(far / (0.65 * A)), 0.85, 1.45) * R.uniform(0.9, 1.12), hit - t0)
-            G.append(dict(name=name, word=w['text'], hit=hit, on=hit - prep, hands=hs, side=hand, big=R.uniform(0.9, 1.05)))
+            big = min(1.0, (0.7 + 0.3 * energy) * R.uniform(0.9, 1.05))
+            if inside and not all(held(P, q, _mix(_home(home, rests, q, hit)[0], h['tip'], big), h['pole'], h['wrist'], lambda p: inside(q, hit, p)) for q, h in hs.items()): big = 1.0      # (made smaller, it would leave the frame)
+            G.append(dict(name=name, word=w['text'], hit=hit, on=hit - prep, hands=hs, side=hand, big=big))
     for i, g in enumerate(G):
         said = next(p for p in ph if p[-1]['t1'] >= g['hit'] - 1e-6 or p is ph[-1])            # held while its phrase lasts
         gap = next((q[0]['t0'] for q in ph if q[0]['t0'] > said[-1]['t1']), t1) - said[-1]['t1']
@@ -460,12 +483,15 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
     for k in posture: posture[k].sort(key=lambda m: m[0])
     breaths = [(p[0]['t0'], min(1.0, 0.5 + (p[0]['t0'] - (ph[i - 1][-1]['t1'] if i else t0)) / 1.2)) for i, p in enumerate(ph)
                if not i or p[0]['t0'] - ph[i - 1][-1]['t1'] > 0.25]
-    return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=home, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
+    return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=home, rests=rests, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
                 drift={k: [(p * R.uniform(0.9, 1.1), R.uniform(0, math.tau)) for p in (2.3, 3.7, 6.1)]
                        for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift', 'sway', 'Lx', 'Ly', 'Lz', 'Rx', 'Ry', 'Rz')},
                 breath=R.uniform(0, math.tau), hang=hang)
 
 
+def _home(home, rests, s, t):
+    """where hand s rests at t: (tip, pole)"""
+    return next(((p, q) for a, b, p, q in rests.get(s, ()) if a - 1e-6 <= t < b - 1e-6), home[s])
 def drift(S_, k, t):
     """a slow wander, -1 to 1: three waves whose periods never meet"""
     return sum(a * math.sin(math.tau * t / p + f) for a, (p, f) in zip((0.3, 0.35, 0.35), S_['drift'][k]))
@@ -491,9 +517,7 @@ def _arc(sh, a, b, u):
 
 def _hand(S_, s, t):
     """(tip, pole, palm, wrist) of hand s at t, the torso at rest"""
-    P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = S_['rest'][s]; palm = 0.0; w = 0.0
-    if any(a - 1e-6 <= t < b - 1e-6 for a, b in S_.get('tuck', {}).get(s, ())): tip = reach(P, s, _add(tip, (TUCK * x * A, 0.5 * TUCK * A, 0.0)), 0.97); pole = _add(pole, (TUCK * x * A, 0.0, 0.0))
-    tip, pole = next(((p, q) for a, b, p, q in S_.get('fold', {}).get(s, ()) if a - 1e-6 <= t < b - 1e-6), (tip, pole))
+    P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = _home(S_['rest'], S_['rests'], s, t); palm = 0.0; w = 0.0
     home = (tip, pole, 0.0, 0.0); at = home; on = False
     to = lambda a, b, u, v=None: (_arc(sh, a[0], b[0], u if v is None else v), _mix(a[1], b[1], u), a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u)
     for g in S_['gestures']:
@@ -503,8 +527,8 @@ def _hand(S_, s, t):
             if on: u = ease((t - g['on']) / BACK); at = to(at, home, u); w *= 1 - u; on = u < 1
             continue
         if t >= g['cut'] - 1e-6: at, w, on = home, 0.0, False; continue
-        d = g['hit'] - g['on']; v = t - g['on'] - late; u = ease(v / d); big = min(1.0, (0.7 + 0.3 * S_['energy']) * g['big'])
-        top = (_mix(home[0], h['tip'], big), h['pole'], h['palm'], h['wrist'])
+        d = g['hit'] - g['on']; v = t - g['on'] - late; u = ease(v / d)
+        top = (_mix(home[0], h['tip'], g['big']), h['pole'], h['palm'], h['wrist'])
         at = to(at, top, u, u - 0.05 * hump(v, 0.02, 0.2) + 0.05 * hump(v, d + 0.03, 0.2))    # drawn back first, and a little past at the hit
         w = max(w * (1 - u), u); on = True
         move = [_track([(a[0] - a[1], a[1], a[k]) for a in g['again']], t - late) * A for k in (2, 3, 4)]
@@ -513,12 +537,13 @@ def _hand(S_, s, t):
         if g['back'] is None and t > g['off'] + late:
             u = ease((t - g['off'] - late) / g['down']); at = to(at, home, u); w *= 1 - u; on = u < 1
     tip, pole, palm, wrist = at; amp = (0.012 + 0.022 * w) * A * (0.5 + S_['idle'])
-    tip = _add(tip, _mul(tuple(drift(S_, s + k, t) for k in 'xyz'), amp))
+    sway = [drift(S_, s + k, t) for k in 'xyz']
+    if S_['hang']: sway[0] += (1 - w) * (x - sway[0]) / 2                  # (a hanging hand sways out from where it lies clear of the body, not in)
+    tip = _add(tip, _mul(sway, amp))
     if w < 1:                                                # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
-    if S_['hang'] or w > 1e-3:                               # clear all the way, a lap's or a table's hands as they leave it
-        k = 1.0 if S_['hang'] else ease(w / 0.8); low = SNUG[bool(P.get('rigid'))]
-        out = settle(P, s, tip, pole, wrist, 6, 0.97, low + (1.0 - low) * ease(w)); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
+    if w > 1e-3:
+        out = settle(P, s, tip, pole, wrist, 6, 0.97); k = ease(w / 0.8); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
     return reach(P, s, tip, 0.97), pole, palm, wrist
 
 
@@ -551,13 +576,17 @@ def frame(S_, t):
 
 
 # ---------------------------------------------------------------- 3. the keys (inside Blender)
-TALKS = {}                    # figure -> [(t0, t1), ...] talked: close_up() checks the framing of a shot made after
-def _reset(): TALKS.clear()
+TALKS = {}                    # figure -> [(t0, t1), ...] talked: close_up() checks the framing of a shot made after, figures.py says which pose is keyed into one
+HEARD = 'talk_heard'          # the scene's property with the lines talk() acted and their sounds (kept in a saved build; run() puts it in the take JSON as `heard`)
+KEYED = ('hand', 'elbow', 'spine', 'neck', 'head', 'hips')      # what talk() keys on every frame
+WARNED = set()                # (figure, frame) figures._talked() has warned of
+def _reset(): TALKS.clear(); WARNED.clear()
 
 
 def _json(path):
-    """a json file of the film, None when it is not there: asked for by opening it, so a saved build (reuse.py) knows it was
-    looked for and is built again once it is there"""
+    """a json file of the film, None when it is not there; a saved build (reuse.py) is built again once it is"""
+    from . import reuse
+    reuse.asked(path)
     try:
         with open(path) as fh: return json.load(fh)
     except FileNotFoundError: return None
@@ -573,6 +602,7 @@ def _recorded(lines):
     """{line number: its record in audio/lines.json}, matched as the scene's dialogue track matches them (tools/blender/
     dialogue.py match(): by id, else by who and words, in order, none twice); a line without one is left out"""
     from .core import S
+    from . import reuse
     import importlib.util
     records = _json(os.path.join(S.film_dir, 'audio', 'lines.json'))
     if not records: return {}
@@ -582,27 +612,35 @@ def _recorded(lines):
     for i in sorted(range(len(lines)), key=lambda i: (not lines[i].get('id'), lines[i]['t'][0])):
         try: r = D.match(S.gen, [dict(lines[i], who=lines[i]['name'])], records, cast)[0][1]
         except D.Refused: continue
-        out[i] = dict(r, path=D.voices.path_of(S.film_dir, r['file'])); records = [x for x in records if x is not r]
+        path = D.voices.path_of(S.film_dir, r['file']); reuse.asked(path); out[i] = dict(r, path=path, sha1=D.filehash.sha1(path) if os.path.isfile(path) else None); records = [x for x in records if x is not r]
     return out
 
 
 def _sound(line, rec):
-    """a recorded line's sound for hear(), and its Whisper words when they are cached (beside its file, or in
-    audio/caption-words.json); (None, None) for a file that is no 16-bit wav"""
+    """a recorded line's sound for hear(); None for a file that is no 16-bit wav, or an empty one. The record keeps where its
+    speech lies on the clock, as the dialogue track says it: take.py compares the two"""
     import numpy as np, wave
     from .core import S
+    s0 = float(rec.get('speech_start') or 0.0); s1 = float(rec.get('speech_end') or rec.get('seconds') or 0.0); dur = S.nf / S.fps; o = line['t'][0] - s0
+    rec.update(offset=round(o, 3), speech=[round(_clip(v, 0.0, dur), 3) for v in (o + s0, o + s1)])
     try:
         with open(rec['path'], 'rb') as fh, wave.open(fh) as w:
             if w.getsampwidth() != 2: raise wave.Error('not 16-bit')
             rate, ch = w.getframerate(), w.getnchannels(); x = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, ch).mean(1)
+            if len(x) < 0.05 * rate: raise wave.Error('no sound in it')
     except (OSError, EOFError, wave.Error) as e:
-        print('previz kit: WARN %s cannot be heard (%s): the line is timed from its text' % (rec['file'], e)); return None, None
-    stt = None
-    for p, key in ((os.path.splitext(rec['path'])[0] + '.stt.json', None), (os.path.join(S.film_dir, 'audio', 'caption-words.json'), '%s:%s' % (rec['id'], rec.get('seconds')))):
-        d = _json(p) if stt is None else None
-        if d: stt = d.get(key) if key else d['words'] if isinstance(d, dict) else d
-    if stt: stt = [w for w in stt if w.get('type', 'word') == 'word']
-    return dict(db=level(x, rate), hop=0.01, start=line['t'][0] - float(rec.get('speech_start') or 0.0)), stt
+        print('previz kit: WARN %s cannot be heard (%s): the line is timed from its text' % (rec['file'], e)); return None
+    return dict(db=level(x, rate, span=(s0, s1 or None)), hop=0.01, start=o)
+
+
+def _lines(lines):
+    """talk()'s lines as run() reads them (output._norm_lines()), or a stop that says what is wrong with one"""
+    from .output import _norm_lines
+    try: got = _norm_lines(lines)
+    except (ValueError, KeyError, TypeError, IndexError) as e: sys.exit('previz kit: talk(): a line needs who, text and t=[first word, last word] (%s: %s)' % (type(e).__name__, e))
+    for l in got:
+        if l['t'][1] <= l['t'][0]: sys.exit('previz kit: talk(): %s\'s line "%s" ends at %.2f s, not after its start at %.2f s' % (l['who'], l.get('text', ''), l['t'][1], l['t'][0]))
+    return got
 
 
 def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, to=None):
@@ -613,17 +651,23 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     the lens all the same), never more than CHEAT off the lens, so the face stays readable, and while another speaks it
     listens: leans in, nods as the phrases end, looks; one with no line only listens. Alone, the face is on the lens of
     whichever shot is on, a cut included; look: a world point instead. After a move (t0 > 0) it takes over from the pose there
-    in half a second. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
+    in half a second. Between t0 and t1 the upper body is its own: a pose keyed in there before is replaced, one keyed after shows
+    for a frame, and both print a WARN. energy: 0.5 calm, 1, 1.5 excited. idle: the breathing and sway (default the style's idle_amount). A line may say its own gestures: gestures={'flour': 'point'} (a word of it, or
     its number: a name of GESTURES). Another seed is another performance. An own rig (an animal) plays
     its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
     from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
-    arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
+    lines = _lines(lines); arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
     tag = lambda l: str(l.get('who', '')).upper().replace(' ', '_')
-    all_ = [dict(l, t=[float(v) for v in l['t']], name=str(l.get('who', '')).upper()) for l in lines if t0 <= float(l['t'][0]) < t1]; mine = [dict(l, who=key) for l in all_ if tag(l) == key]
-    others = [] if str(to).upper() == 'LENS' else [fig_name(to)] if to is not None else list(dict.fromkeys(tag(l) for l in all_ if tag(l) != key and tag(l) in FIGS))
+    all_ = [dict(l, name=l['who']) for l in lines if t0 <= float(l['t'][0]) < t1]; mine = [dict(l, who=key) for l in all_ if tag(l) == key]
+    if to is None: others = list(dict.fromkeys(tag(l) for l in all_ if tag(l) != key and tag(l) in FIGS))
+    elif str(to).upper() == 'LENS': others = []
+    else:
+        try: others = [fig_name(to)]
+        except KeyError: others = [None]
+        if others[0] in (None, key): sys.exit('previz kit: talk(): %s cannot talk to %s: to= is one of %s' % (key, 'itself' if others[0] else to, ', '.join([n for n in FIGS if n != key] + ["'LENS'"])))
     heard = [dict(l, who=tag(l)) for l in all_ if tag(l) in others]
     if not mine and not heard: sys.exit('previz kit: talk(): %s says and hears no line between %.2f and %.2f s' % (key, t0, t1))
     if _clips.is_own(fig):
@@ -632,8 +676,12 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
     P = dict(P, others=[(q.x, q.y, 0.9 * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
     said = mine + heard; recs = _recorded(said); by_ear = 0
+    heard_ = json.loads(S.sc.get(HEARD) or '[]') if TALKS else []
     for i, l in enumerate(said):
-        snd, stt = _sound(l, recs[i]) if i in recs else (None, None); by_ear += snd is not None and l['who'] == key; l['words'] = hear(l.get('text'), l['t'], snd, stt)
+        rec = recs.get(i); snd = _sound(l, rec) if rec else None; by_ear += snd is not None and l['who'] == key; l['words'] = hear(l.get('text'), l['t'], snd)
+        had = dict(who=l['name'], text=l.get('text', ''), t=l['t'], **({k: rec[k] for k in ('id', 'sha1', 'offset', 'speech')} if rec else dict(sha1=None)))
+        if had not in heard_: heard_.append(had)
+    S.sc[HEARD] = json.dumps(heard_)
     idle = _style_idle() if idle is None else float(idle)
     rest = {s: (tuple(_loc_at(T['hand.' + s], f0)), tuple(_loc_at(T['elbow.' + s], f0))) for s in 'LR'}
     on = lambda t: next((s for s in SHOTS if F(s['t0']) <= F(t) < F(s['t1']) and key in s['in_frame']), None)      # by frames, as the cut is made: a cut between two
@@ -651,18 +699,33 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     borders = {}
     def inside(side, t, tip):
         """how far across the hand may be for the shot that is on at t to hold it whole, to its end, and in a shot of two
-        on its own side of the picture (a hand before the other's body reads as laid on it); below 0: nowhere there"""
-        s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand')
+        on its own side of the picture (a hand before the other's body reads as laid on it), its sway counted; below 0: nowhere there"""
+        s_ = on(t); x = 1 if side == 'L' else -1; M = _world_at(arm, F(t)); room = abs(tip[0]); rad = thick(P, 'hand') + 0.03
         if s_ is not None and s_['id'] not in borders: borders[s_['id']] = border(s_)
         own = s_ is not None and borders[s_['id']]
         while s_ is not None and room >= 0:
             at = [project(s_, w, M @ Vector((x * (room + dx * rad), tip[1], tip[2] - rad))) for w in (t, s_['t1']) for dx in (-1, 1)]
-            if all(v[2] > 0 and 0.05 < v[0] < 0.95 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
+            if all(v[2] > 0 and 0.03 < v[0] < 0.97 and v[1] < 0.98 and (not own or own[0] * (own[1] - v[0]) > 0) for v in at): break
             room -= 0.02
         return room
-    shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]
-    try: S_ = plan(P, mine, t0, t1, energy, idle, '%s %s' % (key, seed), rest, inside, [cut(s['t0']) for s in shots if s['t0'] > t0], heard)
-    except ValueError as e: sys.exit('previz kit: talk(): %s: %s' % (key, e))
+    shots = [s for s in SHOTS if key in s['in_frame'] and s['t0'] < t1 and s['t1'] > t0]; home, hang = at_rest(P, rest)
+    def rests():
+        """where the hands rest in each close-up instead, when a hand hanging as it does would be cut by the frame's edge, or
+        lie before the one beside it: {side: [(from, to, tip, pole)]}, and those no place was found for"""
+        out, left = {}, []
+        for q in (q for q in shots if key in q.get('close_up', ())):
+            for s in 'LR':
+                over = q.get('front') == key and toward(s) and inside(s, q['t0'], home[s][0]) < abs(home[s][0][0])
+                got = _tuck(q, _world_at(arm, F(q['t0'])), dict(P, others=[]) if q.get('alone') else P, s, home[s], hang, over, lambda p: inside(s, q['t0'], p))
+                if got is None: left.append((q['id'], s))
+                elif got != home[s]: out.setdefault(s, []).append((cut(q['t0']), cut(q['t1']), *got))
+        return out, left
+    toward = lambda s: any(o[0] * home[s][0][0] > 0 for o in P['others'])
+    def score():
+        borders.clear(); got, left = rests()
+        try: S_ = plan(P, mine, t0, t1, energy, idle, '%s %s' % (key, seed), rest, inside, [cut(s['t0']) for s in shots if s['t0'] > t0], heard, got)
+        except ValueError as e: sys.exit('previz kit: talk(): %s: %s' % (key, e))
+        S_['cut_off'] = left; return S_
     # whom it looks at: whoever speaks, and while it speaks itself the one who spoke last (or will); where their eyes stand at rest
     eyes_of = {}
     for n in others:
@@ -670,14 +733,6 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         a_ = _fig(n)[0]; Q = _body(a_); eyes_of[n] = _world_at(a_, f0) @ (Vector(body.bones(Q)['head'][0]) + Vector((0, -Q['eyes'][1], Q['eyes'][0])))
     turns = [(l['t'][0], l['who']) for l in sorted(heard, key=lambda l: l['t'][0])] or [(t0, n) for n in others[:1]]
     turns = turns[:1] + [(t, n) for (t, n), (_, was_) in zip(turns[1:], turns) if n != was_]
-    if S_['hang']: S_['tuck'] = {s: [(cut(q['t0']), cut(q['t1'])) for q in shots if q.get('holds') is False and (len(q['close_up']) == 1 or (
-        inside(s, q['t0'], S_['rest'][s][0]) < abs(S_['rest'][s][0][0]) and not any(o[0] * S_['rest'][s][0][0] > 0 for o in P['others'])))] for s in 'LR'}      # (in a shot of two, never a hand toward the other)
-    toward = lambda s: any(o[0] * S_['rest'][s][0][0] > 0 for o in P['others'])
-    for q in shots if S_['hang'] else ():                     # the one in front: a resting arm that would hang before the other lies on its own front, when it can
-        for s in 'LR':
-            if q.get('front') == key and toward(s) and inside(s, q['t0'], S_['rest'][s][0]) < abs(S_['rest'][s][0][0]):
-                tip, pole, _ = aim(P, s, 'fold', inside=lambda p: inside(s, q['t0'], p))
-                if tip: S_.setdefault('fold', {}).setdefault(s, []).append((cut(q['t0']), cut(q['t1']), tip, pole))
     pb = arm.pose.bones; B = {b: arm.data.bones[b].matrix_local.to_3x3() for b in ('hips', 'spine', 'neck', 'head')}; at_spine = arm.data.bones['spine'].head_local.copy()
     curve = lambda b, i: fcurve(arm, 'pose.bones["%s"].rotation_euler' % b, i)
     base = [math.degrees(curve('spine', i).evaluate(f0)) if curve('spine', i) else 0.0 for i in range(3)]
@@ -685,50 +740,62 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     first = {b: turned(b) for b in ('spine', 'neck', 'head')}; join = 0.5 if t0 > 0 else 0.0              # after a move, the talk takes over from its pose
     whole = bool(P.get('rigid')); at_hips = arm.data.bones['hips'].head_local.copy()                      # rigid parts lean whole, about the hips: a waist bent 3 degrees opens a crack across them
     paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R') + (('hips',) if whole else ())] + ['pose.bones["hips"].location']
+    posed = set()
     for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
         for fc in fcurves(o):
             if fc.data_path in want:
+                posed |= {int(round(kp.co.x)) for kp in fc.keyframe_points if f0 + 0.5 < kp.co.x <= f1}
                 for kp in reversed([kp for kp in fc.keyframe_points if f0 <= kp.co.x <= f1]): fc.keyframe_points.remove(kp, fast=True)
                 fc.update()
+    if posed:
+        say = ', '.join('%.2f' % sec(f) for f in sorted(posed)) if len(posed) < 7 else '%.2f to %.2f (%d frames)' % (sec(min(posed)), sec(max(posed)), len(posed))
+        print('previz kit: WARN %s\'s talk() from %.2f to %.2f s replaces the pose keyed at %s s: talk before it and after it instead, in two calls' % (key, t0, t1, say))
     r = math.radians; I = Quaternion(); ex, ey, ez = Vector((1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1)); was = {'neck': Euler(), 'head': Euler()}; hand = {'L': Euler(), 'R': Euler()}
-    eyes = Vector(P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]) + Vector((0, -P['eyes'][1], P['eyes'][0])); far = 0.0
-    for f in range(f0, f1 + 1):
-        t = sec(f); X = frame(S_, t)
-        lean, hips = [X['lean'], X['twist'], X['sway']], Vector((X['shift'], 0, X['dip'])); E = Euler([r(b + (0.0 if whole else v)) for b, v in zip(base, lean)]); H_ = Euler([r(v) if whole else 0.0 for v in lean])
-        Ds, Dh = (B[b] @ e.to_matrix() @ B[b].inverted() for b, e in (('spine', E), ('hips', H_))); D = Dh @ Ds
-        pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
-        carry = lambda p: at_hips + hips + Dh @ (at_spine + Ds @ (Vector(p) - at_spine) - at_hips)
-        s_ = on(t) or next((s for s in reversed(SHOTS) if F(s['t1']) <= f and key in s['in_frame']), None)
-        toward = lambda p: (lambda v: (math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y)))))(_world_at(arm, f).inverted() @ Vector(p) - carry(eyes))
-        lens = toward(cam_state(s_, t)[0]) if s_ is not None else None
-        if look is not None: yaw, pitch = toward(look)
-        elif turns:
-            yaw, pitch = toward(eyes_of[turns[0][1]])
-            for at_, n in turns[1:]: yaw, pitch = _mix((yaw, pitch), toward(eyes_of[n]), ease((t - at_ - 0.1) / 0.45))
-            if lens: c = CHEAT[sum(n in FIGS for n in s_['in_frame']) > 1]; yaw, pitch = lens[0] + _clip(yaw - lens[0], -c, c), lens[1] + _clip(pitch - lens[1], -c / 3, c / 3)
-        else: yaw, pitch = lens or (0.0, 0.0)                                                                # no shot: straight ahead
-        far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
-        yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
-        want = q.slerp(I, STEADY) @ Quaternion(ez, r(yaw + X['turn'])) @ Quaternion(ex, r(pitch + X['nod'])) @ Quaternion(ey, r(X['tilt']))
-        rel = q.inverted() @ want; n = I.slerp(rel, NECK)
-        for b, m in (('neck', n), ('head', n.inverted() @ rel)):
-            was[b] = (B[b].inverted() @ m.to_matrix() @ B[b]).to_euler('XYZ', was[b]); pb[b].rotation_euler = was[b]
-        for s in 'LR':
-            tip, pole, palm, wrist = X['hands'][s]; c = 1.0 if S_['hang'] else ease(X['w'])       # hands on the lap stay there while the chest sways
-            T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
-            hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
-            T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
-        if t1 < S.dur - 1e-6 and t > t1 - 0.5:                # more to come: the hips over the feet again, the hands turned as they were
-            u = ease((t1 - t) / 0.5); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
-            for s in 'LR': pb['hand.' + s].rotation_euler = Euler([v * u for v in pb['hand.' + s].rotation_euler]); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
-        if t < t0 + join:
-            u = ease((t - t0) / join); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
-            for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
+    eyes = Vector(P['bones']['head'][0] if not P['mannequin'] else body.BONES['head'][0]) + Vector((0, -P['eyes'][1], P['eyes'][0]))
+    def key_all(S_):
+        """every frame of the span keyed; how far past its neck's turn it looks (deg)"""
+        far = 0.0; hand['L'], hand['R'], was['neck'], was['head'] = Euler(), Euler(), Euler(), Euler()
+        for f in range(f0, f1 + 1):
+            t = sec(f); X = frame(S_, t)
+            lean, hips = [X['lean'], X['twist'], X['sway']], Vector((X['shift'], 0, X['dip'])); E = Euler([r(b + (0.0 if whole else v)) for b, v in zip(base, lean)]); H_ = Euler([r(v) if whole else 0.0 for v in lean])
+            Ds, Dh = (B[b] @ e.to_matrix() @ B[b].inverted() for b, e in (('spine', E), ('hips', H_))); D = Dh @ Ds
+            pb['spine'].rotation_euler = E; pb['hips'].location = B['hips'].inverted() @ hips
+            carry = lambda p: at_hips + hips + Dh @ (at_spine + Ds @ (Vector(p) - at_spine) - at_hips)
+            s_ = on(t) or next((s for s in reversed(SHOTS) if F(s['t1']) <= f and key in s['in_frame']), None)
+            toward = lambda p: (lambda v: (math.degrees(math.atan2(v.x, -v.y)), -math.degrees(math.atan2(v.z, math.hypot(v.x, v.y)))))(_world_at(arm, f).inverted() @ Vector(p) - carry(eyes))
+            lens = toward(cam_state(s_, t)[0]) if s_ is not None else None
+            if look is not None: yaw, pitch = toward(look)
+            elif turns:
+                yaw, pitch = toward(eyes_of[turns[0][1]])
+                for at_, n in turns[1:]: yaw, pitch = _mix((yaw, pitch), toward(eyes_of[n]), ease((t - at_ - 0.1) / 0.45))
+                if lens: c = CHEAT[sum(n in FIGS for n in s_['in_frame']) > 1]; yaw, pitch = lens[0] + _clip(yaw - lens[0], -c, c), lens[1] + _clip(pitch - lens[1], -c / 3, c / 3)
+            else: yaw, pitch = lens or (0.0, 0.0)                                                                # no shot: straight ahead
+            far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
+            yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
+            want = q.slerp(I, STEADY) @ Quaternion(ez, r(yaw + X['turn'])) @ Quaternion(ex, r(pitch + X['nod'])) @ Quaternion(ey, r(X['tilt']))
+            rel = q.inverted() @ want; n = I.slerp(rel, NECK)
+            for b, m in (('neck', n), ('head', n.inverted() @ rel)):
+                was[b] = (B[b].inverted() @ m.to_matrix() @ B[b]).to_euler('XYZ', was[b]); pb[b].rotation_euler = was[b]
             for s in 'LR':
-                for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
-        for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
-        pb['hips'].keyframe_insert('location', frame=f)
-        if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f)
+                tip, pole, palm, wrist = X['hands'][s]; c = 1.0 if S_['hang'] else ease(X['w'])       # hands on the lap stay there while the chest sways
+                T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
+                hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
+                T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
+            if t1 < S.dur - 1e-6 and t > t1 - 0.5:                # more to come: the hips over the feet again, the hands turned as they were
+                u = ease((t1 - t) / 0.5); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
+                for s in 'LR': pb['hand.' + s].rotation_euler = Euler([v * u for v in pb['hand.' + s].rotation_euler]); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
+            if t < t0 + join:
+                u = ease((t - t0) / join); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
+                for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
+                for s in 'LR':
+                    for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
+            for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
+            pb['hips'].keyframe_insert('location', frame=f)
+            if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f)
+        return far
+    for again in range(9):                                    # a head that breaks the framing rule on its way: that shot steps back until it does not
+        S_ = score(); far = key_all(S_); out = [s_ for s_ in SHOTS if key in s_.get('close_up', ()) and _broken(s_, framing(s_, key, 2, False))]
+        if not out or again == 8 or not any([_back(s_, 1.02) for s_ in out]): break
     if far > 0: print('previz kit: WARN %s looks %.0f deg past its neck\'s turn: turn its body toward the camera or the one it talks to' % (key, far))
     TALKS.setdefault(key, []).append((t0, t1))
     print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents%s; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), by_ear, len(mine) - by_ear,
@@ -737,9 +804,49 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         if not can(P, g['name']): print('previz kit: WARN %s\'s arms are too short for %s at %.2fs: the hand stops before it (another gesture reads better)' % (key, g['name'], g['hit']))
         for s, h in g['hands'].items():
             if h['off'] > 0.02: print('previz kit: WARN %s\'s %s at %.2fs has its %s hand %.2f m too close to its body or the other\'s' % (key, g['name'], g['hit'], 'left' if s == 'L' else 'right', h['off'] * arm.scale[0]))
+    for sid, s in S_['cut_off']: print('previz kit: WARN shot %s cuts %s\'s resting %s hand: no place in or out of its frame was found (another size or side=, or hands= that hold it higher)' % (sid, key, 'left' if s == 'L' else 'right'))
     for s in SHOTS:
-        if key in s.get('close_up', ()): framing(s, key)
+        if key in s.get('close_up', ()): framing(s, key, 2)
     return S_
+
+
+def shown(q, M, P, side, tip, pole, room=0.03):
+    """how the shot q has a resting hand, from its start to its end: 1 whole in the frame, 0 whole out of it, None cut by its
+    edge. M: the figure's place in the world; room: how far the hand may sway (body units)"""
+    from .core import S
+    from .cameras import project
+    from mathutils import Vector
+    up = Vector((0, 0, (thick(P, 'hand') + room) * M.to_scale().x)); wr = arm(P, side, tip, pole)[1]; got = set()
+    for t in (q['t0'], q['t1']):
+        ps = [(project(q, t, p), project(q, t, p + up)) for p in (M @ Vector(wr), M @ Vector(tip))]
+        ys = [a[1] + k * abs(a[1] - b[1]) for a, b in ps for k in (-1, 1)]; xs = [a[0] + k * abs(a[1] - b[1]) * S.aspect[1] / S.aspect[0] for a, b in ps for k in (-1, 1)]
+        whole = min(xs) >= 0 and max(xs) <= 1 and min(ys) >= 0 and max(ys) <= 1; gone = min(xs) >= 1 or max(xs) <= 0 or min(ys) >= 1 or max(ys) <= 0
+        got.add(1 if whole else 0 if gone else None)
+    return got.pop() if len(got) == 1 else None
+
+
+def _tuck(q, M, P, side, home, hang, over, inside):
+    """where a hand rests in the shot q: home when that is whole in the frame or whole out of it; else its arm swung out
+    (45 degrees from straight down at most), back or forward as little as makes it so; else on its own front. over: at home it would lie before the figure beside it.
+    None when nothing does"""
+    if not over and shown(q, M, P, side, *home) is not None: return home
+    if not hang: return None
+    aside = any(o[0] * home[0][0] > 0 for o in P.get('others', ()))
+    fold = lambda: None if inside is None else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
+    if over and (got := fold()): return got
+    for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in range(-33, 43, 3)), key=lambda v: v[0] + 0.8 * abs(v[1])):
+        tip = swung(P, side, home[0], a, b); d = _sub(tip, body.shoulder(P, side))
+        if (a or b) and abs(d[0]) <= max(-d[2], 0.0) + 1e-6 and shown(q, M, P, side, tip, home[1]) is not None and within(P, side, tip, home[1], 0.6) < 0.01: return tip, home[1]
+    return fold()
+
+
+def _back(shot, k):
+    """a close-up's camera k times as far from what it looks at (its frame's middle stays); False once the camera is made, or
+    for a move that is not close_up()'s or two_shot()'s own"""
+    m = shot['move']
+    if shot['obj'] is not None or (m and set(m) - {'pos'}): return False
+    for d in (shot, m) if m else (shot,): d['pos'] = shot['pt'] + (d['pos'] - shot['pt']) * k
+    return True
 
 
 # ---------------------------------------------------------------- the close-up
@@ -756,7 +863,7 @@ def _head_points(P):
     return out + [('side', (a, my, (lo + hi) / 2)) for a in x]
 
 
-def framing(shot, fig=None, every=3):
+def framing(shot, fig=None, every=3, say=True):
     """the framing rule on a close-up, every few frames of it: the head's top below TOP, the chin above CHIN (what subtitles
     need), its sides in frame, for one figure of it (default its first). A WARN with the worst of what breaks. Returns {top, chin, left, right}: the closest each comes"""
     from .core import F, sec
@@ -770,24 +877,31 @@ def framing(shot, fig=None, every=3):
             x, y, z = project(s_, sec(f), M @ Vector(p))
             for k, v, sign in (('top', y, 1),) if what == 'top' else (('chin', y, -1),) if what == 'chin' else (('left', x, 1), ('right', x, -1)):
                 if k not in worst or v * sign < worst[k][0] * sign: worst[k] = (v, sec(f))
+    worst = {k: (round(v[0], 4), v[1]) for k, v in worst.items()}
+    for k, words in _broken(s_, worst) if say else (): print('previz kit: WARN shot %s at %.2fs: %s' % (s_['id'], worst[k][1], words % (100 * worst[k][0])))
+    return {k: v[0] for k, v in worst.items()}
+
+
+def _broken(s_, worst):
+    """the parts of the framing rule that worst (framing()'s) breaks in the shot s_: [(its key, the words)]"""
     edge = 0.05 if len(s_['close_up']) > 1 else 0.0           # (two in a frame: the back of a head may touch its side)
-    for k, lim, sign, say in (('top', TOP, 1, 'the head\'s top is %.0f %% down the frame (at least 8)'), ('chin', CHIN, -1, 'the chin is %.0f %% down the frame (at most 65: the subtitles)'),
-                              ('left', -edge, 1, 'the head leaves the frame (%.0f %% across)'), ('right', 1.0 + edge, -1, 'the head leaves the frame (%.0f %% across)')):
-        if (worst[k][0] - lim) * sign < 0: print('previz kit: WARN shot %s at %.2fs: %s' % (s_['id'], worst[k][1], say % (100 * worst[k][0])))
-    return {k: round(v[0], 4) for k, v in worst.items()}
+    v = {k: x[0] if isinstance(x, tuple) else x for k, x in worst.items()}
+    return [(k, say) for k, lim, sign, say in (('top', TOP, 1, 'the head\'s top is %.2f %% down the frame (at least 8)'), ('chin', CHIN, -1, 'the chin is %.2f %% down the frame (at most 65: the subtitles)'),
+            ('left', -edge, 1, 'the head leaves the frame (%.2f %% across)'), ('right', 1.0 + edge, -1, 'the head leaves the frame (%.2f %% across)')) if (v[k] - lim) * sign < 0]
 
 
 def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, alone=True, **more):
     """a shot() of one figure talking to the lens, whatever its height and however big its head: the head clear of the frame's
     top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it. size:
     'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
-    hands that hang there. side: the camera this many degrees to the figure's left (- to its right); up: this many above its
+    hands that hang there; nearer or farther than that where it would cut a resting hand or show the feet (a WARN says what a
+    big head on a short body does not let it do; talk() then tucks the hands out of the frame). side: the camera this many degrees to the figure's left (- to its right); up: this many above its
     eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone:
     the others who stand in the scene are left out of this shot (hidden while it is on: they stand close for the shot of both),
     and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
     from .core import S, F, ring, compass, heading
-    from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, facing_now
-    from .cameras import shot, SHOTS, vfov
+    from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, _world_at, facing_now
+    from .cameras import shot, SHOTS, vfov, project
     from mathutils import Vector
     if _clips.is_own(fig): return _clips.refuse(fig, 'close_up')
     if size not in CLOSE: sys.exit('previz kit: close_up() has no size %r (%s)' % (size, ', '.join(CLOSE)))
@@ -797,28 +911,41 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     rest_ = [(n, _stands(n, t0)) for n in FIGS if n != arm.name] if alone else []
     if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.32 * tall + (0.12 * (y[1] - y[0]) if rest_ else 0.0)   # a cube's corners swing out as it tilts, and as it looks at another
     # (body units) high: the frame's height at the head, when the shot ends; it shows the body down to hi - (1 - top) * high
-    down = lambda z: (hi - z) / (1 - top); tight = high = max(tall / HEAD, wide / (WIDE * ratio))
-    tips = [Vector(v[0]) for v in at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'})[0].values()]; r_ = 1.15 * thick(P, 'hand'); L_ = _len(_sub(*body.bones(P)['hand.L'][:2]))
-    hand_top, hand_low = max(v.z for v in tips) + L_ + r_, min(v.z for v in tips) - 0.5 * r_
-    holds = False                                             # whether the resting hands are in the frame: whole, or not at all
-    if size != 'close-up':
-        chest = min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(hand_top) * (1 - push)); high = max(tight * (1.0 if chest < tight else 1.05), chest)
+    down = lambda z: (hi - z) / (1 - top); tight = want = max(tall / HEAD, wide / (WIDE * ratio))
+    home, hang = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'}); r_ = 1.15 * thick(P, 'hand')
+    low, high_ = min(v[0][2] for v in home.values()) - r_, max(v[0][2] for v in home.values()) + r_ + _len(_sub(*body.bones(P)['hand.L'][:2]))
+    if size != 'close-up': want = max(1.05 * tight, min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(high_)))
     if size == 'medium':
-        high = max(1.15 * high, down(hip))
-        if down(hand_top) < high / (1 - push): holds = True; high = max(high, down(hand_low), 2 * (max([abs(v.x) for v in tips] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.95 / ratio)
-    top = min(0.17, top + 0.2 * max(0.0, HEAD - tall / high)); eye = P['bones']['head'][0][2] if not P['mannequin'] else body.BONES['head'][0][2]
-    eye += P['eyes'][0]; by = top + (hi - eye) / high                                                     # where the eyes land, from the frame's top
-    c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); D = high * k / (2 * math.tan(math.radians(vfov(diag) / 2)))
-    ang = facing_now(arm, t0) + side; at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
+        want = max(1.15 * want, down(hip))
+        if down(high_) < want / (1 - push): want = max(want, down(low), 2 * (max([abs(v[0][0]) for v in home.values()] + [P['shoulder_x'] + 0.1 * P['arm']]) + r_ + 0.02) / 0.95 / ratio)
+    eye = P['bones']['head'][0][2] if not P['mannequin'] else body.BONES['head'][0][2]; eye += P['eyes'][0]
+    c = M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], eye)); ang = facing_now(arm, t0) + side
     if rest_:                                                 # the one it faces off the lens as far as it looks there, on the side it stood in the shot of both
         turn = lambda a: (a + 180) % 360 - 180; q = min((q for _, (q, _) in rest_), key=lambda q: (q - c).length); b = compass(q - c); n = min(rest_, key=lambda x: (x[1][0] - c).length)[0]
-        front = compass(heading(facing_now(arm, t0)) + heading(facing_now(n, t0))); x = 1 if turn(b - front) > 0 else -1
-        if turn(b - ang) * x < CHEAT[0]: ang = b - x * CHEAT[0]
+        front = compass(heading(facing_now(arm, t0)) + heading(facing_now(n, t0))); x_ = 1 if turn(b - front) > 0 else -1
+        if turn(b - ang) * x_ < CHEAT[0]: ang = b - x_ * CHEAT[0]
         for n, _ in rest_: _out(n, t0, t1)
+    dist = lambda high: high * k / (2 * math.tan(math.radians(vfov(diag) / 2))); at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up)))
+    own = more.pop('move', None); W = _world_at(arm, F(t0)); feet = [e.matrix_world @ e.pose.bones['foot.' + s].head + Vector((0, 0, 1.6 * P['ankle_h'] * k)) for s in 'LR']
+    def framed(high, more_top):
+        """a camera for this height, the head this much lower than it usually sits: its record, and whether it shows a foot"""
+        top_ = min(0.17, 0.12 + 0.2 * max(0.0, HEAD - tall / high)) + more_top; by = top_ + (hi - eye) / high                    # where the eyes land, from the frame's top
+        q = dict(t0=float(t0), t1=float(t1), diag=float(diag), pos=at(dist(high) / (1 - push)), pt=c, fx=0.0, fy=1 - 2 * by, focus=c, move=own or (dict(pos=at(dist(high))) if push else None))
+        return dict(high=high, q=q, chin=top_ + tall / high, feet=any(project(q, t, p)[1] < 1.01 for t in (t0, t1) for p in feet), cost=abs(math.log(high / want)) + 2 * more_top)
+    tries = [f for high in [want] + [tight * 1.03 ** i for i in range(40)] for j in range(8) for f in [framed(high, 0.02 * j)] if j == 0 or f['chin'] <= CHIN - 0.03]
+    clear = [f for f in tries if not f['feet']]; got = None; alone_ = dict(P, others=[] if alone else [(q_.x, q_.y, 0.9 * r / k) for n in FIGS if n != arm.name for w, r in [_stands(n, t0)] for q_ in [W.inverted() @ w] if q_.xy.length < 2.5])
+    for f in sorted(clear or tries, key=lambda f: f['cost']):       # the one nearest to the size that has each hand whole in or out, as it hangs or with its arm tucked a little
+        if got and f['cost'] >= got['cost']: break
+        hands_ = [_tuck(f['q'], W, alone_, s, home[s], hang, False, None) for s in 'LR']; seen = [h and shown(f['q'], W, P, s, *h) for s, h in zip('LR', hands_)]
+        f.update(hands=seen, cost=f['cost'] + sum(1.0 if h is None else 0.6 * math.dist(h[0], home[s][0]) / P['arm'] for s, h in zip('LR', hands_)) + (0.3 if size == 'medium' and hang and not all(seen) else 0.0) + 0.1 * (seen[0] != seen[1]))
+        if got is None or f['cost'] < got['cost']: got = f
+    name = id if id is not None else str(len(SHOTS) + 1)
+    if not clear: print('previz kit: WARN shot %s shows %s\'s feet: its head is too big for its body to leave them out of any close-up' % (name, arm.name))
+    elif size == 'medium' and hang and not all(got['hands']): print('previz kit: WARN shot %s: a medium of %s without its feet does not hold both its resting hands: talk() tucks %s out of the frame' % (name, arm.name, 'one' if any(got['hands']) else 'them'))
+    q = got['q']; D = dist(got['high'])
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
-    sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, diag, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [arm.name]), fy=1 - 2 * by, focus=arm.name, fstop=stop,
-               move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
-    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['holds'] = holds; _late(sid)
+    sid = shot(name, t0, t1, diag, q['pos'], c, in_frame=more.pop('in_frame', [arm.name]), fy=q['fy'], focus=arm.name, fstop=stop, move=q['move'], **more)
+    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
     return sid
 
 
@@ -876,17 +1003,18 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, 0.11, max(0.11, min(0.36, 0.62 - span))); by = top + max(tops) / high      # (as wide as it is when the push starts)
     small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:
-        print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.0f %% of its height (at least %.0f). Give each a close_up()%s' % (
-            name, who[0].name, who[1].name, 100 * small, 100 * SHARE, '' if max(h['eye'] for h in H) - min(h['eye'] for h in H) > 0.35 else ', or stand them closer (stand_together())'))
+        print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.1f %% of its height (at least %.0f). Give each a close_up()%s' % (
+            name, who[0].name, who[1].name, math.floor(1000 * small) / 10, 100 * SHARE, '' if max(h['eye'] for h in H) - min(h['eye'] for h in H) > 0.35 else ', or stand them closer (stand_together())'))
     at = lambda d: ring(c, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up))); near = max((h['at'] - mid).dot(ahead) + h['half'] for h in H)
     sid = shot(name, t0, t1, lens, at(D / (1 - push)), c, in_frame=more.pop('in_frame', [f.name for f in who]), fy=1 - 2 * by, focus=more.pop('focus', tuple(c)),
                fstop=more.pop('fstop', None) or _stop(lens, D, D - near), move=more.pop('move', None) or (dict(pos=at(D)) if push else None), **more)
-    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['holds'] = False; SHOTS[-1]['front'] = max(zip(((h['at'] - mid).dot(ahead) for h in H), (f.name for f in who)))[1]; _late(sid)
+    SHOTS[-1]['close_up'] = [f.name for f in who]; SHOTS[-1]['front'] = max(zip(((h['at'] - mid).dot(ahead) for h in H), (f.name for f in who)))[1]; _late(sid)
     return sid
 
 
 def _out(n, t0, t1):
-    """figure n and what it holds hidden from t0 to t1 (its meshes only: its rig goes on moving)"""
+    """figure n and what it holds hidden from t0 to t1 (its meshes only: its rig goes on moving), whatever the script shows in
+    between; at t1 as the script has it then"""
     from .core import F, fcurve
     from .figures import FIGS
     import bpy
@@ -894,6 +1022,7 @@ def _out(n, t0, t1):
     for o in [o for r_ in [FIGS[n]['arm']] + held for o in [r_] + list(r_.children_recursive)]:
         if o.type not in ('MESH', 'CURVE') or o.get('beauty_hidden'): continue
         fc = fcurve(o, 'hide_render'); after = bool(fc.evaluate(F(t1))) if fc else o.hide_render; keyed = fc is not None and any(int(round(kp.co.x)) == F(t1) for kp in fc.keyframe_points)
+        for kp in reversed([kp for kp in fc.keyframe_points if F(t0) <= round(kp.co.x) < F(t1)] if fc else []): fc.keyframe_points.remove(kp)
         if fc is None and F(t0) > 1: o.keyframe_insert('hide_render', frame=1)
         for f, v in ((F(t0), True),) + (() if keyed else ((F(t1), after),)): o.hide_render = v; o.keyframe_insert('hide_render', frame=f)
         for kp in fcurve(o, 'hide_render').keyframe_points: kp.interpolation = 'CONSTANT'

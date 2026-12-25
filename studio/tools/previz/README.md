@@ -306,8 +306,13 @@ talk(baker, LINES)                                              # the list run(l
   row, held while the phrase lasts and back to rest in the pause. Each phrase has its own posture, the weight shifts, a
   breath comes before the words, and a pause may bring a glance aside. Nothing is a cycle: no second is like another.
 - **Where the stresses are.** A recorded line (`audio/lines.json`, matched as `tools/blender/dialogue.py` matches it) is
-  heard: its silences, its loud syllables, its Whisper word times when they are cached. Without a recording the words are
-  timed over the line's `t` from the text; words in CAPITALS are stressed. Record a line again and the previz changes with it.
+  heard between its `speech_start` and `speech_end`: its silences, its loud syllables. Without a recording the words are
+  timed over the line's `t` from the text; words in CAPITALS are stressed. A line recorded or changed after the previz makes
+  another performance, so the take JSON says which sounds were heard (`heard`), and `take.py` refuses until the previz is
+  rendered again.
+- **Poses.** Between its `t0` and `t1` the spine, the head, the hips and the hands are `talk()`'s own. Pose the figure before the
+  talk starts, or end the talk, pose, and `talk()` again from there; a pose keyed inside the span, before or after the call, is
+  lost and prints a `WARN` with its time.
 - **To direct it.** `energy`: 0.5 calm, 1, 1.5 excited. `seed`: another performance; the same seed always gives the same keys,
   in the previz and in the beauty pass. A line's `gestures={'flour': 'point'}` (a word of it, or its number) takes the place
   of the chosen ones. `idle`: the breathing and sway (default the style's `idle_amount`, 0.3 without a style). `look`: a world
@@ -318,9 +323,12 @@ talk(baker, LINES)                                              # the list run(l
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
   least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
-  it, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the legs
-  to hold the hands. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
-  such a shot is down when it starts. `talk()` checks the rule on every close-up and prints a `WARN` with the time.
+  it, no feet, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the
+  legs to hold the hands. A hand the frame would still cut rests a little off its place while the shot is on, its arm swung out,
+  back or forward, and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
+  (a raw Tripo or Meshy one) shows its feet in every size, with a `WARN`. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
+  such a shot is down when it starts. `talk()` checks the rule on every close-up and moves the camera back, 2 % at a time, when a
+  head on its way would break it; what is left prints a `WARN` with the time.
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
@@ -340,7 +348,7 @@ talk(baker, LINES)                                              # the list run(l
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two). `tools/blender/talk_check.py` measures every
-  gesture on the real mesh of a pinned model.
+  gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
 `own` (`tools/blender/import_model.py --own`) is no mannequin: `figure('DOG')` appends the version's `<CID>-root`, its
@@ -588,7 +596,8 @@ and its mouth cues first, made from its previz take:
   covered or not and by what), its look (the angle between face and lens, screen left / right, whom it looks at), each hand (in
   frame, covered, raised, holding; a held prop's gap), body parts inside furniture, figures cut by the edge; per shot the subject,
   the size, the lens, the camera and its move; the lines, moves and panels; `built_from` (the hashes of what the scene was built
-  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found.
+  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `talk()` has `heard` in its take json: each line it acts,
+  and the sound it heard then.
 - **Shots file** `<G>-shots.json` in the generation's folder, found as the pre-submit check finds it: `generations/<G>` if it
   exists, else `blocks/<G>` if it exists, else a new folder under `generations/` (or `blocks/` when the film has no `generations/`):
   `{"duration": s, "shots": [{"id": "1", "t0", "t1", "in_frame": [...]}]}`, merged by id into an existing file (its other keys
