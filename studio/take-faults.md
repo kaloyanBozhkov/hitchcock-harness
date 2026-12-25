@@ -42,11 +42,11 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. Or the one who speaks stands like a statue while only the other moves. A breath or a blink alone is no movement.
 - Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. The list also names a stretch in which the one who speaks doesn't move. No still stretch on the list: fine, but where the list says that the camera moves in a shot: there it can't measure a still body, so go by that shot's movement strips.
 - Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second; or for as long the one who speaks doesn't move while speaking. A starting value: it rests on one clip.
-- Small when: it is shorter, or only in the take's last second.
+- Small when: it lasts 18 to 23 frames, or it is longer and only in the take's last second.
 - Settled by: number (nobody_moves, talks_still); the picture when it was not measured.
 - Redo: movement.
-- Not a fault when: the scene asks for a freeze, or one who listens is still while the other moves.
-- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
+- Not a fault when: it is shorter than 18 frames (0.75 s), as when one waits before the first word; the scene asks for a freeze; or one who listens is still while the other moves.
+- From: the user's list, 25 Dec 2026.
 
 ## jerky · A jump in a movement
 - Looks like: a limb or a head is somewhere else from one frame to the next, with no cut between.
@@ -71,11 +71,11 @@ What the judge looks for in every finished Blender take, across films. The app's
 ## mouth-off-the-words · The mouth doesn't follow the words
 - Looks like: shut on an open vowel, flapping in a pause, or late by more than two frames.
 - Spot it: the speaker's mouth strips beside the words and their times.
-- Really bad when: three words or more of one line are off, or the mouth stays shut through a line. A word is off when its open vowel is shut, or the mouth is open in a pause, for three frames or more.
+- Really bad when: three words or more of one line are off, or the mouth stays shut through a line and nobody else's says it. A word is off when its open vowel is shut, or the mouth is open in a pause, for three frames or more.
 - Small when: one or two words of a line are off.
 - Settled by: picture.
 - Redo: talking.
-- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less.
+- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Another's mouth says the line: that is `wrong-mouth`, and only that.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-mouth · The wrong one speaks
@@ -86,7 +86,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: picture.
 - Redo: talking.
 - Not a fault when: both have a line at that moment, the listener's mouth only changes with the face (a smile, a gasp), or it looks open but keeps one shape: that is its mouth at rest.
-- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026.
 
 ## words-wrong · A line is missing, cut off or said twice
 - Looks like: not to be seen; to be heard.
@@ -111,12 +111,12 @@ What the judge looks for in every finished Blender take, across films. The app's
 ## face-dark · The face is too dark
 - Looks like: the face lies in shadow, or is the darkest thing in the frame.
 - Spot it: full frames, then the same frame as small as on a phone; the face against the rest.
-- Really bad when: the mouth or the eyes can't be read at the size of a phone.
-- Small when: they can be read, but one has to look twice.
+- Really bad when: the face is so dark that its skin has lost its own colour, as if no light fell on it; or the mouth or the eyes can't be read at the size of a phone.
+- Small when: the skin keeps its colour, but one has to look twice to read the mouth or the eyes.
 - Settled by: picture.
 - Redo: look.
-- Not a fault when: the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
-- From: the user's list, 25 Dec 2026; confirmed on a clip in which they hadn't noticed it at first, 25 Dec 2026.
+- Not a fault when: the character's skin is dark by design and light falls on it, the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
+- From: the user's list, 25 Dec 2026.
 
 ## face-blown-out · The face is burnt out
 - Looks like: skin burnt to flat white or yellow, with no shape left in it.
@@ -192,8 +192,8 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a gap at the neck or an elbow, torn skin, pale patches round closed eyes, the inside of a head.
 - Spot it: full frames where a limb is bent most, and at a blink.
 - Really bad when: there is a hole one can see through, or a part has come off.
-- Small when: a seam, a crease or a pale patch shows, or a tear one can't see through.
+- Small when: a seam, a crease, a pale patch or a tear one can't see through, and a viewer would see it on a phone at normal speed: it shows on the full frames as they are, not only enlarged. One miss for each character, at its worst place, however many spots and shots show it.
 - Settled by: picture.
-- Redo: the owner; the model is approved in the Workshop, and no new take can mend it.
-- Not a fault when: the character is made of separate blocks, and the gap between two of them is its design. A tear across one block is a fault.
+- Redo: the owner; it is in the model, and no new take can mend it: they can ask for a new version in the Workshop.
+- Not a fault when: it is found only on an enlarged picture or a single frame; or the character is made of separate blocks, and the gap between two of them is its design. A tear across one block is a fault.
 - From: the reel's first characters, 25 Dec 2026.
