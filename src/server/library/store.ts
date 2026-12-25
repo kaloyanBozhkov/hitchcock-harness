@@ -40,7 +40,7 @@ export interface LibraryMeta {
   candidate?: string;           // "r1-7", "option 3", "u5b-2"
   prompt?: string;              // the prompt that made it, when the round's prompt file has it
   promptFrom?: string;
-  voice?: { voiceId?: string; voiceIdKind?: VoiceIdKind; model?: string; hz?: number; seconds?: number; source?: string; note?: string };
+  voice?: { voiceId?: string; voiceIdKind?: VoiceIdKind; model?: string; hz?: number; seconds?: number; source?: string; note?: string; /** A fal voice's settings, when its film's pick had any. */ settings?: Record<string, string | number | boolean | null> };
   dates: { made?: string; picked?: string; saved: string };
   files: LibraryFile[];
   thumb?: string;               // a small jpeg made with sips for the grids

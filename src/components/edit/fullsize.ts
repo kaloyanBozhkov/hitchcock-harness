@@ -28,6 +28,7 @@
 //   - any other frame of a mapped clip whose look differs (a fade or dissolve the base has and the cut no longer has, or
 //     the other way round) is not taken from the base: it comes from the clip's own file, as in 4.
 import type { PictureMade, PictureSource, Timeline, TimelineClip, TimelineTrack } from '@/server/types';
+import { offerOf, type Makers, type Offer } from '@/lib/paidWork';
 import { pictureSegments, speedOf } from './model';
 
 /** One full-size picture of a whole version of the cut, as served by GET /api/films/<film>/full. */
@@ -44,6 +45,8 @@ export interface FullInfo {
   /** Each take's own size, judged by the file's real picture (a probe), by the clip's src (a take
    *  made at 1920x1080 can land as "…-480p.mp4"). Only the takes named "…-480p" are here. */
   sizes?: Record<string, ResClass>;
+  /** What made each take, on a film with a sign of Blender only: what paid work may be offered for (lib/paidWork.ts). */
+  makers?: Makers;
 }
 
 // ---- a file's size class, by its real picture, not its name (a take made at full size can carry a -480p name)
@@ -70,6 +73,9 @@ export const madeFull = (info: Pick<FullInfo, 'sizes'> | undefined, src: string)
  *  itself. A take that is both (a full-size "…-480p" with a "…-1080p" copy beside it) is one take, counted once. */
 export const hasOwnFull = (info: Pick<FullInfo, 'takes' | 'sizes'> | undefined, src: string): boolean =>
   !!info?.takes[src] || madeFull(info, src);
+/** Full size with nothing paid to make it so: a file beside it, or its own, whatever its name (a Blender take). */
+export const isFull = (info: Pick<FullInfo, 'takes' | 'sizes' | 'originals' | 'upscaled'>, src: string): boolean =>
+  hasOwnFull(info, src) || !!info.originals?.[src] || !!info.upscaled?.[src];
 
 // ---- a full-size file that lands while a page is open (it once needed a reload to show). The server listed a take's "…-1080p.mp4" the moment it existed, still being written
 // (48 bytes, no index yet): the page put it in the player, the browser could not read it and the 1080p view fell back
@@ -114,8 +120,14 @@ export function hasFull(info: FullInfo | undefined): boolean {
 export type PieceKind = 'take' | 'upscaled' | 'original' | 'base' | 'small';
 /** A stretch of the timeline [from, to) in frames, played from `src` starting at `t0` seconds, `rate` seconds of file
  *  per second of film. `drawn`: the player and the master draw the clip's mirror and fades over it (a file of the
- *  clip's own). `fades`: a base piece over which the clip's fades are drawn (a fade the base does not have). */
-export interface Piece { from: number; to: number; src: string; t0: number; rate: number; kind: PieceKind; clip: TimelineClip; drawn: boolean; fades?: boolean; label: string }
+ *  clip's own). `fades`: a base piece over which the clip's fades are drawn (a fade the base does not have). `offer`:
+ *  what may be offered for the clip where that is not the paid work (lib/paidWork.ts). */
+export interface Piece { from: number; to: number; src: string; t0: number; rate: number; kind: PieceKind; clip: TimelineClip; drawn: boolean; fades?: boolean; label: string; offer?: Exclude<Offer, 'paid'> }
+/** Why a piece has no full-size picture, by what may be offered for it. */
+const SMALL_LABEL: Record<Offer, string> = { paid: 'not upscaled', blender: 'render again in Blender', ask: 'not known what made it', none: 'not full size' };
+/** A clip of a file put in the cut that is no take: a title card, a previz clip, an added file (not a planned clip, whose
+ *  take is still to come). Its full-size copy is made beside it (recipes/edit.md, "Full-size pictures"), never paid for. */
+export const isAdded = (c: Pick<TimelineClip, 'src' | 'plan'>): boolean => !!c.src && !c.plan && !c.src.includes('/takes/');
 
 const vn = (v: string) => Number(/\d+/.exec(v)?.[0] ?? 0);
 
@@ -261,10 +273,12 @@ export function picturePieces(tl: Timeline, info?: FullInfo, base?: { b: FullBas
   const bLooks = base ? pictureLooks(base.tl, Math.max(0, ...bsegs.map((s) => s.to))) : [];
   for (const seg of segs) {
     const c = seg.clip, sp = speedOf(c), src = c.src ?? '';
+    const offer = offerOf(info?.makers, src);
+    const has = offer === 'paid' ? {} : { offer };
     const sAt = (f: number) => c.in + ((f - frameOf(c.at, fps)) * sp) / fps;
-    const small = (from: number, to: number): Piece => ({ from, to, src, t0: sAt(from), rate: sp, kind: 'small', clip: c, drawn: true, label: 'not upscaled' });
-    const own = (kind: PieceKind, file: string, label: string): Piece => ({ from: seg.from, to: seg.to, src: file, t0: sAt(seg.from), rate: sp, kind, clip: c, drawn: true, label });
-    if (info?.takes[src]) { push(own('take', info.takes[src], 'Seedance')); continue; }
+    const small = (from: number, to: number): Piece => ({ from, to, src, t0: sAt(from), rate: sp, kind: 'small', clip: c, drawn: true, label: SMALL_LABEL[offer], ...has });
+    const own = (kind: PieceKind, file: string, label: string): Piece => ({ from: seg.from, to: seg.to, src: file, t0: sAt(seg.from), rate: sp, kind, clip: c, drawn: true, label, ...has });
+    if (info?.takes[src]) { push(own('take', info.takes[src], offer === 'paid' ? 'Seedance' : offer === 'blender' ? 'Blender' : 'full-size file')); continue; }
     if (info?.upscaled?.[src]) { push(own('upscaled', info.upscaled[src], 'upscaled take')); continue; }
     if (info?.originals?.[src]) { push(own('original', info.originals[src], 'original')); continue; }
     if (!base) { push(small(seg.from, seg.to)); continue; }
@@ -302,7 +316,7 @@ export function picturePieces(tl: Timeline, info?: FullInfo, base?: { b: FullBas
         let r1 = r0 + 1;
         while (r1 < k.b && state(r1) === st) r1++;
         if (st === 'none') push(small(r0, r1));
-        else push({ from: r0, to: r1, src: base.b.path, t0: k.t0 + ((r0 - k.a) / fps) * k.rate, rate: k.rate, kind: 'base', clip: c, drawn: false, ...(st === 'fade' ? { fades: true } : {}), label: base.b.label });
+        else push({ from: r0, to: r1, src: base.b.path, t0: k.t0 + ((r0 - k.a) / fps) * k.rate, rate: k.rate, kind: 'base', clip: c, drawn: false, ...(st === 'fade' ? { fades: true } : {}), label: base.b.label, ...has });
         r0 = r1;
       }
       at = k.b;

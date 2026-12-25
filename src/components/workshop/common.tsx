@@ -87,11 +87,31 @@ export function LostLine({ lost }: { lost?: Lost }) {
   );
 }
 
+/** Scrolls something of a Workshop page into view, as little as it takes, clear of the bar at the foot (which is drawn over the
+ *  page) and of the header; and puts the keyboard there when asked. `top`: to the top of the page, for a place that is gone to. */
+export function bringIntoView(el: HTMLElement | null | undefined, focus = false, top = false): void {
+  if (!el) return;
+  const bar = document.querySelector<HTMLElement>('[data-decide]');
+  if (!bar?.contains(el)) {
+    // on a phone the page also runs on behind the message box, which its padding makes room for
+    const page = el.closest('main');
+    const under = page ? Math.max(bar ? page.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0, Number.parseFloat(getComputedStyle(page).paddingBottom) || 0) : 0;
+    el.style.scrollMarginBottom = `${Math.round(under) + 16}px`;
+    // the desktop's header stays at the top of the page; on a phone that one is not drawn, and the other scrolls away
+    const over = Math.max(0, ...[...(page?.querySelectorAll('header') ?? [])].filter((h) => getComputedStyle(h).position === 'sticky').map((h) => h.offsetHeight));
+    el.style.scrollMarginTop = `${over + 16}px`;
+    const tall = el.offsetHeight > window.innerHeight * 0.6;
+    el.scrollIntoView({ block: tall || top ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  if (focus) el.focus({ preventScroll: true });
+}
+
 /** A second question in the place of the button that asked for it: the keyboard goes to its safe answer, Escape is that
  *  answer, and on the way out the keyboard goes back to the button (`back`, found again by its mark). */
 export function Question({ label, back, onNo, children, className, ...rest }: { label: string; back: string; onNo: () => void; children: React.ReactNode; className?: string } & Record<`data-${string}`, string | number>) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    bringIntoView(box.current);
     box.current?.querySelector<HTMLElement>('[data-no]')?.focus({ preventScroll: true });
     return () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) (document.querySelector<HTMLElement>(`[data-ask="${back}"]`) ?? document.querySelector<HTMLElement>('[data-decide]'))?.focus({ preventScroll: true }); }); };
   }, [back]);
@@ -113,5 +133,9 @@ export async function press(url: string, body: object = {}, tells = false): Prom
   }
 }
 
+/** The same for a yes or a no to a price, whose line at the top of the page has a button of its own. */
+export const untoldJobWords = (why: string, yes: boolean): string => (yes
+  ? `Your yes is saved, but Alma did not get the message (${why}). Nothing is made or paid until she does: press “Tell Alma again” below.`
+  : `Your no is saved and nothing was paid, but Alma did not get the message (${why}). Tell her in the thread what you want instead.`);
 /** Alma did not get a message a button sent: what was done holds, and how to go on. */
 export const untoldWords = (why: string): string => `It is saved, but Alma did not get the message (${why}). Press “Ask Alma to go on” on the model’s page to send it again.`;

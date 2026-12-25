@@ -69,6 +69,7 @@ function Item({ view, v, item }: { view: WorkshopView; v: WorkshopVersion; item:
 }
 
 const MADE: Record<string, string> = { built: 'by hand in Blender', generated: 'by a 3D generator', user: 'from a file of yours', asset: 'from a library of ready models', kit: 'from the kit' };
+const ON: Record<string, string> = { generated: 'on a generated model', user: 'on a file of yours', asset: 'on a ready model', built: 'on another model' };
 
 function Facts({ v }: { v: WorkshopVersion }) {
   const s = v.stats ?? {};
@@ -80,7 +81,7 @@ function Facts({ v }: { v: WorkshopVersion }) {
     ['Mouth', faceWords(v.face)],
     ['Triangles', s.triangles === undefined ? undefined : <>{s.triangles.toLocaleString('en-US')}{s.budget !== undefined && held !== undefined && <span className={cn('block text-[11.5px]', over ? 'text-warn' : 'text-sub')}>{held !== s.triangles ? `${held.toLocaleString('en-US')} as imported, ` : ''}{over ? 'over' : 'within'} the style’s {s.budget.toLocaleString('en-US')}</span>}</>],
     ['Materials', s.materials],
-    ['Made', s.madeFrom && [MADE[s.madeFrom.kind] ?? s.madeFrom.kind, s.madeFrom.service, s.madeFrom.cost].filter(Boolean).join(' · ')],
+    ['Made', s.madeFrom && [MADE[s.madeFrom.kind] ?? s.madeFrom.kind, s.madeFrom.on && (s.madeFrom.on.model ? `on ${s.madeFrom.on.model}` : ON[s.madeFrom.on.kind]), s.madeFrom.service, s.madeFrom.cost].filter(Boolean).join(' · ')],
     ['Spent so far', s.cost && `€${s.cost.eur.toFixed(2)} of €${s.cost.cap.toFixed(0)}`],
   ];
   return (

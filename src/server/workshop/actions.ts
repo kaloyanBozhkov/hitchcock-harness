@@ -1,27 +1,36 @@
 // The Workshop's buttons (POST /api/workshop and /api/workshop/<id>/<button>), each the owner's own click (click.ts):
 // - New model: model.py new and model.py bench make the model and its working film, the attached pictures go into its
-//   source/, and the library's Alma is asked to send `modeler · <name>` for round 1 (recipes/model.md);
+//   source/, and the library's Alma is asked to send `modeler · <name>` for round 1 (recipes/model.md). One that starts
+//   from a file has a copy of it there; one that is generated is quoted first, and nothing is paid before the go;
+// - Yes, or No, on a paid job's price (jobs.ts): the press is written on its quote card and logged, and Alma runs it;
 // - Notes: the next round, and the same ask; past the cap (rounds.ts) only with the owner's yes. They name the version they
 //   were written on, and are refused when a newer one was handed in meanwhile;
 // - Ask again: the same ask for a round nobody is at work on;
 // - Approve: the version, logged with where the click came from before it is made. The approved version once more, when no
 //   click stands behind its approval, logs the click and changes nothing else. Nothing is sent to Alma;
+// - Ask for voices: the library's Alma is asked to quote a round of voices in the model's bench. Nothing is paid until
+//   the owner's go on the quote's card, on the model's page;
+// - Use this voice: the default voice, logged and made as an approval is (voice.ts says which voices may be one);
 // - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler.
-// Only characters, by hand: a prop cannot be published yet (#121), and the other starts are #115.
+// Only characters: a prop cannot be published yet (#121).
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { HEIGHT_MAX, HEIGHT_MIN, NAME_MAX, WORDS_MAX, heightWarning } from '@/lib/workshop';
+import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, type Start } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
+import { latin } from '@/lib/latin';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, type ModelEntry } from '../library/models';
+import { readJson } from '../library/sources';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
-import { clicks, logApproval, originOf } from './click';
+import { clicks, logApproval, originOf, voiceClicks } from './click';
+import { answerJob, askedJob, modelJobs, runWords, type PaidJob } from './jobs';
 import { behindOf } from './ready';
+import { giveVoice, keepOnPage, nextRound, noRound, voiceChosen, voiceNow, voiceView } from './voice';
 import { capped } from './rounds';
-import { blockedWhy, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
+import { blockedWhy, generateStart, jobOf, MODEL_RECIPE, modelStyles, viewOf, type WorkshopView } from './view';
 
 /** The thread the Workshop's Alma answers in: the library's. */
 export const WORKSHOP_THREAD = 'library';
@@ -56,17 +65,22 @@ function dispatchWords(m: ModelEntry, recipe: string): string {
     'Only one Modeler, or you, uses the open Blender at a time: when one is at work, this one goes out once it is back. Say in one line that it went out, then end your turn. The Workshop page shows the version once it is handed in; approving it is the user\'s own click there, never yours.';
 }
 
-/** A new model, by hand. */
-export interface NewModel { name: string; idea: string; style: string; height: number; pending?: { id: string; files: string[] } }
+/** How a round that is generated begins: its price before anything else. */
+const quoteWords = (m: ModelEntry, recipe: string): string =>
+  `It starts from a generated model, and every try costs money. Quote it as the recipe ${recipe} says under "A generated start", and send nobody yet. The model's library id is ${m.meta.id}, its folder ${m.dir}. The price shows on the model's page by itself, and only the user's press there is the go: a yes in the thread is none, and never write an answer on the card yourself. Say in one line that the price waits there, then end your turn; the app tells you when they press.`;
+
+/** A new model: `from` is where the file of a refine start came from, in the owner's words. */
+export interface NewModel { name: string; idea: string; style: string; height: number; start: Start; from?: string; pending?: { id: string; files: string[] } }
 
 /** Checks a POST body; throws with the first problem. */
 export function parseNewModel(b: Record<string, unknown>): NewModel {
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   if (b.type !== undefined && b.type !== 'character') throw new WorkshopError('Props cannot be made here yet: the tools hand in characters only. A prop still goes into a film the way it did', 422);
-  if (b.start !== undefined && b.start !== 'build') throw new WorkshopError('A model starts by hand for now; from a generated model or an upload comes later', 422);
+  const start = b.start === undefined ? 'build' : STARTS.find((s) => s === b.start);
+  if (!start) throw new WorkshopError(`a model starts by hand, generated or from a file (${STARTS.join(', ')})`);
   const name = str(b.name).replace(/\s+/g, ' ');
   if (!name || name.length > NAME_MAX) throw new WorkshopError(`the name is 1 to ${NAME_MAX} characters`);
-  if (!libraryId(name)) throw new WorkshopError('the name needs letters or digits, to name its folder');
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new WorkshopError('the name needs letters or digits');
   const idea = typeof b.idea === 'string' ? b.idea.replace(/\r\n/g, '\n').trim() : '';
   if (!idea || idea.length > WORDS_MAX) throw new WorkshopError(`say who the character is, in 1 to ${WORDS_MAX} characters`);
   const height = Number(b.height);
@@ -74,12 +88,45 @@ export function parseNewModel(b: Record<string, unknown>): NewModel {
   const files = Array.isArray(b.attachments) ? b.attachments : [];
   if (files.length > 20 || !files.every((f): f is string => typeof f === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(f) && !f.includes('..'))) throw new WorkshopError('the attached files are not names the app kept');
   if (files.length && !pendingThread(str(b.pending))) throw new WorkshopError('bad form id for the attached files');
-  return { name, idea, style: str(b.style), height, ...(files.length ? { pending: { id: str(b.pending), files: [...new Set(files)] } } : {}) };
+  const from = str(b.from).replace(/\s+/g, ' ');
+  if (start === 'refine') {
+    if (files.filter(isModelFile).length !== 1) throw new WorkshopError(`attach the one file the model starts from (${MODEL_FILES.join(', ')})`);
+    if (!from || from.length > FROM_MAX) throw new WorkshopError(`say where the file is from, in 1 to ${FROM_MAX} characters: its licence decides whether a film may use it`);
+  }
+  return { name, idea, style: str(b.style), height, start, ...(start === 'refine' ? { from } : {}), ...(files.length ? { pending: { id: str(b.pending), files: [...new Set(files)] } } : {}) };
 }
 
-/** An id nothing in the library's models has: "grumpy-baker", "grumpy-baker-2" … */
+/** Where a refine start's file is and where the user says it is from, kept in the model as start.json: the form asked for
+ *  it, a message can be lost, and model.py base writes the words into the provenance. `file`: source/<name>, so that the
+ *  library may move, or the full path where the app kept it when it could not be copied there. */
+interface StartFile { file?: string; from: string }
+const startFile = (dir: string): string => path.join(dir, 'start.json');
+const startText = (s: StartFile): string => `${JSON.stringify(s, null, 1)}\n`;
+async function readStart(m: ModelEntry): Promise<StartFile | undefined> {
+  const s = await readJson(startFile(m.dir));
+  return s && typeof s.from === 'string' ? { from: s.from, ...(typeof s.file === 'string' ? { file: path.resolve(m.dir, s.file) } : {}) } : undefined;
+}
+/** The file a round begins from, in the message to Alma: every ask for round 1 says it. */
+async function startWords(m: ModelEntry): Promise<string> {
+  const s = await readStart(m);
+  if (!s) return '';
+  const inside = !!s.file && path.dirname(s.file) === path.join(m.dir, 'source');
+  return `${s.file ? `The file it starts from is ${s.file}, a copy of the user's${inside ? '' : ' (it could not be put into the model\'s source/; give model.py base that path)'}. ` : ''}Where it is from, in their words: “${s.from}”. `;
+}
+
+const STARTED: Record<Start, string> = { build: 'built by hand', generate: 'from a generated model', refine: 'from a file of theirs' };
+
+/** Round 1's ask: a generated start is quoted before anyone is sent, a file is made ready before its Modeler goes. */
+async function firstWords(m: ModelEntry, recipe: string): Promise<string> {
+  const start = m.meta.rounds[0].start;
+  if (start === 'generate') return quoteWords(m, recipe);
+  return `${start === 'refine' ? 'It starts from a file: make that ready first, as the recipe says under "A start from a file". ' + await startWords(m) + 'Then: ' : ''}${dispatchWords(m, recipe)}`;
+}
+
+/** An id nothing in the library's models has: "grumpy-baker", "grumpy-baker-2" …, in plain letters whatever alphabet the
+ *  name is in ("Мой пекарь": moy-pekar), and "model" for one whose letters have none. */
 function freeId(name: string): string {
-  const base = libraryId(name).slice(0, 100);
+  const base = libraryId(latin(name)).slice(0, 100) || 'model';
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base}-${n}`;
     if (!existsSync(/*turbopackIgnore: true*/ path.join(modelsRoot(), id))) return id;
@@ -106,28 +153,37 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   const style = (await modelStyles()).find((s) => s.id === input.style);
   if (!style) throw new WorkshopError('choose a style');
   // the page warned of it and the owner went on: said to Alma, so that nobody asks them again
-  const chose = heightWarning(input.height, style.heights) ? 'That height is outside the ones hand-made characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
+  const chose = heightWarning(input.height, input.start === 'build' ? style.heights : style.received, input.start) ? 'That height is outside the ones such characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
   const gone = input.pending ? await missingPending(input.pending.id, input.pending.files) : [];
+  const cannot = input.start === 'generate' ? generateStart().why : undefined;
+  if (cannot) throw new WorkshopError(`A generated model cannot be made now. ${cannot}`, 409);
   if (gone.length) throw new WorkshopError(`Attached files are no longer kept (a form waits a day): ${gone.join(', ')}. Remove them and attach them again`, 409);
   const id = freeId(input.name);
   const folder = path.join(modelsRoot(), id);
   const w = writer(`new model ${id}`);
-  await modelPy(w, folder, ['new', id, `--name=${input.name}`, '--type', 'character', '--style', input.style, `--asked=${input.idea}`, '--start', 'build', '--by', 'owner']);
+  await modelPy(w, folder, ['new', id, `--name=${input.name}`, '--type', 'character', '--style', input.style, `--asked=${input.idea}`, '--start', input.start, '--by', 'owner']);
   try {
     await modelPy(w, folder, ['bench', id, '--height', String(input.height)]);
+    if (input.from) await w.writeNew(startFile(folder), startText({ from: input.from }));
   } catch (e) {
     // a model without its bench cannot be worked on: what this press made a moment ago goes again, so it can be pressed again
     await fs.rm(folder, { recursive: true, force: true });
     throw e;
   }
   const refs = input.pending ? await adoptPending(input.pending.id, input.pending.files, path.join(folder, 'source'), w) : undefined;
+  const base = input.start === 'refine' ? refs?.moved.find((f) => isModelFile(f.to)) : undefined;
+  if (input.from) {
+    const file = base ? path.relative(folder, base.to) : refs?.failed.find((f) => isModelFile(f.file))?.at;
+    await w.replaceWhole(startFile(folder), startText({ from: input.from }), startText({ ...(file ? { file } : {}), from: input.from }));
+  }
   const m = (await getModel(id))!;
+  const others = refs?.moved.filter((f) => f !== base) ?? [];
   const pictures = [
-    refs?.moved.length ? `The user attached reference pictures or files, in the model's source/: ${refs.moved.map((f) => f.to).join(', ')}. Give the Modeler their paths. ` : '',
+    others.length ? `The user attached reference pictures or files, in the model's source/: ${others.map((f) => f.to).join(', ')}. ${input.start === 'generate' && others.some((f) => isPicture(f.to)) ? 'Generate it from the picture, not from the words, when that shows the whole character as the recipe asks. ' : 'Give the Modeler their paths. '}` : '',
     refs?.failed.length ? `These could not be copied there and are still where the app kept them: ${refs.failed.map((f) => f.at || f.file).join(', ')}. ` : '',
   ].join('');
   const untold = await tell(tag('new-model', { model: id, name: input.name }) + defuse(
-    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, built by hand. The app made the model and its bench. ${chose}${dispatchWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
+    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, ${STARTED[input.start]}. The app made the model and its bench. ${chose}${await firstWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
@@ -162,9 +218,56 @@ export async function askAgain(id: string, recipe: string = MODEL_RECIPE): Promi
   await ready(recipe);
   const m = kept(await found(id));
   if (m.status !== 'draft') throw new ModelRefused(`v${m.lockedThrough} is handed in; there is no round to go on with`);
+  const waits = (await modelJobs(m)).prices.find((j) => j.kind === 'model' || j.kind === 'rig');
+  if (waits) throw new ModelRefused(`It waits for your yes or no: the price of its ${waits.kind === 'rig' ? 'bones' : 'model'} is at the top of this page, and nothing goes on before you press`);
   const round = m.meta.rounds[m.meta.rounds.length - 1];
+  const words = round.n > 1 ? dispatchWords(m, recipe)
+    : round.start === 'generate' ? `See first how far it came: a quote with the go and no file yet is run (running it again never pays twice); with the file there, the Modeler goes: ${dispatchWords(m, recipe)} With neither, it begins at its price. ${quoteWords(m, recipe)}` : await firstWords(m, recipe);
   const untold = await tell(tag('model-again', { model: id, name: m.meta.name, round: round.n }) + defuse(
-    `The user asks you to go on with round ${round.n} of the model ${m.meta.name}: no Modeler is at work on it and v${m.lockedThrough + 1} is not handed in. When its last report named something the user has to do or decide (a Blender file to save, a check it could not pass), say that first and send nobody until it is settled. Else: ${dispatchWords(m, recipe)} What the round asks, in ${round.by === 'owner' ? "the user's words" : 'your own words'}:\n\n${round.asked}`));
+    `The user asks you to go on with round ${round.n} of the model ${m.meta.name}: no Modeler is at work on it and v${m.lockedThrough + 1} is not handed in. When its last report named something the user has to do or decide (a Blender file to save, a check it could not pass), say that first and send nobody until it is settled. Else: ${words} What the round asks, in ${round.by === 'owner' ? "the user's words" : 'your own words'}:\n\n${round.asked}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+type Told = Pick<PaidJob, 'quote' | 'kind' | 'service'> & { eur?: number; usd?: number };
+const whatJob = (m: ModelEntry, job: Told): string => `the paid job ${job.quote} of the model ${m.meta.name} (${job.service}, €${job.eur}, about $${job.usd})`;
+/** The message of a yes: the one command it is for, and what comes after. */
+async function goWords(m: ModelEntry, job: Told, recipe: string): Promise<string> {
+  const next = job.kind.startsWith('voice') ? 'The voices show on the model\'s page as they land, where the user hears them and chooses; say in one line that they are there, then end your turn.' : job.kind !== 'model' ? 'Then go on with what it was for.' : `Once its file is there: ${dispatchWords(m, recipe)}`;
+  return tag('model-go', { model: m.meta.id, name: m.meta.name, quote: job.quote }) + defuse(
+    `The user gave the go for ${whatJob(m, job)} on the Workshop page. The app wrote it on the card. Run it now, from the studio folder: \`${await runWords(m, job)}\`. The go is for this one quote; anything else that costs money is quoted again. ${next}`);
+}
+
+/** The message of a yes once more, for a job that was answered and not made yet: Alma may never have got the first one.
+ *  It pays for nothing twice, as the tool sends each request once. */
+export async function tellAgain(id: string, card: unknown, recipe: string = MODEL_RECIPE): Promise<Done> {
+  const m = kept(await found(id));
+  const job = (await modelJobs(m)).answered.find((j) => j.card === card && (j.state === 'given' || j.state === 'making'));
+  if (!job) throw new ModelRefused('That job is not waiting to be made any more: look again');
+  const untold = await tell(await goWords(m, job, recipe));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+/** The press on a paid job's price: `yes` lets that one job run, anything else closes it. `sum`: over all that was
+ *  quoted, as the page showed it. Written into the log before it is written on the card, as an approval is; what runs is the tool's own check
+ *  of the card. */
+export async function answerPaid(id: string, card: unknown, sum: unknown, yes: boolean, headers: Headers, recipe: string = MODEL_RECIPE): Promise<Done> {
+  const m = kept(await found(id));
+  const job = await askedJob(m, card, sum, yes);
+  const price = `€${job.eur}, about $${job.usd}`;
+  const line = { model: path.basename(m.dir), v: null, what: 'job' as const, quote: job.quote, sum: job.sum, yes, why: `${job.service}, ${price}`, origin: originOf(headers) };
+  try {
+    await logApproval({ ...line, decision: 'clicked' });
+  } catch (e) {
+    throw new WorkshopError(`Nothing was paid: the press could not be written into the log (${e instanceof Error ? e.message : String(e)})`, 500);
+  }
+  try {
+    await answerJob(m, job, yes, writer(`${yes ? 'go' : 'not now'} ${id}`));
+  } catch (e) {
+    await logApproval({ ...line, decision: 'not made', why: `${e instanceof Error ? e.message : String(e)}` }).catch(() => undefined);
+    throw e;
+  }
+  const untold = await tell(yes ? await goWords(m, job, recipe) : tag('model-no-go', { model: id, name: m.meta.name, quote: job.quote }) + defuse(
+    `The user said no to ${whatJob(m, job)} on the Workshop page. It is closed, and nothing was paid. Do not quote it again by yourself: ask them in the thread what they want instead${job.kind === 'model' ? ' (other words, a picture, or built by hand, which costs nothing)' : ''}.`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
@@ -190,6 +293,95 @@ export async function approve(id: string, v: unknown, shown: unknown, headers: H
       return { view: await viewOf(m) };
     }
     return { view: await viewOf(await approveModel(id, v as number, writer(`approve ${id}`))) };
+  } catch (e) {
+    await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Alma is asked to quote voices for the owner to choose from; what they should sound like is theirs to say, or not. */
+export async function askVoices(id: string, text: string): Promise<Done> {
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  const m = kept(await found(id));
+  if (m.meta.type !== 'character') throw new ModelRefused('a prop has no voice');
+  const words = text.trim();
+  if (words.length > WORDS_MAX) throw new WorkshopError(`say it in at most ${WORDS_MAX} characters`);
+  const blocked = await noRound(m);
+  if (blocked) throw new WorkshopError(blocked, 409);
+  const jobs = await modelJobs(m);
+  const voices = (j: { kind: string }) => j.kind.startsWith('voice');
+  if (jobs.prices.some(voices)) throw new WorkshopError('Voices are priced already, and wait for your yes or your no, at the top of the page', 409);
+  if (jobs.answered.some(voicesComing)) throw new WorkshopError('Voices are being made already', 409);
+  const round = await nextRound(m);
+  const bench = path.join(m.dir, 'bench');
+  const untold = await tell(tag('model-voices', { model: id, name: m.meta.name, round }) + defuse(
+    `The user asks for voices to choose from for the model ${m.meta.name} on the Workshop page: round ${round}. Choose up to 6 presets that fit (\`tools/voices/fal_tts.py voices\` lists them) and quote them in its bench, from the studio folder: ` +
+    `\`FILM="${bench}" .venv/bin/python tools/voices/fal_tts.py preview quote C01 --round ${round} --voice <endpoint>#<voice> …\`. A quote is free. Its card, with the price, shows on the model's page, and only the user's press there pays for it: run nothing now, write no answer yourself, say in one line what you quoted and why, then end your turn. ` +
+    `Choosing the default voice is the user's own click on that page too, never yours. The recipe show.md, "A character's voice", has the rest.\n\nWho the character is, in the user's words:\n\n${m.meta.rounds[0].asked}${words ? `\n\nWhat it should sound like, in the user's words:\n\n${words}` : ''}`));
+  if (untold === undefined) await keepOnPage(m, { asked: { round, at: new Date().toISOString() } }, writer(`voices ${id}`));
+  return { view: await viewOf(m), ...(untold ? { untold } : {}) };
+}
+
+/** The owner went to hear a round: with a default in use, it is not said to wait any more. */
+export async function heardVoices(id: string, round: unknown): Promise<Done> {
+  const m = kept(await found(id));
+  if (typeof round !== 'string' || (await voiceView(m, await voiceClicks())).ready?.round !== round) return { view: await viewOf(m) };
+  await keepOnPage(m, { heard: round }, writer(`voices heard ${id}`));
+  return { view: await viewOf(m) };
+}
+
+/** pick.py on the bench's option, so that its tools speak in the voice chosen (voices/cast.json). It calls no service. */
+async function pickInBench(m: ModelEntry, option: number, w: Writer): Promise<void> {
+  const bench = path.join(m.dir, 'bench');
+  const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'voices', 'pick.py'), '--film', bench, 'C01', String(option), '--note', `The user, ${new Date().toISOString().slice(0, 10)}, chose it on the Workshop page`], studioDir());
+  const ok = r.code === 0 && !r.signal;
+  const said = (r.stderr.trim() || r.stdout.trim()).split('\n').at(-1) ?? '';
+  await w.ran(`tools/voices/pick.py C01 ${option}`, w.show(bench), ok ? undefined : `failed: ${said}`);
+  if (!ok) throw new WorkshopError(`The voice was not chosen: ${said || 'pick.py did not finish'}`, 422);
+}
+
+/** One press of "Use this voice" at a time for a model: the second of two finds what the first one made. */
+const g = globalThis as unknown as { __voicePresses?: Map<string, Promise<unknown>> };
+const presses = (g.__voicePresses ??= new Map());
+export async function chooseVoice(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+  const before = presses.get(id);
+  const mine = (async () => { await before?.catch(() => undefined); return choose(id, key, shown, headers); })();
+  presses.set(id, mine);
+  try {
+    return await mine;
+  } finally {
+    if (presses.get(id) === mine) presses.delete(id);
+  }
+}
+
+/** The press of "Use this voice": `key` names it (voice.ts VoiceOption), `shown` is its sum as the page played it. Logged
+ *  before it is made, as an approval is. The voice the model has already, without that click behind it, is only logged. */
+async function choose(id: string, key: unknown, shown: unknown, headers: Headers): Promise<Done> {
+  const m = kept(await found(id));
+  const chosen = typeof key === 'string' && m.meta.type === 'character' ? await voiceChosen(m, key) : undefined;
+  const line = { model: id, v: null, what: 'voice' as const, ...(chosen?.of ? { voice: chosen.of } : {}), origin: originOf(headers) };
+  const now = await voiceNow(m, await voiceClicks());
+  try {
+    await logApproval({ ...line, decision: 'clicked' });
+  } catch (e) {
+    throw new WorkshopError(`Not chosen: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
+  }
+  try {
+    if (!chosen) throw new ModelRefused(m.meta.type === 'character' ? 'There is no such voice any more: look again' : 'a prop has no voice');
+    if (chosen.refused) throw new ModelRefused(`It cannot be the default voice. ${chosen.refused}`);
+    if (!chosen.of || shown !== chosen.of) throw new ModelRefused('Not chosen: this voice changed since the page loaded it. Listen again');
+    if (now?.of === chosen.of) {
+      if (now.use) throw new ModelRefused('It is the default voice already');
+      return { view: await viewOf(m) };
+    }
+    if (!chosen.next) throw new ModelRefused('There is no such voice any more: look again');
+    const w = writer(`voice ${id}`);
+    if (chosen.option !== undefined) await pickInBench(m, chosen.option, w);
+    const chose = await setVoice(id, chosen.next, w);
+    // a voice of the library or from before is no option of the bench: it goes in as a cast character's does. The choice is
+    // made by then, so a bench that cannot take it is a line in the log and no refusal
+    if (chosen.option === undefined && await ownFile(m.dir, 'bench/voices/spec.py')) await giveVoice({ dir: path.join(m.dir, 'bench'), cid: 'C01', slug: id, name: m.meta.name }, chose, w).catch((e: unknown) => w.ran('the default voice into the bench', w.show(m.dir), `failed: ${e instanceof Error ? e.message : String(e)}`));
+    return { view: await viewOf(chose) };
   } catch (e) {
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;

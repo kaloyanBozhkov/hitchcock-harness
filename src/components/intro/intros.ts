@@ -21,6 +21,15 @@ export interface Intro {
   phone?: string;
 }
 
+/** The Finish step's words on a film with Blender in it (components/pages/finishVideo.ts): Blender made the cut's takes, all
+ *  of them or some; or what made some of them is not known, whether they are full size or not. */
+export const FINISH_BLENDER = {
+  blender: 'Blender makes your takes at full quality, 1080p, on your own computer, so there’s no 1080p to pay for. What’s left is the master: the whole cut in one file, with its sound.',
+  mixed: 'Finishing brings your film to full quality, 1080p. The takes from Blender are made at full quality and cost nothing more. The others were quick drafts at 480p; they are made again with the same frames, only sharper. That’s the other big cost, so it has its own price and waits for your go-ahead.',
+  unknown: 'I don’t know yet what made some of these takes, so I can’t plan their 1080p. Ask me and I’ll find out. Nothing is made for them before that.',
+  full: 'Your takes are all at full quality already, 1080p. What’s left is the master: the whole cut in one file, with its sound.',
+};
+
 export const INTROS: Record<IntroKey, Intro> = {
   idea: {
     name: 'the idea and Higgsfield',
@@ -150,10 +159,10 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   workshop: {
     name: 'the Workshop',
-    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
+    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, or starts from a generated model or a file of yours, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
   },
   model: {
     name: 'a model',
-    text: 'Turn it, look at how it stands, bends and speaks, and read the checks: they say plainly what failed. Tell me what to change and I make the next version beside this one, or approve it. That click is always yours, never mine.',
+    text: 'Turn it, look at how it stands, bends and speaks, and read the checks: they say plainly what failed. Tell me what to change and I make the next version beside this one, or approve it. It can have a voice of its own as well: you hear a few and choose. Those clicks are always yours, never mine.',
   },
 };

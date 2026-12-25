@@ -2,8 +2,12 @@
 // can write one: the model's last press of Approve must be for that version with those files (click.ts), the files must
 // still be as they were handed in, and the model must not be discarded. models.ts's and model.py's `castable` and
 // `approved` say only what meta.json says; whatever casts a model (#39) asks here.
-import { getModel, handedInAs, isDiscarded, notAsHandedIn, type ModelEntry } from '../library/models';
-import { clicks, pressBehind, type ApprovalLine, type Behind } from './click';
+// The default voice is answered apart, and never makes a version not ready: it is no file of a version, and a character
+// without one can be cast (its film then chooses a voice). So a voice the owner did not choose with a click is left out,
+// `voice.use` false, and the model goes into the film without it.
+import { getModel, handedInAs, isDiscarded, notAsHandedIn, type ModelEntry, type ModelVoice } from '../library/models';
+import { clicks, pressBehind, voiceClicks, type ApprovalLine, type Behind } from './click';
+import { voiceNow, type VoiceReady } from './voice';
 
 /** `why`: what stands in the way, in words that follow "Not ready: ". `noClick`: that the owner's last press is not
  *  behind it, which approving the version once more mends. */
@@ -29,8 +33,15 @@ export async function readyOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<R
   return { ready: true };
 }
 
+/** What casting a model may take: its approved version when `ready`, and its default voice when `voice.use` (`voice.value`
+ *  is what meta.json holds, whether it may be used or not; null when there is none). */
+export interface CastReady extends Ready { v: number | null; voice: VoiceReady & { value: ModelVoice | null } }
+
 /** The same for a library id, read afresh; undefined for no such model. */
-export async function castReady(id: string): Promise<(Ready & { v: number | null }) | undefined> {
+export async function castReady(id: string): Promise<CastReady | undefined> {
   const m = await getModel(id);
-  return m && { v: m.approved, ...(await readyOf(m, await clicks())) };
+  if (!m) return undefined;
+  const now = await voiceNow(m, await voiceClicks());
+  const voice = now ? { value: m.meta.voice ?? null, use: now.use, ...(now.why ? { why: now.why } : {}), ...(now.noClick ? { noClick: true } : {}) } : { value: null, use: false, why: 'It has no default voice yet.' };
+  return { v: m.approved, ...(await readyOf(m, await clicks())), voice };
 }

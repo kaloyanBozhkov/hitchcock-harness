@@ -57,7 +57,8 @@ RANGE = {
                     hand=(0.7, 1.25), thigh=(0.7, 1.05), shin=(0.7, 1.05), foot=(0.7, 1.1))}
 LEGS = {'boxes': (0.85, 1.1), 'rounded': (0.75, 1.13)}      # the legs' length, times the guide's own, the same way
 with open(os.path.join(HERE, 'build_heights.json'), encoding='utf-8') as fh:
-    HEIGHTS = json.load(fh)         # {build: {default, least, most}}, metres, the guide as it is and the bakers
+    HEIGHTS = json.load(fh)         # {build: {default, least, most}}, metres, the guide as it is and the bakers; "received"
+                                    # holds the same for a body that was generated or came in a file (#115), which the app reads
 EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and its width and height: shares of the head's
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round

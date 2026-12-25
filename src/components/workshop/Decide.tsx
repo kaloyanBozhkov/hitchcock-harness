@@ -12,8 +12,9 @@ import { fmtNum } from '@/components/lib/format';
 import { againstApproving, faceWords, rigWords, standing, verdict, WORDS_MAX } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import { Question, VerdictLine } from './common';
+import { PresetVoice } from './Voice';
 
-export type Busy = 'notes' | 'approve' | 'again' | 'discard' | 'restore' | 'delete' | undefined;
+export type Busy = 'notes' | 'approve' | 'go' | 'tell' | 'again' | 'discard' | 'restore' | 'delete' | 'voice' | 'ask-voices' | 'heard-voices' | undefined;
 
 /** Where the model stands, in words (lib/workshop.ts). */
 export const standingOf = (view: WorkshopView): { next: string; bar: string } => standing({
@@ -144,14 +145,14 @@ export function CapAsk({ view, busy, onMore, onTalk }: { view: WorkshopView; bus
   );
 }
 
-/** The bundle a film gets: the approved version, its rig, its mouth and its voice (#116 fills the voice's place). */
+/** The bundle a film gets: the approved version, its rig, its mouth and its default voice. */
 export function PresetCard({ view }: { view: WorkshopView }) {
   const p = view.preset;
   if (!p) return null;
   const gates = view.versions.find((v) => v.v === p.v)?.gates;
   const said = verdict(gates);
   const facts: [string, string][] = [
-    ['Version', `v${p.v}`], ['Style', `${p.style.id}${p.style.version ? ` v${p.style.version}` : ''}`], ['Height', p.height === undefined ? 'not known' : `${fmtNum(p.height)} m`],
+    ['Version', `v${p.v}`], ['Style', `${p.style.id}${p.style.version ? ` v${p.style.version}` : ''}`], ['Height', p.height === null ? 'not known' : `${fmtNum(p.height)} m`],
     ['Rig', rigWords(p.rig)], ['Mouth', faceWords(p.face)],
   ];
   return (
@@ -163,7 +164,7 @@ export function PresetCard({ view }: { view: WorkshopView }) {
       </div>
       <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(105px,1fr))] gap-x-4 gap-y-3">
         {facts.map(([k, x]) => <div key={k} className="flex min-w-0 flex-col gap-1"><dt className="text-[12px] text-sub">{k}</dt><dd className="m-0 text-[13px] leading-snug">{x}</dd></div>)}
-        {view.type === 'character' && <div data-voice="" className="flex min-w-0 flex-col gap-1"><dt className="text-[12px] text-sub">Voice</dt><dd className="m-0 text-[13px] leading-snug text-sub">no default voice yet</dd></div>}
+        {view.type === 'character' && <PresetVoice voice={view.voice} />}
       </dl>
       {said.tone !== 'ok' && <VerdictLine v={said} className="text-[12.5px]" />}
 {p.ready
