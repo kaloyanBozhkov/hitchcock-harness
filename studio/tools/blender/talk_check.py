@@ -38,7 +38,8 @@ for the feet), and every shot for who is in it and where each looks:
   own_side.<TAG>       how far a hand or a forearm goes over the other's body, when it is the nearer to the lens: <= 0.03
   heads_apart          the gap between the two heads: >= 0
   apart                the nearest the two come in space (m, a third of the vertices): >= 0.02
-  feet                 where the highest foot is: >= 1 (below the picture)
+  soles                where the soles of the one who stands higher in the picture are: >= 1 (its shoes may show, but on a picture
+                       feet seen whole float)
   frame.<TAG>          the framing rule for each head (its side may touch the picture's: 0.05)
   seen.<shot>          who is in the picture on its first and its last frame: those it is of, no one else
   looks.<TAG>          how far off the lens it looks toward the other, the least of its lines and the other's (the middle of a
@@ -168,10 +169,10 @@ def pair():
                 edge = b[:, 0].min() if left > 0 else b[:, 0].max(); h = h[h[:, 2] < np.median(b[:, 2])]
                 if len(h) and (d := float(((h[:, 0] - edge) * left).max())) > worst[n][0]: worst[n] = (d, 'at %.2fs, %.0f %% down' % (t, 100 * y))
         a, b = (X[n][has_(P_[n][1], ('head',))][:, 0] for n in (NAME, WITH)); gap = min(gap, (float(b.min() - a.max()), 'at %.2fs' % t))
-        foot = min(foot, min((float(X[n][has_(P_[n][1], ('foot.L', 'foot.R'))][:, 1].min()), '%s at %.2fs' % (n, t)) for n in P_))
+        foot = min(foot, min((float(X[n][has_(P_[n][1], ('foot.L', 'foot.R'))][:, 1].max()), '%s at %.2fs' % (n, t)) for n in P_))
     for n, (d, note) in bent.items(): measure('bend.' + n, d, '<= 5 deg', d <= 5, note)
     for n, (d, note) in worst.items(): measure('own_side.' + n, d, '<= 0.03', d <= 0.03, note)
-    measure('heads_apart', gap[0], '>= 0', gap[0] >= 0, gap[1]); measure('apart', near[0], '>= 0.02', near[0] >= 0.02, near[1]); measure('feet', foot[0], '>= 1', foot[0] >= 1, foot[1])
+    measure('heads_apart', gap[0], '>= 0', gap[0] >= 0, gap[1]); measure('apart', near[0], '>= 0.02', near[0] >= 0.02, near[1]); measure('soles', foot[0], '>= 1', foot[0] >= 1, foot[1])
     for sh in SHOTS:                                              # who is there
         got = []
         for f in (F(sh['t0']), F(sh['t1']) - 1): S.sc.frame_set(f); got.append(sorted(n for n, (o, _) in P_.items() if any(not x.hide_render for x in o)))
