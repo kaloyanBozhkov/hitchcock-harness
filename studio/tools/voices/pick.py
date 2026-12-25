@@ -144,7 +144,7 @@ row['source'] = source
 if preview:
     row['preview'] = preview
 if own:
-    row.pop('preview', None); row.pop('model', None)
+    for k in ('preview', 'model', 'at'): row.pop(k, None)
 else:
     row['model'] = film.fal_label(fal['endpoint']) if fal else 'elevenlabs_v4'
 if fal:
