@@ -72,8 +72,8 @@ The lines are recorded before the previz, so that every gesture and cut falls on
 
 1. `pick.py C01 --own --note '<their words>'`, once for that character. Their `LINES` are in `spec.py` first, as for anyone.
 2. `record.py --todo` says which lines a person still records. Give them the list to read from, and ask for the file in the chat: one line or all of them, in any order. English only.
-3. Their message names the file's full path, in the app's `harness/uploads/`: `own_voice.py <that path>`. It finds the lines by their words and builds them, at the person's own pace.
-4. **`OTHER WORDS`:** it used nothing for that line and shows both versions. A short line said differently comes as `not heard in it`, with its words under `also heard, and left out`: that is the same case, and the exit code does not say so. Show them to the user and ask which one stays: the recording (then change `script.md` and `spec.py` to its words and run the same command again), or the script (then they record the line again). Never change the script without that answer. `--said V05` files a recording that was only heard wrong, and only when they say so.
+3. Their message names the file's full path, in the app's `harness/uploads/`: `own_voice.py <that path>`. It finds the lines by their words and builds them, at the person's own pace. When they recorded only some, name those: `own_voice.py <that path> --lines V05 V07`. Exit 1 means that a line they were to speak was not filed, and it names each one: `NOT HEARD` is still to record.
+4. **`OTHER WORDS`:** it used nothing for that line and shows both versions. Show them to the user and ask which one stays: the recording (then change `script.md` and `spec.py` to its words and run the same command again), or the script (then they record the line again). Never change the script without that answer. `--said V05` files a recording that was only heard wrong, and only when they say so.
 
 A quote card that says `Covered by …` runs at once. Any other waits for the press on it (exit 3).
 
