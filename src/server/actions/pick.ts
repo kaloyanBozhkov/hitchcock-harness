@@ -28,7 +28,7 @@ import { filmTarget, type FilmTarget } from './film';
 import { appendTasteRow, candidatesCell, pickedWhere, type TasteRow } from './taste';
 import { isFile, nextVersion, Writer, type WriteRecord } from './writes';
 import { sfxPickArgs, soundAnswerKey } from '../films/read/sfx';
-import { voicesOnFal } from '@/lib/video';
+import { filmVideo, voicesOnFal } from '@/lib/video';
 
 export type PickKind = 'face' | 'wardrobe' | 'sheet' | 'voice' | 'location' | 'prop' | 'take' | 'sfx';
 export const PICK_KINDS: PickKind[] = ['face', 'wardrobe', 'sheet', 'voice', 'location', 'prop', 'take', 'sfx'];
@@ -310,6 +310,8 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
       if (d && !w.dryRun) lib = await saveEntry(d, w);
     }
   } else if (kind === 'location') {
+    // on a Blender film the picked picture is what stands behind the characters, and nothing is made from it
+    const onBlender = filmVideo(ft).backend === 'blender';
     const folder = await idFolder(info, 'locations', target);
     if (!folder) throw new PickError(`no locations/${target}-… folder`, 404);
     const lname = `the ${titleCase(folder.slug)}`;
@@ -324,7 +326,7 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
       src = copied.candidates.get('master')!;
       candidate = candidateIdOf(path.basename(src), target);
       candidatesText = `from the library: ${libEntry.meta.name}, ${libEntry.meta.film.title}`;
-      next.push('a reused place: the master, its plan and views came in with it; check them against this script before the previz');
+      if (!onBlender) next.push('a reused place: the master, its plan and views came in with it; check them against this script before the previz');
     } else {
       const hit = await findCandidate(folder.dir, target, candidate, input.round);
       if (!hit) throw new PickError(`no candidate ${candidate} in locations/${folder.name}/${input.round ? `${input.round}…` : 'r*'}`, 404);
@@ -336,7 +338,8 @@ export async function makePick(raw: PickInput, film: string, opts: PickOptions =
     const to = await nextVersion(folder.dir, `${folder.name}-pick-${candidate}`, path.extname(src).toLowerCase());
     await w.copyNew(src, to, `the location pick, ${candidate}`);
     wrote.unshift(ft.show(to));
-    next.push('make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place');
+    next.push(onBlender ? `the picked picture stands behind the characters as it is: name ${path.relative(ft.dir, to)} in each scene script that plays there; the previz follows`
+      : 'make the master from the pick (Flow v3 - 4 step 3), then the plan; the previz follows on the picked place');
     const d = libEntry ? undefined : await locationDraft(info, target, 'picked', { candidateAbs: src, candidate, round, name: lname });
     if (d) lib = await saveEntry(d, w);
   } else if (kind === 'prop') {

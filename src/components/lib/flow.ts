@@ -10,6 +10,7 @@ import {
 } from './derive';
 import { fmtDate } from './format';
 import { oneApproval } from '@/lib/flow-version';
+import { filmVideo } from '@/lib/video';
 import { asksLeft, asksSettled } from './remove';
 import { fullBusyWords } from '@/components/takes/fullJob';
 import { editWork, type EditWork } from './editWork';
@@ -36,6 +37,8 @@ export interface FlowNode {
 
 export interface Flow {
   nodes: Record<FlowKey, FlowNode>;
+  /** The steps of the board's Places row on this film: PLACES, but no Views on a Blender film, which has none. */
+  places: FlowKey[];
   gate: GateItem[];
   /** The review cards that ask and have no answer yet (a round of readings, a yes, a go): they wait at the gate too. */
   asks: FeedCard[];
@@ -197,10 +200,12 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
     href: 'locations', kicker: 'Stage 4 · chain A, the places',
     body: 'One style image per location, then your master pick; the props are made both ways, inside the place and on their own.',
   });
+  // a Blender film paints no views: the step is no box there, and nothing waits on it
+  const onBlender = filmVideo(s).backend === 'blender';
   const viewCount = settled.reduce((n, l) => n + (l.views?.length ?? 0), 0);
   const viewAims = liveAims(tasks, 'views');
   const views = node('views', '4b', 'Views', {
-    state: !settled.length ? 'waiting' : settled.every((l) => l.views?.length) ? 'done' : viewAims.length ? 'running' : 'waiting',
+    state: onBlender ? 'done' : !settled.length ? 'waiting' : settled.every((l) => l.views?.length) ? 'done' : viewAims.length ? 'running' : 'waiting',
     status: !settled.length ? 'after master' : viewCount ? `${settled.length === 1 ? `${settled[0].id} · ` : ''}${plural(viewCount, 'view')}` : 'not started',
     short: !settled.length ? 'after pick' : viewCount ? plural(viewCount, 'view') : 'not yet',
     aims: viewAims, href: 'locations', kicker: 'Stage 4 · chain A, after the master pick',
@@ -393,6 +398,7 @@ export function flowOf(s: FilmState, tasks: TaskCard[]): Flow {
 
   return {
     nodes: { story, loc, views, shots, previz, faces, clothing, sheet, voices, gate: gateNode, elements, scenes: scenesNode, edit, finish, sound: soundNode, release },
+    places: onBlender ? PLACES.filter((k) => k !== 'views') : PLACES,
     gate,
     asks,
     settled: asksSettled(s),

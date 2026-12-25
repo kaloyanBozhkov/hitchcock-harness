@@ -21,6 +21,9 @@ export interface Intro {
   phone?: string;
 }
 
+/** The scene page's words for a scene Blender renders: another take has no price, only the time it takes. */
+export const SCENE_BLENDER = 'Watch this scene’s takes and pick the keeper. Each take is a separate try; tell me what’s wrong in plain words (“he looks into the camera”). Another take is free: Blender makes it on your own computer, in some minutes.';
+
 /** The Finish step's words on a film with Blender in it (components/pages/finishVideo.ts): Blender made the cut's takes, all
  *  of them or some; or what made some of them is not known, whether they are full size or not. */
 export const FINISH_BLENDER = {

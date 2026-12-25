@@ -86,11 +86,7 @@ One picture for the whole scene, softly out of focus, or a colour. In this order
 3. **Painted pictures,** when they ask for them: about 7 cents for three, on their card (`tools/fal/README.md`, A background picture).
 4. **A plain colour,** free and never wrong: `mint`, `peach`, `lilac`, `sky`, `butter`, or their own.
 
-A picture shows on [the Locations page](page:locations) and waits there for the user's pick, one press, also when it is the only one. Write no card for it, and wait for the pick before you render the previz: the scene script names the picked file, and a change after the previz means rendering it again. **The pick's message tells you to make the master and a plan: on a Blender film there is neither.** Copy the pick, so that the app counts the place as done:
-
-```sh
-cp -n $FILM/locations/L01-bakery/L01-bakery-pick-r1-1.png $FILM/locations/L01-bakery/L01-bakery-master.png
-```
+A picture shows on [the Locations page](page:locations) and waits there for the user's pick, one press, also when it is the only one. Write no card for it, and wait for the pick before you render the previz: the scene script names the picked file, and a change after the previz means rendering it again. Nothing is made from it.
 
 ## 6. The scene and its previz
 

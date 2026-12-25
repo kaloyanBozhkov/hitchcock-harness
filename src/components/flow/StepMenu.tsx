@@ -4,14 +4,14 @@
 // its own page, for a step that is one: Release).
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { PEOPLE, PLACES, stepHref, type Flow } from '@/components/lib/flow';
+import { PEOPLE, stepHref, type Flow } from '@/components/lib/flow';
 import type { FlowKey } from '@/components/lib/derive';
 import { IconChevronDown } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
 import { StepGlyph, glyphOf, type Glyph } from './FlowBoard';
 
 // the people steps sit under Cast, whose own tab comes first
-const ROWS: [string, FlowKey[]][] = [['Places', PLACES], ['Cast', PEOPLE], ['Then', ['gate', 'edit', 'release']]];
+const rowsOf = (flow: Flow): [string, FlowKey[]][] => [['Places', flow.places], ['Cast', PEOPLE], ['Then', ['gate', 'edit', 'release']]];
 
 export function StepMenu({ flow, base, label, g }: { flow: Flow; base: string; label: string; g: Glyph }) {
   const [open, setOpen] = useState(false);
@@ -50,7 +50,7 @@ export function StepMenu({ flow, base, label, g }: { flow: Flow; base: string; l
         <span role="menu" aria-hidden={!open || undefined} inert={!open || undefined}
           className={cn('absolute left-0 top-[calc(100%+6px)] z-30 flex w-[220px] flex-col gap-0.5 rounded-[10px] border border-edge bg-panel p-1.5 shadow-[0_8px_24px_rgba(0,0,0,.5)] duration-150',
             open ? 'animate-in fade-in-0 slide-in-from-top-1' : 'pointer-events-none animate-out fade-out-0 fill-mode-forwards')}>
-          {ROWS.map(([row, keys]) => (
+          {rowsOf(flow).map(([row, keys]) => (
             <span key={row} className="flex flex-col">
               <span className="px-2 pb-0.5 pt-1.5 text-[11px] uppercase tracking-[0.08em] text-mute">{row}</span>
               {row === 'Cast' && (

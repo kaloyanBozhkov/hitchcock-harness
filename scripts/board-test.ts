@@ -27,6 +27,14 @@ ok('Scenes, Finish and Sound open under Edit', BOX_OF.scenes === 'edit' && BOX_O
 const f0 = flowOf(base, []);
 ok('the character elements box is named in the user\'s words', f0.nodes.elements.name === 'Character elements', f0.nodes.elements.name);
 
+// a Blender film paints no views: no Views box, and nothing waits on it; a Higgsfield film has the four it always had
+ok('a Higgsfield film: the four places', f0.places === PLACES);
+const bl = clone(base);
+bl.video = { backend: 'blender', style: 'cute', scenes: {} };
+bl.locations = bl.locations.map((l) => ({ ...l, views: undefined }));
+const fb = flowOf(bl, []);
+ok('a Blender film: Locations, Shots, Previz, with no Views', fb.places.join() === 'loc,shots,previz' && fb.nodes.views.state === 'done', [fb.places, fb.nodes.views.state]);
+
 // Previz from each scene's previz
 const pv = clone(base);
 pv.scenes = pv.scenes.slice(0, 3).map((sc, i) => ({ ...sc, previzPath: `previz/${sc.id}/${sc.id}-previz-take-${i + 2}.mp4` }));

@@ -24,6 +24,7 @@ import { readAnswers } from '../actions/answers';
 import { approvedByButton } from '@/components/lib/approve';
 import { isRemovedAnswer } from '@/components/lib/remove';
 import { aboutLook, answeredStanding } from '@/components/lib/derive';
+import { filmVideo } from '@/lib/video';
 import { soundCounts } from './read/sound';
 import { readResearch } from './read/research';
 import { readStory } from './read/story';
@@ -151,7 +152,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
       propScenes.get(p)!.add(s.id);
     }
   }
-  const locations = await readLocations(ctx, script?.names ?? new Map(), sceneLocations, propScenes, sceneLoc, taste);
+  const locations = await readLocations(ctx, script?.names ?? new Map(), sceneLocations, propScenes, sceneLoc, taste, filmVideo({ video: brief?.video }).backend === 'blender');
 
   // a character's rows: its ID in the row's label (C01, E-C01, whole word), never a name in the purpose
   const charCosts: Record<string, Cost> = {};

@@ -29,6 +29,8 @@ import { Feed, OtherClips } from '@/components/feed/Feed';
 import { refData } from '@/components/lib/refPick';
 import { shotRefOf, takeRefOf } from '@/components/shell/refItems';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { SCENE_BLENDER } from '@/components/intro/intros';
+import { videoOf } from '@/lib/video';
 import { aspectStyle, isWide } from '@/lib/frame';
 import { byShownName, sceneLabel } from '@/lib/scene-id';
 
@@ -213,7 +215,7 @@ export function ScenePage() {
           <span className="lbl">Stages 6 to 8 · {nm(sc.id)} {sc.title}</span>
           <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{nm(sc.id)} · {sc.title}</h1>
           <p className="m-0 text-[13px] text-sub">Scene {index + 1} of {state.scenes.length}{inCut.length ? ` · in ${cutNameAhead}: ${inCutText}` : outside.length ? ` · ${cutNameAhead} uses ${outside.length === 1 ? 'a test take' : `${outside.length} test takes`} of this scene, shown under Test takes` : sc.takes.length ? (state.cut ? ` · none of its takes is in ${cutNameAhead}` : ' · no cut yet') : ' · no take yet'}{cutFrom}</p>
-          <StepIntro step="scene" width="full" className="pt-2.5" />
+          <StepIntro step="scene" say={videoOf(state, sc.id).backend === 'blender' ? SCENE_BLENDER : undefined} width="full" className="pt-2.5" />
         </div>
         <QCChip spec={qcSpec('take')} targets={takeCheck(state, sc, misses)} />
       </div>
