@@ -5,18 +5,16 @@ import { oneApproval } from '@/lib/flow-version';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { FilmState, QCEntry, SceneRef, TakeRef } from '@/server/types';
+import type { SceneRef, TakeRef } from '@/server/types';
 import { usePage } from '@/components/data/ui';
-import { cutTakeIds, goScenes, openMisses, type Miss, parseMiss, sceneCredits, sceneLocations } from '@/components/lib/derive';
+import { cutTakeIds, goScenes, openMisses, parseMiss, sceneCredits, sceneLocations } from '@/components/lib/derive';
 import { fmtCost, fmtCredits, fmtDate, fmtSecs, smpte, takeLabel } from '@/components/lib/format';
 import { Header, HeaderLink } from '@/components/shell/Header';
 import { Loading } from '@/components/shell/StageTitle';
 import { QCChip } from '@/components/shell/QCChip';
 import { qcSpec } from '@/components/lib/qc';
 import { onTake } from '@/components/lib/judge';
-import { takeTarget } from '@/components/qc/targets';
-import type { QCTarget } from '@/components/qc/QCPanel';
-import { qcCategoryOf } from '@/lib/qc';
+import { sceneCheck } from '@/components/qc/targets';
 import { Badge, Btn } from '@/components/shell/atoms';
 import { IconChevronLeft, IconChevronRight, IconFile, IconPlay } from '@/components/shell/icons';
 import { useFilmPage, filmPath } from './common';
@@ -35,19 +33,6 @@ import { aspectStyle, isWide } from '@/lib/frame';
 import { byShownName, sceneLabel } from '@/lib/scene-id';
 
 const FPS = 24;
-
-/** The Scene page's QC chip is the take check: the critic's report when there is one (qc/take-<scene>-r<n>.json),
- *  else the misses the review cards record on the takes in the cut, shown as an ungraded round. */
-function takeCheck(state: FilmState, sc: SceneRef, misses: Miss[]): QCTarget {
-  const own = takeTarget(state, sc);
-  if (own.look || own.entry || !misses.length) return own;
-  const report = {
-    stage: 'take', target: sc.id, round: 1, score: null, model: 'review cards', at: '', inputs: [], next: '',
-    misses: misses.map((m, i) => ({ id: `rc${i + 1}`, category: qcCategoryOf(m.category), sub: m.category, finding: m.text, fix: 'The critic writes the exact fix in its first round.', open: true })),
-  };
-  const synthetic: QCEntry = { key: `take-${sc.id}`, stage: 'take', target: sc.id, latest: report, history: [report] };
-  return { ...own, entry: synthetic, source: 'the review cards' };
-}
 
 function Ruler({ seconds }: { seconds: number }) {
   const step = seconds > 40 ? 10 : 5;
@@ -173,7 +158,7 @@ export function ScenePage() {
   // a pick-up shot for two scenes sits under the first; the other scene says where it is
   const shared = (sc as SceneRef & { more?: { sharedPickups?: { name: string; under: string }[] } }).more?.sharedPickups ?? [];
   const misses = openMisses(sc, state.cut);
-  const check = takeCheck(state, sc, misses);
+  const check = sceneCheck(state, sc, misses);
   const judged = take ? onTake(check.look, take.id) : undefined;
   const total = sc.seconds ?? Math.max(...sc.takes.map((t) => t.seconds ?? 0), 1);
   const shotN = sc.shots ?? 0;

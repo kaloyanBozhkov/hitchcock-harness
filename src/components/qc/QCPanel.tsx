@@ -8,8 +8,8 @@ import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
 import { useThread } from '@/components/data/thread';
 import { repoPath } from '@/components/lib/format';
-import { fmtScore, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
-import { faultBadge, lookStatus, partWords, type TakeLook } from '@/components/lib/judge';
+import { fmtScore, markOf, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
+import { faultBadge, lookedAt, lookStatus, partWords, type TakeLook } from '@/components/lib/judge';
 import { Media, isImagePath, isVideoPath } from '@/components/media/Media';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
 import { QC_CATEGORIES, QC_LOCK_SCORE, QC_MAX_ROUNDS, type QCCategory, type QCEntry, type QCMiss } from '@/server/types';
@@ -64,6 +64,11 @@ export function targetStatus(t: QCTarget): string {
   }
   return qcStatus(t.entry);
 }
+
+/** Whether a target has a grade or a score of its own to show: a judged take only when the judge looked at the newest one. */
+export const targetHas = (t: QCTarget): boolean => (t.look ? lookedAt(t.look) : !!t.entry && !t.source);
+/** A target in a row of them: "really bad", "8.6", "·" for none yet. */
+export const targetMark = (t: QCTarget): string => (!targetHas(t) ? '·' : markOf(t.look?.report ?? t.entry!.latest));
 
 export const Shield = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>

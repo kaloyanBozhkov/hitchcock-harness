@@ -2,11 +2,12 @@
 // scene (previz, prompt, take) or one for the film (script, voices, elements, cut, frames, captions, kit).
 // The flow board's node pages use this; each stage page builds the same target for what it shows. A scene whose
 // pick-up has its own boards or prompt check shows that check, its own kept as the earlier one.
-import type { FilmState, QCStage, SceneRef } from '@/server/types';
+import type { FilmState, QCEntry, QCStage, SceneRef } from '@/server/types';
 import { FILM_TARGET, qcEntry } from '@/components/lib/qc';
-import { cutTakeIds, needs } from '@/components/lib/derive';
+import { cutTakeIds, needs, type Miss } from '@/components/lib/derive';
 import { lookLabel, takeLook } from '@/components/lib/judge';
 import { withPickupCheck } from '@/components/lib/pickupCheck';
+import { qcCategoryOf } from '@/lib/qc';
 import type { QCTarget } from './QCPanel';
 
 /** A scene's take check: on a scene the judge looks at, `look` says where it stands and the label names the take. */
@@ -14,6 +15,19 @@ export function takeTarget(s: FilmState, sc: SceneRef): QCTarget {
   const ready = cutTakeIds(sc, s.cut).length > 0 || sc.takes.length > 0;
   const look = takeLook(s, sc);
   return { target: sc.id, label: look ? lookLabel(look) : `${sc.id} take check`, entry: qcEntry(s, 'take', sc.id), ready, waitsFor: ready ? `the take in the cut of ${sc.id}` : 'the first take', ...(look ? { look } : {}) };
+}
+
+/** The Scene page's QC chip is the take check: the critic's report when there is one (qc/take-<scene>-r<n>.json),
+ *  else the misses the review cards record on the takes in the cut, shown as an ungraded round. */
+export function sceneCheck(state: FilmState, sc: SceneRef, misses: Miss[]): QCTarget {
+  const own = takeTarget(state, sc);
+  if (own.look || own.entry || !misses.length) return own;
+  const report = {
+    stage: 'take', target: sc.id, round: 1, score: null, model: 'review cards', at: '', inputs: [], next: '',
+    misses: misses.map((m, i) => ({ id: `rc${i + 1}`, category: qcCategoryOf(m.category), sub: m.category, finding: m.text, fix: 'The critic writes the exact fix in its first round.', open: true })),
+  };
+  const synthetic: QCEntry = { key: `take-${sc.id}`, stage: 'take', target: sc.id, latest: report, history: [report] };
+  return { ...own, entry: synthetic, source: 'the review cards' };
 }
 
 export function qcTargets(s: FilmState, stage: QCStage): QCTarget[] {

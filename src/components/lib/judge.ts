@@ -10,8 +10,9 @@ import { openOf, qcEntry } from './qc';
 export interface TakeLook {
   scene: string;
   newest?: number;              // the number of the newest take with a clip
-  report?: QCReport;            // the newest take that was looked at, whichever it is
-  stale: boolean;               // a newer take than the report's has landed: its grade isn't the scene's
+  report?: QCReport;            // the look at the newest take, else at the newest one that was looked at
+  stale: boolean;               // the report is about another take than the newest: its grade isn't the scene's
+  gone?: boolean;               // …and that take isn't here any more
   unread?: string;              // the newest report's file, when it can't be read
   other?: string;               // the file of a check that isn't the judge's (from before it): not shown as a grade
 }
@@ -22,13 +23,15 @@ const takeNumber = (id: string): number | undefined => { const m = /^take(\d+)$/
 /** The judge's side of a scene: undefined for a scene that isn't on Blender and was never judged (the critic's check). */
 export function takeLook(s: FilmState, sc: SceneRef): TakeLook | undefined {
   const entry: QCEntry | undefined = qcEntry(s, 'take', sc.id);
-  const report = entry?.history.filter((r) => r.grade).at(-1);
-  if (!report && videoOf(s, sc.id).backend !== 'blender') return undefined;
+  const looks = entry?.history.filter((r) => r.grade) ?? [];
+  if (!looks.length && videoOf(s, sc.id).backend !== 'blender') return undefined;
   const landed = sc.takes.flatMap((t) => (t.path && t.kind === 'take' ? takeNumber(t.id) ?? [] : []));
   const newest = landed.length ? Math.max(...landed) : undefined;
+  const report = looks.findLast((r) => r.take === newest) ?? looks.at(-1);
   const last = entry?.latest;
   return {
-    scene: sc.id, newest, report, stale: !!report && newest !== undefined && (report.take ?? 0) < newest,
+    scene: sc.id, newest, report, stale: !!report && report.take !== newest,
+    ...(report && !landed.includes(report.take ?? 0) ? { gone: true } : {}),
     ...(last?.unread ? { unread: last.file } : {}), ...(last && !report && !last.unread ? { other: last.file } : {}),
   };
 }
@@ -36,25 +39,25 @@ export function takeLook(s: FilmState, sc: SceneRef): TakeLook | undefined {
 /** The report is about the scene's newest take, and it is the newest report: its grade is the scene's. */
 export const lookedAt = (l: TakeLook | undefined): l is TakeLook & { report: QCReport } => !!l?.report && !l.stale && !l.unread;
 /** The take the check is about: "S6 take 2", "S4 take check" before the first one. */
-export const lookLabel = (l: TakeLook): string => { const n = l.newest ?? l.report?.take; return n === undefined ? `${l.scene} take check` : `${l.scene} take ${n}`; };
+export const lookLabel = (l: TakeLook): string => { const n = l.newest; return n === undefined ? `${l.scene} take check` : `${l.scene} take ${n}`; };
 /** After the label: the grade in words, or why there is none. */
 export const lookStatus = (l: TakeLook): string =>
   l.unread ? 'the report can’t be read' : lookedAt(l) ? l.report.grade! : l.newest === undefined ? 'waits for the first take' : 'not looked at yet';
 /** "look 2 of 3": counted from the takes, not from the files; a take the user asked for starts again at 1. */
 export const lookOf = (r: QCReport): string => `look ${Math.min(r.redo ?? 0, LOOKS - 1) + 1} of ${LOOKS}`;
 
-/** The take a running judge is looking at, from its name ("qc · S1 take 2"); no other task counts. */
+/** The take a running judge is looking at, from its name ("qc · S1 take 2", with more words after it or not); no other task counts. */
 export function judging(tasks: Pick<TaskCard, 'title' | 'state'>[], scene: string): number | undefined {
-  const name = new RegExp(`^(?:Alma › )?qc · ${scene.replace(/[.]/g, '\\.')} take (\\d+)$`, 'i');
+  const name = new RegExp(`^(?:Alma › )?qc · ${scene.replace(/[.]/g, '\\.')} take (\\d+)(?:\\s.*)?$`, 'i');
   const t = tasks.find((k) => (k.state === 'running' || k.state === 'queued') && name.test(k.title.trim()));
   return t ? Number(name.exec(t.title.trim())![1]) : undefined;
 }
 
 /** The first line of the panel, when there is something to say before the grade. */
 export function lookFirst(l: TakeLook): string | undefined {
-  const about = l.report ? ` Below is what the judge said about take ${l.report.take}.` : '';
+  const about = l.report ? ` Below is what the judge said about take ${l.report.take}${l.gone ? ', which is no longer here' : ''}.` : '';
   if (l.unread) return `The newest report can’t be read (${l.unread}).${about}`;
-  if (l.newest === undefined) return l.report ? undefined : 'Alma’s judge looks at finished takes. There is none yet.';
+  if (l.newest === undefined) return l.report ? `There is no finished take now.${about}` : 'Alma’s judge looks at finished takes. There is none yet.';
   if (l.stale) return `Take ${l.newest} hasn’t been looked at yet.${about}`;
   if (l.report) return undefined;
   return `Not looked at yet. Alma’s judge can check this take for the faults on the studio’s list. It costs no credits and changes nothing.${l.other ? ` An older check of this scene isn’t the judge’s: ${l.other}.` : ''}`;
@@ -74,11 +77,11 @@ export function lookFooter(l: TakeLook): string {
   if (!lookedAt(l)) return l.report ? 'A look costs no credits and changes nothing.' : '';                 // (without a report the first line says so)
   return openOf(l.report).length ? 'Nothing changes until you say so.' : 'Nothing to do. Use this take if you like it.';
 }
-/** "4 faults · 1 fixed since the last take"; the second half only where there was a last take to compare with. */
+/** "4 faults · 1 fixed since the last take"; the second half only when something is. */
 export function faultCount(r: QCReport): string {
   const open = openOf(r).length;
   const fixed = r.misses.length - open;
-  return `${open ? `${open} ${open === 1 ? 'fault' : 'faults'}` : 'No faults found'}${fixed || r.redo ? ` · ${fixed} fixed since the last take` : ''}`;
+  return `${open ? `${open} ${open === 1 ? 'fault' : 'faults'}` : 'No faults found'}${fixed ? ` · ${fixed} fixed since the last take` : ''}`;
 }
 /** What the report asks, for one that gives no sentence of its own. */
 export const lookNext = (r: QCReport): string => (r.next.replace(/^Next:\s*/, '').trim() || (openOf(r).length ? 'Tell Alma what you want changed.' : 'Nothing to change.'));

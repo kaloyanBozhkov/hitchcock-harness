@@ -21,10 +21,17 @@ import { Arrow, FilterBtn, findingRefOf, Footer, MissRow, QC_HUE, qcRefOf, Shiel
 const PRESS = 'inline-flex h-[34px] cursor-pointer items-center whitespace-nowrap rounded-lg px-3.5 text-[13px] max-[760px]:h-11';
 const GRADE = { 'really bad': 'text-bad', 'small things': 'text-ink', fine: 'text-ok' } as const;
 
-export function JudgePanel({ spec, t, look, onClose, className }: { spec: QCSpec; t: QCTarget; look: TakeLook; onClose?: () => void; className?: string }) {
+interface JudgePanelProps { spec: QCSpec; t: QCTarget; look: TakeLook; onClose?: () => void; className?: string }
+
+export function JudgePanel(props: JudgePanelProps) {
+  const { tasks } = useThread();
+  return <JudgeView {...props} running={judging(tasks, props.look.scene)} />;
+}
+
+/** The panel, with the take a judge is looking at right now. */
+export function JudgeView({ spec, t, look, running, onClose, className }: JudgePanelProps & { running?: number }) {
   const ui = useUI();
   const { state } = useFilm();
-  const { tasks } = useThread();
   const [recipe, setRecipe] = useState('recipes/qc-critic.md');
   useEffect(() => { let live = true; void recipePath().then((p) => { if (live) setRecipe(p); }); return () => { live = false; }; }, []);
   const page = usePathname()?.replace(/^\/films\/[^/]+\/?/, '') ?? '';
@@ -33,7 +40,6 @@ export function JudgePanel({ spec, t, look, onClose, className }: { spec: QCSpec
 
   const r = look.report;
   const chip = { id: `qc:${spec.stage}:${t.target}`, label: `QC · ${t.label}` };
-  const running = judging(tasks, look.scene);
   const first = lookFirst(look);
   const ask = lookAsk(look, running);
   const open = r ? openOf(r) : [];
@@ -41,7 +47,7 @@ export function JudgePanel({ spec, t, look, onClose, className }: { spec: QCSpec
 
   return (
     <section aria-label={`QC · ${t.label} · ${status}`} {...(r ? refData(qcRefOf(r, r.label ?? t.label, page, fileOf)) : {})}
-      className={cn('flex max-h-[min(78vh,760px)] min-w-0 max-[760px]:max-h-[min(78vh,calc(100dvh-180px))] flex-col overflow-y-auto overflow-x-clip rounded-[10px] border border-edge bg-[#0C0C0E] shadow-[0_16px_48px_rgba(0,0,0,0.6)]', className)}>
+      className={cn('flex max-h-[min(78vh,760px)] min-w-0 flex-col overflow-y-auto overflow-x-clip rounded-[10px] border border-edge bg-[#0C0C0E] shadow-[0_16px_48px_rgba(0,0,0,0.6)]', className)}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-4 pb-3 pt-3.5">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex size-8 flex-none items-center justify-center rounded-lg border border-edge bg-panel text-ink"><Shield /></span>

@@ -87,8 +87,9 @@ function inOrder(reports: QCReport[]): QCReport[] {
 
 export const qcKey = (stage: string, target: string): string => `${stage}-${target}`;
 
-/** Every report in qc/, grouped per (stage, target) with the rounds in order. */
-export async function readQC(ctx: FilmCtx): Promise<Record<string, QCEntry> | undefined> {
+/** Every report in qc/, grouped per (stage, target) with the rounds in order. onBlender: whether a scene is made in Blender, so that a take
+ *  report of it that can't be read is said; the critic's own checks pass over one, as they always did. */
+export async function readQC(ctx: FilmCtx, onBlender: (scene: string) => boolean = () => false): Promise<Record<string, QCEntry> | undefined> {
   const files = (await list(abs(ctx, 'qc'))).filter((e) => !e.dir && FILE.test(e.name));
   if (!files.length) return undefined;
   const groups = new Map<string, QCReport[]>();
@@ -107,7 +108,9 @@ export async function readQC(ctx: FilmCtx): Promise<Record<string, QCEntry> | un
     groups.get(k)!.push(report);
   }));
   const out: Record<string, QCEntry> = {};
-  for (const [key, reports] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [key, all] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const reports = onBlender(all[0].target) || all.some((r) => r.grade) ? all : all.filter((r) => !r.unread);
+    if (!reports.length) continue;
     const history = inOrder(reports);
     const latest = history[history.length - 1];
     out[key] = { key, stage: latest.stage, target: latest.target, latest, history };

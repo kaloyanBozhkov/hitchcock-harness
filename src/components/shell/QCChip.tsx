@@ -5,13 +5,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
-import { markOf, openOf, passes, type QCSpec } from '@/components/lib/qc';
-import { lookedAt, looksTogether } from '@/components/lib/judge';
+import { openOf, passes, type QCSpec } from '@/components/lib/qc';
+import { looksTogether } from '@/components/lib/judge';
 import { JudgePanel } from '@/components/qc/JudgePanel';
-import { QCPanel, targetStatus, type QCTarget } from '@/components/qc/QCPanel';
+import { QCPanel, targetHas, targetMark, targetStatus, type QCTarget } from '@/components/qc/QCPanel';
 import { IconChevronDown } from './icons';
 import { cn } from '@/lib/utils';
 import { usePresence } from '@/components/shell/Reveal';
+
+/** The panel of a target: the judge's for a scene it looks at, else the critic's. On a phone it shrinks in the popover, so that its footer
+ *  stays above the message box. */
+export function CheckPanel({ spec, t, lockWord, onClose }: { spec: QCSpec; t: QCTarget; lockWord?: string; onClose?: () => void }) {
+  return t.look ? <JudgePanel key={t.target} spec={spec} t={t} look={t.look} onClose={onClose} /> : <QCPanel spec={spec} t={t} compact onClose={onClose} lockWord={lockWord} />;
+}
 
 export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: {
   spec: QCSpec;
@@ -35,7 +41,7 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
 
   const many = list.length > 1;
   // a judged take counts once the judge has looked at the scene's newest one
-  const run = list.filter((t) => (t.look ? lookedAt(t.look) : t.entry && !t.source));
+  const run = list.filter(targetHas);
   const looks = list.flatMap((t) => t.look ?? []);
   const worst = [...run].sort((a, b) => (a.entry!.latest.score ?? -1) - (b.entry!.latest.score ?? -1))[0];
   const status = !many
@@ -46,7 +52,8 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
   const settled = useFilm().state?.film.status === 'delivered' && !hasRun;
   const label = `QC · ${many ? chipLabel ?? spec.name : list[0]?.label ?? spec.name} · ${settled ? 'none on record' : status}`;
   const lead = many ? worst : list[0];
-  const good = !!lead?.entry && !lead.source && (!lead.look || lookedAt(lead.look)) && passes(lead.entry.latest) && !openOf(lead.entry.latest).length;
+  const shownReport = lead && targetHas(lead) ? lead.look?.report ?? lead.entry?.latest : undefined;
+  const good = !!shownReport && passes(shownReport) && !openOf(shownReport).length;
   const current = list.find((t) => t.target === pick) ?? (many ? worst ?? list[0] : list[0]);
 
   useEffect(() => {
@@ -74,20 +81,19 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
       {note && <span className="max-w-[300px] text-right text-[11.5px] leading-[1.4] text-mute">{note}</span>}
       {pop.mounted && current && (
         <div role="dialog" aria-label={`QC · ${current.label}`} onTransitionEnd={(e) => { if (e.target === e.currentTarget) pop.done(); }}
-          className={cn('absolute top-9 z-30 origin-top transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none', pop.shown ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-1 opacity-0', side === 'right' ? 'right-0' : 'left-0', ' flex w-[520px] max-w-[calc(100vw-32px)] flex-col gap-2 max-[760px]:fixed max-[760px]:inset-x-4 max-[760px]:top-[64px] max-[760px]:w-auto')}>
+          className={cn('absolute top-9 z-30 origin-top transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none', pop.shown ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-1 opacity-0', side === 'right' ? 'right-0' : 'left-0', ' flex w-[520px] max-[760px]:max-h-[calc(100dvh-180px)] max-w-[calc(100vw-32px)] flex-col gap-2 max-[760px]:fixed max-[760px]:inset-x-4 max-[760px]:top-[64px] max-[760px]:w-auto')}>
           {many && (
-            <div role="tablist" aria-label="QC targets" className="flex flex-wrap gap-1.5 rounded-[10px] border border-edge bg-panel p-2 shadow-[0_16px_48px_rgba(0,0,0,0.6)]">
+            <div role="tablist" aria-label="QC targets" className="flex flex-none flex-wrap gap-1.5 rounded-[10px] border border-edge bg-panel p-2 max-[760px]:max-h-[132px] max-[760px]:overflow-y-auto shadow-[0_16px_48px_rgba(0,0,0,0.6)]">
               {list.map((t) => (
                 <button key={t.target} role="tab" type="button" aria-selected={t.target === current.target} onClick={() => setPick(t.target)}
                   className={cn('inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-2 text-[12px] tabular-nums', t.target === current.target ? 'border-faint bg-raised text-ink' : 'border-line text-sub hover:text-ink')}>
                   <span className="font-mono text-[11.5px]">{t.target}</span>
-                  <span className="text-mute">{(t.look ? lookedAt(t.look) : t.entry && !t.source) ? markOf(t.entry!.latest) : '·'}</span>
+                  <span className="text-mute">{targetMark(t)}</span>
                 </button>
               ))}
             </div>
           )}
-          {current.look ? <JudgePanel key={current.target} spec={spec} t={current} look={current.look} onClose={() => setOpen(false)} />
-            : <QCPanel spec={spec} t={current} compact onClose={() => setOpen(false)} lockWord={lockWord} />}
+          <CheckPanel spec={spec} t={current} lockWord={lockWord} onClose={() => setOpen(false)} />
         </div>
       )}
     </div>

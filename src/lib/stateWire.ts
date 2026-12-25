@@ -23,9 +23,9 @@ export function toWire<T extends FilmState>(s: T): T {
   if (s.qc) {
     const qc: Record<string, QCEntry> = {};
     for (const [k, e] of Object.entries(s.qc)) {
-      // (a take's newest report that can't be read says nothing: the one before it is shown, so it keeps its findings)
+      // (a judged take's last look keeps its findings: it is shown when it is about the newest take, or when the newest report can't be read)
       const last = e.history.length - 1;
-      const whole = (i: number): boolean => i === last || (!!e.history[last].unread && i === e.history.findLastIndex((r) => !r.unread));
+      const whole = (i: number): boolean => i === last || (!!e.history[i].grade && !e.history.slice(i + 1).some((r) => r.grade && r.take === e.history[i].take));
       const history = e.history.map((r, i): QCReport => ({ ...r, inputs: [], misses: whole(i) ? r.misses : [], ...(r.answers && !whole(i) ? { answers: [] } : {}) }));
       // `latest` is history's last: left out, linked again by fromWire
       qc[k] = { key: e.key, stage: e.stage, target: e.target, history } as QCEntry;

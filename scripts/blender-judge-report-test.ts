@@ -8,14 +8,15 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createElement, type ComponentProps } from 'react';
+import { createElement, type ComponentProps, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { faultBadge, faultCount, judging, lookAsk, lookedAt, lookFirst, lookFooter, lookOf, lookRequest, looksTogether, onTake, partWords, runningWords } from '../src/components/lib/judge';
+import { faultBadge, faultCount, judging, lookAsk, lookedAt, lookFirst, lookFooter, lookNext, lookOf, lookRequest, looksTogether, onTake, partWords, runningWords } from '../src/components/lib/judge';
 import { markOf, qcSpec, qcStatus } from '../src/components/lib/qc';
 import { UIProvider } from '../src/components/data/ui';
-import { JudgePanel } from '../src/components/qc/JudgePanel';
-import { targetStatus, type QCTarget } from '../src/components/qc/QCPanel';
-import { qcTargets } from '../src/components/qc/targets';
+import { JudgeView } from '../src/components/qc/JudgePanel';
+import { targetMark, targetStatus, type QCTarget } from '../src/components/qc/QCPanel';
+import { qcTargets, sceneCheck } from '../src/components/qc/targets';
+import { CheckPanel, QCChip } from '../src/components/shell/QCChip';
 import { fromWire, toWire } from '../src/lib/stateWire';
 import { readQC } from '../src/server/films/read/qc';
 import type { FilmCtx } from '../src/server/films/util';
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
     const ctx = { dir, warn: { add: (f: string, w: string) => { warned.push(`${f}: ${w}`); } } } as unknown as FilmCtx;
     // the scene's takes as they land, one after the other, and what its check says each time
     const scene = (id: string, takes: number[], more: object[] = []) => ({ id, takes: [...takes.map((n) => ({ id: `take${n}`, kind: 'take', path: `x${n}.mp4` })), ...more], promptVersions: [] });
-    const state = async (...scenes: object[]): Promise<FilmState> => fromWire(JSON.parse(JSON.stringify(toWire({ updatedAt: 'x', video: { backend: 'blender', scenes: { S9: { backend: 'higgsfield' } } }, scenes, qc: (await readQC(ctx)) ?? {} } as unknown as FilmState))) as FilmState);
+    const state = async (...scenes: object[]): Promise<FilmState> => fromWire(JSON.parse(JSON.stringify(toWire({ updatedAt: 'x', video: { backend: 'blender', scenes: { S9: { backend: 'higgsfield' } } }, scenes, qc: (await readQC(ctx, (id) => id !== 'S9')) ?? {} } as unknown as FilmState))) as FilmState);
     const at = async (takes: number[], more: object[] = []) => { const s = await state(scene('S1', takes, more)); return { t: qcTargets(s, 'take')[0], s }; };
     const says = (t: QCTarget, running?: number) => [t.label, targetStatus(t), lookFirst(t.look!) ?? '', lookAsk(t.look!, running) ?? '', lookFooter(t.look!)].join(' | ');
     const put = (n: number, change: Partial<QCReport> | string, from = 'take-S1-r1.json') => writeFileSync(path.join(dir, 'qc', `take-S1-r${n}.json`), typeof change === 'string' ? change : JSON.stringify({ ...(JSON.parse(readFileSync(path.join(FIXTURES, from), 'utf8')) as QCReport), round: n, ...change }));
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
     now = await at([1, 2]); t = now.t;
     ok('small things, after a redo', says(t) === 'S1 take 2 | small things |  |  | Nothing changes until you say so.' && lookOf(t.look!.report!) === 'look 2 of 3' && faultCount(t.look!.report!) === '1 fault · 1 fixed since the last take', [says(t), faultCount(t.look!.report!)]);
     ok('…the fixed one says where, and every fault has its answer', faultBadge(t.look!.report!.misses[1]) === 'S1 take 2' && t.look!.report!.answers?.length === 5 && t.look!.report!.answers[0].name === 'Nobody moves', t.look!.report!.misses[1]);
-    ok('…sent once: the answers of the latest alone', now.s.qc!['take-S1'].history.map((h) => h.answers?.length ?? 0).join() === '0,5', now.s.qc!['take-S1'].history.map((h) => h.answers?.length));
+    ok('…sent whole: the last look at each take', now.s.qc!['take-S1'].history.map((h) => h.answers?.length ?? 0).join() === '5,5', now.s.qc!['take-S1'].history.map((h) => h.answers?.length));
     ok('…one it couldn’t check this time', faultBadge({ ...t.look!.report!.misses[0], severity: undefined, unchecked: true }) === 'not checked this time' && partWords({ ...t.look!.report!.misses[0], part: 'the owner' }) === 'yours to decide');
 
     put(4, { take: 4, label: 'S1 take 4', grade: 'fine', score: 9.5, misses: [], redo: 0 });
@@ -92,26 +93,57 @@ async function main(): Promise<void> {
     rmSync(path.join(dir, 'qc', 'take-S1-r6.json'));
     t = (await at([1, 2, 4])).t;
 
+    // only a report about the newest take is the scene's: the judged take can be gone, and the newest looked at in an older file
+    t = (await at([1, 2])).t;
+    ok('a judged take that is gone', says(t) === 'S1 take 2 | small things |  |  | Nothing changes until you say so.', says(t));
+    t = (await at([1, 2, 3])).t;
+    ok('…and nobody looked at the newest', says(t) === `S1 take 3 | not looked at yet | Take 3 hasn’t been looked at yet. Below is what the judge said about take 4, which is no longer here. | Ask Alma to look at take 3 | ${COSTS}` && targetMark(t) === '·', says(t));
+    t = (await at([])).t;
+    ok('…and no take is left', says(t) === `S1 take check | waits for the first take | There is no finished take now. Below is what the judge said about take 4, which is no longer here. |  | ${COSTS}`, says(t));
+    t = (await at([1, 2, 4])).t;
+
     // several scenes, one of them on Higgsfield
     const film = qcTargets(await state(scene('S1', [1, 2, 4]), scene('S2', [1]), scene('S9', [1])), 'take');
     ok('several scenes in a line', looksTogether([film[0].look!, film[1].look!]) === '1 of 2 looked at · worst: S1 take 4, fine' && markOf(film[0].entry!.latest) === 'fine', looksTogether([film[0].look!, film[1].look!]));
     ok('a scene on Higgsfield keeps its take check', film[2].look === undefined && film[2].label === 'S9 take check' && targetStatus(film[2]) === 'not run', film[2]);
 
+    // a Higgsfield take reads as it always did, also when its newest report can't be read
+    writeFileSync(path.join(dir, 'qc', 'take-S9-r1.json'), JSON.stringify({ score: 7.4, misses: [{ id: 'm1', category: 'lines', finding: 'Late.', fix: 'Trim.', open: true }] }));
+    writeFileSync(path.join(dir, 'qc', 'take-S9-r2.json'), '{"sco');
+    const nine = qcTargets(await state(scene('S9', [1])), 'take')[0];
+    ok('a Higgsfield take’s broken report is passed over', targetStatus(nine) === '7.4 · round 1 of 3' && nine.entry!.history.length === 1 && targetMark(nine) === '7.4', targetStatus(nine));
+    rmSync(path.join(dir, 'qc', 'take-S9-r1.json'));
+    ok('…and alone it is none', targetStatus(qcTargets(await state(scene('S9', [1])), 'take')[0]) === 'not run');
+
+    // the scene page: what the review cards say comes in only where the judge doesn't look
+    const cards = [{ category: 'prop', text: 'A cup too many.' }], both = await state(scene('S1', [1, 2, 4]), scene('S8', [1]), scene('S9', [1]));
+    ok('the review cards never go before the judge', both.scenes.map((sc) => sceneCheck(both, sc, cards).source ?? targetStatus(sceneCheck(both, sc, cards))).join() === 'fine,not looked at yet,the review cards', both.scenes.map((sc) => sceneCheck(both, sc, cards).source));
+
     // whose judge is at work: only a task that names a take of this scene
     const task = (title: string, st = 'running') => ({ title, state: st }) as TaskCard;
-    ok('the judge at work, from its name', judging([task('Alma › qc · S1 previz'), task('Alma › qc · S10 take 7'), task('Alma › fix · S1 take 5'), task('Alma › qc · S1 take 3', 'done'), task('Alma › qc · S1 take 2')], 'S1') === 2 && judging([task('Alma › qc · S1 previz')], 'S1') === undefined && runningWords(2) === 'Alma’s judge is looking at take 2 now.');
+    ok('the judge at work, from its name', judging([task('Alma › qc · S1 previz'), task('Alma › qc · S10 take 7'), task('Alma › fix · S1 take 5'), task('Alma › qc · S1 take 3', 'done'), task('Alma › qc · S1 take 2')], 'S1') === 2 && judging([task('Alma › qc · S1 take 12 again')], 'S1') === 12 && judging([task('Alma › qc · S1 previz')], 'S1') === undefined && runningWords(2) === 'Alma’s judge is looking at take 2 now.');
+
+    const next = (misses: number, words = '') => lookNext({ ...t.look!.report!, next: words, misses: (JSON.parse(readFileSync(path.join(FIXTURES, 'take-S1-r1.json'), 'utf8')) as QCReport).misses.slice(0, misses) });
+    ok('what comes next, for a report that says nothing', next(1) === 'Tell Alma what you want changed.' && next(0) === 'Nothing to change.' && next(1, 'Next: a gesture.') === 'a gesture.', [next(1), next(0)]);
 
     // the panel itself, for each grade: the words above, the grade before what comes next, and nothing that happens by itself
-    const page = (x: QCTarget): string => renderToStaticMarkup(createElement(UIProvider, { film: 'x' } as ComponentProps<typeof UIProvider>, createElement(JudgePanel, { spec: qcSpec('take'), t: x, look: x.look! })));
+    const html = (el: ReactElement): string => renderToStaticMarkup(createElement(UIProvider, { film: 'x' } as ComponentProps<typeof UIProvider>, el));
+    const page = (x: QCTarget, running?: number): string => html(createElement(JudgeView, { spec: qcSpec('take'), t: x, look: x.look!, running }));
     for (const [grade, misses] of [['really bad', 2], ['small things', 2], ['fine', 0]] as const) {
       const report = { ...t.look!.report!, grade, misses: (JSON.parse(readFileSync(path.join(FIXTURES, 'take-S1-r1.json'), 'utf8')) as QCReport).misses.slice(0, misses), next: 'Alma proposes one thing.' };
       const x: QCTarget = { ...t, look: { ...t.look!, unread: undefined, report } };
-      const html = page(x);
-      ok(`the panel of "${grade}"`, html.includes(`>${grade}<`) && html.indexOf(`>${grade}<`) < html.indexOf('Alma proposes one thing.') && html.includes(lookFooter(x.look!)) && html.includes('Tell Alma what to do') === (misses > 0) && html.includes('Filter by category') === (misses > 1) && html.includes('>small</span>') === (misses > 1), html.slice(0, 300));
-      ok('…promises nothing by itself, and has no lock', !/\b(by herself|by itself|round|lock|critic)\b/i.test(html.replace(/<[^>]*>/g, ' ')), /.{40}\b(by herself|by itself|round|Lock|critic)\b.{20}/i.exec(html.replace(/<[^>]*>/g, ' '))?.[0]);
+      const text = page(x);
+      ok(`the panel of "${grade}"`, text.includes(`>${grade}<`) && text.indexOf(`>${grade}<`) < text.indexOf('Alma proposes one thing.') && text.includes(lookFooter(x.look!)) && text.includes('Tell Alma what to do') === (misses > 0) && text.includes('Filter by category') === (misses > 1) && text.includes('>small</span>') === (misses > 1), text.slice(0, 300));
+      ok('…promises nothing by itself, and has no lock', !/\b(by herself|by itself|round|lock|critic)\b/i.test(text.replace(/<[^>]*>/g, ' ')), /.{40}\b(by herself|by itself|round|Lock|critic)\b.{20}/i.exec(text.replace(/<[^>]*>/g, ' '))?.[0]);
       const old = page({ ...x, label: 'S1 take 5', look: { ...x.look!, newest: 5, stale: true } });
       ok('…about an older take: said first, with the button', old.indexOf('Take 5 hasn’t been looked at yet.') > 0 && old.indexOf('Take 5 hasn’t been looked at yet.') < old.indexOf(`>${grade}<`) && old.includes('>Ask Alma to look at take 5<') && !old.includes('Tell Alma what to do'), old.slice(0, 300));
+      const chip = (y: QCTarget): string => html(createElement(QCChip, { spec: qcSpec('take'), targets: y }));
+      ok('…its chip: a green dot for "fine" on the newest take alone', chip(x).includes('bg-ok') === (grade === 'fine') && !chip({ ...x, look: { ...x.look!, newest: 5, stale: true } }).includes('bg-ok'), chip(x));
     }
+    const waiting: QCTarget = { ...t, label: 'S1 take 5', look: { ...t.look!, newest: 5, stale: true } };
+    ok('while the judge looks: said, and no button', page(waiting, 5).includes(runningWords(5)) && !page(waiting, 5).includes('Ask Alma') && page(waiting, 1).includes(runningWords(1)) && page(waiting, 1).includes('Ask Alma to look at take 5') && !page(waiting).includes('is looking at'));
+    ok('its footer is there on a phone too', new RegExp(`<span class="(?![^"]*max-\\[760px\\]:hidden)[^"]*">${lookFooter(waiting.look!)}</span>`).test(page(waiting)), page(waiting).slice(-600));
+    ok('the chip opens the judge’s panel for a take of his, the critic’s for any other', html(createElement(CheckPanel, { spec: qcSpec('take'), t: waiting })).includes('Alma’s judge (Opus)') && html(createElement(CheckPanel, { spec: qcSpec('take'), t: film[2] })).includes('Alma’s critic (Opus)'));
 
     // an older report, and one whose grade is no word of ours
     const old = { stage: 'take', target: 'S2', round: 2, score: 8.6, misses: [{ id: 'm1', category: 'lines', sub: 'timing', finding: 'Late.', fix: 'Trim.', open: true }], next: 'Next: x', grade: 'B+' };
