@@ -90,7 +90,7 @@ A picture shows on [the Locations page](page:locations) and waits there for the 
 
 ## 6. The scene and its previz
 
-One sub-agent a scene, `previz · S1`, with this file and the two examples to read: `tools/previz/examples/talking/g_two.py` and `g_talk.py` (`examples/movements/g_wave.py` for a movement by name).
+One sub-agent a scene, `previz · S1`, with this file and the two examples to read: `tools/previz/examples/talking/g_two.py` and `g_talk.py` (`tools/previz/examples/movements/g_wave.py` for a movement by name).
 
 **The scene file,** `$FILM/generations/S1/S1-scene.md`: its length, its characters by tag, where they start and end, and each shot's size and who does what. Short: there is no prompt to feed. A character who talks to the lens is written as looking *into the lens*.
 
