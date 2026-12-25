@@ -1330,7 +1330,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **The images** (`mouths.py`): the names from the shapes in effect (the model's own `face.shapes`, else the style's),
   the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
   `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
-  `half` two, `open` four with a row of teeth, `wide` three broad ones with teeth, `round` a small one without), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
+  `half` two, `open` four with a row of teeth, `wide` three as broad as the shut mouth, with teeth, `round` a small one without), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
   clenched `b` and `g` with round corners and the closed ones shorter than the open ones, so a wide mouth is a small one at rest; the
   ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
   covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
