@@ -78,8 +78,9 @@ FAL = re.compile(r'\b(?:fal|fallib|fal_tts|generate|rig_meshy|rig_hyper3d)\b(?:\
 CAST = re.compile(r'\bmodel\.py[\s,]+cast(?![\w./-])|(?<![\w-])cast_model\.py\s+--|\bcast_model\.(?:cast|undo|rename)\s*\(|\b(?:import|from|import_module|__import__)\b[^\n;]{0,80}\bcast_model\b')
 # …and in a shell command the word cast by itself, wherever it stands, when model.py is named too (a variable, xargs, -m model)
 MODEL = re.compile(r'\bmodel\.py\b|-m\s*(?:[\w.]+\.)?model\b')
-# (the user's own words after an option, --asked "An old wizard who can cast spells", are not read for it)
-WORDS = re.compile(r'''(--[\w-]+(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*')''', re.S)
+# (the user's own words, --asked "An old wizard who can cast spells", are not read for it: the options of model.py that carry
+# them, named one by one, as another program's --command or --eval would run what is in the quotes)
+WORDS = re.compile(r'''(--(?:asked|name|no-sheet|provenance|from)(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*')''', re.S)
 CAST_WORD = re.compile(r'(?<![\w./-])cast(?![\w./-])')
 OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
 

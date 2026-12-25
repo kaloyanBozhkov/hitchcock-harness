@@ -210,6 +210,8 @@ const REFUSED: [string, object, string][] = [
   ['…its words through xargs', bash('echo cast $FILM C01 --from library:baker@v1 | xargs python3 tools/blender/model.py'), CASTS],
   ['…beside words of the user\'s', bash('C=cast; python3 tools/blender/model.py $C $FILM C01 --name "Bruno the baker"'), CASTS],
   ['…inside words of the user\'s', bash('python3 tools/blender/model.py new x --asked "a $(python3 tools/blender/model.py $C cast f)"'), CASTS],
+  ['…in what script runs', bash('M=tools/blender/model.py; script --command "python3 $M cast $FILM C01" /tmp/log'), CASTS],
+  ['…in what node evaluates', bash('M=tools/blender/model.py node --eval "run(process.env.M, cast, 1)"'), CASTS],
   ['…one quoted word', bash('python3 tools/blender/model.py --x "cast" $FILM C01'), CASTS],
   ['…imported under another name', bash("cd tools/blender && python3 -c \"import cast_model as c; c.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
   ['…its function imported', bash("cd tools/blender && python3 -c \"from cast_model import cast; cast('f', 'C01', 'library:baker@v1')\""), CASTS],
@@ -256,6 +258,7 @@ const ALLOWED: [string, object][] = [
   ['the user\'s words for a new model hold the word', bash('.venv/bin/python tools/blender/model.py new wizard --type character --style cute --asked "An old wizard who can cast spells"')],
   ['…for its next round', bash('.venv/bin/python tools/blender/model.py next wizard --asked=\'one arm in a cast\'')],
   ['…in its name, with an escaped quote in the words', bash('.venv/bin/python tools/blender/model.py new extra --name "Cast member" --asked "She says \\"cast\\" a lot"')],
+  ['…why there is no sheet, and where a file is from', bash('.venv/bin/python tools/blender/model.py hand-in wizard --no-sheet "the cast shadow is wrong" && .venv/bin/python tools/blender/model.py base wizard --from "/tmp/plaster cast.glb" --provenance \'{"kind": "user", "from": "a cast of mine"}\'')],
   ['the tool read', bash('grep -n cast tools/blender/model.py | head')],
   ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
   // looking
