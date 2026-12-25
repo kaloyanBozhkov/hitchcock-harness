@@ -76,13 +76,22 @@ export function qcEntry(s: FilmState | undefined, stage: QCStage, target: string
 export const openOf = (r: QCReport) => r.misses.filter((m) => m.open);
 export const passes = (r: QCReport) => r.score !== null && r.score >= QC_LOCK_SCORE;
 export const fmtScore = (n: number) => n.toFixed(1);
+/** A judged Blender take's look: "look 2 of 3" (the first, and one after each of the two redos the judge may ask for). It is
+ *  counted from the takes, not from the files: a take the user asked for starts again at 1. */
+export const lookOf = (r: QCReport): string => `look ${Math.min(r.redo ?? 0, QC_MAX_ROUNDS - 1) + 1} of ${QC_MAX_ROUNDS}`;
+/** A report in a word or a number, for a row of targets: "really bad", "8.6", "–". */
+export const markOf = (r: QCReport): string => r.grade ?? (r.score === null ? '–' : fmtScore(r.score));
+/** The take check's name on its scene: the take that was judged ("S1 take 2"), else "S1 take check". */
+export const takeCheckLabel = (scene: string, e: QCEntry | undefined): string => (e?.latest.grade && e.latest.take ? `${scene} take ${e.latest.take}` : `${scene} take check`);
 
 /** The chip's and the panel header's words after "QC · <target> · ": "not run", "7.4 · round 2 of 3",
- *  "8.6 · 1 open flag" (a pass with an open miss does not count as locked), "9.0 · locked". */
+ *  "8.6 · 1 open flag" (a pass with an open miss does not count as locked), "9.0 · locked"; a judged Blender take's:
+ *  "really bad · look 2 of 3". */
 export function qcStatus(e: QCEntry | undefined): string {
   if (!e) return 'not run';
   const r = e.latest;
   const open = openOf(r).length;
+  if (r.grade) return `${r.grade} · ${r.locked ? 'locked' : lookOf(r)}`;
   if (r.score === null) return `no score · round ${r.round} of ${QC_MAX_ROUNDS}`;
   if (passes(r) && open) return `${fmtScore(r.score)} · ${open} open ${open === 1 ? 'flag' : 'flags'}`;
   if (r.locked) return `${fmtScore(r.score)} · locked`;
@@ -93,6 +102,7 @@ export function qcStatus(e: QCEntry | undefined): string {
 export function nextSentence(r: QCReport): string {
   const open = openOf(r).length;
   if (r.locked) return 'Locked. Nothing to do here.';
+  if (r.grade) return r.grade === 'fine' ? 'Nothing to change.' : 'Alma changes nothing by herself: tell her what you want changed.';
   if (passes(r) && !open) return `Passed at ${fmtScore(r.score!)}. You can lock it.`;
   if (passes(r)) return `Passed at ${fmtScore(r.score!)} with ${open} open ${open === 1 ? 'flag' : 'flags'}: Alma applies ${open === 1 ? 'it' : 'them'} (0 cr), then you lock.`;
   if (r.round >= QC_MAX_ROUNDS) return `Round ${r.round} was the last and the score stays under ${QC_LOCK_SCORE}: your call, fix by hand or lock anyway.`;

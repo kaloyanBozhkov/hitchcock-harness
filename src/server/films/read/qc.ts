@@ -2,7 +2,7 @@
 // qc/<stage>-<target>-r<n>.json. Grouped per (stage, target), rounds in order; the latest is the one the chip reads.
 // Tolerant: a broken file is a warning, a missing field gets a safe default, an unknown category falls back
 // to the group its sub-category names.
-import type { QCEntry, QCMiss, QCReport } from '../../types';
+import { QC_GRADES, type QCAnswer, type QCEntry, type QCMiss, type QCReport } from '../../types';
 import { qcCategoryOf } from '../../../lib/qc';
 import { abs, asNumber, asRecord, asString, list, readJson, type FilmCtx } from '../util';
 
@@ -31,7 +31,24 @@ function toMiss(v: unknown, i: number): QCMiss | undefined {
     where: asString(m.where),
     title: asString(m.title),
     risk: asString(m.risk),
+    ...(asString(m.fault) ? { fault: asString(m.fault) } : {}),
+    ...(asString(m.part) ? { part: asString(m.part) } : {}),
+    ...(m.severity === 'small' || m.severity === 'really bad' ? { severity: m.severity } : {}),
   };
+}
+
+/** The fields of a judged Blender take (judge_report.py); none on every other report. */
+function judged(r: Record<string, unknown>): Pick<QCReport, 'grade' | 'take' | 'redo' | 'faults' | 'answers'> {
+  const grade = QC_GRADES.find((g) => g === r.grade);
+  if (!grade) return {};
+  const answers = (Array.isArray(r.answers) ? r.answers : []).map(asRecord).flatMap((a): QCAnswer[] => {
+    const fault = asString(a?.fault);
+    const g = (['fine', 'small', 'really bad', 'not checked'] as const).find((x) => x === a?.grade);
+    if (!a || !fault || !g) return [];
+    const note = asString(a.note);
+    return [{ fault, name: asString(a.name) ?? fault, grade: g, frames: (Array.isArray(a.frames) ? a.frames : []).filter((f): f is number => typeof f === 'number'), ...(note ? { note } : {}) }];
+  });
+  return { grade, take: asNumber(r.take), redo: asNumber(r.redo) ?? 0, faults: asString(r.faults), answers };
 }
 
 function toReport(v: unknown, file: string, fromName: { stage: string; target: string; round: number }): QCReport | undefined {
@@ -54,6 +71,7 @@ function toReport(v: unknown, file: string, fromName: { stage: string; target: s
     misses: (Array.isArray(r.misses) ? r.misses : []).map(toMiss).filter((m): m is QCMiss => !!m),
     next: asString(r.next) ?? '',
     locked: typeof r.locked === 'boolean' ? r.locked : undefined,
+    ...judged(r),
     file,
   };
 }

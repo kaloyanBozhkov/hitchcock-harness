@@ -12,7 +12,7 @@ import { fmtCost, fmtCredits, fmtDate, fmtSecs, smpte, takeLabel } from '@/compo
 import { Header, HeaderLink } from '@/components/shell/Header';
 import { Loading } from '@/components/shell/StageTitle';
 import { QCChip } from '@/components/shell/QCChip';
-import { qcEntry, qcSpec } from '@/components/lib/qc';
+import { qcEntry, qcSpec, takeCheckLabel } from '@/components/lib/qc';
 import type { QCTarget } from '@/components/qc/QCPanel';
 import { qcCategoryOf } from '@/lib/qc';
 import { Badge, Btn } from '@/components/shell/atoms';
@@ -38,7 +38,7 @@ const FPS = 24;
  *  else the misses the review cards record on the takes in the cut, shown as an ungraded round. */
 function takeCheck(state: FilmState, sc: SceneRef, misses: Miss[]): QCTarget {
   const entry = qcEntry(state, 'take', sc.id);
-  const label = `${sc.id} take check`;
+  const label = takeCheckLabel(sc.id, entry);
   const ready = cutTakeIds(sc, state.cut).length > 0 || sc.takes.length > 0;
   const waitsFor = ready ? `the take in the cut of ${sc.id}` : 'the first take';
   if (entry || !misses.length) return { target: sc.id, label, entry, ready, waitsFor };

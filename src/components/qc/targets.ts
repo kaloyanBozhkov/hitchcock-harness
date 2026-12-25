@@ -3,7 +3,7 @@
 // The flow board's node pages use this; each stage page builds the same target for what it shows. A scene whose
 // pick-up has its own boards or prompt check shows that check, its own kept as the earlier one.
 import type { FilmState, QCStage } from '@/server/types';
-import { FILM_TARGET, qcEntry } from '@/components/lib/qc';
+import { FILM_TARGET, qcEntry, takeCheckLabel } from '@/components/lib/qc';
 import { cutTakeIds } from '@/components/lib/derive';
 import { withPickupCheck } from '@/components/lib/pickupCheck';
 import type { QCTarget } from './QCPanel';
@@ -39,7 +39,8 @@ export function qcTargets(s: FilmState, stage: QCStage): QCTarget[] {
     case 'take':
       return s.scenes.map((sc) => {
         const ready = cutTakeIds(sc, s.cut).length > 0 || sc.takes.length > 0;
-        return { target: sc.id, label: `${sc.id} take check`, entry: qcEntry(s, stage, sc.id), ready, waitsFor: ready ? `the take in the cut of ${sc.id}` : 'the first take' };
+        const entry = qcEntry(s, stage, sc.id);
+        return { target: sc.id, label: takeCheckLabel(sc.id, entry), entry, ready, waitsFor: ready ? `the take in the cut of ${sc.id}` : 'the first take' };
       });
     case 'cut': return film('cut', !!s.cut || !!s.post?.cuts.length, s.cut ? s.cut.name : 'the first cut');
     case 'frames': return film('1080p frames', !!s.post?.masters.length, s.post?.masters.length ? 'the 1080p master' : 'the 1080p master');

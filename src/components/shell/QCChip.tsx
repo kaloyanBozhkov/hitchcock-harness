@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
-import { openOf, passes, type QCSpec } from '@/components/lib/qc';
+import { markOf, openOf, passes, type QCSpec } from '@/components/lib/qc';
 import { QCPanel, targetStatus, type QCTarget } from '@/components/qc/QCPanel';
 import { IconChevronDown } from './icons';
 import { cn } from '@/lib/utils';
@@ -77,7 +77,7 @@ export function QCChip({ spec, targets, chipLabel, note, lockWord, phoneTall }: 
                 <button key={t.target} role="tab" type="button" aria-selected={t.target === current.target} onClick={() => setPick(t.target)}
                   className={cn('inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-2 text-[12px] tabular-nums', t.target === current.target ? 'border-faint bg-raised text-ink' : 'border-line text-sub hover:text-ink')}>
                   <span className="font-mono text-[11.5px]">{t.target}</span>
-                  <span className="text-mute">{t.entry && !t.source ? (t.entry.latest.score === null ? '–' : t.entry.latest.score.toFixed(1)) : '·'}</span>
+                  <span className="text-mute">{t.entry && !t.source ? markOf(t.entry.latest) : '·'}</span>
                 </button>
               ))}
             </div>

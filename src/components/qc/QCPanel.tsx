@@ -2,13 +2,14 @@
 // The QC panel: the "Next" sentence, the 0–10 score
 // track with the 8.5 mark and a dot per round, open misses first and the resolved folded, each miss with its
 // colour group, finding, exact fix, "fixed in" and expandable evidence; a sticky footer of three actions.
+// A judged Blender take (a report with a grade) shows the grade in words in place of the score, and every answer, folded.
 // Not run: "Not run · waits for <x>" (or "ready to run on <x>"), the checks folded, Run QC. Every action only puts its ask in the composer, as a chip.
 import { useEffect, useMemo, useState } from 'react';
 import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
 import { useThread } from '@/components/data/thread';
 import { repoPath } from '@/components/lib/format';
-import { fmtScore, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
+import { fmtScore, lookOf, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
 import { Media, isImagePath, isVideoPath } from '@/components/media/Media';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
 import { QC_CATEGORIES, QC_LOCK_SCORE, QC_MAX_ROUNDS, type QCCategory, type QCEntry, type QCMiss } from '@/server/types';
@@ -18,11 +19,11 @@ import { usePathname } from 'next/navigation';
 import { refData } from '@/components/lib/refPick';
 import { capWords } from '@/components/lib/refBlock';
 import type { InlineRef } from '@/lib/refs';
-import type { QCReport } from '@/server/types';
+import type { QCAnswer, QCReport } from '@/server/types';
 
 /** A QC round as a thing for Alma's message box (Option-click): the stage, the target, the round, its score, its file. */
 function qcRefOf(r: QCReport, label: string, page: string, fileOf: (p: string) => string): InlineRef {
-  return { kind: 'qc', label: `QC · ${label} · round ${r.round}`, place: String(r.stage), item: r.target, round: r.round, title: r.score === null ? 'no score' : `score ${r.score}`, page, ...(r.file ? { file: fileOf(r.file) } : {}) };
+  return { kind: 'qc', label: `QC · ${label} · round ${r.round}`, place: String(r.stage), item: r.target, round: r.round, title: r.grade ?? (r.score === null ? 'no score' : `score ${r.score}`), page, ...(r.file ? { file: fileOf(r.file) } : {}) };
 }
 /** One miss of a QC round: its id (stable across rounds), what is wrong and the fix. */
 function findingRefOf(r: QCReport, label: string, m: QCMiss, page: string, fileOf: (p: string) => string): InlineRef {
@@ -118,7 +119,8 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
   const shown = (l: QCMiss[]) => (filter === 'all' ? l : l.filter((m) => m.category === filter));
   const flags = open.length;
   const lockable = !!r && passes(r) && !flags && !t.source;
-  const lastRound = !!r && r.round >= QC_MAX_ROUNDS;
+  const judged = !!r?.grade;               // a judged Blender take: nothing is changed by itself, and its rounds aren't counted from the files
+  const lastRound = !!r && !judged && r.round >= QC_MAX_ROUNDS;
   // a sub-agent of Alma's is at work on this check: its name says QC, critic or fix, and names this stage or target
   const { tasks } = useThread();
   const word = (w: string) => new RegExp(`(^|[^A-Za-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9]|$)`, 'i');
@@ -141,6 +143,7 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
             <span className="max-w-[560px] text-[12.5px] leading-normal text-sub">
               {t.source
                 ? `These misses come from ${t.source} on the takes in the cut. Alma’s critic (Opus) has not graded this yet; it reads ${spec.reads} against ${qcNoteWords(spec)}.`
+                : judged ? `Alma’s judge (Opus) looked at the finished take for the ${r.answers?.length ?? 0} faults on the studio’s list.`
                 : `Alma’s critic (Opus) reads ${spec.reads}, and grades 1 to 10 against ${qcNoteWords(spec)}${spec.stage === 'previz' ? ', camera design and action fluidity included' : ''}.`}
             </span>
             {t.pickup && (
@@ -203,7 +206,8 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
           </div>
 
           {/* Score */}
-          {!t.source && (
+          {judged && <Judged r={r} history={history} open={open.length} resolved={resolved.length} compact={compact} />}
+          {!t.source && !judged && (
             <div className={cn('grid items-center gap-x-7 gap-y-4 border-b border-line', compact ? 'grid-cols-[auto_minmax(0,1fr)] px-4 pb-4 pt-4 max-[760px]:grid-cols-1' : 'grid-cols-[auto_minmax(0,1fr)_auto] px-[18px] pb-4 pt-[18px] max-[760px]:grid-cols-1 @max-[560px]:grid-cols-1')}>
               <span className="flex flex-col gap-1.5">
                 <span className="flex items-baseline gap-1 tabular-nums">
@@ -259,11 +263,14 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
             </>
           )}
 
+          {judged && !!r.answers?.length && <Answers list={r.answers} compact={compact} />}
+
           {t.earlier && <EarlierCheck e={t.earlier} compact={compact} fileOf={fileOf} nine={nine} />}
 
           {/* the rounds run by themselves (the user, 12 Nov): nothing here asks. A button appears only when the user may
               want to push: nothing is running for it, or the three rounds are used up. */}
           <Footer compact={compact} note={t.source ? 'The critic grades it from round 1.'
+            : judged ? (fixing ? 'Alma is at work on this take.' : open.length ? 'Nothing is changed by itself. Alma asks before a new take.' : 'Nothing to change.')
             : fixing ? `Round ${r.round}: ${fmtScore(r.score ?? 0)} · Alma is applying the fixes · round ${r.round + 1} runs by itself.`
               : lastRound ? (open.length ? `Round ${r.round} of ${QC_MAX_ROUNDS} was the last. What is still open is yours to decide.` : `Round ${r.round} of ${QC_MAX_ROUNDS} was the last.`)
                 : open.length ? `Alma applies these and runs round ${r.round + 1} by herself, up to ${QC_MAX_ROUNDS} rounds. Nothing to answer here.`
@@ -271,12 +278,12 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
             {t.source ? (
               <button type="button" onClick={() => void run(1)} className="h-[34px] cursor-pointer whitespace-nowrap rounded-lg bg-ink px-3.5 text-[13px] font-semibold text-bg hover:bg-ink-3">Run QC</button>
             ) : fixing ? (
-              <span className="inline-flex h-[34px] items-center gap-2 whitespace-nowrap text-[12.5px] text-ink-3"><span aria-hidden="true" className="dot-run size-2 rounded-full bg-sub" />fixes running</span>
-            ) : lastRound && open.length ? (
+              <span className="inline-flex h-[34px] items-center gap-2 whitespace-nowrap text-[12.5px] text-ink-3"><span aria-hidden="true" className="dot-run size-2 rounded-full bg-sub" />{judged ? 'at work' : 'fixes running'}</span>
+            ) : (lastRound || judged) && open.length ? (
               <button type="button"
-                onClick={() => ui.about(chip, `the ${open.length} QC ${open.length === 1 ? 'miss' : 'misses'} still open on ${label} after round ${r.round} (${open.map((m) => m.id).join(', ')}): what to do with them`, `What should Alma do with ${open.length === 1 ? 'it' : 'them'}…`)}
+                onClick={() => ui.about(chip, `the ${open.length} QC ${open.length === 1 ? 'miss' : 'misses'} still open on ${label}${judged ? '' : ` after round ${r.round}`} (${open.map((m) => m.id).join(', ')}): what to do with them`, `What should Alma do with ${open.length === 1 ? 'it' : 'them'}…`)}
                 className="h-[34px] cursor-pointer whitespace-nowrap rounded-lg border border-edge-strong bg-transparent px-3 text-[13px] font-medium text-ink hover:bg-raised">
-                Tell Alma what to do with them
+                {judged ? 'Tell Alma what to do' : 'Tell Alma what to do with them'}
               </button>
             ) : !lastRound && open.length ? (
               <button type="button" title="Alma does this by herself; this only asks her to start now if she has not"
@@ -288,7 +295,7 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
             {/* the lock shows once there is something to lock: a pass with nothing open */}
             {(lockable || r.locked) && (
               <button type="button" disabled={r.locked} aria-disabled={r.locked}
-                onClick={() => ui.command({ ...chip, label: `${lockWord ?? 'Lock'} · ${label} · QC ${fmtScore(r.score ?? 0)}` }, `${lockWord ?? 'Lock'} ${label}: QC ${fmtScore(r.score ?? 0)}, round ${r.round}.`)}
+                onClick={() => ui.command({ ...chip, label: `${lockWord ?? 'Lock'} · ${label} · QC ${r.grade ?? fmtScore(r.score ?? 0)}` }, `${lockWord ?? 'Lock'} ${label}: QC ${r.grade ?? fmtScore(r.score ?? 0)}, round ${r.round}.`)}
                 className="inline-flex h-[34px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-edge-strong bg-transparent px-3 text-[13px] font-medium text-ink hover:bg-raised disabled:cursor-not-allowed disabled:border-edge disabled:text-mute">
                 <Lock />{r.locked ? 'Locked' : lockWord ?? 'Lock'}
               </button>
@@ -297,6 +304,55 @@ export function QCPanel({ spec, t, compact, onClose, lockWord }: {
         </>
       )}
     </section>
+  );
+}
+
+/** A judged Blender take: its grade in words, which look it was, and the looks before it. */
+function Judged({ r, history, open, resolved, compact }: { r: QCReport; history: QCReport[]; open: number; resolved: number; compact?: boolean }) {
+  const looks = history.filter((h) => h.grade);
+  return (
+    <div data-qc-grade className={cn('flex flex-wrap items-end justify-between gap-x-7 gap-y-3 border-b border-line py-4', compact ? 'px-4' : 'px-[18px]')}>
+      <span className="flex min-w-0 flex-col gap-1.5">
+        <span className={cn('text-[26px] font-semibold leading-none tracking-[-0.02em] first-letter:uppercase', r.grade === 'really bad' ? 'text-bad' : r.grade === 'fine' ? 'text-ok' : 'text-ink')}>{r.grade}</span>
+        <span className="text-[12px] tabular-nums text-sub">{r.label} · {lookOf(r)}</span>
+        {looks.length > 1 && (
+          <span className="text-[12px] leading-normal tabular-nums text-mute">
+            {looks.slice(-4).map((h, i) => <span key={h.round}>{i > 0 && ' → '}<span className="whitespace-nowrap">take {h.take}: {h.grade}</span></span>)}
+          </span>
+        )}
+      </span>
+      <span className="flex items-baseline gap-4">
+        <span className="whitespace-nowrap text-[13px]"><span className="font-semibold">{open}</span> open</span>
+        <span className="whitespace-nowrap text-[12.5px] text-sub">{resolved} resolved earlier</span>
+      </span>
+    </div>
+  );
+}
+
+const ANSWERED: Record<QCAnswer['grade'], string> = { 'really bad': 'text-bad', small: 'text-ink', 'not checked': 'text-sub', fine: 'text-mute' };
+/** What the judge looked for, folded: every fault of the list with its answer, so a new entry can be seen to count. */
+function Answers({ list, compact }: { list: QCAnswer[]; compact?: boolean }) {
+  const [shown, setShown] = useState(false);
+  const skipped = list.filter((a) => a.grade === 'not checked').length;
+  const pad = compact ? 'px-4' : 'px-[18px]';
+  return (
+    <div data-qc-answers className="border-b border-line">
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className={cn('flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-[11px] text-left text-[12.5px] font-medium text-ink-3 hover:bg-tile', pad)}>
+        <IconChevronRight size={13} className={cn('flex-none text-sub transition-transform', shown && 'rotate-90')} />
+        <span>Looked for {list.length} faults{skipped > 0 && <span className="font-normal text-mute"> · {skipped} not checked</span>}</span>
+      </button>
+      <Reveal open={shown}>
+        <ul className={cn('m-0 flex list-none flex-col gap-1.5 pb-3', pad)}>
+          {list.map((a) => (
+            <li key={a.fault} className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12.5px] leading-normal">
+              <span className="min-w-0 text-ink-3">{a.name}</span>
+              <span className={cn('flex-none', ANSWERED[a.grade])}>{a.grade}</span>
+              {a.note && <span className="w-full text-[12px] text-mute [overflow-wrap:anywhere]">{a.note}</span>}
+            </li>
+          ))}
+        </ul>
+      </Reveal>
+    </div>
   );
 }
 
