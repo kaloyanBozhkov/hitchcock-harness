@@ -95,6 +95,9 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
+- `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
+  `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
+  `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
 - `schema.py`: the schema builders `style.py` and `model.py` share (a key's rule, and the walk that names every problem).
 - `fixtures/model-states.json`: a library model's derived state, row by row, read by `test_model.py` and the app's
@@ -117,7 +120,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -192,7 +195,10 @@ render look, how they move, which rig path a new model tries first, and how mout
   integer where a number is wanted.
 - A finished model depends on a few keys only: `modelling.head_to_height` (its proportions), `rig.default` (its rig) and
   `face`'s `lipsync`, `mouth`, `shapes` and `blink` (`MODEL_KEYS` in `style.py`). A model fits every version of its style that
-  has the same ones, so a new look never sets a model aside. `style.py fits --film <film> cute@1` says it for a film.
+  has the same ones, so a new look never sets a model aside. Other `shapes` don't either: a model has its own copy, with the
+  images, and is played by it. They are kept with the rest so that `face.py --again` can tell a map an earlier version than
+  the film's gave, which it replaces with the style's, from a newer one or one made for that model, which stays (without the
+  file below it stays too, and a WARN says so). `style.py fits --film <film> cute@1` says it for a film.
   `styles/<id>/models.json` keeps those keys for the versions before this one; **raise `version` and change one of them, and the
   version before must be in it**. A style without the file: the owner is asked for each version.
 - Colours are `[r, g, b]`, three numbers from 0 to 1, in linear RGB.
@@ -1331,7 +1337,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
 - **The images** (`mouths.py`): the names from the shapes in effect (the model's own `face.shapes`, else the style's),
   the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
   `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
-  `half` two, `open` four with a row of teeth), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
+  `half` two, `open` four with a row of teeth, `wide` three as broad as the shut mouth, with teeth, `round` a small one without), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
   clenched `b` and `g` with round corners and the closed ones shorter than the open ones, so a wide mouth is a small one at rest; the
   ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
   covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
@@ -1419,7 +1425,9 @@ blender tools/blender/figure_check.py -- --film <bench> --model C01@<k>         
 
 (`<k>` is `bench_version` in the approved version's `check/bench.json`; `blender` as in `recipes/model.md`, 5.) Then publish, the review sheet and the hand-in, as for any version. The
 user approves it in the Workshop and casts it again in each film that should have it: it takes the earlier one's place there,
-and takes made before stay as they are. Eyes or a mouth given by hand the first time (`face.json`'s `found_by: given`) are given again.
+and takes made before stay as they are. Eyes or a mouth given by hand the first time (`face.json`'s `found_by: given`) are given again, and so are the
+user's own mouth pictures (`--images`; `card.own_images` names them, and a run without them says so). A folder with a picture for each of the old
+shapes but not for the new ones keeps the old shapes.
 
 **The contract** (`kit/faces.py` keys it, #17 shades it, #37 renders it, #76 reuses it):
 
@@ -2215,8 +2223,8 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 
 | The face's `lipsync` | How | Shapes |
 |---|---|---|
-| `visemes` | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
-| `shapes`, `open_close` | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
+| `visemes`, and `shapes` with a mouth the loudness never shows (`blocky`'s five) | Rhubarb Lip Sync, told the line's words (`spoken`) | all 9 |
+| `open_close`, and `shapes` with no more mouths than `A`, `B`, `D` and `X` show (`blocky` before v4: three) | the line's loudness between 300 and 3000 Hz, where open vowels are strong and m, b, p, s and f weak | `D` loud, `B` softer, `A` nearly shut |
 
 - **The face** is the character's pinned model's (`blender/cast.json`), by how many different mouths its `face.shapes`
   names: 2, 3 to 5, or more. A character with no pinned model, or a model with no face yet, has the film's style's `lipsync`.
@@ -2306,7 +2314,8 @@ purpose, as long as its copyright notice, conditions and disclaimer are kept wit
 ```
 
 Start a take in the background, with a time limit well over its quote: a run stopped at its limit is a failed take.
-`--phonetic` (with any of the three) is `lipsync.py`'s, for lines that are not English.
+`--phonetic` (with any of them) is `lipsync.py`'s, for lines that are not English; `--method rhubarb|loudness` is its way of making the
+cues. The last line of a take that landed is `judge due: S1 take 2`. `--redo-of <N>`: Made again after the judge, below.
 
 - **Before anything is made** a run is refused, in one line and with no take, when the render would be wasted:
   - another run of `take.py` on the scene is still at work;
@@ -2451,6 +2460,65 @@ remembers:
 - **An older take may be looked at again.** The page goes on showing the newest one's grade.
 - **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
   `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take that failed on the way isn't counted. A take the user asked for has none and starts again at look 1.
-  Nothing writes that file yet: no redo starts by itself.
+  `take.py --redo-of` writes it (below).
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
+
+## Made again after the judge
+
+`judge_redo.py` says what comes next for a judged take, and does the paperwork of making one again. It reads files and starts nothing:
+
+```bash
+.venv/bin/python tools/blender/judge_redo.py next --film $FILM                    # a line a scene (--id S1 for one, --json)
+.venv/bin/python tools/blender/judge_redo.py start --film $FILM --id S1 --change "she waves on 'me'"
+.venv/bin/python tools/blender/judge_redo.py changed --film $FILM --id S1         # right after the scene script was changed for it
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --redo-of 1           # after a new previz
+.venv/bin/python tools/blender/take.py --film $FILM --id S1 --user-asked          # a new take the user asked for: the count starts again
+.venv/bin/python tools/blender/judge_redo.py hold --film $FILM --id S1 --words "leave it like this"
+```
+
+| `next` says | When |
+|---|---|
+| `judge` | the newest take has no report about its own clip (a deleted take's number is given again) |
+| `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
+| `ask` | two redos were made, or one was and its folder is gone; two changes missed the fault; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); the fault a redo was made for could not be checked; or the scene's records or its report can't be read (the other scenes are still told) |
+| `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
+
+- **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
+  background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
+  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted), or a step of the user's in the cut names the
+  scene; when its clip was deleted; when a newer take has landed; or after `hold`. The takes it was made again from count too. `take.py --redo-of`
+  asks all of this once more before it renders, and again after its 480p look. What only Alma can see: that the user has written about the scene since, or asked for a
+  take that waits.
+- **Two in a row.** They are counted from `<G>-take<N>-redo.json` in the takes' folders (`replaces`, `number`; also in `-run.json`), so nobody has
+  to remember, and a clip or a folder deleted for room loses nothing. A third is refused by `take.py --redo-of` itself. A plain `take.py` on a take the
+  judge found really bad is not refused: it says so, at the start and at the end, goes on with take N's `--method`, and is counted as the next one. A take the user asks for is made with
+  `--user-asked`, always: it is never refused for the judge's count, and only it starts the count again. The refusals say so too.
+- **`start`** keeps the script take N was rendered from, `<G>-take<N>-scene.py` beside it, and writes `blender/<G>/<G>-redo.json`. The same change
+  as last time is refused. Stopped half way, `next` goes on from there.
+- **`changed`** writes down the scene script as it is once the redo's change is in it. An edit after that is the user's, and stops the redo; so does a
+  script that was changed and never written down.
+- **Take N's `--phonetic` and `--method` go on** in the redo, so that a second one doesn't undo what the first mended; another `--method` takes its place.
+- **Something has to change.** `--redo-of` is refused in this order, each time with nothing landed:
+  1. the previz has other shots, times or words: the scene keeps its place in the cut;
+  2. nothing went in that take N didn't have (script, characters, style, background, mouth cues, kit): before any render;
+  3. a 480p look shows take N again on the fault's own frames: before the 1080p render. The look is then `blender/<G>/<G>-look-missed.mp4`, and
+     `start` with other words says what is tried instead. After the second such look the user decides.
+- **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
+  judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
+  with the cute baker and with the blocky one, plain background:
+
+  | Against the 1080p take | Largest cell, any frame |
+  |---|---|
+  | the same scene again at 1080p | 0.0, the same picture (an older pair of takes) |
+  | its 480p look | 3.4 (cute), 3.3 (blocky) |
+  | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
+
+  Measured in the sandbox's Blender, not on the Mac, with a very detailed, sharp background and the camera pushing in: the 480p look against the
+  1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
+  small character in a wide shot, where a change of the mouth alone may stay under 8.
+  A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
+- **When a fault has a number of its own** in the scene file (`take_check.py`, #155 J5, not there yet), it is to be measured on the look's
+  scene file at the same point (`look_shows_it()`), and has to hold.
+- A redo costs nothing but time, and neither tool can start a paid job (a test holds that). It is never put on the timeline, not even where the
+  scene's boards stand: the user does that. It never writes over a take.

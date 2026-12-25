@@ -220,6 +220,11 @@ class Report(unittest.TestCase):
         self.judge(self.answers(frozen=('really bad', [1, 7])), 3); R = self.judge(self.answers(), 1)            # an older one again: its own fault is gone, take 3's isn't its business
         self.assertEqual([m['fixedIn'] for m in R['misses']], ['S1 take 1, looked at again']); self.assertIn('take 3 was looked at too', self.notes[-1])
 
+    def test_a_number_given_again_is_another_take(self):
+        """take 1's folder was deleted, and another take got its number: the old one's faults aren't its own"""
+        self.judge(self.answers(frozen=('really bad', [1, 7]))); clip = 'generations/S1/takes/take1/S1-take1-480p.mp4'; self.put(clip, 'another clip')
+        pack = os.path.join(self.film, 'scratch.nosync/judge/S1-take1/pack.json'); self.put(pack, dict(jr.load(pack), clip_sha1=filehash.sha1(os.path.join(self.film, clip)))); self.assertEqual(self.judge(self.answers())['misses'], [])
+
     def test_the_chain_of_redos(self):
         self.redo(2, 1); self.redo(3, 1); os.remove(os.path.join(self.film, 'generations/S1/takes/take2/S1-take2-480p.mp4')); self.assertEqual(self.judge(self.answers(), 3)['redo'], 1)      # take 2 failed
         self.redo(3, 2); self.assertEqual(self.judge(self.answers(), 3)['redo'], 1)                               # made again from the failed one: still one look before it

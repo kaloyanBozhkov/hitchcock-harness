@@ -284,7 +284,7 @@ class TestModel(Case):
 
     def test_face_schema_widened(self):
         """The face schema face.py writes (#15): images, preset, a mix for a shape key, a list of blink keys"""
-        shapes = model.styles.load('blocky')['face']['shapes']
+        shapes = model.styles.DEFAULT_SHAPES['shapes']
         ok = [{'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half', 'open']},
               {'mouth': 'texture', 'images': ['closed', 'open']},
               {'mouth': 'shape_keys', 'preset': 'arkit', 'shapes': {c: {'jawOpen': 0.7} if c == 'D' else {} for c in 'ABCDEFGHX'},

@@ -21,7 +21,7 @@ The texture route, in this order:
      face.json says found_by painted, ratio or given. The eyes: the pair face_find found, or --eyes XL,ZL,XR,ZR
      (head-local, each eye's middle; the found boxes' sizes, else EYE_GIVEN of the head's width), found_by painted,
      given or none;
-  2. the images (mouths.py): the names from the shapes in effect (the model's face.shapes, else the style's), the X
+  2. the images (mouths.py): the names from the shapes in effect (shapes_of(): the model's own face.shapes, else the style's), the X
      cue's first; the art set from the style's materials.texture_filter (Closest pixel, Linear smooth), drawn over a
      backing: the skin around the mouth (pixel), or the face map behind the card, the mouth's cells filled with that
      skin (smooth: face_find.patch(), so the feathered edge meets the face; the card is smooth-shaded); --images
@@ -307,10 +307,20 @@ def key_label(v):
     return ' + '.join(k if w == 1 else f'{k} {w:g}' for k, w in mix.items()) or 'rest'
 
 
-def shapes_of(rec, style):
-    """The shapes in effect: the model's own texture face.shapes, else the style's"""
-    face = rec.get('face') or {}
-    return dict(face['shapes']) if face.get('mouth') == 'texture' and face.get('shapes') else dict(style['face']['shapes'])
+def shapes_of(rec, style, pictures=()):
+    """(the shapes in effect, a line to WARN of or None): the model's own texture face.shapes, else the style's. Those that an
+    earlier version of its style than the one in hand gave it make way for the style's, so --again brings a newer map; not when
+    pictures, the names in --images, has one for each of the old map's and not for each of the new one's (the owner's own set)"""
+    face, new = rec.get('face') or {}, dict(style['face']['shapes'])
+    own = dict(face['shapes']) if face.get('mouth') == 'texture' and face.get('shapes') else new
+    if own == new:
+        return new, None
+    before = models.styles.shapes_before(style) if rec['style']['id'] == style['id'] else []
+    if before is None:
+        return own, (f'the model keeps its mouth shapes, which are not those of {style["id"]} v{style["version"]}: the style has no models.json, so '
+                     'they may be an earlier version\'s or the model\'s own')
+    whole = lambda shapes: set(shapes.values()) <= set(pictures)
+    return (own if own not in before or whole(own) and not whole(new) else new), None
 
 
 def art_of(style):
@@ -469,6 +479,13 @@ def settle(spots, holds):
 def over_eyes(x, z, w, h, eyes):
     """How far (m) a card of w x h at (x, z) reaches up over the eyes, 0.0 when it does not"""
     return max([0.0] + [round(z + h / 2 - e['z0'], 5) for e in eyes or () if e['x0'] < x + w / 2 - 1e-6 and e['x1'] > x - w / 2 + 1e-6 and e['z1'] > z - h / 2])
+
+
+def held_eyes(x, z, w, h, eyes):
+    """over_eyes() of the eyes whose size is known: those found, and those given by hand where one was found (given_eyes()). None
+    when it is clear of them and there is an eye of a guessed size, which nothing can be held against"""
+    known = [e for e in eyes or () if e.get('measured', True)]
+    return over_eyes(x, z, w, h, known) or (0.0 if len(known) == len(eyes or ()) else None)
 
 
 def corner_ids(count):
@@ -1299,11 +1316,11 @@ def run(A):
     if ext and rt == 'texture' and not ext['arm'].data.bones[ext['bone']].use_deform:
         raise Refused(f'the rig\'s head bone {ext["bone"]} deforms nothing, so a card on it would stay behind: the bone map '
                       f'({rec["rig"]["map"]}) has to drive the head by a deform bone')
-    shapes = shapes_of(rec, style)
-    names, art = mouths.names(shapes), art_of(style)
     own = sorted(f[:-4] for f in os.listdir(A.images) if f.endswith('.png')) if A.images and os.path.isdir(A.images) else []
     if A.images and not os.path.isdir(A.images):
         raise Refused(f'--images: no folder {A.images}')
+    shapes, kept = shapes_of(rec, style, own)
+    names, art = mouths.names(shapes), art_of(style)
     why = images_refusal(names, art, own) if rt == 'texture' else None
     if why:
         raise Refused(why)
@@ -1321,6 +1338,9 @@ def run(A):
         return 0
     if rt == 'shape_keys':
         return run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0)
+    lost = [] if A.images else (old.get('card') or {}).get('own_images') or []
+    info['warnings'] += ([kept] if kept else []) + ([f'the mouth had pictures of the owner\'s ({", ".join(lost)}), and this run draws the '
+                                                    'style\'s: give --images <folder> to keep them'] if lost else [])
     head = head_box(rec, body)
     S = surface(body)
     fm = face_map(S, head)
@@ -1417,8 +1437,7 @@ def run(A):
                      'mouth': b, 'eyes': found['eyes'], 'eyes_score': found['eyes_score'],
                      'mouth_at': {'x': round(mx, 5), 'z': round(mz, 5)}, 'found_by': by,
                      'mouth_depth_m': depth, 'nose': nose}
-    known = [e for e in eyes or () if e.get('measured', True)]      # an eye given by hand where none was found has a guessed size
-    over_e = over_eyes(mx, mz, w, h, known) or (0.0 if len(known) == len(eyes or ()) else None)
+    over_e = held_eyes(mx, mz, w, h, eyes)
     if over_e is None:
         info['warnings'].append('the size of an eye given by hand is a guess, so nothing checks that the mouth is clear of it: look at mouth-sheet.png')
     info['card'] = {'name': card.name, 'size_m': [round(w, 5), round(h, 5)], 'size_by': size_by,

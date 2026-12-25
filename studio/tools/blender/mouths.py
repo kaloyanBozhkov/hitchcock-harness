@@ -2,7 +2,8 @@
 
 The art set follows the style's materials.texture_filter (ART): Closest draws "pixel" art, Linear "smooth" art.
     pixel   16 x 8 cells, each image a small pixel grid (PIXEL): the mouth the skin colour x 0.3, open with one row of
-            teeth. blocky's closed is a 1-row line, half 2 rows, open 4 rows with the teeth
+            teeth. blocky's closed is a 1-row line, half 2 rows, open 4 rows with the teeth, wide 3 rows as broad as closed, with the
+            teeth, round a small ring's shape without any
     smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
             its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
 Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
@@ -63,6 +64,22 @@ PIXEL = {
                '....########....',
                '....########....',
                '.....######.....',
+               '................',
+               '................'],
+    'wide':   ['................',
+               '................',
+               '................',
+               '...#oooooooo#...',
+               '...##########...',
+               '...##########...',
+               '................',
+               '................'],
+    'round':  ['................',
+               '................',
+               '......####......',
+               '.....######.....',
+               '.....######.....',
+               '......####......',
                '................',
                '................'],
 }

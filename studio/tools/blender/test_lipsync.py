@@ -276,7 +276,8 @@ class Mouth(unittest.TestCase):
                 ('open_close', dict(mouth='shape_keys', shapes=keys), 'visemes', 'rhubarb'),
                 ('visemes', dict(mouth='shape_keys', shapes={c: {} if c in 'AX' else {'jaw': 0.5 if c in 'BEF' else 1} for c in keys}), 'shapes', 'loudness'),
                 ('visemes', dict(mouth='bone', jaw='jaw'), 'open_close', 'loudness'),
-                ('shapes', None, 'shapes', 'loudness')):
+                ('visemes', dict(mouth='texture', shapes=dict(zip('ABCDEFGHX', 'abcdeebca'))), 'shapes', 'rhubarb'),      # five mouths: loudness shows three
+                ('shapes', None, 'shapes', 'loudness'), ('visemes', None, 'visemes', 'rhubarb')):
             with self.subTest(style=style, face=face and face['mouth'], mode=mode):
                 self.style(style)
                 self.json('blender/cast.json', dict(cast=dict(ANNA=dict(cid='C01', version=1))))

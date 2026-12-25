@@ -1,6 +1,6 @@
 {
   "id": "blocky",
-  "version": 3,
+  "version": 4,
   "name": "Blocky",
   "about": "Minecraft-like: cube heads, box limbs, pixel textures, bright flat light, stepped motion.",
   "modelling": {
@@ -27,7 +27,7 @@
   "face": {
     "lipsync": "shapes",
     "mouth": "texture",
-    "shapes": { "A": "closed", "B": "half", "C": "open", "D": "open", "E": "half", "F": "half", "G": "half", "H": "half", "X": "closed" },
+    "shapes": { "A": "closed", "B": "half", "C": "wide", "D": "open", "E": "round", "F": "round", "G": "half", "H": "wide", "X": "closed" },
     "min_hold_frames": 2,
     "blink": true
   }
