@@ -1054,6 +1054,16 @@ def _film_style(film):
                       f'run tools/blender/style.py check {styles.frozen(film)}')
 
 
+def _cast_from(version_dir):
+    """The library version a film's version was cast from, as the cast wrote it down (check/library.json); None without it. A
+    pin's own `from` alone can be written by hand"""
+    try:
+        with open(os.path.join(version_dir, 'check', 'library.json'), encoding='utf-8') as fh:
+            return json.load(fh).get('from')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def _pins(film, cast, frozen, notes):
     """The film's own checks of a valid cast list: each pin finds a good model, in the film's style (frozen, when it
     has one: styles.fit()), under a tag of previz/film.json. notes: a list that takes what is only to be said."""
@@ -1078,10 +1088,10 @@ def _pins(film, cast, frozen, notes):
             out.append(f'cast.{tag}: {cid} v{v} has problems ({shown})')
         elif frozen:
             f = styles.fit(data['style'], frozen)
-            if f and (f['why'] == 'style' or 'from' not in pin):
+            if f and (f['why'] == 'style' or not pin.get('from') or _cast_from(os.path.dirname(path)) != pin['from']):
                 out.append(f'cast.{tag}: {cid} v{v} was {f["words"]}')
-            elif f:                                               # an older version the owner cast all the same
-                notes.append(f'cast.{tag}: {cid} v{v} was {f["words"]}; the user cast it so')
+            elif f:                                               # allowed when it was cast (cast_model.py asked), so said and no problem
+                notes.append(f'cast.{tag}: {cid} v{v} was {f["words"]}; it was cast from the library so')
     return out
 
 
@@ -2267,7 +2277,7 @@ def _check_film(film):
     files = _film_files(film, notes)
     for part in glob.glob(os.path.join(glob.escape(film), '.cast-*.nosync', 'journal.json')):
         print(f'{rel(os.path.dirname(part), film)}: a character is being cast into the film, or that was cut off; the Characters page '
-              'of the app puts the film back as it was')
+              'of the app settles it')
     if not files:
         print(f'no models in {film} yet')
     results = [_report(path, data, probs, rel(path, film)) for path, data, probs in files]
@@ -2369,13 +2379,14 @@ def _cast(A):
     if not os.path.isdir(A.film):
         print(f'no such film: {A.film}', file=sys.stderr)
         return 2
+    late = 'it took too long, most likely because other Blender work was in the way'
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM):
-        signal.signal(s, lambda *_: sys.exit(1))
+        why = late if s == signal.SIGALRM else 'it was stopped'
+        signal.signal(s, lambda *_, why=why: sys.exit(f'refused: {why}. The film is as it was; try again'))   # (exit 1, the words on stderr)
     try:
         if A.undo:
             with cast_model.only_cast(A.film):
-                k = cast_model.undo(A.film)
-            print(f'taken back: {k} cast{"" if k == 1 else "s"} that did not end' if k else 'nothing to take back')
+                print('\n'.join(cast_model.undo(A.film)) or 'nothing to take back')
             return 0
         if not (A.cid and A.source):
             print('cast needs <CID> and --from library:<id>@v<n>', file=sys.stderr)
@@ -2444,7 +2455,7 @@ def main():
     p.add_argument('--height-was', type=float, metavar='M', help='the height previz/film.json has now, when it is another')
     p.add_argument('--voice', metavar='DIR', help='the folder with its default voice, as the app made it')
     p.add_argument('--json', action='store_true', help='print what was done as JSON')
-    p.add_argument('--undo', action='store_true', help='only take back casts that were cut off')
+    p.add_argument('--undo', action='store_true', help='only finish or take back casts that were cut off')
     p = sub.add_parser('clips', help='an own rig\'s clip table, printed or edited (until the version is pinned)')
     p.add_argument('film', help='the film folder')
     p.add_argument('cid', help='the character id (C02)')

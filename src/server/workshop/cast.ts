@@ -8,7 +8,7 @@
 //   The default voice goes in with it: giveVoice writes it into a folder of its own first, and the tool moves it in with
 //   the rest. A voice the film chose for that character itself stays.
 // - A cast that was cut off (the app or the Mac stopped) leaves a hidden folder, .cast-<name>.nosync, in the film: the next
-//   look at this list has the tool take it back.
+//   look at this list has the tool finish it, when only the tidying up was left, or take it back.
 // Nobody but the owner casts: the route wants a click (click.ts), and Alma's shell may not run the command
 // (scripts/workshop-approve-hook.py).
 import { promises as fs } from 'node:fs';
@@ -69,6 +69,7 @@ export interface Castables {
   blocked?: string;
   /** A character is being cast into this film: who, since when. */
   busy?: { name: string; at: string };
+  /** What became of a cast that was cut off, until the next one. */
   note?: string;
 }
 
@@ -81,8 +82,10 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 
 /** Casts at work, by film: one at a time in each (the tool's own lock holds across servers). On globalThis: every route
  *  bundle that loads this module sees the same. */
-const G = globalThis as unknown as { __hhCasting?: Map<string, { name: string; at: string }> };
+const G = globalThis as unknown as { __hhCasting?: Map<string, { name: string; at: string }>; __hhCastSettled?: Map<string, string> };
 const casting = (G.__hhCasting ??= new Map());
+/** What the tool said of a cast that was cut off, by film, until somebody is cast into it again. */
+const settled = (G.__hhCastSettled ??= new Map());
 
 const blenderFilm = async (slug: string): Promise<FilmTarget> => {
   const film = await filmTarget(slug);
@@ -159,7 +162,8 @@ async function peopleOf(film: FilmTarget): Promise<{ people: CastPerson[]; free:
     return {
       cid, name,
       ...(num(pin?.version) ? { now: { version: num(pin?.version)!, ...(from ? { id: from[1], v: Number(from[2]), name: models.get(from[1]) } : {}) } } : {}),
-      ...(str(row.voice_id) ? { voice: /^library: model /.test(str(row.source) ?? '') ? 'default' as const : 'own' as const } : {}),
+      // a pick by its recording alone (pick.py's face and variant options, --preview) is a voice too, without an id
+      ...(str(row.voice_id) || str(row.preview) || Object.keys(obj(row.fal)).length ? { voice: /^library: model /.test(str(row.source) ?? '') ? 'default' as const : 'own' as const } : {}),
     };
   }).sort((a, b) => a.cid.localeCompare(b.cid, undefined, { numeric: true }));
   const taken = [...names.keys(), ...folders.flatMap((f) => FOLDER.exec(f)?.[1].split('-') ?? []), ...Object.keys(obj(voices)), ...pins.map((p) => String(p.cid)), ...(script?.names.keys() ?? [])];
@@ -171,19 +175,21 @@ const model = path.join('tools', 'blender', 'model.py');
 /** model.py cast, for as long as Blender may take (it waits its turn when others work); it takes itself back when stopped. */
 const castTool = (args: string[], seconds: number) => runTool('perl', ['-e', `alarm ${seconds}; exec @ARGV`, pythonBin(), path.join(studioDir(), model), 'cast', ...args], studioDir(), { BLENDER_BIN: findBlender() });
 
-/** A cast that was cut off, taken back; what a folder it left means while another server is at work on it. */
-async function takeBack(film: FilmTarget): Promise<string | undefined> {
+/** A cast that was cut off, finished or taken back by the tool; returned: why it can't be now (another server is at work on it). */
+async function settle(film: FilmTarget): Promise<string | undefined> {
   if (casting.has(film.slug) || !(await fs.readdir(film.dir)).some((n) => /^\.cast-.*\.nosync$/.test(n))) return undefined;
   const r = await castTool([film.dir, '--undo'], 60);
-  if (r.code !== 0) return r.stderr.trim().replace(/^refused: /, '') || 'A cast that was cut off could not be taken back';
-  await new Writer('cast', film.show).ran(`${model} cast --undo`, film.show(film.dir), r.stdout.trim());
+  if (r.code !== 0) return r.stderr.trim().replace(/^refused: /, '') || 'A cast that was cut off could not be settled';
+  await new Writer('cast', film.show).ran(`${model} cast --undo`, film.show(film.dir), r.stdout.trim().replace(/\n/g, ' '));
+  // finished or taken back, Alma was told nothing: a look at a page starts no work of hers
+  if (/^Casting /m.test(r.stdout)) settled.set(film.slug, `${r.stdout.trim().replace(/\n/g, ' ')}${/is finished now/.test(r.stdout) ? ' Alma has not heard of it: tell her in the chat.' : ''}`);
   pokeFilm(film.slug);
   return undefined;
 }
 
 export async function castables(slug: string): Promise<Castables> {
   const film = await blenderFilm(slug);
-  const stuck = await takeBack(film);
+  const stuck = await settle(film);
   const { people, free } = await peopleOf(film);
   const busy = casting.get(slug);
   if (!(await libraryReachable())) return { models: [], people, free, blocked: 'The library is not there right now, so its characters cannot be shown.' };
@@ -203,7 +209,7 @@ export async function castables(slug: string): Promise<Castables> {
     };
   }))).filter((m): m is CastModel => !!m).sort((a, b) => Number(!!a.cannot) - Number(!!b.cannot));
   const blocked = stuck ?? (blenderHere() ? undefined : 'Blender was not found on this computer, and the film’s copy of a character is made in it. Settings, Services says how to set it up.');
-  return { models, people, free, ...(blocked ? { blocked } : {}), ...(busy ? { busy } : {}) };
+  return { models, people, free, ...(blocked ? { blocked } : {}), ...(busy ? { busy } : {}), ...(settled.has(slug) ? { note: settled.get(slug) } : {}) };
 }
 
 // ---- The press
@@ -236,9 +242,11 @@ const said = (r: { stdout: string; stderr: string; signal: NodeJS.Signals | null
 
 export async function castInto(id: string, input: CastInput): Promise<CastDone | CastAsk> {
   const film = await blenderFilm(input.film);
-  if (casting.has(film.slug)) throw new ModelRefused(`${casting.get(film.slug)!.name} is being cast into this film right now. Wait until that is done`);
+  const stuck = await settle(film);
+  if (stuck) throw new ModelRefused(`Not cast: ${stuck}`);
   const m = await getModel(id);
   if (!m) { if (!(await libraryReachable())) throw new LibraryUnavailable(); throw new ModelRefused(`no such model: ${id}`, 404); }
+  if (casting.has(film.slug)) throw new ModelRefused(`${casting.get(film.slug)!.name} is being cast into this film right now. Wait until that is done`);
   casting.set(film.slug, { name: m.meta.name, at: new Date().toISOString() });
   let staged: Awaited<ReturnType<typeof stageVoice>> | undefined;
   try {
@@ -265,6 +273,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     await w.ran(`${model} cast ${film.slug} ${input.cid} --from library:${id}@v${v}`, film.show(film.dir), r.code === 0 ? undefined : `not cast: ${said(r)}`);
     if (r.code !== 0) throw new ModelRefused(`Not cast: ${said(r)}`);
     for (const x of staged?.w.records ?? []) if (x.op !== 'mkdir') await w.wrote(x.where, x.note);
+    settled.delete(film.slug);
     pokeFilm(film.slug);
     const now = comes ? await voiceNow(m, await voiceClicks()) : undefined;
     const done: CastDone = {

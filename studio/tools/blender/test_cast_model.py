@@ -148,6 +148,23 @@ class TestCast(Case):
         self.assertEqual(self.cast('C04', name='Bruno')['tags'], ['BRUNO'])                 # his tag is taken, by another
         self.assertEqual(self.cast('C05', name='Мой пекарь')['folder'], 'cast/C05-moy-pekar')
 
+    def test_whose_tag_it_is(self):
+        """A name without Latin letters is nobody else's, and a nameless entry is only the one's whose tag it is"""
+        P = lambda **e: {t: ({'name': n} if n else {}) for t, n in e.items()}
+        for plan, name, want in ((P(BRUNO='', DOG=''), '面包师', 'MODEL'), (P(BRUNO='', DOG=''), 'Bruno', 'BRUNO'), (P(MODEL='面包师', MODEL_2='歌手'), '歌手', 'MODEL_2'),
+                                 (P(MODEL='面包师'), '歌手', 'MODEL_2'), (P(MODEL=''), '歌手', 'MODEL_2'), (P(MODEL=''), 'Model', 'MODEL'), (P(BRUNO='Bruno the cook'), 'Bruno', 'BRUNO_2'),
+                                 (P(A='', B='🐶'), '🐶', 'B'), (P(A='🐱'), '🐶', 'MODEL'), (P(BAKER='Пекар'), 'Pekar', 'BAKER')):
+            with self.subTest(plan=plan, name=name):
+                self.assertEqual(C._tags(plan, {}, 'C02', name), [want])
+        self.write(os.path.join(self.film, 'previz', 'film.json'), {'cast': {'BRUNO': {'height': 1.7}, 'DOG': {'height': 0.6}}})
+        self.cast('C02', name='面包师')
+        self.assertEqual(self.json('previz', 'film.json')['cast'], {'BRUNO': {'height': 1.7}, 'DOG': {'height': 0.6}, 'MODEL': {'name': '面包师', 'height': 1.0}})
+        self.assertEqual(list(self.json('blender', 'cast.json')['cast']), ['MODEL'])
+
+    def test_a_tag_that_is_none(self):
+        self.write(os.path.join(self.film, 'previz', 'film.json'), {'cast': {'Baker-man': {'name': 'Bruno', 'height': 1.0}}})
+        self.refused('the film\'s plan calls Bruno "BAKER-MAN", and such a name may hold only capitals.*Ask Alma to rename it', name='Bruno')
+
     def test_the_voice(self):
         was = json.dumps({'C09': {'name': 'Rex'}}, indent=1) + '\n'
         self.write(os.path.join(self.film, 'voices', 'cast.json'), was)
@@ -251,11 +268,9 @@ class TestCast(Case):
         self.refused(r'\(other face\); --made-in 2', 'C04')
         with contextlib.redirect_stdout(io.StringIO()) as out:                       # cast before the face changed: said, no problem
             self.assertEqual(model._check_film(self.film), 0)
-        self.assertIn('other face); the user cast it so', out.getvalue())
-        pins = self.json('blender', 'cast.json')
-        del pins['cast']['GRUMPY_BAKER']['from']                                    # one made in the film is not
-        self.write(os.path.join(self.film, 'blender', 'cast.json'), pins)
-        with contextlib.redirect_stdout(io.StringIO()):
+        self.assertIn('other face); it was cast from the library so', out.getvalue())
+        os.remove(os.path.join(self.film, 'cast', 'C03-grumpy-baker', 'model', 'v1', 'check', 'library.json'))
+        with contextlib.redirect_stdout(io.StringIO()):                              # a pin's own words are no cast
             self.assertEqual(model._check_film(self.film), 1)
 
     def test_twice(self):
@@ -356,43 +371,121 @@ class TestAllOrNothing(Case):
                         self.cast(**self.args)
                     self.assertEqual(tree(self.film), self.before)
 
-    def test_killed_at_each_step(self):
-        """No line of ours runs after a kill: neither the undoing nor the tidying up; the next one does both"""
-        n = self.steps()
+    def kill(self, at, after=False):
+        """A cast killed at its at-th change: no line of ours runs after it, neither the undoing nor the tidying up"""
         class Killed(BaseException): pass
+        with self.cut(at, [], Killed(), after), mock.patch.object(C, '_take_back'), mock.patch.object(shutil, 'rmtree'), self.assertRaises(Killed):
+            self.cast(**self.args)
+
+    def test_killed_at_each_step(self):
+        """The next one settles it: as it was, or, once the last list is written, finished; never something between"""
+        n, ends = self.steps(), []
         for at in range(1, n + 1):
             for after in (False, True):
                 with self.subTest(at=at, after=after):
-                    with self.cut(at, [], Killed(), after), mock.patch.object(C, '_take_back'), mock.patch.object(shutil, 'rmtree'), self.assertRaises(Killed):
-                        self.cast(**self.args)
-                    done = not any(os.path.isfile(os.path.join(p, C.JOURNAL)) for p in C.left_over(self.film)) and at == n and after
-                    C.undo(self.film)
-                    if done:                                      # the last step is the journal's end: then it is cast
-                        self.assertEqual(model.film_problems(self.film)[0][1], [])
+                    self.kill(at, after)
+                    said = C.undo(self.film)
+                    self.assertEqual(C.undo(self.film), [])
+                    self.assertEqual(C.left_over(self.film), [])
+                    ends.append(tree(self.film) != self.before)
+                    if ends[-1]:
+                        self.assertEqual([p for _, probs in model.film_problems(self.film) for p in probs], [])
+                        self.assertEqual((self.json('voices', 'cast.json')['C03']['voice_id'], self.json('previz', 'film.json')['cast']['BRUNO']['height']), ('fal:e#Roger', 1.0))
+                        self.assertEqual(said, [] if (at, after) == (n, True) else ['Casting Bruno (C03) was cut off at its very end, and is finished now.'])
                         shutil.rmtree(self.film); self.restore()
-                    self.assertEqual(tree(self.film), self.before)
-                    self.assertEqual(C.undo(self.film), 0)
+                    elif said:
+                        self.assertEqual(said, ['Casting Bruno (C03) was cut off, and is taken back.'])
+        self.assertEqual(ends, [False] * (2 * n - 3) + [True] * 3)   # after the last list's write, and around the journal's end
+
+    def test_work_done_since_is_kept(self):
+        """Cut off with only the tidying up left, a cast is finished, whatever was done in the film since"""
+        self.kill(self.steps())
+        v1 = os.path.join('cast', 'C03-bruno', 'model', 'v1')
+        self.write(os.path.join(self.film, v1, 'check', 'mine.txt'), 'my work')
+        self.write(os.path.join(self.film, 'cast', 'C03-bruno', 'pick-model.png'), 'another picture')
+        self.write(os.path.join(self.film, v1, 'model.json'), dict(self.json(v1, 'model.json'), notes='mine'))
+        cast = self.json('voices', 'cast.json')
+        cast['C03']['note'] = 'softer'
+        self.write(os.path.join(self.film, 'voices', 'cast.json'), cast)
+        pins = self.json('blender', 'cast.json')
+        pins['cast'] = {'TWIN': pins['cast']['BRUNO']}
+        self.write(os.path.join(self.film, 'blender', 'cast.json'), pins)
+        there = {k: v for k, v in tree(self.film).items() if not k.startswith('.cast-')}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            model._check_film(self.film)
+        self.assertIn('cut off', out.getvalue())
+        self.assertEqual(C.undo(self.film), ['Casting Bruno (C03) was cut off at its very end, and is finished now.'])
+        self.assertEqual(tree(self.film), there)
+
+    def half(self):
+        """A cast killed before its last list, blender/cast.json, is written: the rest is in the film"""
+        seen = []
+        with self.cut(0, seen):
+            self.cast(**self.args)
+        shutil.rmtree(self.film); self.restore()
+        self.kill(max(i for i, x in enumerate(seen, 1) if x == 'replace_whole'))
 
     def test_taken_back_after_somebody_wrote(self):
-        """What another tool wrote into the same files meanwhile stays; only this cast's own keys go"""
-        class Killed(BaseException): pass
-        n = self.steps()
-        with self.cut(n, [], Killed()), mock.patch.object(C, '_take_back'), mock.patch.object(shutil, 'rmtree'), self.assertRaises(Killed):
-            self.cast(**self.args)
-        for name, keys in (('previz/film.json', ('cast', 'REX')), ('blender/cast.json', ('cast', 'REX')), ('voices/cast.json', ('C10',))):
+        """Half done, it is taken back; what somebody wrote into the same lists meanwhile stays, only the cast's own keys go"""
+        self.half()
+        for name, keys in (('previz/film.json', ('cast', 'REX')), ('voices/cast.json', ('C10',))):
             data = self.json(name)
             here = data
             for k in keys[:-1]: here = here[k]
             here[keys[-1]] = {'height': 2}
             self.write(os.path.join(self.film, name), data)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            model._check_film(self.film)
-        self.assertIn('cut off', out.getvalue())
-        self.assertEqual(C.undo(self.film), 1)
+        self.assertEqual(C.undo(self.film), ['Casting Bruno (C03) was cut off, and is taken back.'])
         self.assertEqual(self.json('previz', 'film.json'), {'cast': {'BRUNO': {'height': 1.7, 'name': 'Bruno'}, 'REX': {'height': 2}}})
-        self.assertEqual(self.json('blender', 'cast.json'), {'cast': {'REX': {'height': 2}}})
         self.assertEqual(self.json('voices', 'cast.json'), {'C09': {}, 'C10': {'height': 2}})
         self.assertEqual(os.listdir(os.path.join(self.film, 'cast', 'C03-bruno')), [])
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'blender', 'cast.json')))
+
+    def test_taken_back_but_what_changed_stays(self):
+        """Half done, and something of it changed or used since: that stays in the film, and the line names it"""
+        v1, sound = 'cast/C03-bruno/model/v1', 'voices/options/C03-grumpy-baker-library-v.mp3'
+        def added(): self.write(os.path.join(self.film, v1, 'check', 'mine.txt'), 'my work')
+        def picture(): self.write(os.path.join(self.film, 'cast', 'C03-bruno', 'pick-model.png'), 'another picture')
+        def voice():
+            cast = self.json('voices', 'cast.json')
+            self.write(os.path.join(self.film, 'voices', 'cast.json'), {**cast, 'C03': {**cast['C03'], 'note': 'softer'}})
+        def pinned(): self.write(os.path.join(self.film, 'blender', 'cast.json'), {'cast': {'BRUNO': {'cid': 'C03', 'version': 1}}})
+        for do, stays in ((added, v1), (picture, 'cast/C03-bruno/pick-model.png'), (voice, sound), (pinned, v1)):
+            with self.subTest(do.__name__):
+                self.half()
+                do()
+                was = tree(self.film)
+                said = C.undo(self.film)
+                self.assertRegex(said[0], 'taken back. These stayed in the film.*' + stays)
+                now = tree(self.film)
+                for name in ([v1 + '/model.json', v1 + '/check/mine.txt'] if do is added else [stays + '/model.json'] if do is pinned else [stays]):
+                    self.assertEqual(now[name], was[name])
+                self.assertEqual((sound in now, v1 in now), (do is voice, do is not voice))
+                self.assertEqual(self.json('previz', 'film.json')['cast']['BRUNO']['height'], 1.7)
+                self.assertEqual(C.left_over(self.film), [])
+                shutil.rmtree(self.film); self.restore()
+
+    def test_killed_in_the_middle_of_a_list(self):
+        """The writer's lock and its half-written file go too; those of a writer at work are left alone"""
+        self.half()
+        lock, tmp = (os.path.join(self.film, 'previz', x) for x in ('film.json.lock', '.film.json.ab12'))
+        for p in (lock, tmp): self.write(p, '')
+        C.undo(self.film)
+        self.assertEqual(tree(self.film), self.before)
+        self.write(lock, ''); self.write(tmp, '')
+        time_sleep = time.sleep
+        with mock.patch.object(C.time, 'sleep', lambda s: (time_sleep(s), os.utime(lock, ns=(1, time.monotonic_ns())))):
+            C._clear_writer(os.path.join(self.film, 'previz', 'film.json'))
+        self.assertTrue(os.path.exists(lock) and os.path.exists(tmp))
+
+    def test_a_copy_that_is_not_what_was_approved(self):
+        """Each file is summed as it is copied: one that arrives another is refused, though the library is as it was"""
+        real = shutil.copyfile
+        def spoils(have, to, **k):
+            real(have, to, **k)
+            if have.endswith('x.png'):
+                with open(to, 'a') as fh: fh.write('!')
+        with mock.patch.object(shutil, 'copyfile', spoils):
+            self.refused('x.png changed while it was being copied', **self.args)
 
     def test_blender_fails(self):
         self.refused('no room', renamer=mock.Mock(side_effect=model.ModelError('refused: no room')), **self.args)
@@ -411,7 +504,7 @@ class TestAllOrNothing(Case):
     def test_the_command_stopped_and_run(self):
         """model.py cast in a process of its own, with a Blender that never ends: stopped, it leaves nothing; killed, the
         next run takes it back; with a Blender that fails, its words; C01, which needs none, is cast"""
-        sleeper = self.write(os.path.join(self.d, 'blender'), '#!/bin/sh\ntouch "$0.on"\nsleep 60\n')
+        sleeper = self.write(os.path.join(self.d, 'blender'), '#!/bin/sh\necho $$ > "$0.pid"\nexec sleep 60\n')
         os.chmod(sleeper, 0o755)
         env = dict(os.environ, BLENDER_BIN=sleeper, PYTHONDONTWRITEBYTECODE='1', BLENDER_RUN_PREFIX=os.path.join(self.d, 'line', 'line'), BLENDER_RUN_LOG=os.path.join(self.d, 'line', 'log'))
         run = [sys.executable, MODEL, 'cast', self.film, 'C03', '--from', 'library:grumpy-baker@v1', '--height-was', '1.7', '--json']
@@ -419,12 +512,18 @@ class TestAllOrNothing(Case):
             with self.subTest(sig):
                 p = subprocess.Popen(run, cwd=STUDIO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 for _ in range(400):
-                    if os.path.exists(sleeper + '.on'): break
+                    if (C._text(sleeper + '.pid') or '').endswith('\n'): break
                     time.sleep(0.025)
-                os.remove(sleeper + '.on')
-                p.send_signal(sig); p.communicate()
+                pid = int(C._text(sleeper + '.pid'))
+                os.remove(sleeper + '.pid')
+                p.send_signal(sig)
+                out, err = p.communicate()
                 self.assertEqual(len(C.left_over(self.film)), int(sig == signal.SIGKILL))
-        subprocess.run(['pkill', '-f', sleeper])
+                if sig == signal.SIGKILL:
+                    os.killpg(os.getpgid(pid), signal.SIGKILL)       # the stand-in and its blender_run.py, by their own group
+                else:
+                    self.assertEqual((p.returncode, out), (1, b''))
+                    self.assertRegex(err.decode(), 'it took too long' if sig == signal.SIGALRM else 'it was stopped')
         r = subprocess.run([sys.executable, MODEL, 'cast', self.film, '--undo'], cwd=STUDIO, env=env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, tree(self.film)), (0, 'nothing to take back\n', self.before))
         self.write(sleeper, '#!/bin/sh\necho "cast_model: the model has two of them"\nexit 1\n')

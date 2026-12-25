@@ -10,7 +10,7 @@ model.py's:
     .venv/bin/python tools/blender/model.py cast <film> --undo
 
 In this order (cast()):
-  1. a cast into this film that was cut off is taken back first (undo());
+  1. a cast into this film that was cut off is settled first (undo());
   2. the library version: model.py's check with no problem (its files are as they were handed in, by their sums), approved,
      and the approved one; a character, not discarded; made in the film's own style. A version of that style whose proportions, rig or face differ
      from the film's needs --made-in, that version (style.py fit(): a new look alone changes no model). --files: the sum of
@@ -26,8 +26,9 @@ In this order (cast()):
   5. the library looked at once more, then everything moved into place at once (_commit()): the version folder, source
      files, pick-model.png and the voice's recordings; then voices/cast.json, previz/film.json and blender/cast.json.
 All or nothing: what is about to be moved is written down first (journal.json in that folder), and a failure, a stop
-signal or a broken result takes every step back. Killed on the way, the film is put back by the next cast, or by --undo,
-which the app runs when it finds such a folder. One cast at a time in a film (a lock on the film's folder, let go of by the
+signal or a broken result takes every step back. Killed on the way, the next cast, or --undo, which the app runs when it finds
+such a folder, finishes one that had done everything but its tidying up, and takes any other back; what somebody changed or
+used since then stays in the film, and the line says so. One cast at a time in a film (a lock on the film's folder, let go of by the
 system when its process ends). The library is only ever read.
 
 --voice is a folder the app made (giveVoice, src/server/workshop/voice.ts): voices/was.json, the film's voices/cast.json as
@@ -40,7 +41,7 @@ the block and not at its name. Bones, vertex groups, shape keys' own names and a
 character's, and its records name them: they stay. The written file is opened again and must hold the same things under the
 new names (facts()), else nothing is kept. --build puts it in the fast lane: it renders nothing.
 Tested by tools/blender/test_cast_model.py (plain Python, Blender stood in for) and scripts/workshop-cast-test.ts."""
-import contextlib, fcntl, glob, hashlib, json, os, re, secrets, shutil, signal, subprocess, sys
+import contextlib, fcntl, glob, hashlib, json, os, re, secrets, shutil, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -105,63 +106,142 @@ def _at(data, keys):
     return data, isinstance(data, dict) and keys[-1] in data
 
 
+def _clear_writer(path):
+    """What a writer killed in the middle of path left there: its lock, and the new file beside it that was not moved in yet.
+    A lock at work is let go of in milliseconds; one still the same after a second is nobody's"""
+    lock = path + '.lock'
+    same = lambda: (lambda st: (st.st_ino, st.st_mtime_ns))(os.stat(lock))
+    try:
+        was, since, end = same(), time.monotonic(), time.monotonic() + 3
+        while time.monotonic() - since < 1:
+            time.sleep(0.05)
+            if same() != was:                                     # another writer's by now (or a shared disk that settles its times)
+                was, since = same(), time.monotonic()
+            if time.monotonic() > end:
+                return
+        for tmp in glob.glob(os.path.join(glob.escape(os.path.dirname(path)), f'.{glob.escape(os.path.basename(path))}.*')):
+            os.remove(tmp)
+        os.remove(lock)
+    except FileNotFoundError:
+        pass
+
+
 def _put_back(path, change):
-    """A JSON file this cast wrote, as it was before: whole when nobody wrote it since, else only this cast's own keys"""
-    now, before, after = _text(path), change['before'], change['after']
-    if now is None or now == before:
+    """A JSON file this cast wrote, as it was before: whole when nobody wrote it since, else only this cast's own keys, those
+    that still say what it wrote"""
+    if _text(path) in (None, change['before']):
         return
-    if now != after:
-        try:
-            data, was, ours = json.loads(now), json.loads(before or '{}'), json.loads(after)
-        except ValueError:
+    with models.locked(path):
+        now, before, after = _text(path), change['before'], change['after']
+        if now is None or now == before:
             return
-        for keys in change['keys']:
-            (here, has), (old, had), (new, _) = _at(data, keys), _at(was, keys), _at(ours, keys)
-            if has and here[keys[-1]] == new[keys[-1]]:
-                if had:
-                    here[keys[-1]] = old[keys[-1]]
-                else:
-                    del here[keys[-1]]
-        before = _json(data)
-    if before is None:
-        os.remove(path)
-    else:
-        models.write_whole(path, before, path)
+        if now != after:
+            try:
+                data, was, ours = json.loads(now), json.loads(before or '{}'), json.loads(after)
+            except ValueError:
+                return
+            for keys in change['keys']:
+                (here, has), (old, had), (new, _) = _at(data, keys), _at(was, keys), _at(ours, keys)
+                if has and here[keys[-1]] == new[keys[-1]]:
+                    if had:
+                        here[keys[-1]] = old[keys[-1]]
+                    else:
+                        del here[keys[-1]]
+            before = _json(data)
+        if before is None:
+            os.remove(path)
+        else:
+            models.write_whole(path, before, path)
+
+
+def _sums(path):
+    """The sums of a file, or of a folder's files and links, by name"""
+    if os.path.isdir(path) and not os.path.islink(path):
+        sums, links = models._files(path)
+        return {**sums, **{x: 'a link' for x in links}}
+    return {'': 'a link' if os.path.islink(path) else models.file_sum(path)}
+
+
+def _whole(film, part, j):
+    """Whether a cast that was cut off had done all of it, and only the tidying up was left: every move, and every JSON file
+    written (the journal says so, or, in the moment before it does, each file holds what the cast wrote)"""
+    if any(os.path.lexists(os.path.join(part, name)) for name in j['new']):
+        return False
+    def written(name, change):
+        try:
+            data, ours = json.loads(_text(os.path.join(film, name)) or 'null'), json.loads(change['after'])
+        except ValueError:
+            return False
+        return all(has and here[keys[-1]] == new[keys[-1]] for keys in change['keys'] for (here, has), (new, _) in [(_at(data, keys), _at(ours, keys))])
+    return bool(j.get('written')) or all(written(*x) for x in j['files'].items())
+
+
+def _still_named(film, j):
+    """Which of a cast's moved files the film's own lists still name after its rows were put back: a recording in voices/,
+    and the version with its sources and picture when a pin shows it"""
+    voices = ''.join(_text(os.path.join(film, 'voices', n)) or '' for n in ('cast.json', 'options.json'))
+    try:
+        pins = [p for p in json.loads(_text(os.path.join(film, CAST_JSON)) or '{}')['cast'].values() if isinstance(p, dict)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pins = []
+    shown = any([p.get('cid'), p.get('version')] == j['pin'] for p in pins)
+    return {name for name in j['new'] if (name in voices if name.startswith('voices' + os.sep) else shown)}
 
 
 def _take_back(film, part):
-    """What a cast moved into the film, by its journal, out again; safe to run twice, and after a kill at any point"""
+    """What a cast moved into the film, by its journal, out again; safe to run twice, and after a kill at any point. What was
+    changed since, or is still named by a row somebody wrote since, stays in the film: those names. None: it had moved nothing"""
     path = os.path.join(part, JOURNAL)
     if not os.path.isfile(path):
-        return False                                              # it moved nothing yet, or it was done
+        return None                                               # it moved nothing yet, or it was done
     with open(path, encoding='utf-8') as fh:
         j = json.load(fh)
     for name, change in reversed(list(j['files'].items())):
         _put_back(os.path.join(film, name), change)
-    for name in reversed(j['new']):                               # a move is one step: still in the part folder, or in the film
-        have, there = os.path.join(part, name), os.path.join(film, name)
-        if not os.path.lexists(have) and os.path.lexists(there):
-            os.makedirs(os.path.dirname(have), exist_ok=True)
-            os.rename(there, have)
+    # a move is one step: still in the part folder, or in the film
+    moved = [n for n in j['new'] if not os.path.lexists(os.path.join(part, n)) and os.path.lexists(os.path.join(film, n))]
+    stay = {n for n in moved if _sums(os.path.join(film, n)) != j['new'][n]} | (_still_named(film, j) & set(moved))
+    if any(not n.startswith('voices' + os.sep) for n in stay):    # a version that stays needs its sources, and has its picture
+        stay |= {n for n in moved if not n.startswith('voices' + os.sep)}
+    for name in reversed(moved):
+        if name not in stay:
+            os.makedirs(os.path.dirname(os.path.join(part, name)), exist_ok=True)
+            os.rename(os.path.join(film, name), os.path.join(part, name))
     for name in reversed(j['made']):
         with contextlib.suppress(OSError):                        # not empty: somebody else's file is in it
             os.rmdir(os.path.join(film, name))
     os.remove(path)
-    return True
+    return sorted(stay)
 
 
 def undo(film):
-    """Every cast into the film that was cut off, taken back; how many had moved something. Under only_cast()"""
-    done = 0
+    """Every cast into the film that was cut off, settled: finished when only its tidying up was left (work done since then is
+    never lost), else taken back. A line for each that had moved something. Under only_cast(). ModelError"""
+    said = []
     for part in left_over(film):
-        done += _take_back(film, part)
+        path = os.path.join(part, JOURNAL)
+        if os.path.isfile(path):
+            with open(path, encoding='utf-8') as fh:
+                j = json.load(fh)
+            for name in j['files']:
+                _clear_writer(os.path.join(film, name))
+            try:
+                if _whole(film, part, j):
+                    os.remove(path)
+                    said.append(f'Casting {j["who"]} was cut off at its very end, and is finished now.')
+                else:
+                    stay = _take_back(film, part)
+                    said.append(f'Casting {j["who"]} was cut off, and is taken back.' + (f' These stayed in the film, since they were changed or used meanwhile: {", ".join(stay)}.' if stay else ''))
+            except models.Changed as e:
+                raise ModelError(f'refused: a cast that was cut off could not be settled yet: {e}') from None
         shutil.rmtree(part, ignore_errors=True)
-    return done
+    return said
 
 
-def _commit(film, part, new, files, check):
+def _commit(film, part, new, files, check, who, pin):
     """new (paths in part, as they are to be in the film) moved in, then files ({path: {before, after, keys}}) written, then
-    check(), whose problems refuse it. All of it or, on any failure, nothing. Done when the journal is gone"""
+    check(), whose problems refuse it. All of it or, on any failure, nothing. Done when the journal is gone. who: the character
+    in words, pin: [cid, version], for undo()"""
     made = []
     for name in [*new, *files]:
         d = os.path.dirname(name)
@@ -172,7 +252,8 @@ def _commit(film, part, new, files, check):
         made += reversed(up)
     journal = os.path.join(part, JOURNAL)
     with open(journal + '.part', 'w', encoding='utf-8') as fh:
-        fh.write(_json({'made': made, 'new': new, 'files': files}))
+        j = {'who': who, 'pin': pin, 'made': made, 'new': {name: _sums(os.path.join(part, name)) for name in new}, 'files': files}
+        fh.write(_json(j))
         fh.flush()
         os.fsync(fh.fileno())
     os.rename(journal + '.part', journal)
@@ -185,6 +266,7 @@ def _commit(film, part, new, files, check):
             os.rename(os.path.join(part, name), os.path.join(film, name))
         for name, change in files.items():
             models.replace_whole(os.path.join(film, name), change['before'], change['after'])
+        models.write_whole(journal, _json({**j, 'written': True}))
         probs = check()
         if probs:
             raise ModelError('\n'.join(f'refused: the film would have a problem: {p}' for p in probs))
@@ -264,15 +346,26 @@ def _words(s):
     return ' '.join(re.findall(r'[a-z0-9]+', models.latin(s).lower()))
 
 
+def _same_name(a, b):
+    """Whether two names are one: by their Latin letters when both have some, else as they are written"""
+    wa, wb = _words(a), _words(b)
+    return wa == wb if wa and wb else ' '.join(a.split()).casefold() == ' '.join(b.split()).casefold()
+
+
 def _tags(planned, pins, cid, name):
     """The previz tags that show cid: those pinned to it, else the one of film.json's cast that has the character's name, else
-    a new one from it (BAKER, BAKER_2). planned: {TAG: its entry}"""
+    the nameless one whose tag is made from it, else a new one (BAKER, BAKER_2). planned: {TAG: its entry}"""
     ours = sorted(t for t, p in pins.items() if p['cid'] == cid)
     if ours:
         return ours
     mine = models.bench_tag(name)
-    free = [t for t in planned if t not in pins and (t == mine or _words(str((planned[t] or {}).get('name') or '')) == _words(name))]
+    own = mine != 'MODEL' or _words(name) == 'model'              # MODEL is every name's that makes no tag: nobody's own
+    called = {t: str((e or {}).get('name') or '').strip() for t, e in planned.items() if t not in pins}
+    free = [t for t, n_ in called.items() if n_ and _same_name(n_, name)] or [t for t, n_ in called.items() if not n_ and own and t == mine]
     if free:
+        if not models.TAG.fullmatch(free[0]):
+            raise ModelError(f'refused: the film\'s plan calls {name} "{free[0]}", and such a name may hold only capitals, digits and _, with a letter first. '
+                             'Ask Alma to rename it in the plan (previz/film.json) and in the scenes, then cast again')
         return free[:1]
     k = 1
     while (mine if k == 1 else f'{mine}_{k}') in {*planned, *pins}:
@@ -491,7 +584,7 @@ def _cast(film, cid, ref, name, over, height_was, voice, renamer, folder, meta, 
 
         if approved(ref, files)[1] != meta:                       # the library again, after Blender's seconds
             raise ModelError(f'refused: {meta["id"]} changed in the library while it was being cast; nothing was changed, try again')
-        _commit(film, part, new, changes, lambda: _problems(film, version, tags))
+        _commit(film, part, new, changes, lambda: _problems(film, version, tags), f'{name} ({cid})', [cid, k])
         return {'cid': cid, 'name': name, 'folder': os.path.join('cast', who), 'version': k, 'tags': tags, 'height': height, 'from': ref,
                 'over': over, 'picture': picture, 'voice': bool(voice)}
     except OSError as e:

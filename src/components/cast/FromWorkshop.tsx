@@ -173,6 +173,7 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
   return (
     <section data-from-workshop="" aria-label="Cast from the library" className="flex min-w-0 flex-col gap-2.5">
       {done && <Done d={done} silent={silentIn(s, done.cid)} base={base} onClose={() => setDone(undefined)} />}
+      {data?.note && <p role="status" data-cast-note="" className="m-0 rounded-[10px] border border-warn/50 px-4 py-3 text-[13px] leading-normal">{data.note}</p>}
       <div className="flex min-w-0 flex-col rounded-[10px] border border-edge bg-panel">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3.5 py-3">
           <span className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">

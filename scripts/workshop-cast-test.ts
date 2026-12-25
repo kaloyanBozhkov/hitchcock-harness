@@ -8,6 +8,7 @@
 // character in place of a face, clothing, a sheet and an element; a Higgsfield film has none of it. Temp folder deleted.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -184,6 +185,12 @@ async function main(): Promise<void> {
   x = await press('quiet', go('quiet', { over: 1, heightWas: 1 }));
   check('with it, the new one takes its place: v2, the earlier one kept, the voice he had stays', x.body.done?.version === 2 && x.body.done.over === 1 && x.body.done.voice === 'kept' && existsSync(path.join(reel, 'cast', 'C01-bruno', 'model', 'v1', 'model.json')) && /show the earlier character/.test((await heard(2)).at(-1)!.text), x);
   put(path.join(reel, 'voices', 'cast.json'), { C02: { name: 'Rex', voice_id: 'fal:x#Aria', source: 'voice round r1, option 2' } });
+  // pick.py's own rows for a face or a variant option, and for --preview: a recording, and no voice id
+  put(path.join(duo, 'voices', 'cast.json'), { ...json<object>(path.join(duo, 'voices', 'cast.json')), C01: { name: 'Bruno', source: 'voice round r1, option 3 (face)', preview: 'voices/options/C01-r1-3.mp3' } });
+  put(path.join(duo, 'cast', 'C01-bruno', 'notes.md'));
+  check('a voice picked by its recording alone is the film\'s own too', (await list('duo')).body.people.find((p) => p.cid === 'C01')?.voice === 'own', (await list('duo')).body.people);
+  x = await press('baker', go('baker', { film: 'duo' }));
+  check('…it stays, and the page is told', x.body.done?.voice === 'kept' && json<Record<string, { preview: string }>>(path.join(duo, 'voices', 'cast.json')).C01.preview === 'voices/options/C01-r1-3.mp3', x);
   const metaFile = path.join(baker, 'meta.json');
   const good = readFileSync(metaFile, 'utf8');
   x = await press('baker', go('baker', { cid: 'C02' }));
@@ -192,10 +199,12 @@ async function main(): Promise<void> {
   r = await list();
   check('a voice changed without the owner\'s click: the character is still ready, and the voice is said not to be used', !of('baker').cannot && /^Its voice is not used: /.test((of('baker').voice as { why?: string }).why ?? ''), of('baker'));
   x = await press('baker', go('baker', { cid: 'C03', name: 'Twin' }));
-  check('…cast as someone new without it', x.body.done?.name === 'Twin' && x.body.done.voice === 'none' && !json<object>(path.join(reel, 'voices', 'cast.json')).hasOwnProperty('C03') && /normal voice round/.test((await heard(4)).at(-1)!.text) && /C03 is new in this film/.test(told().at(-1)!.text), x);
+  check('…cast as someone new without it', x.body.done?.name === 'Twin' && x.body.done.voice === 'none' && !json<object>(path.join(reel, 'voices', 'cast.json')).hasOwnProperty('C03') && /normal voice round/.test((await heard(5)).at(-1)!.text) && /C03 is new in this film/.test(told().at(-1)!.text), x);
   put(metaFile, good);
 
   // ---- two characters in one film, each with its own voice
+  for (const f of ['cast', 'voices', 'blender', 'previz']) rmSync(path.join(duo, f), { recursive: true, force: true });
+  put(path.join(duo, 'cast', 'C01-bruno', 'notes.md'));
   x = await press('baker', go('baker', { film: 'duo' }));
   const files = (dir: string) => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(path.join(dir, f)).isFile()).map((f) => [f, readFileSync(path.join(dir, f), 'base64')]));
   type Rows = Record<string, { voice_id: string; preview: string }>;
@@ -218,7 +227,7 @@ async function main(): Promise<void> {
   check('the film\'s style got a new look: a character made before it is offered as ever, and the film\'s check passes', !(await newer()).cannot && !(await newer()).older && py('check', '--film', duo).code === 0, await newer());
   x = await press('early', go('early', { film: 'duo', cid: 'C03', name: 'Older', madeIn: 1 }));
   const said = py('check', '--film', duo);
-  check('one with other proportions, on the owner\'s yes: cast, and the check says it without a problem', x.body.done?.cid === 'C03' && said.code === 0 && /made in cute v1; the film is cute v\d \(other proportions\); the user cast it so/.test(said.out), [x, said]);
+  check('one with other proportions, on the owner\'s yes: cast, and the check says it without a problem', x.body.done?.cid === 'C03' && said.code === 0 && /made in cute v1; the film is cute v\d \(other proportions\); it was cast from the library so/.test(said.out), [x, said]);
 
   // ---- two at once, and one cut off
   put(`${blender}.wait`);
@@ -232,10 +241,23 @@ async function main(): Promise<void> {
   check('…and the first one lands whole', x.body.done?.cid === 'C04' && py('check', '--film', reel).code === 0, x);
   const stood = tree(reel);
   const part = path.join(reel, '.cast-0000.nosync');
-  put(path.join(part, 'journal.json'), { made: ['cast/C05-gone'], new: ['cast/C05-gone/pick-model.png'], files: {} });
-  put(path.join(reel, 'cast', 'C05-gone', 'pick-model.png'));
+  const pinsFile = path.join(reel, 'blender', 'cast.json');
+  const pinsNow = readFileSync(pinsFile, 'utf8');
+  const withGone = `${JSON.stringify({ cast: { ...json<{ cast: object }>(pinsFile).cast, GONE: { cid: 'C05', version: 1 } } }, null, 1)}\n`;
+  const cutOff = () => {
+    const picture = put(path.join(reel, 'cast', 'C05-gone', 'pick-model.png'), 'a picture');
+    put(path.join(part, 'journal.json'), { who: 'Gone (C05)', pin: ['C05', 1], made: ['cast/C05-gone'], new: { 'cast/C05-gone/pick-model.png': { '': `sha256:${createHash('sha256').update(readFileSync(picture)).digest('hex')}` } }, files: { 'blender/cast.json': { before: pinsNow, after: withGone, keys: [['cast', 'GONE']] } } });
+  };
+  cutOff();
   r = await list();
-  check('a cast that was cut off is taken back on the next look', r.status === 200 && !r.body.blocked && tree(reel) === stood && r.body.free === 'C05', r.body);
+  check('a cast that was cut off half way is taken back on the next look, and the page says so', r.status === 200 && !r.body.blocked && tree(reel) === stood && r.body.free === 'C05' && r.body.note === 'Casting Gone (C05) was cut off, and is taken back.', r.body);
+  cutOff();
+  put(pinsFile, withGone);
+  put(path.join(reel, 'cast', 'C05-gone', 'mine.txt'), 'work done since');
+  r = await list();
+  check('one that was cut off with only the tidying up left is finished: nothing done since is lost', /is finished now\. Alma has not heard of it/.test(r.body.note ?? '') && existsSync(path.join(reel, 'cast', 'C05-gone', 'mine.txt')) && readFileSync(pinsFile, 'utf8') === withGone && !existsSync(part), r.body);
+  rmSync(path.join(reel, 'cast', 'C05-gone'), { recursive: true });
+  put(pinsFile, pinsNow);
 
   console.log(`\n${checks} checks passed`);
 }

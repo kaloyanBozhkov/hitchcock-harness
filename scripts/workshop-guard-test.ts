@@ -204,6 +204,17 @@ const REFUSED: [string, object, string][] = [
   ['…in a script, as it is written', write('/tmp/c.sh', 'python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1'), CASTS],
   ['…its own function', bash("cd tools/blender && python3 -c \"import cast_model; cast_model.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
   ['…its Blender half alone', bash('.venv/bin/python tools/previz/blender_run.py tools/blender/cast_model.py -- --from a.blend --to b.blend --cid C02'), CASTS],
+  ['…as a module', bash('cd tools/blender && python3 -m model cast "$FILM" C01 --from library:baker@v1'), CASTS],
+  ['…the tool in a variable', bash('M=tools/blender/model.py; python3 $M cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['…the word in a variable', bash('C=cast; python3 tools/blender/model.py $C $FILM C01 --from library:baker@v1'), CASTS],
+  ['…its words through xargs', bash('echo cast $FILM C01 --from library:baker@v1 | xargs python3 tools/blender/model.py'), CASTS],
+  ['…imported under another name', bash("cd tools/blender && python3 -c \"import cast_model as c; c.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…its function imported', bash("cd tools/blender && python3 -c \"from cast_model import cast; cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…imported in a script, as it is written', write('/tmp/c.py', 'import sys\nfrom cast_model import cast\n'), CASTS],
+  ['…with importlib', bash("cd tools/blender && python3 -c \"import importlib; importlib.import_module('cast_model')\""), CASTS],
+  ['a commit, and the command after it', bash('git commit -m "docs" && python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['a commit whose message runs it', bash('git commit -m "$(python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1)"'), CASTS],
+  ['a commit whose quote is escaped', bash('git commit -m a\\"; python3 tools/blender/model.py cast $FILM C01; echo \\"'), CASTS],
   ['…by an MCP shell', tool('mcp__desktop-commander__start_process', { command: 'python3 tools/blender/model.py cast /f C01 --from library:baker@v1' }), CASTS],
   ['curl to cast', bash(`curl -X POST ${SF} $HARNESS_URL/api/workshop/baker/cast -d '{"film":"reel"}'`), ROUTE],
   // the Workshop's API and page
@@ -238,6 +249,8 @@ const ALLOWED: [string, object][] = [
   // a film's cast list and models, which the user cast
   ['a film\'s cast checked', bash('.venv/bin/python tools/blender/model.py check --film "$FILM" && .venv/bin/python tools/blender/model.py check $FILM/blender/cast.json; .venv/bin/python tools/blender/model.py pick $FILM C01 2')],
   ['…clips of one in cast/', bash('python3 tools/blender/model.py clips $FILM C02 1; ls $FILM/cast/C02-dog/model')],
+  ['a commit that names the command', bash('git commit -m "model.py cast: the docs; and its test"')],
+  ['the tool read', bash('grep -n cast tools/blender/model.py | head')],
   ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
   // looking
   ['cat', bash(`cat ${M}`)],
