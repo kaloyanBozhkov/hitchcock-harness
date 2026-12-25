@@ -161,6 +161,16 @@ async function blenderFilm(): Promise<void> {
   check(goSummary([], true) === '0 renders · 0 cr' && goCounts([], undefined, true) === '0 renders · 0 s', 'nothing ready yet on a Blender film: renders, not generations, and no rate');
   check(JSON.stringify([0.4, 1, 13.2, 31, 60, 65].map(fmtMinutes)) === JSON.stringify(['under 1 min', 'about 1 min', 'about 14 min', 'about 31 min', 'about 1 h', 'about 1 h 5 min']), 'minutes in words: under 1 min, rounded up, hours');
 
+  // a quote with its least minutes too (take.py --quote) is a range, on the card and in the total
+  const ranged = (low: number, minutes: number) => ({ ...s1, render: { ...s1.render!, low, minutes } });
+  check(renderWords(ranged(4.7, 7.4)) === '0 cr · 5 to 8 min to render' && goQuote([ranged(4.7, 7.4), s2]).time === '22 to 25 min', `a range: "${renderWords(ranged(4.7, 7.4))}"`);
+  check(renderWords(ranged(7.1, 7.4)) === '0 cr · about 8 min to render' && renderWords(ranged(50, 70)) === '0 cr · 50 min to 1 h 10 min to render', `one minute, and over an hour: "${renderWords(ranged(50, 70))}"`);
+  await write(dir, 'blender/S1/S1-render-quote.json', JSON.stringify({ minutes: 7.4, minutes_low: 4.7, basis: 'x' }));
+  const low = (await readFilm(dir, video)).review.scenes[0].render;
+  await write(dir, 'blender/S1/S1-render-quote.json', JSON.stringify({ minutes: 7.4, minutes_low: 9, basis: 'x' }));
+  const upside = (await readFilm(dir, video)).review.scenes[0].blockers;
+  check(low?.low === 4.7 && low.minutes === 7.4 && upside[0] === 'the render quote does not read: minutes_low must be a number above 0 and at most minutes', `read from the file, and refused upside down (${JSON.stringify(upside)})`);
+
   // SC5: readiness asks the boards and the quotes, never Higgsfield's references
   const quotes: Record<string, SceneRef['renderQuote']> = { ...Object.fromEntries(scenes.map((sc) => [sc.id, sc.renderQuote])), S3: S3_QUOTE };
   const all = (s: FilmState) => s.scenes.map((sc) => sc.id);
