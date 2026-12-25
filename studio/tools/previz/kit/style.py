@@ -477,6 +477,22 @@ def around(home, patches, g, skin):
     d = co.reshape(-1, 3) @ back[:3, :3].T + back[:3, 3] - mid; x, y = d @ a / (a @ a), d @ u / (u @ u); return d, np.stack([x, y], -1), out, back
 
 
+def skin_round(patches, g, skin):
+    """places on the skin right round grid g, from its middle, evenly spread: what rays from in front of the face meet there and is of the
+    skin's own colour. The body's points would not do: they crowd where a brow, a cap or the hair is, and a surface through those
+    stands off the face"""
+    import numpy as np
+    from mathutils import Vector
+    mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); got = []
+    for r in np.linspace(1.1, 1.8, 6):
+        for t in np.linspace(0, 2 * np.pi, 32, endpoint=False):
+            p = mid + r * (np.cos(t) * a + np.sin(t) * u) + wide * out; h = skin.hit(Vector(p), Vector(-out))
+            if h is not None and h[0] < 2 * wide: got.append((p - h[0] * out - mid, h[1]))
+    seen = np.array([c for _, c in got if c is not None])
+    tone = np.median(seen, axis=0) if len(seen) > len(got) / 2 else None
+    return np.array([p for p, c in got if tone is None or c is not None and np.linalg.norm(np.asarray(c) - tone) < 0.16]).reshape(-1, 3)
+
+
 def shut(home, o, patches, skin):
     """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
     from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
@@ -487,7 +503,8 @@ def shut(home, o, patches, skin):
         d, q, _, _ = around(home, patches, g, skin); r = np.hypot(*q.T); mid, a, u, out = patches.frame(g); wide = 2 * np.linalg.norm(a); G = patches.co[g]
         n = np.cross(G[0, -1] - G[0, 0], G[-1, 0] - G[0, 0]); n /= np.linalg.norm(n); e = a - (a @ n) * n; e /= np.linalg.norm(e) * wide / 2; k = np.cross(n, e)      # the skin's own slope there: the surface is a height over it
         deep = d @ n; front = (nor.reshape(-1, 3) @ np.array(skin.N).T @ n > 0) & (np.abs(deep) < 0.8 * wide); ring = np.where(front & (r > 1.1) & (r < 1.8))[0]
-        f = even(form(d[ring] @ e, d[ring] @ k), deep[ring][:, None], 0.7, 4) if len(ring) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
+        rim = skin_round(patches, g, skin); d_, up = (rim, rim @ n) if len(rim) > 23 else (d[ring], deep[ring])
+        f = even(form(d_ @ e, d_ @ k), up[:, None], 0.7, 4) if len(d_) > 23 else np.zeros((6, 1)); face = lambda p: (form(p @ e, p @ k) @ f)[:, 0]; lift = 0.012 * wide
         reach = r.copy(); np.maximum.at(reach, ends[:, 0], r[ends[:, 1]]); np.maximum.at(reach, ends[:, 1], r[ends[:, 0]])      # (a point whose faces come out from under the lid stays)
         sink = np.where((np.abs(deep) < 0.8 * wide) & (r < 0.97) & (reach < WIDER * 0.92))[0]; down = np.minimum(0, face(d[sink]) - lift - deep[sink]) * np.clip((0.97 - r[sink]) / 0.10, 0, 1); move[sink] += down[:, None] * n
         P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
