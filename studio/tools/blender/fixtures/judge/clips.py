@@ -33,7 +33,7 @@ CLIPS = {
     'S7': one('V08', mcu, village, 2, who='b', side=12),
     'S8': one('V04', mcu, bakery, 17, dict(mouth_late=dict(seconds=0.5))),
     'S9': one('V02', mcu, village, 7, dict(frozen={})),
-    'S10': two('V07', bakery, 6, who='b', at=0.6, after=1.2),
+    'S10': two('V07', bakery, 37, who='b', at=0.6, after=1.2),
     'S11': one('V01', mcu, bakery, 21, world='blocky'),
     'S12': one('V03', med, bakery, 4, dict(hand_in_belly=dict(on=1.3, off=3.0, tip=(0.03, 0.0, 0.02), elbow=(0.5, -1.2, 0.2)))),
     'S13': one('V02', mcu, bakery, 20, dict(flicker=dict(on=1.4, off=2.9)), at=0.4),

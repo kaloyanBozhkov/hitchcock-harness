@@ -35,13 +35,13 @@ def folder_of(films, G): return os.path.join(films, table.CLIPS[G]['world'], 'ge
 
 
 def owner(films, folder):
-    """the twelve the owner marks, in an order of their own, with nothing in their names or their files that says which is which; key.json has it"""
+    """the twelve the owner marks, in an order of their own, with nothing in their names or their files that says which is which. The key lies beside the folder, <folder>-key.json, so that the folder can be sent as it is"""
     os.makedirs(folder, exist_ok=True); order = random.Random(20261225).sample(sorted(OWNER), len(OWNER)); truth = take.load(os.path.join(HERE, 'answers.json'))['clips']; key = {}
     for i, G in enumerate(order, 1):
         name = f'clip-{i:02d}'; src = take.clip_of(folder_of(films, G))
         subprocess.run(['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-map', '0:a:0', '-map_metadata', '-1', '-c', 'copy', '-movflags', '+faststart', os.path.join(folder, name + '.mp4')], check=True)
         key[name] = dict(clip=G, sha1=filehash.sha1(src), **truth[G])
-    take.write(os.path.join(folder, 'key.json'), key); return order
+    take.write(folder.rstrip(os.sep) + '-key.json', key); return order
 
 
 def main(argv=None):
