@@ -325,6 +325,8 @@ class Film(unittest.TestCase):
                 self.stand_in(block=True); self.assertEqual(self.take()[0], 1)
                 change(); self.stand_in(); self.assertNotIn('landing it now', self.ok())
                 self.assertIn('failed.txt', self.names(1)); self.assertIn('S1-take2-480p.mp4', self.names(2)); shutil.rmtree(self.at('generations/S1/takes'))
+        self.stand_in(block=True); self.assertEqual(self.take()[0], 1)         # (and a mouth made another way)
+        self.stand_in(); self.assertNotIn('landing it now', self.ok('--phonetic'))
 
     def test_a_clip_from_before_a_change_gets_no_place_on_the_timeline(self):
         with open(self.at('review/cards.json')) as fh: cards = fh.read()

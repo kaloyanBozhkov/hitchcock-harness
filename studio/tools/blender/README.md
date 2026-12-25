@@ -2207,7 +2207,8 @@ Start a take in the background, with a time limit well over its quote: a run sto
     scene has no answer, or its answer is no yes. A card about "S1 to S3" is about S2 too; one about a pick-up
     (`FIX-door-S1`) alone is not about S1. A click in the app counts before the card says it. The scene's first take
     also needs the yes to be newer than the previz take; a take rendered again does not;
-  - the scene script, or a file it uses, changed or went after its newest previz take: render the previz again first. A take is what its previz shows.
+  - the scene script, or a file it uses, changed or went after its newest previz take: render the previz again first. A
+    take is what its previz shows.
 - **The take** is `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4`. The name is the one every tool finds a take by; the
   picture is 1080p, so it needs no 1080p pass. H.264 with the scene's sound as AAC, every frame, both as long as the scene:
   a clip that is not all of that never lands. Beside it: the job id, `-sent.json` (what it was rendered with), `cuts.json`
@@ -2225,8 +2226,8 @@ Start a take in the background, with a time limit well over its quote: a run sto
     timeline) and the run makes a new one.
   - Two runs on one scene at the same time: the second is refused. (The lock is a file lock, which Docker's shared folders
     don't keep: on the Mac it holds, between two runs in a sandbox it doesn't.)
-- **An hour is the most** a job on the Mac's runner may take. From a sandbox, a scene whose quote goes over it is refused before it
-  renders, and one that is stopped there says so. On the Mac itself, where Alma runs it, there is no limit. The runner
+- **An hour is the most** a job on the Mac's runner may take. From a sandbox, a scene whose quote goes over it is refused
+  before it renders, and one that is stopped there says so. On the Mac itself, where Alma runs it, there is no limit. The runner
   takes only a script committed in `studio/tools`, so a film's own scene script always needs the Mac itself.
 
 ### The render quote
@@ -2243,4 +2244,5 @@ measured, not planned:
   the quickest when that is more. The mouth cues are in it: Rhubarb needs about a second for each second of a line, and up
   to 9 on a busy Mac. Waiting for another render to finish is not.
 
-Measured then, on the cute baker at 64 samples with no look yet: 4 s in two shots, quoted from 6 stills, took 143 s in Blender.
+Measured on the cute baker at 64 samples, with no look yet: 4 s in two shots took 143 s in Blender, then, with a mouth that
+moves, 99 s; the quote made between the two said 2 to 5 min.
