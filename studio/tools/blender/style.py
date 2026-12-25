@@ -20,7 +20,7 @@ proportions)" (they may, on the owner's yes) or "another style". --json prints {
 Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
 
 A model depends on a few keys of its style only (MODEL_KEYS: its proportions, its rig, its face). A new version that changes
-others, the look say, leaves every model as good as it was. So that this can be told of a version that is gone,
+others, the look say, or only its mouth shapes, which a model has a copy of, leaves every model as good as it was. So that this can be told of a version that is gone,
 styles/<id>/models.json holds those keys for each version before this one: {"1": {"modelling.head_to_height": 0.45, ...}}.
 
     SHIPPED, library_dir(), library_root()     where the styles live; the library itself (model.py's models too)
@@ -37,6 +37,7 @@ styles/<id>/models.json holds those keys for each version before this one: {"1":
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
     of_film(film) -> dict                      the resolved style of a film: its frozen copy, else its brief's style as it is now
     MODEL_KEYS, model_keys(style) -> dict      the keys a model depends on, by what they decide; a resolved style's
+    shapes_before(style) -> [shapes] | None    the face.shapes that the versions before this one gave
     fit(made, film_style) -> None | {why, words, parts}   whether a model made in {id, version} fits a film's resolved style:
                                                None yes; why "version" (the owner decides) or "style" (never)
 The schema is built with tools/blender/schema.py.
@@ -68,6 +69,7 @@ MODEL_KEYS = {                                          # what of a style a fini
     'rig': ('rig.default',),
     'face': ('face.lipsync', 'face.mouth', 'face.shapes', 'face.blink'),
 }
+CARRIED = ('face.shapes',)                              # of those, what a model has a copy of: other mouths in the style set none aside
 MODELS = 'models.json'                                  # beside style.json: MODEL_KEYS of the versions before it
 MOUTH_IMAGES = {'open_close': (2, 2), 'shapes': (3, 5), 'visemes': (9, 9)}   # distinct images, fewest and most
 
@@ -328,6 +330,17 @@ def _made_in(style_id, version):
         return None
 
 
+def shapes_before(style):
+    """The face.shapes that the versions of a style before the one in hand gave its models (models.json), oldest first; None when
+    the style has no such file, so nobody can tell"""
+    found = find(style['id'])
+    try:
+        with open(os.path.join(os.path.dirname(found[0]), MODELS), encoding='utf-8') as fh:
+            return [keys.get('face.shapes') for v, keys in sorted(json.load(fh).items(), key=lambda kv: int(kv[0])) if int(v) < style['version']]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def of_film(film):
     """The style a film is made in, resolved: its frozen copy, else the one its brief names, as that is now. NoStyle when there
     is neither, StyleError when it has problems"""
@@ -351,7 +364,7 @@ def fit(made, film):
     if made['version'] == film['version']:
         return None
     was, now = _made_in(made['id'], made['version']), model_keys(film)
-    parts = [part for part, keys in MODEL_KEYS.items() if any(was.get(k) != now[k] for k in keys)] if was else []
+    parts = [part for part, keys in MODEL_KEYS.items() if any(was.get(k) != now[k] for k in keys if k not in CARRIED)] if was else []
     if was and not parts:
         return None
     what = f'other {" and ".join(parts)}' if parts else 'what changed cannot be told'
