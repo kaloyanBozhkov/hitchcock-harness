@@ -89,11 +89,11 @@ A finished take made in Blender has its own part, "A Blender take", at the end: 
 
 ## A Blender take
 
-The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the studio's list that grows from the user's words. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
+The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the list that comes with the app, and `take-faults-owner.md`, the user's own entries. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
 
 **When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there, also when the panel says that she applies the fixes by herself.
 
-**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. She fills in the blanks, and pastes the brief below. The fault list is not pasted: the judge reads the file itself, so a new entry counts from the next look on.
+**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. She fills in the blanks, and pastes the brief below. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
 
 ### The judge's brief (Alma pastes this, with the blanks filled)
 
@@ -102,7 +102,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **Round:** `<n>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
 >
 > **1. Read** (paths from the film folder):
-> - the fault list, `<the studio's full path>/take-faults.md`, all of it, with its first lines;
+> - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-owner.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
 > - what the scene should show: `<the scene's part of script.md, or its scene file>`;
 > - where the cuts are: `cuts.json` in the take's folder, the seconds at which a new shot starts (at second c, its first frame is c × fps + 1, rounded);
 > - who speaks when: `generations/<G>/blender/<G>-dialogue.json` (`lines`: `who`, `spoken`, `speech` in seconds) and, for each speaker, `<G>-mouth-<CID>.json` beside it (`cues`: which mouth, from when to when: `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has).
@@ -158,7 +158,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > - **`answers`**: every entry of the list, by its id, each once. A report with an entry missing is not finished.
 > - **`misses`**: one for every answer that is `small` or `really bad`, the worst first. `category`: `camera+geometry` for framing and size, `blocking+fluidity` for placing, movement and cuts, `prop` for the set, its things and a broken character, `lines` for words and mouths, `audio+effect` for light and look. `sub`: the entry's "Redo". `fix`: one change to that part, never of the words, the shots, their times or the film's style file. For the entries of `the owner`, say what the user has to decide. The other fields are as in the brief above: `title` one plain sentence of at most 16 words.
 > - **`score`** follows from the worst answer: nothing 9.5; only small things 8.5 to 9.4; something really bad 4.0. `null` when the clip can't be read.
-> - `inputs`: each file you read with its SHA-1 (`shasum -a 1`), the fault list among them. `at`: now, ISO. Don't set `locked`.
+> - `inputs`: each file you read with its SHA-1 (`shasum -a 1`), both files of the fault list among them. `at`: now, ISO. Don't set `locked`.
 >
 > End with one line: the report's name, the score, and the faults by their ids with their seconds. Change nothing else in the film folder, start no render, spend nothing, and don't write to the user.
 
@@ -170,9 +170,10 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 ### The fault list grows
 
-`take-faults.md`, in the studio folder, is Alma's to change, on the user's word only; the judge and other sub-agents never write it. Read it again right before you change it, and show the user the new text in the thread.
+`take-faults.md` comes with the app, and an update may change it: Alma never edits it. What the user says goes into `take-faults-owner.md` beside it, in the studio folder. She writes there on the user's word only; the judge and other sub-agents never do. Read both files again right before a change, and show the user the new text in the thread.
 
-- **The user names a fault the judge missed:** a sharper line in the entry it belongs to, or a new entry at the end of the list, with their words, the date, the film, the take and the second in "From". Look through the whole list first: two entries for one fault give two answers.
-- **The user says a flagged thing is fine:** one more "Not a fault when" in that entry, with their words. An entry is taken out only when the user says so.
-- **Then check it:** `cd "$HARNESS_APP" && npm run -s recipes:test` names an entry with a line missing, a part it doesn't know or an id used twice. Put it right before the next look.
+- **The user names a fault the judge missed.** Look through both files for the entry it belongs to first: two entries for one fault give two answers. None: a new entry with a new id. One in the owner's file: a sharper line there. One in the app's list: copy it whole into the owner's file under the same id and sharpen it there; it then takes the place of the app's.
+- **The user says a flagged thing is fine:** the same way, one more "Not a fault when" in that entry. Only when the user says that a fault should never count: copy it and write `never` for "Really bad when" and "Small when".
+- **"From"** gets the user's words, the date, the film, the take and the second.
+- **Then check it:** `cd "$HARNESS_APP" && npm run -s recipes:test` names an entry with a line missing, a part it doesn't know or an id used twice in one file, and says which entries take the place of the app's. Put it right before the next look.
 - When the numbers and the judge disagree about the same entry for the third time, propose a change of its limit. Never change a limit by yourself.

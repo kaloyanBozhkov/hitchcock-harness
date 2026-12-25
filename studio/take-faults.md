@@ -1,13 +1,12 @@
 # Take faults
 
-What the judge looks for in every finished Blender take, across films. The app's QC recipe says how a take is judged ("A Blender take"); this file says what counts as a fault. It grows from the user's words: "this is wrong" adds or sharpens an entry, "this is fine" adds a line to its "Not a fault when".
+What the judge looks for in every finished Blender take, across films. The app's QC recipe says how a take is judged ("A Blender take"); this file says what counts as a fault.
 
-- **Who changes it:** Alma, on the user's word, never the judge. The words, the date, the film, the take and the second go into the entry's "From".
+- **This list comes with the app, and an update may change it. Nothing is written here by hand.** The user's own entries and corrections go into `take-faults-owner.md` beside it, which no update touches. An entry there with an id of this list takes the place of the one here, whole; one with a new id comes on top.
 - **Every entry has the eight lines below,** in this order. The heading is the entry's id, small letters with hyphens, then its name. An id never changes and is never used again.
 - **Redo** is the one part of a take that a new try would change: set, placing, framing, movement, talking or look. `the owner` means no new try can mend it: it goes to the user. More words may follow after a `;`.
 - **Settled by** says what decides when a measured number and the picture disagree: `number (its name)` or `picture`.
 - **Limits marked with a star (\*)** are the ones the studio's own checks and its kit use. The others are starting values.
-- After a change, `npm run -s recipes:test` in the app's folder (`$HARNESS_APP`) names an entry that is not whole.
 
 ## hand-through-body · A hand or a thing goes through a body
 - Looks like: a hand, a sleeve or a held thing disappears into a chest, a belly, a head or another character.
@@ -176,7 +175,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: never.
 - Settled by: picture.
 - Redo: set.
-- Not a fault when: the thing is grey or plain by its own design, or the scene names no place or asks for a plain background.
+- Not a fault when: the thing is grey or plain by its own design, or the scene names no place, or its script asks for a plain colour: then a plain background is right, whatever its colour.
 - From: the user's list, 25 Dec 2026.
 
 ## broken-body · A broken body

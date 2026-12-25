@@ -236,7 +236,7 @@ const ALLOWED: [string, object][] = [
   ['the app\'s folder set for something else, a fal tool with no such thing', bash('HARNESS_DIR=/tmp/h npx tsx ../scripts/chest.ts; .venv/bin/python tools/film/new_film.py x')],
   ['the user\'s words about a file looked at', bash('cat assets/library/models/baker/start.json && jq -r .from assets/library/models/baker/start.json')],
   ['a start.json of something else', bash('echo {} > /tmp/start.json; cat assets/films/x/start.json')],
-  ['the judge\'s fault list changed on the user\'s word', edit(path.join(studio, 'take-faults.md'), '## thumb-missing · A thumb is missing\n- Redo: the owner; the model is approved in the Workshop, and no new take can mend it.\n- From: "she has no thumb", 25 Dec 2026, S1 take 2, 3.4 s.')],
+  ['a fault for the judge written on the user\'s word', edit(path.join(studio, 'take-faults-owner.md'), '## thumb-missing · A thumb is missing\n- Redo: the owner; the model is approved in the Workshop, and no new take can mend it.\n- From: "she has no thumb", 25 Dec 2026, S1 take 2, 3.4 s.')],
   ['…and checked after', bash('cd "$HARNESS_APP" && npm run -s recipes:test')],
   ['a commit that names them', bash('git add tools && git commit -m "The bench of models: review/cards.json and fal/quotes/ are read"')],
   ['a film\'s own cards and quotes by python, by sed, by mv', bash("cd assets/films/x && python3 -c \"open('review/cards.json', 'w')\" && sed -i 's/a/b/' fal/quotes/C01-voice-1.json && mv /tmp/c review/cards.json")],
