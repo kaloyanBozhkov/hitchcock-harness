@@ -20,7 +20,7 @@ The face's own meshes (hh_face) are shaded as the skin around them: they take th
 (sit()), so a moulded eye under a closed lid does not show; the eye itself sinks with the blink
 (shut()); an even skin colour behind the drawing (clean()), or, in pixel art,
 no skin at all where nothing painted has to be covered (open_up()). No outline is drawn round them. A painted eye with no light
-of its own gets a small one on the key's side (glint(), toon only); it is painted on the eye, so a closed lid covers it.
+of its own gets a small one on the key's side (glint(), toon only, and none in pixel art); it is painted on the eye, so a closed lid covers it.
 A material whose base colour cannot be read stays as it is, and the run names it.
 The outline is the body's shell, pushed out along its normals and seen from inside, as wide as width_px of a 1080 frame at any
 distance and lens (outline()).
@@ -296,9 +296,10 @@ def _card_normal(nt, card):
 
 
 def sift(m, style, card=None):
-    """the style's texture_filter on a material's images, whatever the shader"""
+    """the style's texture_filter on a material's images, whatever the shader; a face mesh drawn in pixels (face.py makes it Closest)
+    keeps them in a soft style too: a blocky character's mouth in a cute film"""
     for n in m.node_tree.nodes if m.node_tree else ():
-        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Linear' if max(n.image.size) > FINE and card is None else style['materials']['texture_filter']
+        if n.type == 'TEX_IMAGE' and n.image: n.interpolation = 'Closest' if card and n.interpolation == 'Closest' else 'Linear' if max(n.image.size) > FINE and card is None else style['materials']['texture_filter']
 
 
 def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
@@ -749,6 +750,7 @@ def dress(style, L, tag, meshes, height):
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
         pixel = redraw(o, patches, skin, gains)
+        if pixel: eyes = []                                   # round lights on square pixels, over the brows drawn beside the eye: none
         if o['hh_face'] == 'lids' and not pixel: shut(home, o, patches, skin)
         sit(o, patches, skin); calm(home, patches, skin)
     mine, left = {}, []
