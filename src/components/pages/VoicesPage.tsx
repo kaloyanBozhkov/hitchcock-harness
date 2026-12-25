@@ -16,6 +16,8 @@ import { FromLibrary } from '@/components/library/FromLibrary';
 import { PickButton, SaveButton } from '@/components/library/PickButton';
 import { Who } from '@/components/feed/Who';
 import { faceDone, voiceDone, voiceStepFor } from '@/components/lib/derive';
+import { WORKSHOP_VOICES } from '@/lib/workshop';
+import type { CharacterRef } from '@/server/types';
 import { PlayButton, PlayLine } from '@/components/media/Sound';
 import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
@@ -27,6 +29,8 @@ import { voiceRefOf } from '@/components/shell/refItems';
 import { voicesOnFal } from '@/lib/video';
 
 /** A voice option's name: "3" and "option-3" both read "option 3". */
+/** A voice that came with a character of the Workshop goes by its words, any other by its option. */
+const called = (c: CharacterRef, id: string): string => c.voice?.rounds.flatMap((r) => r.candidates).find((k) => k.id === id && WORKSHOP_VOICES.includes(k.note ?? ''))?.note ?? opt(id);
 const opt = (id: string) => (/^\d+$/.test(id) ? `option ${id}` : id.replace('option-', 'option '));
 
 /** A stand-in waveform: bars from a fixed pattern, no audio decoding in step 1. */
@@ -92,7 +96,7 @@ export function VoicesPage() {
                   {noVoice(x) && <span className="rounded-[4px] border border-edge px-1 text-[10px] text-sub">no voice</span>}
                 </span>
                 <span className="text-[13px] font-medium">{x.name}</span>
-                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.voice?.own ? 'own recording' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) ? 'after the face pick' : x.voice?.pick ? `${opt(x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : 'not designed yet'}</span>
+                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.voice?.own ? 'own recording' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) ? 'after the face pick' : x.voice?.pick ? `${called(x, x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : 'not designed yet'}</span>
               </button>
             );
           })}
@@ -134,8 +138,8 @@ export function VoicesPage() {
               ) : r ? (
                 <Card className="flex flex-col gap-3 p-4">
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-[13px] font-semibold">Round {r.id.replace('r', '')} <span className="font-mono text-[11px] font-normal text-mute">{r.id}</span></span>
-                    {pick && <span className="text-[12px] text-ink-3">{opt(pick.candidateId)} picked{pick.words ? ` · “${pick.words}”` : ''}</span>}
+                    <span className="text-[13px] font-semibold">{r.candidates.some((o) => called(c, o.id) !== opt(o.id)) ? 'The voice in use' : <>Round {r.id.replace('r', '')} <span className="font-mono text-[11px] font-normal text-mute">{r.id}</span></>}</span>
+                    {pick && called(c, pick.candidateId) === opt(pick.candidateId) && <span className="text-[12px] text-ink-3">{opt(pick.candidateId)} picked{pick.words ? ` · “${pick.words}”` : ''}</span>}
                   </div>
                   <div className="grid grid-cols-3 gap-2 max-[760px]:grid-cols-1">
                     {r.candidates.map((o, i) => {
@@ -144,7 +148,7 @@ export function VoicesPage() {
                       return (
                         <div key={o.id} {...refData(voiceRefOf(state, c.id, r.id, o.id, opt(o.id), o.path))} role="button" tabIndex={0} aria-pressed={opt1?.c === c.id && opt1.o === o.id} onClick={choose} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } }}
                           className={cn('flex cursor-pointer flex-col gap-2 rounded-[9px] border p-3 text-left', isPick ? 'border-ink outline outline-1 outline-offset-2 outline-ink' : 'border-edge bg-well hover:border-sub')}>
-                          <span className="text-[13px] font-medium">{capital(opt(o.id))}</span>
+                          <span className="text-[13px] font-medium">{capital(called(c, o.id))}</span>
                           {r.prediction === o.id && <span className="w-max rounded-[4px] border border-ink px-1.5 text-[10.5px] font-semibold">Alma: this one</span>}
                           {/* a play button only with a file to play */}
                           <span className="flex items-center gap-2">{o.path && <PlayButton path={filmPath(state, o.path)} label={`${c.id} ${opt(o.id)}`} className="size-6" />}<Wave seed={i + 1} /></span>
@@ -174,7 +178,7 @@ export function VoicesPage() {
               <CardHead label={`Voice sheet · ${c.id}`} right="cast.json" />
               <div className="flex flex-col gap-1 border-b border-line px-4 py-3">
                 <span className="text-[14px] font-semibold">{state.film.title} – {c.name}</span>
-                <span className="text-[12px] text-sub">{c.voice?.own ? 'Own recording' : c.reused ? `Reused from the library: ${c.reusedFrom?.title ?? 'an earlier film'}` : pick ? `Your pick: ${opt(pick.candidateId)}${pick.date ? ` · ${fmtDate(pick.date)}` : ''}` : 'Not picked yet'}</span>
+                <span className="text-[12px] text-sub">{c.voice?.own ? 'Own recording' : c.reused ? `Reused from the library: ${c.reusedFrom?.title ?? 'an earlier film'}` : pick ? `${called(c, pick.candidateId) === opt(pick.candidateId) ? 'Your pick: ' : ''}${called(c, pick.candidateId)}${pick.date ? ` · ${fmtDate(pick.date)}` : ''}` : 'Not picked yet'}</span>
               </div>
               {!c.voice?.own && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
                 <span className="lbl">Element line</span>

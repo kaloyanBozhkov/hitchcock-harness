@@ -79,6 +79,10 @@ export interface CharacterRef {
   /** The library entry a reused character came from (cast/<folder>/meta.json, written when it was taken): the film it
    *  was made for, and the entry's id. */
   reusedFrom?: { title: string; slug?: string; entry?: string };
+  /** On a Blender film: the 3D character it is shown with (blender/cast.json's pin), its picture (its front.png, else pick-model.png) and,
+   *  when it was cast from the library, the Workshop's model and version. It stands for the face, the clothing, the sheet
+   *  and the video element of a Higgsfield film. */
+  model?: { version: number; id?: string; v?: number; picture?: string };
   /** The pick files themselves (cast/<folder>/pick-face.png, pick-wardrobe.png, the newest version), so a character
    *  taken whole from the library, with no rounds, still shows its face (ASKS 46, 14 Nov 2026). */
   picks?: { face?: string; wardrobe?: string };

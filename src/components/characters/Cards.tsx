@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { Flow } from '@/components/lib/flow';
 import type { FlowKey } from '@/components/lib/derive';
-import { clothingDone, faceDone, needsNewElement, speaks, voiceDone, type Part } from '@/components/lib/derive';
+import { clothingDone, faceDone, needs, needsNewElement, speaks, voiceDone, type Part } from '@/components/lib/derive';
 import { castKey, worst, type CastByKind, type CastLook, type CastMark, type CastMember, type CastTile } from '@/components/lib/castKinds';
 import { CastGlyph, MARK_WORD as CAST_WORD } from '@/components/cast/parts';
 import { fmtDate, repoPath } from '@/components/lib/format';
@@ -33,11 +33,11 @@ export interface CastLine { key: CastPart; label: string; mark: Mark }
 export function castLines(c: CharacterRef): CastLine[] {
   const talks = speaks(c);
   return [
-    { key: 'faces', label: 'Face', mark: c.extra ? 'none' : faceDone(c) ? 'done' : 'todo' },
-    { key: 'clothing', label: 'Clothing', mark: clothingDone(c) || (c.extra && c.sheet?.approved) ? 'done' : 'todo' },
-    { key: 'sheet', label: 'Sheet', mark: c.sheet?.approved ? 'done' : 'todo' },
+    { key: 'faces', label: 'Face', mark: !needs(c, 'face') ? 'none' : faceDone(c) ? 'done' : 'todo' },
+    { key: 'clothing', label: 'Clothing', mark: !needs(c, 'clothing') ? 'none' : clothingDone(c) || (c.extra && c.sheet?.approved) ? 'done' : 'todo' },
+    { key: 'sheet', label: 'Sheet', mark: !needs(c, 'sheet') ? 'none' : c.sheet?.approved ? 'done' : 'todo' },
     { key: 'voices', label: 'Voice', mark: !talks ? 'none' : voiceDone(c) ? 'done' : 'todo' },
-    { key: 'elements', label: 'Video element', mark: !talks ? 'none' : c.element?.state === 'final' ? 'done' : c.element?.state === 'draft' ? 'draft' : 'todo' },
+    { key: 'elements', label: 'Video element', mark: !needs(c, 'element') ? 'none' : c.element?.state === 'final' ? 'done' : c.element?.state === 'draft' ? 'draft' : 'todo' },
   ];
 }
 
@@ -66,6 +66,7 @@ export function pickedVoice(c: CharacterRef) {
 
 /** "picked 11 Nov", "from the library", "made with the sheet": the line on a person's face (a group has none). */
 function faceCaption(c: CharacterRef): string {
+  if (c.model) return c.model.id ? 'from the Workshop' : 'made for this film';
   if (c.reused) return 'from the library';
   const p = c.face?.pick;
   if (!p) {
@@ -132,7 +133,7 @@ const LINE_LABEL: Partial<Record<CastTile['key'], string>> = { face: 'Face', clo
  *  person's own; a look's parts show on the look, in the card's picture). */
 function linesOf(m: CastMember): { key: CastTile['key']; label: string; mark: CastMark }[] {
   const out: { key: CastTile['key']; label: string; mark: CastMark }[] = [];
-  for (const k of ['face', 'clothing', 'sheet', 'voice', 'element'] as CastTile['key'][]) {
+  for (const k of m.ref?.model ? ['face', 'voice'] as CastTile['key'][] : ['face', 'clothing', 'sheet', 'voice', 'element'] as CastTile['key'][]) {
     const t = m.tiles.find((x) => x.key === k);
     if (!t && k === 'sheet' && m.group) {
       const ls = m.tiles.filter((x) => x.key === 'look');
@@ -140,7 +141,7 @@ function linesOf(m: CastMember): { key: CastTile['key']; label: string; mark: Ca
       continue;
     }
     if (!t) { if (k === 'face' || k === 'voice') out.push({ key: k, label: LINE_LABEL[k]!, mark: 'none' }); continue; }
-    const label = k === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : k === 'sheet' && t.label === 'Group picture' ? 'Group picture' : LINE_LABEL[k]!;
+    const label = k === 'element' ? (t.label === 'Image el.' ? 'Image element' : 'Video element') : (k === 'sheet' && t.label === 'Group picture') || (k === 'face' && m.ref?.model) ? t.label : LINE_LABEL[k]!;
     out.push({ key: k, label, mark: t.mark });
   }
   return out;
@@ -186,6 +187,14 @@ function Picture({ s, m, part, line }: { s: FilmState; m: CastMember; part: Cast
       <Caption>{caption}</Caption>
     </span>
   );
+  // a 3D character is the face, the clothing and what the scenes show: its picture, and what this step has to do with it
+  if (c?.model && part !== 'voices') {
+    return (
+      <WholePicture path={toRepo(c.model.picture)} alt={`${m.name}, the 3D character`}>
+        <Caption>{part === 'faces' ? faceCaption(c) : part === 'clothing' ? 'on the 3D character' : part === 'sheet' ? 'no sheet needed' : 'no video element needed'}</Caption>
+      </WholePicture>
+    );
+  }
   if (part === 'faces') {
     if (m.group) return groupPicture('a group picture · no face of its own');
     const f = tile('face');
@@ -254,12 +263,13 @@ export function stepWords(cast: CastByKind, part: CastPart): string {
   const head = st ? `${st.done} of ${st.of} ${part === 'sheet' || part === 'elements' ? 'done' : 'picked'}` : '';
   const groups = people.filter((m) => m.group).length;
   const quiet = people.filter((m) => m.kind === 'silent').length;
-  const lib = people.filter((m) => m.kind === 'speaking' && !countedIn(m, part)).length;
+  const lib = people.filter((m) => m.kind === 'speaking' && !m.ref?.model && !countedIn(m, part)).length;
+  const none = part === 'elements' ? people.filter((m) => m.kind === 'speaking' && m.ref?.model).length : 0;
   const more = part === 'faces' ? (groups ? many(groups, 'group shown by its group picture', 'groups shown by their group pictures') : '')
     : part === 'clothing' ? (groups ? many(groups, 'group dressed in its group picture', 'groups dressed in their group pictures') : '')
     : part === 'sheet' ? (groups ? many(groups, 'group picture', 'group pictures') : '')
     : part === 'voices' ? [quiet ? `${quiet} ${quiet === 1 ? 'has' : 'have'} no lines` : '', lib ? `${lib} from the library` : ''].filter(Boolean).join(', ')
-    : lib ? `${lib} from the library` : '';
+    : [lib ? `${lib} from the library` : '', none ? `${none} ${none === 1 ? 'needs' : 'need'} none` : ''].filter(Boolean).join(', ');
   return [head, more].filter(Boolean).join(', ');
 }
 

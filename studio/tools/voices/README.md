@@ -67,12 +67,15 @@ can have an AI voice.
   Give that path. The recording is copied to `audio/own/` and neither copy is ever changed or written over.
 - **Which lines** are in it is told by the words: every line of the characters marked as own is looked for (`--lines` or
   `--character` narrows what is filed). A line said more than once is taken from the last time. Words that are no line
-  ("okay, next one") are left out when there is a pause of 0.35 s or more around them, and the run names them.
+  ("okay, next one") are left out when there is a pause of 0.35 s or more around them, and the run names them. But speech that
+  goes on within a second after a line that was named, or that is followed by a long pause, may be the end of the sentence
+  ("under the mat, the red one"): the line is then shown as said in other words.
 - **Other words are never used.** The run prints the script's version and the recording's, and leaves the line as it was
   (exit 1). The person chooses: keep the recording (change the line in `voices/spec.py` and `script.md`, then run the same
   command again) or record the line again. With few or no words in common, a line is still told by its place between the
   lines around it. The tool never edits the script. When Whisper only misheard a name, and the
-  person says so, `--said V05` files the recording for exactly the script's words of now. 0 to 99 count the same in digits
+  person says so, `--said V05` files the stretch that was shown for the line, and nothing else, for exactly the script's words
+  of now (what was shown is kept in `audio/own/<recording>.shown.json`). 0 to 99 count the same in digits
   and in words; the film's other numbers go in `EQUIV`.
 - **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
   ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some
@@ -93,7 +96,11 @@ can have an AI voice.
   `hf_candidates.py add`, `element_line.py` and `takes.py`. Only on a Blender film: on Higgsfield the video model speaks the
   lines, and the recording would have to be sent to it.
 - **Back to an AI voice:** pick one as ever (`pick.py C01 3`). The recordings stay, and the row keeps the change in `history`.
-- **English only**, as the word check is. Lines in another alphabet can only be filed with `--said`.
+- **Another language than English:** `LANGUAGE = 'bg'` in `voices/spec.py`, or per character (`{'C01': 'bg', 'default': 'en'}`).
+  Whisper then uses a model of many languages, `large-v3-turbo`, which the first such run downloads (about 1.6 GB; free, on this
+  Mac). In a trial with eight Bulgarian lines in a
+  computer voice it wrote five exactly and one word wrong in each of the others, so expect to use `--said` now and then. A recording holds one language: with characters in two, name one (`--character`). `lipsync.py` follows the
+  sounds of another alphabet by itself; for a Latin one give it `--phonetic`.
 - Whose voice it is matters: record yourself, or someone who has said yes to it. No copy of a person's voice is made.
 
 ## Where a line's words start and end

@@ -16,7 +16,7 @@ import { Media } from '@/components/media/Media';
 import { useFilmPage, filmMeta, filmPath } from './common';
 import { AskCard, Feed } from '@/components/feed/Feed';
 import { useThread } from '@/components/data/thread';
-import { elementPart, needsNewElement, speaks } from '@/components/lib/derive';
+import { elementPart, needs, needsNewElement, speaks } from '@/components/lib/derive';
 import { repoPath } from '@/components/lib/format';
 import { StepIntro } from '@/components/intro/StepIntro';
 
@@ -95,14 +95,14 @@ export function ElementsPage() {
         <div className="grid grid-cols-2 gap-3 max-[1100px]:grid-cols-1">
           {all.filter((c) => speaks(c) || c.extra || c.silent).map((c) => {
             const part = elementPart(state, tasks, c);
-            if (!speaks(c))
+            if (!needs(c, 'element'))
               return (
                 <Card key={c.id} as="article" dashed className="line-in flex flex-col gap-1.5 p-4" data-element-row={c.id}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-ink" /><span className="font-mono text-[12px] text-sub">{c.id}</span><span className="text-[14px] font-medium">{c.name}</span></span>
-                    <Badge dim dashed>Image element only</Badge>
+                    <Badge dim dashed>{c.model ? 'None needed' : 'Image element only'}</Badge>
                   </div>
-                  <span className="text-[12.5px] text-sub">{part.line.replace(/^Image element only · /, '')}</span>
+                  <span className="text-[12.5px] text-sub">{part.line.replace(/^(Image element only · |No video element needed: )/, '')}</span>
                 </Card>
               );
             // a card that asks about this element (its go, with the sheet, the face and the line) shows in its row

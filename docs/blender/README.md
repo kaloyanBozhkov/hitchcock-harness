@@ -18,6 +18,7 @@ Decisions made after these files were written (see #1):
 - The Workshop page (#38): `src/server/workshop/`, `src/components/workshop/`; the owner makes, reviews and approves library models there. Approving is the owner's click only: ARCHITECTURE.md, "An approval is your own click".
 - v1 films are whole-film Blender. Alma re-renders freely; the first takes still need "Go for the video?".
 - A character's default voice (#116): `src/server/workshop/voice.ts`, `setVoice` in `src/server/library/models.ts`; the shape, and what a film reads of it (#39, #117): `studio/tools/blender/README.md`, The default voice.
+- Casting a library character into a film (#39, part 1): `studio/tools/blender/cast_model.py`, `src/server/workshop/cast.ts`; `studio/tools/blender/README.md`, Casting into a film. Left for later: offers for a newer version or voice, a film in another style version, a new model started from a film.
 - **M8 Model Workshop** (#35–#39): make and review models outside a film, then cast approved versions.
 - The fork follows this repo's conventions and merges `upstream/main` before each milestone.
 

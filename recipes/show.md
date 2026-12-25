@@ -31,6 +31,7 @@ Use the folders `new_film.py` made and the stage notes name. These are the ones 
 | A mix or a loudness pass kept as a sound file | `audio/master/` | Sound |
 | The film's finished sound | the master the app renders from the cut's tracks (`cut/renders/v<n>-master.mp4`, the edit recipe), not a sound folder | Finish and the Edit page's Renders tab. The Sound step (`page:sound`, reached from Edit's list on the board) is done once a yes on a master card at `sound` is recorded (its title names the master and the version; write such a card only where the flow asks for that yes), or a final is named in `social/release.json`; on older films also a finished film named `final` or a mix in `audio/master/` |
 | Raw recordings | `audio/raw/` | Sound, as their own group |
+| What a person recorded, as it came | `audio/own/` (written by `own_voice.py`) | Sound, "Own recordings" |
 | Any other sound | its own folder under `audio/` | Sound, under the folder's name |
 | Cut versions | `cut/v<n>.json` (written by the harness only, from a save or your drop: the edit recipe) and their renders | Edit |
 | Other renders of the cut, made outside the app's renders | `cut/*.mp4` | Edit, "Cuts on disk" |
@@ -40,6 +41,8 @@ Use the folders `new_film.py` made and the stage notes name. These are the ones 
 | The finished film | the master the user names as the final on the Release page; the harness records it and its companions in `social/release.json` (`final`, the release recipe) | Release. Older films: a file in `cut/` or `social/` with `final` or `as-posted` in its name, under "Finished films" |
 | The release: the final, the facts, each platform's texts and sending | `social/release.json` (the release recipe) | Release and each platform's page |
 | Where the film was posted | the film's section in the note the release stage keeps (`studio/published-links.md`), a row per platform | Release, "Posted" |
+
+**A person's own voice for a character** (a Blender film). When the user wants to speak a character themselves, or sends a recording of its lines, no voice round is made and nothing is quoted: mark the character with `tools/voices/pick.py <CID> --own --note "<their words>"`, give them the lines from `tools/voices/record.py --todo`, and file what they attach by its full path with `tools/voices/own_voice.py <path>` (`--lines V05` when only some lines are in it). When it says "OTHER WORDS", show the user both versions and let them choose: change the script, or record the line again. Use `--said` only when they say that it was heard wrong. The rest is in `tools/voices/README.md`, Own recordings.
 
 When the same sound exists as `.wav` and `.mp3` side by side, the page plays the `.mp3`; keep both.
 

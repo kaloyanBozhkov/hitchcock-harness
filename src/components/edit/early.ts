@@ -4,7 +4,7 @@
 // here holds a film rule: how many takes, what needs a go and what a check must score are the flow's notes.
 import { oneApproval } from '@/lib/flow-version';
 import type { FilmState, Timeline } from '@/server/types';
-import { faceDone } from '@/components/lib/derive';
+import { faceDone, needs } from '@/components/lib/derive';
 import { fmtDate } from '@/components/lib/format';
 import { hasPlanned, plannedCounts, sceneKinds } from './planned';
 import { takesReady } from './takesReady';
@@ -71,7 +71,7 @@ export function earlySteps(s: FilmState, tl?: Pick<Timeline, 'tracks'>): EarlySt
 
   // 3. characters: a face picked and a sheet approved for each (a group has its sheet only)
   const cast = s.characters;
-  const ready = (c: (typeof cast)[number]) => (c.extra || faceDone(c)) && (!!c.sheet?.approved || !!c.reused);
+  const ready = (c: (typeof cast)[number]) => (c.extra || faceDone(c)) && (!!c.sheet?.approved || !!c.reused || !needs(c, 'sheet'));
   if (!locked && !cast.length) steps.push({ id: 'characters', done: false, facts: after('the script'), row: { kind: 'page', page: 'character' } });
   else if (!cast.length) steps.push({ id: 'characters', done: false, facts: 'no characters yet', row: { kind: 'page', page: 'character' } });
   else {

@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { rememberBack } from '@/components/shell/BackLink';
 import type { CharacterRef, FilmState } from '@/server/types';
-import { clothingDone, faceDone, speaks, voiceDone } from '@/components/lib/derive';
+import { clothingDone, faceDone, needs, speaks, voiceDone } from '@/components/lib/derive';
 import { fmtDate, repoPath } from '@/components/lib/format';
 import { Media } from '@/components/media/Media';
 import { PlayButton, PlayLine } from '@/components/media/Sound';
@@ -29,6 +29,8 @@ const owner = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 /** The order of the blocks: the video element leads once it exists; until then the sheet does. */
 export function blockOrder(c: CharacterRef): ('element' | 'sheet' | 'face' | 'voice')[] {
   const talks = speaks(c);
+  // a 3D character's rounds are the Workshop's; here only its voice has any
+  if (!needs(c, 'sheet')) return talks ? ['voice'] : [];
   const made = c.element && c.element.state !== 'none';
   const out: ('element' | 'sheet' | 'face' | 'voice')[] = made && talks ? ['element', 'sheet'] : talks ? ['sheet', 'element'] : ['sheet'];
   if (!c.extra) out.push('face');
