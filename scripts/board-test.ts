@@ -7,10 +7,12 @@ import { castSampleState } from '../src/fixtures/cast';
 import { BOX_OF, defaultOpen, flowOf, ORDER, PEOPLE, PLACES, THEN, type Flow } from '../src/components/lib/flow';
 import { castBoxLines, castLine } from '../src/components/characters/Cards';
 import { gateItems } from '../src/components/lib/derive';
-import { backgroundLine } from '../src/components/pages/backgroundLine';
+import { backgroundLine, placeWords } from '../src/components/pages/backgroundLine';
 import { castByKind } from '../src/components/lib/castKinds';
 import { BLENDER_INTROS, INTROS, introSay, type IntroKey } from '../src/components/intro/intros';
-import { noTakeYet, takeStanding } from '../src/components/pages/takeStanding';
+import { sceneWords } from '../src/components/pages/takeStanding';
+import { sceneNow } from '../src/components/lib/scenes';
+import { earlySteps } from '../src/components/edit/early';
 import type { FeedCard, FilmState, TakeRef } from '../src/server/types';
 import { masterYesOf } from '../src/server/films/read/master';
 import { cardsOf, CARD_TYPES } from '../src/server/films/read/feed';
@@ -45,6 +47,19 @@ const waits = (s: FilmState) => gateItems({ ...s, film: { ...s.film, status: 'in
 ok('Your picks: "the bakery background" on a Blender film, "the bakery master" on a Higgsfield one', waits(bl) === 'the bakery background' && waits(base) === 'the bakery master', [waits(bl), waits(base)]);
 ok('Locations on a Blender film: before the pick and after it', backgroundLine(round, 1, false, false) === 'One picture of the place. The one you pick stands behind the characters.'
   && backgroundLine({ ...round, pick: 'r1-1' }, 2, true, false) === 'Round 1 of 2: one picture of the place. You picked r1-1: it stands behind the characters.', [backgroundLine(round, 1, false, false), backgroundLine({ ...round, pick: 'r1-1' }, 2, true, false)]);
+const L01 = { id: 'L01', name: 'the bakery', folder: 'locations/L01-bakery', styleImages: [round] };
+const pw = (s: FilmState) => { const w = placeWords(s); return [w.sub?.(L01, round, 1, false, false), w.picked, w.pick('r1-1'), w.ask('r1-1', 'L01'), w.under, w.path, w.whole, w.more, w.feed]; };
+ok('the Locations page asks for a pick, shows the picture whole and speaks of no master on a Blender film', !/master|plan|view/i.test(pw(bl).join(' ')) && placeWords(bl).whole && !placeWords(bl).path && !placeWords(bl).more, pw(bl));
+ok('…and on a Higgsfield film as before', JSON.stringify(pw(base)) === JSON.stringify([null, 'master picked', 'Pick r1-1 as master', 'Pick r1-1 as the master for L01', 'Master picked', true, false, true, 'masters, views and props, round by round']), pw(base));
+// …a plain colour in a place's stead: Locations is done, nothing is asked, and a picture the script no longer names waits for no pick
+const early = (s: FilmState) => { const f = flowOf(s, []); const e = earlySteps(s).find((x) => x.id === 'places')!; return [f.nodes.loc.state, f.nodes.loc.short, f.gate.filter((g) => g.kind === 'master').length, e.done, e.facts]; };
+const live = (over: Partial<FilmState>): FilmState => ({ ...bl, film: { ...bl.film, status: 'in-progress' }, sentKeys: [], removed: [], ...over }) as FilmState;
+ok('a plain colour, no place at all', JSON.stringify(early(live({ locations: [], plainColour: true }))) === JSON.stringify(['done', 'a plain colour', 0, true, 'a plain colour']), early(live({ locations: [], plainColour: true })));
+ok('…and in the stead of a picture that is there', JSON.stringify(early(live({ locations: [{ ...L01, unused: true }], plainColour: true }))) === JSON.stringify(['done', 'a plain colour', 0, true, 'a plain colour']) && /Not used/.test(placeWords(bl).sub!({ ...L01, unused: true }, round, 1, false, false)));
+ok('no place yet, and nobody said a colour: it waits', early(live({ locations: [] }))[0] !== 'done' && early(live({ locations: [] }))[3] === false, early(live({ locations: [] })));
+// …a scene in the list: the previz comes next, not a prompt
+const sc = { ...base.scenes[0], id: 'S1', takes: [], promptVersions: [], sceneFile: 'x.md', previzPath: undefined } as FilmState['scenes'][number];
+ok('a scene on Blender: the previz comes next; on Higgsfield the prompt', sceneNow(sc, undefined, [], false, true, true).line === 'The shot list is written; the previz comes next' && sceneNow(sc, undefined, [], false, true).line === 'The shot list is written; no prompt yet', sceneNow(sc, undefined, [], false, true, true));
 // …Alma's words at each step there: none names what only a Higgsfield film has, and that film's steps keep their own
 const HIGGSFIELD_ONLY = /3D room|video model\b(?! has never)|the prompt|one of three outfits|five-second|pick your cast|before a credit|has its own price|ready-made voices/i;
 const steps: IntroKey[] = ['loc', 'previz', 'shotlist', 'shotdetails', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'cast', 'object', 'go', 'scene'];
@@ -53,7 +68,7 @@ ok('…and no step shows it what it does not have', (Object.keys(INTROS) as Intr
 ok('a Higgsfield film: each step says its own words', (Object.keys(BLENDER_INTROS) as IntroKey[]).every((k) => introSay(base, k) === undefined));
 // …and a take's standing: nothing was sent anywhere, and no prompt comes first
 const take = (more: Partial<TakeRef> = {}): TakeRef => ({ id: 'take1', kind: 'take', ...more }) as TakeRef;
-const said = (b: boolean) => [takeStanding(take(), b).detail, takeStanding(take({ stopped: 'failed', stoppedWhy: 'no room' }), b).detail, noTakeYet(b)].join(' | ');
+const said = (b: boolean) => { const w = sceneWords(b ? bl : base, 'S1'); return [w.standing(take()).detail, w.standing(take({ stopped: 'failed', stoppedWhy: 'no room' })).detail, w.none].join(' | '); };
 ok('a take on Blender: made on this computer, never sent, no prompt', !/video service|prompt/.test(said(true)) && /on your own computer/.test(said(true)) && /no room/.test(said(true)), said(true));
 ok('a take on Higgsfield: the words as they were', said(false) === 'Sent to the video service. The clip appears here when it lands. If it has been more than a few minutes, ask Alma what became of it. | The video service failed on this take, so no clip was made. What it said: no room. | No take yet. The prompt and the quote come first; nothing runs until you say go.', said(false));
 

@@ -89,6 +89,8 @@ export function GoPage() {
   const sel = review.scenes.find((s) => s.id === selected);
   // the scenes with a prompt to check (Higgsfield's)
   const prompted = shown.filter((s) => !isRender(s));
+  // a yes the user gave at Previz: what starts the first takes
+  const saidYes = (state?.feed?.approvals ?? []).some((a) => a.place === 'previz');
   const change = () => {
     const before = info ? 'the first takes' : 'the go for the video', short = info ? 'the first takes' : 'the go';
     if (sel) ui.about({ id: `scene:${sel.id}`, label: `${sel.id} · ${sel.title}${sel.prompt ? ` · prompt ${sel.prompt.version}` : ''}` }, `a change to ${sel.id} before ${before}`, `What should change in ${sel.id} before ${short}…`);
@@ -104,7 +106,8 @@ export function GoPage() {
         <StageTitle kicker={info ? 'Stage 7 · shown as information' : 'Stage 7 · the one hard spend gate'} title={name}
           sub={<>{rendersOnly
             ? info
-              ? <>Every scene the first takes start: its shots and its render quote. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>
+              ? <>Every scene the first takes start: its shots and how long it takes to render. {saidYes ? 'You said yes to the quick version, so nothing more is asked here.'
+                : <>They start once you say yes to the quick version, in <Link href={`${base}?open=gate`} className="text-ink">Your picks</Link>.</>}</>
               : 'Every scene the go starts: its shots and its render quote, the time its take holds the Mac. Nothing runs until you send the go to Alma.'
             : info
               ? <>Every scene the first takes start: its shots, the newest prompt in full, every reference at the number the prompt cites it by, the check and the credits. Their go was your approval of the previz on the <Link href={`${base}/edit`} className="text-ink">Edit page</Link>; nothing more is asked here.</>

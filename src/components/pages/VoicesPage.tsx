@@ -62,6 +62,7 @@ export function VoicesPage() {
   usePage(state ? `stage 3 · ${picked} of ${total} voices picked` : undefined, 'Ask Alma to redo a voice, or move on to Elements…',
     picked === total ? ['Play all picks', 'Open Elements'] : c ? [`Play ${c.id}’s options`] : []);
   if (!state) return <Loading error={error} />;
+  const onBlender = filmVideo(state).backend === 'blender';
 
   const r = c ? lastRound(c.voice?.rounds) : undefined;
   const speaker = c?.name.replace(/^the /, '').toUpperCase();
@@ -81,7 +82,7 @@ export function VoicesPage() {
         actions={<HeaderLink icon={<IconPlay size={11} />} onClick={() => ui.command({ id: 'voices:play-all', label: 'Play all the picked voices' }, 'Play all the picked voices, one after the other')}>Play all picks</HeaderLink>} />
       <PageBody wide>
         <StageTitle kicker="Stage 3 · Voices" title={<>Voices <span className="text-[15px] font-normal text-sub">· {picked} of {total} picked</span></>}
-          sub={filmVideo(state).backend === 'blender' ? 'One voice per speaking character. Every line of the film is spoken in it, before the scenes are staged.'
+          sub={onBlender ? 'One voice per speaking character. Every line of the film is spoken in it, before the scenes are staged.'
             : 'One designed voice per character. The element line, “This is how I look and this is how I sound.”, is cut from the picked preview. The video elements have their own page.'}
           right={<QCChip spec={qcSpec('voice')} targets={{ target: FILM_TARGET, label: 'voices', entry: qcEntry(state, 'voice', FILM_TARGET), ready: total > 0 && picked === total, waitsFor: !total ? 'the voice picks' : picked === total ? `the ${word(total)} picked voices` : `the ${word(total)} picks (${picked} made)` }} />} />
         <StepIntro step="voices" say={introSay(state, 'voices')} />
@@ -117,7 +118,7 @@ export function VoicesPage() {
                   {(['round', 'lib'] as const).map((t) => (
                     <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)}
                       className={cn('-mb-px h-[30px] cursor-pointer border-b-2 text-[12.5px] font-medium', tab === t ? 'border-ink text-ink' : 'border-transparent text-sub')}>
-                      {t === 'round' ? 'Design rounds' : 'From the library'}
+                      {t === 'round' ? (onBlender ? 'Voices to choose from' : 'Design rounds') : 'From the library'}
                     </button>
                   ))}
                 </div>
@@ -165,8 +166,9 @@ export function VoicesPage() {
               ) : cMaking.length ? (
                 // the loading state: the voices being designed, before the first lands
                 <Card dashed className="p-4"><MakingLines items={cMaking} bar /></Card>
-              ) : <Card dashed className="p-4 text-[12.5px] text-sub">{faceDone(c) ? `No voice designed for ${c.id} yet.` : `No voice for ${c.id} yet: it is designed once ${c.name}’s face is picked.`}</Card>}
-              {!c.reused && <p className="m-0 text-[12.5px] leading-normal text-sub">One design call per brief returns three previews; each starts with the element line, then the character’s own lines. Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. A pick runs the flow’s pick.py and calls no service: the picked preview is the voice, and Alma cuts the element line from it next.</p>}
+              ) : <Card dashed className="p-4 text-[12.5px] text-sub">{onBlender ? 'No voice yet. One you chose in the Workshop comes along with the character; else Alma makes a few to choose from, or you speak the lines yourself.' : faceDone(c) ? `No voice designed for ${c.id} yet.` : `No voice for ${c.id} yet: it is designed once ${c.name}’s face is picked.`}</Card>}
+              {onBlender ? (r && !c.reused && <p className="m-0 text-[12.5px] leading-normal text-sub">Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. {c.name}’s lines are then recorded in it.</p>)
+                : !c.reused && <p className="m-0 text-[12.5px] leading-normal text-sub">One design call per brief returns three previews; each starts with the element line, then the character’s own lines. Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. A pick runs the flow’s pick.py and calls no service: the picked preview is the voice, and Alma cuts the element line from it next.</p>}
             </div>
 
             <Card>
@@ -175,7 +177,8 @@ export function VoicesPage() {
                 <span className="text-[14px] font-semibold">{state.film.title} – {c.name}</span>
                 <span className="text-[12px] text-sub">{c.reused ? `Reused from the library: ${c.reusedFrom?.title ?? 'an earlier film'}` : pick ? `${called(c, pick.candidateId) === opt(pick.candidateId) ? 'Your pick: ' : ''}${called(c, pick.candidateId)}${pick.date ? ` · ${fmtDate(pick.date)}` : ''}` : 'Not picked yet'}</span>
               </div>
-              <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
+              {/* no element line on a Blender film: nobody has a video element there */}
+              {!onBlender && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
                 <span className="lbl">Element line</span>
                 <p className="m-0 border-l-2 border-edge-strong pl-3 text-[13px] leading-normal">“This is how I look and this is how I sound.”</p>
                 {/* the line's own file plays here; no button when there is no file */}
@@ -190,7 +193,7 @@ export function VoicesPage() {
                   </div>
                 )}
                 {c.voice?.elementLine?.path && <span className="break-all font-mono text-[11px] text-mute">{filmPath(state, c.voice.elementLine.path)}</span>}
-              </div>
+              </div>}
               <div className="flex flex-col gap-2 px-4 py-3">
                 <div className="flex items-baseline justify-between"><span className="lbl">Lines in the locked script</span><span className="text-[12px] text-sub">{lines.length} of {(state.script?.lines ?? []).filter((l) => l.speaker).length}</span></div>
                 <div className="flex flex-wrap gap-1.5">

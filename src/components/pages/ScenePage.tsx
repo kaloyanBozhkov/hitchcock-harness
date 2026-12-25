@@ -29,9 +29,7 @@ import { Feed, OtherClips } from '@/components/feed/Feed';
 import { refData } from '@/components/lib/refPick';
 import { shotRefOf, takeRefOf } from '@/components/shell/refItems';
 import { StepIntro } from '@/components/intro/StepIntro';
-import { BLENDER_INTROS } from '@/components/intro/intros';
-import { videoOf } from '@/lib/video';
-import { noTakeYet, takeStanding } from './takeStanding';
+import { sceneWords } from './takeStanding';
 import { aspectStyle, isWide } from '@/lib/frame';
 import { byShownName, sceneLabel } from '@/lib/scene-id';
 
@@ -70,7 +68,7 @@ function Ruler({ seconds }: { seconds: number }) {
 
 const STAND_DOT = { bad: 'bg-bad', run: 'bg-ink animate-pulse', warn: 'bg-warn', ok: 'bg-ok', idle: 'bg-mute' } as const;
 
-function TakeBar({ t, seconds, selected, inCut, onClick }: { t: TakeRef; seconds: number; selected: boolean; inCut: boolean; onClick: () => void }) {
+function TakeBar({ t, standing, seconds, selected, inCut, onClick }: { t: TakeRef; standing: ReturnType<typeof sceneWords>['standing']; seconds: number; selected: boolean; inCut: boolean; onClick: () => void }) {
   const w = Math.min(100, ((t.seconds ?? seconds) / seconds) * 100);
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
@@ -78,8 +76,8 @@ function TakeBar({ t, seconds, selected, inCut, onClick }: { t: TakeRef; seconds
       style={{ width: `${w}%` }}>
       {inCut && <span className="hatch absolute inset-y-0 right-0 w-1/3 opacity-60" aria-hidden="true" />}
       <span className="relative flex min-w-0 items-center gap-1.5 truncate">
-        {!t.path && <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', STAND_DOT[takeStanding(t).tone])} />}
-        <span className="truncate">{inCut ? 'in the cut' : !t.path ? `${takeStanding(t).word.toLowerCase()} · no clip` : [fmtSecs(t.seconds), t.verdict ? takeStanding(t).word.toLowerCase() : '', t.cost?.credits ? fmtCost(t.cost, 'credits') : ''].filter(Boolean).join(' · ')}</span>
+        {!t.path && <span aria-hidden="true" className={cn('size-1.5 flex-none rounded-full', STAND_DOT[standing(t).tone])} />}
+        <span className="truncate">{inCut ? 'in the cut' : !t.path ? `${standing(t).word.toLowerCase()} · no clip` : [fmtSecs(t.seconds), t.verdict ? standing(t).word.toLowerCase() : '', t.cost?.credits ? fmtCost(t.cost, 'credits') : ''].filter(Boolean).join(' · ')}</span>
       </span>
     </button>
   );
@@ -94,7 +92,7 @@ export function ScenePage() {
   const { state, error, ui, base, tasks } = useFilmPage();
   const params = useParams<{ scene: string }>();
   const sc = state?.scenes.find((s) => s.id === params.scene);
-  const onBlender = !!state && !!sc && videoOf(state, sc.id).backend === 'blender';
+  const words = sceneWords(state ?? {}, sc?.id ?? '');
   const wide = isWide(state?.film.aspect);
   const inCut = sc ? cutTakeIds(sc, state?.cut) : [];
   const worth = (t: TakeRef): number => (t.verdict === 'good' ? 3 : t.verdict === 'usable' ? 2 : t.verdict === 'redo' ? 0 : 1);
@@ -203,7 +201,7 @@ export function ScenePage() {
           <span className="lbl">Stages 6 to 8 · {nm(sc.id)} {sc.title}</span>
           <h1 className="m-0 text-[20px] font-semibold tracking-[-0.02em]">{nm(sc.id)} · {sc.title}</h1>
           <p className="m-0 text-[13px] text-sub">Scene {index + 1} of {state.scenes.length}{inCut.length ? ` · in ${cutNameAhead}: ${inCutText}` : outside.length ? ` · ${cutNameAhead} uses ${outside.length === 1 ? 'a test take' : `${outside.length} test takes`} of this scene, shown under Test takes` : sc.takes.length ? (state.cut ? ` · none of its takes is in ${cutNameAhead}` : ' · no cut yet') : ' · no take yet'}{cutFrom}</p>
-          <StepIntro step="scene" say={onBlender ? BLENDER_INTROS.scene : undefined} width="full" className="pt-2.5" />
+          <StepIntro step="scene" say={words.intro} width="full" className="pt-2.5" />
         </div>
         <QCChip spec={qcSpec('take')} targets={takeCheck(state, sc, misses)} />
       </div>
@@ -220,11 +218,11 @@ export function ScenePage() {
             ) : (
               take ? (
                 <div className="flex flex-col items-center gap-2 px-4 text-center">
-                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium"><span aria-hidden="true" className={cn('size-[7px] rounded-full', STAND_DOT[takeStanding(take, onBlender).tone])} />{takeLabel(take.id)} · {takeStanding(take, onBlender).word.toLowerCase()}</span>
-                  <span className="text-[12px] leading-[1.5] text-sub">{takeStanding(take, onBlender).detail}</span>
+                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-medium"><span aria-hidden="true" className={cn('size-[7px] rounded-full', STAND_DOT[words.standing(take).tone])} />{takeLabel(take.id)} · {words.standing(take).word.toLowerCase()}</span>
+                  <span className="text-[12px] leading-[1.5] text-sub">{words.standing(take).detail}</span>
                 </div>
               ) : (
-                <span className="px-4 text-center text-[13px] text-sub">{noTakeYet(onBlender)}</span>
+                <span className="px-4 text-center text-[13px] text-sub">{words.none}</span>
               )
             )}
             {take && <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-[4px] bg-black/60 px-1.5 py-px text-[11px] text-ink-3"><span className={cn('size-1.5 rounded-full', take.kind === 'pickup' ? 'bg-warn' : 'bg-sub')} />{take.kind === 'pickup' ? takeLabel(take.id).replace(/^FIX-[^·]+·\s*/, 'FIX ') : takeLabel(take.id)}</span>}
@@ -326,7 +324,7 @@ export function ScenePage() {
             {takes.map((t) => (
               <div key={t.id} className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3" {...refData(takeRefOf(state, sc, t))}>
                 <span className="flex items-center gap-2 text-[12.5px] text-ink-3"><span className="size-1 rounded-full bg-sub" />{takeLabel(t.id)}</span>
-                <TakeBar t={t} seconds={total} selected={take?.id === t.id} inCut={inCut.includes(t.id)} onClick={() => select(t)} />
+                <TakeBar standing={words.standing} t={t} seconds={total} selected={take?.id === t.id} inCut={inCut.includes(t.id)} onClick={() => select(t)} />
               </div>
             ))}
             {pickups.length > 0 && shownPickup && (
@@ -362,7 +360,7 @@ export function ScenePage() {
                 <span className={cn('size-2 rounded-full', take.kind === 'pickup' ? 'bg-warn' : 'bg-sub')} />
                 <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em]">{takeLabel(take.id)}</h2>
                 {inCut.includes(take.id) && <Badge>In the cut</Badge>}
-                {(!take.path || take.verdict) && <span className="inline-flex h-5 items-center gap-1.5 rounded-[10px] border border-edge px-2 text-[11.5px] text-ink-2"><span aria-hidden="true" className={cn('size-1.5 rounded-full', STAND_DOT[takeStanding(take, onBlender).tone])} />{takeStanding(take, onBlender).word}</span>}
+                {(!take.path || take.verdict) && <span className="inline-flex h-5 items-center gap-1.5 rounded-[10px] border border-edge px-2 text-[11.5px] text-ink-2"><span aria-hidden="true" className={cn('size-1.5 rounded-full', STAND_DOT[words.standing(take).tone])} />{words.standing(take).word}</span>}
                 {unsure.has(take.id) && <span title={`The cut's clip of this take says "(to confirm)": the record could not settle it. Confirm it on the Edit page.`} className="inline-flex h-5 items-center rounded-[10px] border border-dashed border-warn px-[7px] text-[11px] font-medium text-warn">to confirm</span>}
               </div>
               <p className="-mt-2 m-0 text-[12.5px] text-sub">
@@ -373,7 +371,7 @@ export function ScenePage() {
                   <Btn onClick={() => ui.about({ id: `take:${take.id}`, label: `Duplicate · ${takeLabel(take.id)}` }, `Duplicate ${takeLabel(take.id)} with one change. The user says the change`, 'What one change…')}>Duplicate with one change</Btn>
                 </div>
               )}
-              {(!take.path || take.finding) && <p className="m-0 max-w-[640px] text-[13px] leading-[1.5] text-ink-2">{takeStanding(take, onBlender).detail}</p>}
+              {(!take.path || take.finding) && <p className="m-0 max-w-[640px] text-[13px] leading-[1.5] text-ink-2">{words.standing(take).detail}</p>}
               {frames.length > 0 && take.path && (
                 <div className="flex flex-col gap-1.5">
                   <div className="scroll flex gap-1.5 overflow-x-auto pb-1">
@@ -399,10 +397,10 @@ export function ScenePage() {
                 )) : <span className="text-[12.5px] text-sub">No misses recorded for this take.</span>}
               </div>
               {/* what went to the model for this take: settings, references, the prompt as sent */}
-              <SentPanel key={take.id} state={state} take={take} />
+              <SentPanel key={take.id} state={state} take={take} onBlender={words.onBlender} />
             </div>
           ) : (
-            <p className="m-0 px-6 py-5 text-[13px] text-sub">{noTakeYet(onBlender)}</p>
+            <p className="m-0 px-6 py-5 text-[13px] text-sub">{words.none}</p>
           )}
 
           <div className="px-6 pb-6 empty:hidden max-[760px]:px-4"><OtherClips scene={sc.id} /></div>
