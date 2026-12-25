@@ -308,7 +308,18 @@ export interface QCMiss {
   where?: string;               // "shots 3 → 4", "5A → 5B", "L03": the shot, panel or line it is about (optional)
   title?: string;               // what is wrong in one plain sentence, no numbers or file names (the panel's headline; 12 Nov)
   risk?: string;                // what it would do to the paid take if left, in one sentence
+  // a judged Blender take's (studio/tools/blender/judge_report.py):
+  fault?: string;               // the entry of the studio's fault list it is ("frozen")
+  part?: string;                // what a new try would change ("movement"), or "the owner"
+  severity?: 'small' | 'really bad';
+  unchecked?: boolean;          // open since an earlier look, and this one couldn't check it: it has no severity and doesn't count in the grade
 }
+
+/** What a judge of a finished Blender take concluded: the take's worst fault. */
+export type QCGrade = 'fine' | 'small things' | 'really bad';
+export const QC_GRADES: QCGrade[] = ['fine', 'small things', 'really bad'];
+/** The judge's answer to one entry of the fault list. */
+export interface QCAnswer { fault: string; name: string; grade: 'fine' | 'small' | 'really bad' | 'not checked'; frames: number[]; note?: string }
 
 export interface QCReport {
   stage: QCStage | string;
@@ -322,6 +333,13 @@ export interface QCReport {
   misses: QCMiss[];
   next: string;                 // the "Next" sentence
   locked?: boolean;
+  // a judged Blender take's: with a grade the pages say it in words, and the score only orders it among the others
+  grade?: QCGrade;
+  take?: number;                // the take that was looked at
+  redo?: number;                // how many times in a row the judge had it made again: 0, 1 or 2 (a take the user asked for starts at 0)
+  faults?: string;              // the fault list's sum
+  answers?: QCAnswer[];         // one for every entry of the list
+  unread?: boolean;             // a take's newest report whose file can't be read: there is a report, and what it says isn't known
   file?: string;                // filled by the reader: qc/<stage>-<target>-r<n>.json
 }
 

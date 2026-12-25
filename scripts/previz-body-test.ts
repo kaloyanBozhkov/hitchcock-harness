@@ -5,12 +5,13 @@
 // helpers' sums. test_cast: which body a figure gets (the script's, the pinned model's, the mannequin's), the pins it
 // cannot follow, the height WARN and an external rig refused, on tiny films under the studio's scratch.nosync/, removed after.
 // test_beauty: a beauty run's command line, its numbers, what grey it refuses, its record and its mp4 (#17).
+// test_style_look: the look's rules: no style key passed over, what is refused, the light's levels, the whites (#17).
 // test_faces: which mouth shape a frame shows and for how long, where the blinks go, and speech without its cues refused (#22).
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py'];
+const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_style_look.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');

@@ -322,6 +322,9 @@ else {
   if (named.length < 20) fail(`only ${named.length} recipe sections named by the flow's notes (the notes moved?)`);
 }
 
+// the judge's faults are in the files the recipe names; whether each entry is whole is judge_report.py's (blender-judge-report-test)
+for (const n of ['take-faults.md', 'take-faults-owner.md']) if (!qcRecipe.includes(`\`${n}\``) || !existsSync(path.resolve('studio', n))) fail(`qc-critic.md does not name ${n}, or it is not in studio/`);
+
 console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
 process.exit(bad ? 1 : 0);
 
