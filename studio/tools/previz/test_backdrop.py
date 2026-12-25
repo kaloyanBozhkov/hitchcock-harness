@@ -222,7 +222,7 @@ class Scene(unittest.TestCase):
         """(the plane, what apply() returned, the painted picture, what was printed)"""
         out = io.StringIO()
         with self.blender() as b, contextlib.redirect_stdout(out):
-            for s in shots or self.LINE: b.cameras.shot(s['id'], s['t0'], s['t1'], s['diag'], s['pos'], s['pt'], **{k: v for k, v in s.items() if k in ('move', 'handheld', 'jolts')})
+            for s in shots or self.LINE: b.cameras.shot(s['id'], s['t0'], s['t1'], s['diag'], s['pos'], s['pt'], **{k: v for k, v in s.items() if k in ('move', 'handheld', 'jolts', 'fx')})
             o = b.mod.backdrop(**words); grey = list(o.data.materials)
             if between: between(b)
             style = {'materials': {'texture_filter': 'Closest' if crisp else 'Linear'}, 'render': {'view_transform': 'Standard'}}
@@ -259,6 +259,15 @@ class Scene(unittest.TestCase):
         for flip in (False, True):
             o, r, px, said = self.run_scene(colours='mint', flip=flip); w = px.shape[1]; y = px @ picture.LUMA; glow_left = y[:, :w // 2].mean() > y[:, w // 2:].mean()
             self.assertEqual(glow_left, not flip); self.assertEqual(r['light']['compass'] < 270, not glow_left)
+
+    def test_a_colours_key_stays_wherever_the_head_is_in_the_frame(self):
+        for crisp in (False, True):                                      # (far right in a narrow frame, the glow itself is right of the frame's middle)
+            for fx in (-0.33, 0.0, 0.33, 0.5):
+                for flip in (False, True):
+                    with self.subTest(crisp=crisp, fx=fx, flip=flip):
+                        turned = fx * 12.04                      # (the camera turns this far to put the head there: half a 47 degree lens)
+                        r = self.run_scene([dict(self.LINE[0], fx=fx)], colours='butter', crisp=crisp, flip=flip)[1]
+                        self.assertAlmostEqual((r['light']['compass'] - 270) - turned, -45 if flip else 45, delta=0.1)
 
     def test_the_plane_only_shows_its_colours(self):
         o = self.run_scene(colours='mint')[0]; self.assertEqual((o.visible_shadow, o.visible_diffuse, o.visible_glossy), (False, False, False))

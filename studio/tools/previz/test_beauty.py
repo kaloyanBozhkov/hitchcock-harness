@@ -342,7 +342,7 @@ class Run(unittest.TestCase):
                 core.MATS.clear(); core.grey(kind).__setitem__.assert_called_with('kit_grey', True)
             S.film_dir = self.d; S.film = NS(folder=self.d, generation_dir=lambda g: os.path.join(self.d, 'generations', g)); S.gen = 'S1'
             S.outdir = os.path.join(self.d, 'previz', 'S1'); S.nf, S.fps, S.dur, S.sc, S.location, S.reuse = 6, 24, 0.25, mock.MagicMock(), None, None
-            S.sc.render.resolution_x, S.sc.render.resolution_y = 48, 86
+            S.sc.render.resolution_x, S.sc.render.resolution_y = 48, 86; S.sc.get = {}.get
             core.ARGV[:] = argv; cameras.PLAN[:] = [('1', 0, 0.0, 0.25)]
             cameras.SHOTS[:] = [dict(id='1', name='1', in_frame=['BAKER'], obj=NS(name='cam-1'))]
 

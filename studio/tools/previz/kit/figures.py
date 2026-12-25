@@ -276,10 +276,17 @@ def fig_objects():
 def pose_bone(fig, b, f, rx=0, ry=0, rz=0):
     """key a bone's rotation (deg) at FRAME f. spine/neck/head: rx + = bend forward (nod down), ry + = turn to the figure's left"""
     _clips.own_note(fig, "pose_bone() keys a kit bone; an own rig plays its clips (act())")
-    arm = _fig(fig)[0]; pb = arm.pose.bones[b]; pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz)); pb.keyframe_insert('rotation_euler', frame=f)
+    arm = _fig(fig)[0]; pb = arm.pose.bones[b]; _talked(arm, b, f); pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz)); pb.keyframe_insert('rotation_euler', frame=f)
+def _talked(arm, what, f):
+    """a WARN, once a figure and time, for a pose keyed into a stretch talk() has keyed on every frame: it shows for one frame"""
+    from .talk import TALKS, KEYED, WARNED
+    if arm is None or what.split('.')[0] not in KEYED or (arm.name, f) in WARNED: return
+    if any(F(a) <= f < F(b) for a, b in TALKS.get(arm.name, ())):
+        WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, inside its talk(): the pose shows for one frame (pose it before the talk, or end the talk there)' % (arm.name, sec(f)))
 def tgt(T, key, f, loc):
     """key an IK target / pole (local body coords) at FRAME f. T: the targets dict, or the figure"""
     if not isinstance(T, dict): _clips.own_note(T, "tgt() keys a kit IK target; an own rig has none (it plays its clips: act())"); T = _fig(T)[1]
+    _talked(T[key].parent, key, f)
     T[key].location = loc; T[key].keyframe_insert('location', frame=f)
 def place(fig, f, loc, rot_deg, unwrap=True):
     """key the figure's root (between the feet on the floor at rest) at FRAME f: world loc, rotation (deg; z = facing + 90).

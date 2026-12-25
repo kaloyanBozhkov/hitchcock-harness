@@ -59,7 +59,8 @@ def inputs_now():
     bp, jp = paths(); j = saved.read_json(jp)
     if S.reuse is None and j and j.get('inputs') and os.path.exists(bp):
         from .cast import beauty
-        return saved.file_hashes(j['inputs']) if beauty() else j['inputs']      # (a beauty run built afresh: the files as they are now)
+        own = {p: h for p, h in j['inputs'].items() if p not in j.get('asked', ())}
+        return saved.file_hashes(own) if beauty() else own      # (a beauty run built afresh: the files as they are now)
     fs = [f for f in [script_path(), S.film.config_path] if f]
     if S.location:
         from . import shared
@@ -120,8 +121,14 @@ def begin():
             _replay(bp, old)          # exits
     else:
         print('previz kit: no saved build of %s yet: building' % S.gen)
-    REC = dict(t0=time.time(), read=set(), flags=flags, tee=_Tee(sys.stdout), stdout=sys.stdout)
+    REC = dict(t0=time.time(), read=set(), asked=set(), flags=flags, tee=_Tee(sys.stdout), stdout=sys.stdout)
     builtins.open = _rec_open; sys.stdout = REC['tee']; S.reuse = REC
+
+
+def asked(path):
+    """a file the build looked for, there or not (talk()'s: the lines and their sounds): the saved build is out of date once it
+    comes or changes. The take JSON's built_from leaves it out (its `heard` says which of the scene's own lines count)"""
+    if REC is not None: REC['asked'].add(os.path.abspath(path))
 
 
 def _stop():
@@ -147,7 +154,7 @@ def save(kwargs):
     if r is None: return
     t_build = time.time() - r['t0']; t0 = time.time()
     try:
-        files = set(p for p in r['read'] if os.path.isfile(p))
+        files = set(p for p in r['read'] if os.path.isfile(p)) | r['asked']
         roots = [S.film_dir, os.path.dirname(script_path() or S.film_dir)]
         for m in list(sys.modules.values()):          # helper modules a script imports from the film or beside itself
             f = getattr(m, '__file__', None)
@@ -172,7 +179,7 @@ def save(kwargs):
             saved.save_copy(bp)
         finally:
             bpy.data.texts.remove(bpy.data.texts[TEXT])
-        saved.write_json(jp, dict(st, locations=locations, callables=callables, built=state['built'], build_s=round(t_build, 2),
+        saved.write_json(jp, dict(st, locations=locations, callables=callables, asked=sorted(r['asked']), built=state['built'], build_s=round(t_build, 2),
                                   save_s=round(time.time() - t0, 2)))
         print('previz kit: built scene saved for reuse (built in %.1f s, saved in %.1f s) -> %s' % (t_build, time.time() - t0, bp), flush=True)
     except saved.NotSaveable as e:

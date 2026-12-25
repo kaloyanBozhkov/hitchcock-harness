@@ -228,6 +228,18 @@ class Film(unittest.TestCase):
         with mock.patch.object(take, 'on_runner', lambda: False): self.assertTrue(take.scene_script(self.film, 'S1', self.at('previz/S1/S1-previz-take-1.json'), None))
         os.remove(self.at('previz/scenes/moves.py')); self.refused('moves.py changed or went after S1-previz-take-1')
 
+    def test_a_line_recorded_or_changed_after_the_previz(self):
+        """the previz's acting follows its lines' sound (`heard`, kit/talk.py): a take on another sound would act another scene"""
+        take.dialogue(self.film, 'S1'); line = take.track(self.film, 'S1')['lines'][0]; at = lambda: dict({k: line[k] for k in ('who', 'text', 't', 'sha1', 'offset', 'speech')})
+        late = '"Not again.": recorded or changed after S1-previz-take-1'; records = rjson(self.at('audio/lines.json'))
+        self.previz(heard=[dict(who='ANNA', text='Not again.', t=line['t'], sha1=None)]); self.refused(late)              # timed from its text then, recorded since
+        self.previz(heard=[at()]); take.dialogue(self.film, 'S1')                                                         # as it was
+        self.put('audio/lines.json', records + [dict(records[0], id='V02', text='Another line.')]); take.dialogue(self.film, 'S1')      # another line is no change of this one
+        self.put('audio/lines.json', [dict(records[0], speech_start=0.15)]); self.refused(late)
+        self.put('audio/lines.json', records)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:r=44100:d=0.8', '-ac', '1', self.at('audio/lines/V01.wav')], check=True); self.refused(late)
+        self.assertEqual(self.takes(), [])
+
     def test_what_a_render_would_be_wasted_on(self):
         for rel, body, words in (('previz/scenes/S1.py', '# changed\n', 'S1.py changed or went after S1-previz-take-1'), ('review/cards.json', '{', 'cards.json is missing or not valid'),
                                  ('spend.md', '# Spend\n', 'no spend table'), ('audio/lines.json', [], 'no recorded line for ANNA'),

@@ -281,6 +281,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `stand(fig, t, loc=None, facing=None, hands='side', spine=0, head=(0,0))` | standing; with loc/facing also places it |
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
+| `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -291,6 +292,63 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `hide_figure(fig)` | hidden in stills (not keyed) |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | an own rig's clip by its verb (below); refused on a humanoid |
+
+**Talking to the lens (#19: `kit/talk.py`).** Two calls after the figure's pose (`stand` or `sit`; its hands there are the
+rest its gestures come from and go back to), the shots first, so the face is on the lens of the shot that is on:
+```python
+close_up(baker, 'medium', 0.0, 3.55, id='1')                    # 'close-up', 'medium close-up' or 'medium'
+close_up(baker, 'medium close-up', 3.55, 7.75, id='2', side=18) # the camera 18 degrees to its left
+talk(baker, LINES)                                              # the list run(lines=LINES) gets
+```
+- **What moves.** Every stressed word gets a nod (a *no* or *never* a small shake) that the chest and hands follow. A line
+  gets one or two gestures (one more for every 3 s past six): `open`, `up` (one hand up), `point`, `chest`, `shrug`, each
+  landing on a stress, chosen by the words near it (English; in another language by the seed), never the same twice in a
+  row, held while the phrase lasts and back to rest in the pause. Each phrase has its own posture, the weight shifts, a
+  breath comes before the words, and a pause may bring a glance aside. Nothing is a cycle: no second is like another.
+- **Where the stresses are.** A recorded line (`audio/lines.json`, matched as `tools/blender/dialogue.py` matches it) is
+  heard between its `speech_start` and `speech_end`: its silences, its loud syllables. Without a recording the words are
+  timed over the line's `t` from the text; words in CAPITALS are stressed. A line recorded or changed after the previz makes
+  another performance, so the take JSON says which sounds were heard (`heard`), and `take.py` refuses until the previz is
+  rendered again.
+- **Poses.** Between its `t0` and `t1` the spine, the head, the hips and the hands are `talk()`'s own. Pose the figure before the
+  talk starts, or end the talk, pose, and `talk()` again from there; a pose keyed inside the span, before or after the call, is
+  lost and prints a `WARN` with its time.
+- **To direct it.** `energy`: 0.5 calm, 1, 1.5 excited. `seed`: another performance; the same seed always gives the same keys,
+  in the previz and in the beauty pass. A line's `gestures={'flour': 'point'}` (a word of it, or its number) takes the place
+  of the chosen ones. `idle`: the breathing and sway (default the style's `idle_amount`, 0.3 without a style). `look`: a world
+  point instead of the lens.
+- **Bodies.** Places are in arms from the shoulder, then moved out of the torso and the head by the model's extents, so short
+  arms and big heads work on rig paths A to D. Arms too short for the chest never pick `chest`; a rigid-parts
+  body keeps its wrists straight and leans whole, about the hips (its parts come apart at a bent joint). An own rig (an animal) plays its `talk` clip under each line, and is
+  refused without one.
+- **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
+  least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
+  it, no feet, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the
+  legs to hold the hands. A hand the frame would still cut rests a little off its place while the shot is on, its arm swung out,
+  back or forward, and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
+  (a raw Tripo or Meshy one) shows its feet in every size, with a `WARN`. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
+  such a shot is down when it starts. `talk()` checks the rule on every close-up and moves the camera back, 2 % at a time, when a
+  head on its way would break it; what is left prints a `WARN` with the time.
+- **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
+  look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
+- **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
+  ```python
+  stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front
+  two_shot(baker, guest, 0.0, 3.6, id='1')                      # both faces, down to the thighs
+  close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the guest alone: the baker is left out of this shot
+  for who in (baker, guest): talk(who, LINES)
+  ```
+  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot), so the faces stay
+  readable and who looks left goes on looking left across a cut. The listener leans in, nods as the phrases end, draws back
+  a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the other's body.
+  `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
+- **`two_shot()`** is as near as an upright frame lets two faces in: their heads fill its width, so big heads show the body to
+  the thighs and small ones to the waist; both faces stay above the subtitles and no foot shows (a picture background has no
+  floor). The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
+  puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
+  frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
+  gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
 `own` (`tools/blender/import_model.py --own`) is no mannequin: `figure('DOG')` appends the version's `<CID>-root`, its
@@ -395,6 +453,7 @@ the size from how many frame heights the subject's height makes, the lens apart)
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
+`close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above). `stand_together(a, b, t, loc, facing=270)` places them for it.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
 ## Backgrounds
@@ -417,7 +476,7 @@ Where the picture comes from, in this order:
 | Word | Meaning |
 |---|---|
 | `picture` | a png, jpg or webp in the film |
-| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base |
+| `colours` | free: a gradient, a glow beside the head and a few large blurred shapes (square tiles in a style of crisp pixels). A name, or one to three `#rrggbb`: the base, the deep one (the lower edge, the shapes), the glow; what is left out is made from the base. For a blocky character whose cameras are more than some 30 degrees apart take `mint`, `lilac` or `sky`: `peach` and `butter` are close to its skin |
 | `blur` | how soft, a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes. Left out, the style's: 0.012, or 0.002 where its textures are crisp pixels (`texture_filter` `Closest`). The camera's own depth of field comes on top |
 | `flip` | the picture turned left to right, and with it the side the light comes from |
 | `across` | which part of a picture wider than the shots need: 0 its left end, 0.5 the middle, 1 its right end |
@@ -651,7 +710,8 @@ and its mouth cues first, made from its previz take:
   covered or not and by what), its look (the angle between face and lens, screen left / right, whom it looks at), each hand (in
   frame, covered, raised, holding; a held prop's gap), body parts inside furniture, figures cut by the edge; per shot the subject,
   the size, the lens, the camera and its move; the lines, moves and panels; `built_from` (the hashes of what the scene was built
-  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found.
+  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `talk()` has `heard` in its take json: each line it acts,
+  and the sound it heard then.
 - **Shots file** `<G>-shots.json` in the generation's folder, found as the pre-submit check finds it: `generations/<G>` if it
   exists, else `blocks/<G>` if it exists, else a new folder under `generations/` (or `blocks/` when the film has no `generations/`):
   `{"duration": s, "shots": [{"id": "1", "t0", "t1", "in_frame": [...]}]}`, merged by id into an existing file (its other keys

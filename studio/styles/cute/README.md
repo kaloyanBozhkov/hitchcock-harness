@@ -22,6 +22,9 @@ light, a 2D mouth that speaks every sound. The schema of every key is in `tools/
   The images are smooth art (256 x 128, `Linear`, the ink line in the outline's colour) on a card feathered at its edge,
   over the face's own colours behind the card, the painted mouth filled with the skin around it (`tools/blender/face.py`).
   The blink: a feathered lid over each painted eye, a downward arc in the ink colour.
+- **The mouth's size** (v4): `mouth_width` 0.29 of the head's width, where v3 had 0.22: it reads on a phone, and at rest it is
+  about as small as before. A character made before v4 fits a v4 film and keeps its smaller mouth until `face.py` runs on it
+  again (`tools/blender/README.md`, A newer mouth for a character).
 - **v3** changes only the look (`saturation` 0.95, it was 1.05; `white_balance`; finals at 16 samples): a model made in v2
   is as good in it.
 - **Sample stills**: [look.jpg](look.jpg), the test baker at 1080p on the Mac, talking, at rest and with its eyes closed.
