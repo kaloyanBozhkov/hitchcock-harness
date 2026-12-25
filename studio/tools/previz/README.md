@@ -347,7 +347,7 @@ talk(baker, LINES)                                              # the list run(l
   floor). The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
-- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two). `tools/blender/talk_check.py` measures every
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
   gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **Own rigs (#76: an animal, a creature, a rig that plays its own clips).** A tag pinned to a version whose `rig.kind` is
