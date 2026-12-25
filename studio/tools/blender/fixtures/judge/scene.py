@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), 'previz')]
 from kit import *  # noqa: F401,F403
 from kit.cameras import SHOTS
-from kit.core import fcurves
+from kit.core import set_interp
 from kit.figures import FIGS, _body
 import clips as table
 
@@ -57,14 +57,19 @@ def after(module, more):
     m = sys.modules['kit.' + module] if 'kit.' + module in sys.modules else __import__('kit.' + module, fromlist=['apply']); was = m.apply
     def apply(B): out = was(B); more(B); return out
     m.apply = apply
-def lamps(): return [o for o in S.sc.objects if o.type == 'LIGHT' and o.name.startswith('look-') and not o.hide_render]
-def dark(B):
-    for o in lamps(): o.data.energy *= 0.05 if o.name == 'look-key' else 0.35
-def flicker(B):
-    q = plant['flicker']; full = {o.name: o.data.energy for o in lamps()}
-    for f in range(1, S.nf + 1):
-        low = q['on'] <= sec(f) <= q['off'] and f % 5 in (0, 1)
-        for o in lamps(): o.data.energy = full[o.name] * (0.3 if low else 1.0); o.data.keyframe_insert('energy', frame=f)
+def dim(B, share, lit=lambda t: False):
+    """the light on the characters, the background's left alone: share of it, and all of it where lit(t s) says so. What a style draws as light itself
+    (the toon look) is dimmed with the lamps and the sky"""
+    seen = {sl.material for m in B.models.values() for o in m['meshes'] for sl in o.material_slots if sl.material}
+    turn = [(o.data, 'energy') for o in S.sc.objects if o.type == 'LIGHT' and o.name.startswith('look-')] + [(n.inputs['Strength'], 'default_value') for t in [m.node_tree for m in seen] + [S.sc.world.node_tree] for n in t.nodes if n.type in ('EMISSION', 'BACKGROUND')]
+    for x, k in turn:
+        full = getattr(x, k); last = None
+        for f in range(1, S.nf + 1):
+            v = full if lit(sec(f)) else full * share
+            if v != last: setattr(x, k, v); x.keyframe_insert(k, frame=f); last = v
+    for d in [o.data for o in S.sc.objects if o.type == 'LIGHT'] + [m.node_tree for m in seen] + [S.sc.world.node_tree]: set_interp(d, 'CONSTANT')
+def dark(B): dim(B, 0.05)
+def flicker(B): q = plant['flicker']; dim(B, 0.45, lambda t: not (q['on'] <= t <= q['off'] and F(t) % 5 in (0, 1)))
 def mouth(B, who): return next(o for o in B.models[who]['meshes'] if o.get('hh_face') == 'mouth')
 def shown(m): c = fcurve(m, '["hh_mouth"]'); return [int(c.evaluate(f)) for f in range(1, S.nf + 1)]
 def play(m, values):
