@@ -14,6 +14,7 @@ import { abs, exists, isoDay, list, natCmp, readJson, readText, statOf, tables, 
 import { reSceneId } from '@/lib/scene-id';
 import { videoOf, type FilmVideo } from '@/lib/video';
 import { renderQuoteRef } from './prompts';
+import { runGone } from './renderRun';
 
 export interface TakeExtra {
   folder: string;                 // the scene or pick-up folder the take lives in
@@ -239,7 +240,10 @@ async function readTakes(
     const plain = `take${num ?? ''}`;
     const takeMisses = misses.filter((m) => m.take === id || (m.take === plain && !ids.has(plain) && id.endsWith(plain))).flatMap((m) => m.misses);
     const stop = main ? undefined : stoppedIn.get(jf ? jf.split('/').slice(-2)[0] : id);
-    const stopWhy = stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined;
+    // a Blender take whose run is gone, with nobody left to mark it (renderRun.ts)
+    const runFile = under.get(`${prefix}-${id}-run.json`);
+    const cutOff = !main && !stop && runFile ? await runGone(abs(ctx, `${rel}/takes/${runFile}`)) : undefined;
+    const stopWhy = cutOff ?? (stop ? (await readText(abs(ctx, stop.file)))?.trim().split('\n')[0]?.replace(/^status:\s*/i, '').slice(0, 200) : undefined);
     // the take's own check, when its folder holds one
     const dir = main && under.get(main)!.includes('/') ? under.get(main)!.split('/')[0] : undefined;
     const md = dir ? await readText(abs(ctx, `${rel}/takes/${dir}/findings.md`)) : undefined;
@@ -248,7 +252,7 @@ async function readTakes(
     const sentName = `${prefix}-${id}-sent.json`;
     const sent = under.has(sentName) ? `${rel}/takes/${under.get(sentName)}` : undefined;
     // sent and not back: a job id, no video, no blocked/failed file, no refund row for its job
-    const flight = !main && !stop && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
+    const flight = !main && !stop && !cutOff && jf && jobId && !paid.some((l) => l.more.refund || /\bfail/i.test(l.more.costText))
       ? await flightOf(ctx, sent, paid, st?.mtime) : undefined;
     // its full-size jobs still being made: no complete file beside the job file (the Edit page's rule), no refund or
     // failed row for the job; once the file is there the job is done and says nothing
@@ -267,7 +271,7 @@ async function readTakes(
       sent,
       verdict: found.verdict,
       finding: found.finding,
-      stopped: stop?.how,
+      stopped: cutOff ? 'failed' : stop?.how,
       stoppedWhy: stopWhy || undefined,
       id: kind === 'pickup' ? `${prefix} · ${id.replace(/take(\d)/, 'take $1').replace(/-/g, ' ')}` : id,
       path: main ? `${rel}/takes/${under.get(main)}` : undefined,
