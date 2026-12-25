@@ -39,7 +39,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - From: the user's list, 25 Dec 2026.
 
 ## frozen · Nobody moves
-- Looks like: a still picture: no gesture, no breath, no blink. Also when only the mouth moves and the body stands like a statue.
+- Looks like: a still picture: no gesture, no breath, no blink. Also when only the mouth moves and the body stands like a statue: a breath of a few pixels that one has to look for is no movement.
 - Spot it: the longest still stretch, 12 frames or more with no change but the mouth's; compare its first and last frame.
 - Really bad when: it lasts 1 s or longer, or comes during a line.
 - Small when: it is shorter, or at the very end of the take.
@@ -102,10 +102,10 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: the face lies in shadow, or is the darkest thing in the frame.
 - Spot it: full frames, then the same frame as small as on a phone; the face against the rest.
 - Really bad when: the mouth or the eyes can't be read at the size of a phone.
-- Small when: they can be read, and the face is darker than what is behind it.
+- Small when: they can be read, but one has to look twice.
 - Settled by: picture.
 - Redo: look.
-- Not a fault when: the scene is a silhouette or a dark place on purpose, and the eyes can still be read.
+- Not a fault when: the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
 - From: the user's list, 25 Dec 2026.
 
 ## face-blown-out · The face is burnt out

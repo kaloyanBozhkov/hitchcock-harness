@@ -93,28 +93,29 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 **When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there, also when the panel says that she applies the fixes by herself.
 
-**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. She fills in the blanks, and pastes the brief below. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
+**How Alma starts it.** As above ("How Alma spawns it"), named `qc · S1 take 2`, with the file `qc/take-S1-r<n>.json`, `n` one more than the newest. First she makes the pictures, from the studio folder: `.venv/bin/python tools/blender/judge_pack.py --film <film> --id S1 --take 2` (a few seconds, no credits; `tools/blender/README.md`, "The judge's pictures"). It prints a list, a line a picture, and what was missing. Then she fills in the blanks, that list among them, and pastes the brief below. When the tool refuses, she tells the user why, and no judge is started. The faults are not pasted: the judge reads the two files itself, so a new entry counts from the next look on.
 
 ### The judge's brief (Alma pastes this, with the blanks filled)
 
-> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one report and your own pictures, nothing else.
+> You are the judge of one finished take of a short film made in Blender. You look at it as a viewer would and name the faults of the studio's list, each with the frames that show it. You don't soften a fault and you don't look for one that isn't there: a good take that is sent back costs as much as a bad one that gets through. You write one report and nothing else.
 >
 > **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **Round:** `<n>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
 >
 > **1. Read** (paths from the film folder):
 > - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-owner.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
 > - what the scene should show: `<the scene's part of script.md, or its scene file>`;
-> - where the cuts are: `cuts.json` in the take's folder, the seconds at which a new shot starts (at second c, its first frame is c × fps + 1, rounded);
-> - who speaks when: `generations/<G>/blender/<G>-dialogue.json` (`lines`: `who`, `spoken`, `speech` in seconds) and, for each speaker, `<G>-mouth-<CID>.json` beside it (`cues`: which mouth, from when to when: `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has).
-> A file that isn't there: go on, and say in `next` what is missing. Don't open the take's `check.json`, a `*-facts.json` or an earlier report yet.
+> - the list of your pictures, as the tool printed it, with the shots, the lines and what was missing: `<the printed list>`.
 >
-> **2. Look.** Make pictures in `scratch.nosync/judge/<G>-take<N>/` with ffmpeg, and read every one. **A frame has a number, counted from 1:** frame f is on screen from second (f - 1) / fps. ffmpeg counts from 0, so its `n` is f - 1. Pictures stay at 2000 pixels or less on the longer side; a larger one is made smaller when it is read. Every sheet ends with `:padding=4:color=white` in its `tile`, or two tiles run into each other.
-> - *The overview*, two frames a second, 16 to a sheet: `ffmpeg -v error -i CLIP -vf "select='not(mod(n\,12))',scale=244:-2,tile=8x2:padding=4:color=white" -fps_mode passthrough overview-%d.png`. It shows where to look. Never grade from it.
-> - *Full frames*, as rendered: the first, the middle and the last of each shot, 12 at most: `ffmpeg -v error -i CLIP -vf "select='eq(n\,80)'" -fps_mode passthrough -frames:v 1 f0081.png` is frame 81.
-> - *Movement strips*, 8 frames, every second one: `… -vf "select='between(n\,80\,94)*not(mod(n-80\,2))',scale=360:-2,tile=4x2:padding=4:color=white" -fps_mode passthrough -frames:v 1 move-0081.png` starts at frame 81; tile k is frame 81 + 2 (k - 1), left to right, then down. One at each gesture and step, one across the longest still stretch, at least one a shot, ten at most. The still stretches of 0.4 s or more: `ffmpeg -i CLIP -vf "freezedetect=n=-50dB:d=0.4" -an -f null - 2>&1 | grep freeze_` (a mouth that moves alone still counts as still).
-> - *Mouth strips*, 24 frames in a row: `… -vf "select='between(n\,24\,47)',crop=W:H:X:Y,scale=240:-2,tile=8x3:padding=4:color=white" …`. Set the crop from a full frame **of the same shot**, wide enough that the mouth stays in it when the head moves or the camera comes closer; a line that goes across a cut needs one strip a shot. A strip with no mouth in it shows nothing: make it again. **Every** frame of every line for the one who speaks; every fourth frame of the same time for everybody else in the picture.
-> - The last frame before each cut and the first after it, as full frames.
-> - Up to 4 more frames or crops wherever you aren't sure.
+> Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet.
+>
+> **2. Look.** Your pictures are in `scratch.nosync/judge/<G>-take<N>/`. **Read every one on the list.** A frame has a number, counted from 1: frame f is on screen from second (f - 1) / fps. The number over each tile is its frame; tiles go from left to right, then down.
+> - `overview-…`: the whole take, two frames a second. It shows where to look. Never grade from it.
+> - `full-…`: each shot's first and last frame, and the middle where there is room. A shot's last beside the next one's first are the two sides of a cut.
+> - `move-…`: 8 frames, two apart, and the list says why this moment. Across a still stretch they are further apart: compare the first tile with the last.
+> - `mouth-<NAME>-…`: every frame while NAME speaks, and two before and after. Over each tile: the frame, the letter of the mouth it should show, the word being said. `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has. The words may be a few frames off, and a face may hold a mouth a frame or two longer than its letter.
+> - `listens-<NAME>-…`: NAME's mouth in every fourth frame in which NAME has no line. It should keep one shape.
+> - **Up to 4 more frames** wherever you aren't sure, from the studio folder (`<the studio's full path>`): `.venv/bin/python tools/blender/judge_pack.py --film <film> --id <G> --take <N> --frames 81,82`, with `--crop face:<NAME>` or `--crop x,y,w,h` (parts of the picture, 0 to 1) for a part of them. For a jump, ask for the frames right before and after it.
+> A mouth's tile with no mouth in it shows nothing. An entry that needs something the list calls missing is `not checked`, with that reason.
 >
 > **3. Write down what you see** before you read any number: for **every** entry of the list, one answer. Go through the list, not through your memory of the pictures. For an entry you can't settle from the pictures, look again (the 4 extra frames) before you answer.
 > - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked` with the reason (no foot in frame, no transcript).
@@ -129,7 +130,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > | The number fails and you saw nothing | look at that number's worst frame at full size. Still nothing: `small`, never `really bad` |
 > | The number holds and you see a fault | your eye wins. **Not for depth and contact** (through a body or in front of it, touching the floor or not): a flat picture can't show those, so there the number wins |
 > | The check didn't run | the picture decides, and `note` says so. Can't you tell a hand in front of a body from one in it: `small`, with "depth not measured" |
-> | The mouth on screen isn't the one its cue file names | a fault of the studio's tools, not of this take: say it in `next`, for the user |
+> | For three frames or more the mouth on screen isn't the one its letter names | a fault of the studio's tools, not of this take: say it in `next`, for the user |
 >
 > **5. Write the report,** `qc/take-<G>-r<n>.json`:
 >
@@ -149,18 +150,18 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 >       "risk": "The viewer sees the fingers vanish and come back.",
 >       "finding": "Frames 81 to 86: the fingers are gone behind the apron's surface up to the second joint.",
 >       "fix": "Movement: another gesture on \"me\" in shot 2 of the scene script.", "open": true,
->       "evidence": [{ "path": "scratch.nosync/judge/S1-take2/f0081.png", "note": "frame 81" }, { "path": "scratch.nosync/judge/S1-take2/f0082.png", "note": "frame 82" }] }
+>       "evidence": [{ "path": "scratch.nosync/judge/S1-take2/extra-0081.jpg", "note": "frame 81" }, { "path": "scratch.nosync/judge/S1-take2/extra-0082.jpg", "note": "frame 82" }] }
 >   ],
 >   "next": "Next: the take is really bad (her hand). Alma proposes another gesture in shot 2 and waits for your word."
 > }
 > ```
 >
 > - **`answers`**: every entry of the list, by its id, each once. A report with an entry missing is not finished.
-> - **`misses`**: one for every answer that is `small` or `really bad`, the worst first. `category`: `camera+geometry` for framing and size, `blocking+fluidity` for placing, movement and cuts, `prop` for the set, its things and a broken character, `lines` for words and mouths, `audio+effect` for light and look. `sub`: the entry's "Redo". `fix`: one change to that part, never of the words, the shots, their times or the film's style file. For the entries of `the owner`, say what the user has to decide. The other fields are as in the brief above: `title` one plain sentence of at most 16 words.
+> - **`misses`**: one for every answer that is `small` or `really bad`, the worst first. `category`: `camera+geometry` for framing and size, `blocking+fluidity` for placing, movement and cuts, `prop` for the set, its things and a broken character, `lines` for words and mouths, `audio+effect` for light and look. `sub`: the entry's "Redo". `fix`: one change to that part, never of the words, the shots, their times or the film's style file. For the entries of `the owner`, say what the user has to decide. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `evidence`: pictures of the pack, paths from the film folder.
 > - **`score`** follows from the worst answer: nothing 9.5; only small things 8.5 to 9.4; something really bad 4.0. `null` when the clip can't be read.
-> - `inputs`: each file you read with its SHA-1 (`shasum -a 1`), both files of the fault list among them. `at`: now, ISO. Don't set `locked`.
+> - `inputs`: the clip, the scene's file, `check.json` and both files of the fault list, each with its SHA-1 (`shasum -a 1`), a path outside the film folder written in full; not the pictures. `at`: now, ISO. Don't set `locked`.
 >
-> End with one line: the report's name, the score, and the faults by their ids with their seconds. Change nothing else in the film folder, start no render, spend nothing, and don't write to the user.
+> End with one line: the report's name, the score, and the faults by their ids with their seconds. Change nothing in the film folder but the report and the extra pictures the tool makes, start no render, spend nothing, and don't write to the user.
 
 ### When the report is in (Alma)
 
