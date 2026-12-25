@@ -1,7 +1,9 @@
 """Tests of the pictures the judge of a finished Blender take looks at (judge_pack.py), on tiny films with made-up clips: a clip
 whose every frame is a colour of its own, so that each tile of each picture shows which frame it is; the frames of every line, with
-its cue and its word, for two speakers and across a cut; the shots from the scene's own record and not from the picture; a still
-stretch of 15 frames in which only a mouth moves; the token count at 4, 15 and 30 s; what is missing, said; the extra frames; and
+its cue and its word, for two speakers and across a cut; each one's whole mouth in each of its tiles, also when the head moves and
+the camera comes closer; what stands over a tile; the shots from the scene's own record and not from the picture; a still
+stretch of 15 frames in which only a mouth moves, and how far the head and a hand go in it; a blink of light; the token count at
+4, 15 and 30 s and what is left out; what is missing or another run's, said; the extra frames; and
 nothing but the pack written.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_pack.py [-v]
 Needs Pillow, numpy, ffmpeg and ffprobe. The films lie under the studio's scratch.nosync/ and are removed after."""
@@ -47,8 +49,8 @@ class Pack(unittest.TestCase):
     def scene(self, n, size=(180, 320), starts=(0.0,), lines=(), who=('ANNA', 'BEN'), moves=()):
         """the records of a take of n frames: its render's, the facts, the dialogue and the mouth cues. lines: (id, tag, words, t0, t1)"""
         W, H = size; ends = list(starts[1:]) + [n / FPS]; cid = {t: f'C{i + 1:02d}' for i, t in enumerate(who)}; built = {'/a/scene.py': 'abc'}
-        self.json(self.take + '-run.json', {'beauty': 'previz/S1/beauty/S1-beauty-1.mp4'})
-        self.json('previz/S1/beauty/S1-beauty-1.json', {'fps': FPS, 'frames': n, 'built_from': built, 'moves': list(moves), 'beauty': {'cast': {t: {'cid': c} for t, c in cid.items()}},
+        cue = {t: f'generations/S1/blender/S1-mouth-{c}.json' for t, c in cid.items() if any(l[1] == t for l in lines)}
+        self.json('previz/S1/beauty/S1-beauty-1.json', {'fps': FPS, 'frames': n, 'built_from': built, 'moves': list(moves), 'beauty': {'cast': {t: {'cid': c} for t, c in cid.items()}, 'lipsync': {'mode': 'visemes', 'cues': list(cue.values())}},
                                                         'shot_plan': [{'label': str(i + 1), 't0': a, 't1': b} for i, (a, b) in enumerate(zip(starts, ends))]})
         self.json('previz/S1/beauty/S1-facts.json', {'res': [W, H], 'built_from': {'/b/scene.py': 'abc'}, 'shots': [
             {'id': str(i + 1), 't0': a, 't1': b, 'moments': [{'t': a, 'figures': {t: head(0.3 + 0.4 * k, 0.4, 0.3, H) for k, t in enumerate(who)}}]} for i, (a, b) in enumerate(zip(starts, ends))]})
@@ -61,6 +63,8 @@ class Pack(unittest.TestCase):
                 while a < b - 1e-6: cues.append(dict(start=a, end=min(b, a + 0.1), value=CUES[k % 7])); a = min(b, a + 0.1); k += 1
                 at = b
             if mine: self.json(f'generations/S1/blender/S1-mouth-{c}.json', {'lines': [dict(id=l['id'], sound=l['speech']) for l in mine], 'cues': cues + [dict(start=at, end=n / FPS, value='X')]})
+
+        self.json(self.take + '-run.json', {'beauty': 'previz/S1/beauty/S1-beauty-1.mp4', 'cues_sha1': {p: jp.filehash.sha1(os.path.join(self.film, p)) for p in cue.values()}})
 
     def run_it(self, *more, take='2'):
         out, err = io.StringIO(), io.StringIO()
@@ -129,8 +133,8 @@ class Pack(unittest.TestCase):
         self.scene(168, starts=(0.0, 4.0), moves=[{'who': 'ANNA', 'what': 'waves', 't': [6.0, 6.5]}]); self.clip(self.moving(168, still, jump=120, flash=30))
         J = self.pack(); self.assertEqual([(s['first'], s['last']) for s in J['shots']], [(1, 96), (97, 168)])
         moves = {p['why']: [t[0] for t in p['tiles']] for p in J['pictures'] if p['kind'] == 'movement'}
-        why = next(w for w in moves if 'still' in w); self.assertIn('frames 60 to 74,', why); self.assertEqual((moves[why][0], moves[why][-1]), (60, 74))
-        self.assertIn(120, next(f for w, f in moves.items() if 'shot 2' in w)); self.assertTrue({30, 31} & set(next(f for w, f in moves.items() if 'shot 1' in w)))
+        why = next(w for w in moves if 'still' in w); self.assertIn('from frame 60 to 74', why); self.assertIn('hardly any change (a mouth may move): frames 60 to 74, 0.6 s', self.out); self.assertEqual((moves[why][0], moves[why][-1]), (60, 74))
+        self.assertIn(120, next(f for w, f in moves.items() if 'shot 2, at frame 120' in w)); self.assertEqual(J['blinks'], [30]); self.assertTrue({30, 31} & set(next(f for w, f in moves.items() if 'shot 1' in w)))
         waved = next(f for w, f in moves.items() if 'ANNA waves' in w); self.assertTrue(waved[0] <= 157 and waved[-1] >= 145)
         for f in moves.values(): self.assertEqual(len({x <= 96 for x in f}), 1, 'a strip across a cut')
         self.scene(168); self.clip(self.moving(168, range(60, 70))); self.assertNotIn('still', ' '.join(p.get('why', '') for p in self.pack()['pictures']))
@@ -143,12 +147,17 @@ class Pack(unittest.TestCase):
 
     def test_the_tokens_stay_under_the_limit(self):
         self.assertEqual(jp.tokens(1080, 1920), 2691)
-        for seconds, most in ((4, 45000), (15, 80000), (30, jp.LIMIT)):          # two who never stop talking, a cut each 3 s, at 1080p
-            with self.subTest(seconds=seconds):
-                n = seconds * FPS; self.scene(n, (1080, 1920), starts=[float(t) for t in range(0, seconds, 3)], lines=[(f'V{t:02d}', ('ANNA', 'BEN')[t % 2], 'So it goes on and on.', t + 0.05, t + 0.95) for t in range(seconds)])
-                self.clip([np.zeros((32, 18, 3))] * 2); T = jp.read_take(self.film, 'S1', 2); T['size'] = (1080, 1920); share = [1.0] * n; mean = [float(i % 17) for i in range(n)]
-                cost = lambda k: sum(p['tokens'] for p in jp.plan(T, n, mean, share, jp.SAVINGS[:k])[0])
-                k = next(k for k in range(len(jp.SAVINGS) + 1) if cost(k) <= jp.LIMIT); self.assertLessEqual(cost(k), most); self.assertLessEqual(k, 2 if seconds == 30 else 0)
+        for seconds, every, most in ((4, 3, 45000), (15, 3, 85000), (30, 3, jp.LIMIT), (30, 2, jp.LIMIT)):          # two who never stop talking, at 1080p
+            with self.subTest(seconds=seconds, every=every):
+                n = seconds * FPS; self.scene(n, (1080, 1920), starts=[float(t) for t in range(0, seconds, every)], lines=[(f'V{t:02d}', ('ANNA', 'BEN')[t % 2], 'So it goes on and on.', t + 0.05, t + 0.95) for t in range(seconds)])
+                self.clip([np.zeros((32, 18, 3))] * 2); T = jp.read_take(self.film, 'S1', 2); T['size'] = (1080, 1920); share = [1.0] * n; mean = [float(i % 17 + i // 48) for i in range(n)]
+                pictures, shots, _, cost, savings = jp.fit(T, n, mean, share); self.assertLessEqual(cost, most); self.assertEqual(cost, sum(jp.tokens(*p['size']) for p in pictures)); self.assertEqual(len(shots), -(-seconds // every))
+                self.assertEqual(len(savings), 3 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
+                self.assertTrue({f for _, a, b in shots for f in (a, b)} <= full, 'both sides of every cut'); gone = jp.left_out(pictures, shots); every_ = {p['file']: p['much'] for p in jp.plan(T, n, mean, share, savings)[0] if p['kind'] == 'movement'}; kept = {p['file'] for p in pictures}
+                self.assertGreaterEqual(min(v for k, v in every_.items() if k in kept), max([v for k, v in every_.items() if k not in kept] or [0]))      # the smallest changes go
+                self.assertEqual(len(gone), 0 if every == 3 else 15 - sum(p['kind'] == 'movement' for p in pictures)); self.assertTrue(all(x.endswith(': a movement strip') for x in gone), gone)
+        T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
+        with self.assertRaises(jp.Refused): jp.fit(T, 90 * FPS, [1.0] * 90 * FPS, [1.0] * 90 * FPS)
 
     def test_with_less_it_says_what_is_missing_and_touches_nothing_else(self):
         self.scene(48, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 49)]); self.json(self.take + '-sent.json', {})
@@ -161,16 +170,84 @@ class Pack(unittest.TestCase):
                         with open(p, 'rb') as fh: out[p] = (hashlib.sha1(fh.read()).hexdigest(), os.stat(p).st_mtime_ns)
             return out
         kinds = lambda J: {p['kind'] for p in J['pictures']}; gone = lambda rel: os.remove(os.path.join(self.film, rel))
-        before = state(); J = self.pack(); self.assertEqual(state(), before); self.assertEqual(len(J['missing']), 1); self.assertIn('transcript', J['missing'][0])
-        gone('generations/S1/blender/S1-mouth-C01.json'); J = self.pack(); self.assertIn("C01's mouth cues", J['missing']); self.assertIn('speaks', kinds(J))
+        before = state(); J = self.pack(); self.assertEqual(state(), before); self.assertEqual((len(J['missing']), J['lacks']), (1, ['transcript'])); self.assertIn('transcript', J['missing'][0])
+        gone('generations/S1/blender/S1-mouth-C01.json'); J = self.pack(); self.assertIn("C01's mouth cues: there are none, so its tiles have no letters", J['missing']); self.assertIn('speaks', kinds(J))
         self.assertEqual({t[4] for p in J['pictures'] if p['kind'] == 'speaks' for t in p['tiles']}, {None})
-        gone('generations/S1/blender/S1-dialogue.json'); J = self.pack(); self.assertIn('dialogue', ' '.join(J['missing'])); self.assertNotIn('speaks', kinds(J))
+        gone('generations/S1/blender/S1-dialogue.json'); J = self.pack(); self.assertIn('who speaks when', ' '.join(J['missing'])); self.assertEqual(kinds(J), {'overview', 'full frame', 'movement'})       # (nobody is said to listen)
         self.json('previz/S1/beauty/S1-facts.json', dict(jp.load(os.path.join(self.film, 'previz/S1/beauty/S1-facts.json')), built_from={'/a/scene.py': 'later'}))
         self.assertIn('built again since', ' '.join(self.pack()['missing']))
         gone('previz/S1/beauty/S1-facts.json'); J = self.pack(); self.assertIn('facts', ' '.join(J['missing'])); self.assertEqual(kinds(J), {'overview', 'full frame', 'movement'})
         self.json('generations/S1/takes/take2/cuts.json', {'cuts': [1.0]}); gone('previz/S1/beauty/S1-beauty-1.json'); J = self.pack()
         self.assertEqual([s['first'] for s in J['shots']], [1, 25]); self.assertIn('cuts.json', ' '.join(J['missing']))
         self.assertEqual(self.run_it(take='7')[0], 2)
+
+    def test_letters_and_listeners_only_from_this_takes_own_run(self):
+        self.scene(48, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 49)]); cue = 'generations/S1/blender/S1-mouth-C01.json'; at = lambda rel: os.path.join(self.film, rel)
+        sha1 = lambda rel: jp.filehash.sha1(at(rel)); run = dict(beauty='previz/S1/beauty/S1-beauty-1.mp4'); record = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(at(record))
+        def letters(**more):
+            self.json(self.take + '-run.json', dict(run, **more)); J = self.pack(); return {t[4] for p in J['pictures'] if p['kind'] == 'speaks' for t in p['tiles']} - {None}, ' '.join(J['missing']), J['lacks'], {p['kind'] for p in J['pictures']}
+        with open(at('generations/S1/blender/S1-dialogue.wav'), 'w') as fh: fh.write('the sound')
+        wav = sha1('generations/S1/blender/S1-dialogue.wav'); R['beauty']['lipsync'] = dict(mode='visemes', cues=[cue]); self.json(record, R); mine = {cue: sha1(cue)}
+        got = letters(wav_sha1=wav, cues_sha1=mine); self.assertTrue(got[0]); self.assertNotIn('cues', got[1]); self.assertEqual(got[2], ['transcript'])
+        got = letters(wav_sha1=wav); self.assertTrue(got[0]); self.assertIn("it wasn't noted", got[1])                       # a take from before the note
+        got = letters(wav_sha1=wav, cues_sha1={cue: 'another'}); self.assertEqual((got[0], got[2]), (set(), ['mouth cues', 'transcript'])); self.assertIn('made again since this take', got[1])
+        got = letters(wav_sha1='another', cues_sha1=mine); self.assertFalse(got[0]); self.assertIn('made again since', got[1]); self.assertIn('who speaks when', got[2]); self.assertNotIn('listens', got[3])
+        os.remove(at('generations/S1/blender/S1-dialogue.wav')); self.assertIn("can't be told", letters(wav_sha1=wav, cues_sha1=mine)[1])
+        R['beauty']['lipsync'] = dict(mode='none', cues=[]); self.json(record, R); got = letters(wav_sha1=wav); self.assertFalse(got[0]); self.assertIn('rendered without mouth cues', got[1])
+
+    def test_the_whole_mouth_of_the_right_one_is_in_each_tile(self):
+        W, H, n = 360, 640, 96; tint = {'ANNA': (230, 20, 20), 'BEN': (20, 20, 230)}; self.scene(n, (W, H), starts=(0.0, 2.0), lines=self.LINES)
+        def face(who, f):                                         # its head at frame f: it sways, turns its eyes, and in shot 2 the camera comes closer
+            s = 1 + (0.35 * (f - 49) / 47 if f > 48 else 0); way = np.sin((f - 1) / 47 * np.pi if f <= 48 else (f - 49) / 47 * np.pi) * (0.11 if who == 'ANNA' else -0.11)
+            x, y = 0.27 if who == 'ANNA' else 0.73, 0.4 if who == 'ANNA' else 0.45; return {'head': [x + way, y, 2.0], 'eyes': [x + 1.5 * way, y + 0.02, 1.9], 'head_px': 0.22 * s * H, 'in_frame': True}
+        F = jp.load(os.path.join(self.film, 'previz/S1/beauty/S1-facts.json'))
+        for s, frames in zip(F['shots'], ((1, 24, 48), (49, 72, 96))): s['moments'] = [{'t': (f - 1) / FPS, 'figures': {w: face(w, f) for w in tint}} for f in frames]
+        self.json('previz/S1/beauty/S1-facts.json', F); clip = []; size = {}
+        for f in range(1, n + 1):
+            a = np.full((H, W, 3), 128)
+            for w, c in tint.items():                             # a mouth at a third of the way from the eyes to the chin, or at three quarters
+                d = face(w, f); hp = d['head_px']; x, y = d['eyes'][0] * W, d['eyes'][1] * H + (0.13 if w == 'ANNA' else 0.29) * hp; mw, mh = 0.2 * hp, 0.08 * hp
+                a[int(y - mh / 2):int(y + mh / 2), int(x - mw / 2):int(x + mw / 2)] = c; size[w, f] = int(mw) / int(mh)
+            clip.append(a)
+        self.clip(clip); J = self.pack(); seen = 0
+        for p in J['pictures']:
+            if p['kind'] not in ('speaks', 'listens'): continue
+            self.assertIn(p['who'], p['file']); a = self.picture(p['file']).astype(int); own = tint[p['who']]; cw, ch = jp.MOUTH[0], a.shape[0]
+            rows = -(-len(p['tiles']) // 8); h = (a.shape[0] + jp.GAP) // rows - jp.GAP - jp.BAND
+            for i, t in enumerate(p['tiles']):
+                x, y = i % 8 * (cw + jp.GAP), i // 8 * (h + jp.BAND + jp.GAP) + jp.BAND; on = np.argwhere(np.abs(a[y:y + h, x:x + cw] - own).max(2) < 60); seen += 1
+                self.assertTrue(len(on), (p['file'], t)); (y0, x0), (y1, x1) = on.min(0), on.max(0)
+                self.assertTrue(y0 > 0 and x0 > 0 and y1 < h - 1 and x1 < cw - 1, (p['file'], t, 'cut off')); self.assertAlmostEqual((x1 - x0 + 1) / (y1 - y0 + 1), size[p['who'], t[0]], delta=0.9)
+                self.assertGreater(x1 - x0, 18, 'too small to read'); self.assertLess(a[y - jp.BAND:y, x:x + 60].min(), 90, 'nothing stands over it')
+        self.assertGreater(seen, 100)
+
+    def test_what_stands_over_a_tile(self):
+        t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s'])
+        self.assertEqual(jp.words_on(dict(kind='movement'), dict(frame=81), FPS), '81'); self.assertEqual(jp.words_on(dict(kind='speaks'), dict(t, word='хляб'), FPS), '81 · D')
+
+    def test_how_far_a_head_and_a_hand_go_in_a_still_stretch(self):
+        W, H = 360, 640; rng = np.random.default_rng(1); skin = {k: np.kron(rng.integers(60, 200, (30, 30)), np.ones((8, 8))) for k in ('head', 'hand')}; self.scene(60, (W, H), who=('ANNA',))
+        F = jp.load(os.path.join(self.film, 'previz/S1/beauty/S1-facts.json')); d = {'head': [0.5, 0.4, 2.0], 'eyes': [0.5, 0.42, 1.9], 'head_px': 0.3 * H, 'in_frame': True, 'hands': {'L': {'at': [0.5, 0.8, 2.0], 'in_frame': True, 'covered': None}, 'R': {'at': [0.1, 0.8, 2.0], 'in_frame': True, 'covered': 'BEN'}}}
+        F['shots'][0]['moments'] = [{'t': 1.0, 'figures': {'ANNA': d}}]; self.json('previz/S1/beauty/S1-facts.json', F)
+        def clip(head, hand):
+            out = []
+            for f in range(1, 61):
+                a = np.full((H, W), 110.0)
+                for k, cy, go in (('head', 230, head(f)), ('hand', 510, hand(f))): a[cy - 120:cy + 120, 60 + go:300 + go] = skin[k]
+                out.append(np.repeat(a[..., None], 3, 2))
+            self.clip(out); T = jp.read_take(self.film, 'S1', 2); return jp.stays(T, [(5, 50)])[0]
+        got = clip(lambda f: 0, lambda f: 0); self.assertEqual((got['still'], got['moved']), ([5, 50], {'ANNA': {'head': 0, 'hands': 0}}))
+        got = clip(lambda f: 12 if f >= 30 else 0, lambda f: 0); self.assertEqual((got['still'], got['moved']['ANNA']), ([5, 29], {'head': 12, 'hands': 0}))          # 3 px of 640 stay, 12 don't
+        got = clip(lambda f: 2 if f >= 30 else 0, lambda f: 9 if f >= 20 else 0); self.assertEqual((got['still'], got['moved']['ANNA']), ([20, 50], {'head': 2, 'hands': 9}))
+
+    def test_the_still_stretch_shown_and_what_is_left_out(self):
+        share = [1.0] * 100; T = dict(fps=FPS, moves=[])
+        for a, b in ((30, 45), (77, 100)): share[a:b] = [0.0] * (b - a)
+        self.assertEqual(jp.still_stretches([('1', 1, 100)], share), [(30, 45), (77, 100)])
+        self.assertEqual([s[1] for s in jp.movement(T, [('1', 1, 100)], [1.0] * 100, share) if 'still' in s[1]], ['the still stretch from frame 30 to 45'])      # not the longer one, all in the last second
+        mean = [1.0] * 100; mean[49] = 9.0; mean[69] = 5.0; self.assertEqual(jp.other_changes([('1', 1, 100)], mean, {50}), [70])
+        shots = [('1', 1, 40), ('2', 41, 100)]; one = lambda kind, *fs: dict(kind=kind, tiles=[dict(frame=f) for f in fs])
+        self.assertEqual(jp.left_out([one('full frame', 1), one('full frame', 40), one('full frame', 41), one('movement', 5, 7)], shots), ['shot 2: its last frame, a movement strip'])
 
     def test_the_extra_frames(self):
         self.assertEqual(self.run_it('--frames', '3')[0], 2)
