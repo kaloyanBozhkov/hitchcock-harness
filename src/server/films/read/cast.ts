@@ -2,11 +2,15 @@
 // the candidate they copy), the sheet (pick-v*.png), voices (voices/*.json) and the video element.
 import type { Candidate, CharacterRef, Pick, Round } from '../../types';
 import type { ScriptInfo } from './script';
+import { WORKSHOP_VOICES } from '@/lib/workshop';
 import type { TastePickX } from './taste';
 import {
   abs, asNumber, asRecord, asString, AUDIO_RE, exists, IMAGE_RE, isoDay, list, natCmp, readJson, sameFile, statOf, titleCase,
   readText, type FilmCtx,
 } from '../util';
+
+/** The one person or group behind a group's id (C06-C06, C06a-C06b); not a pair of two people (C01-C02). */
+export const GROUP_OF = /^(C\d+)[a-z]?(?:-\1[a-z]?)+$/;
 
 type Kind = 'face' | 'wardrobe' | 'sheet' | 'other';
 
@@ -285,7 +289,7 @@ async function elementFor(ctx: FilmCtx, cid: string, dirName: string, elements: 
   return { element: { path: final ?? draft, state }, files: final || draft ? { draft, final } : undefined };
 }
 
-export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefined, taste: TastePickX[], delivered: boolean): Promise<CharacterRefX[]> {
+export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefined, taste: TastePickX[], delivered: boolean, blender = false): Promise<CharacterRefX[]> {
   const castDirs = (await list(abs(ctx, 'cast'))).filter((e) => e.dir && CAST_DIR.test(e.name));
   if (!castDirs.length) return [];
   const vf: VoiceFiles = {
@@ -294,6 +298,9 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
     lines: await readJson(ctx, 'voices/element-lines-5s.json'),
   };
   const present = await presentFiles(ctx, vf);
+  // a Blender film's cast list: the 3D model each character is shown with
+  const pins = blender ? Object.entries(asRecord(asRecord(await readJson(ctx, 'blender/cast.json'))?.cast) ?? {}).map(([tag, p]) => ({ tag, ...asRecord(p) }) as Record<string, unknown> & { tag: string }) : [];
+  const planned = pins.length ? asRecord(asRecord(await readJson(ctx, 'previz/film.json'))?.cast) : undefined;
   // elements.json is keyed by ID, at the top or under "elements" (the flow's template since Film Flow v3.1)
   const elementsFile = asRecord(await readJson(ctx, 'elements.json'));
   const elementsJson = asRecord(elementsFile?.elements) ?? elementsFile;
@@ -318,6 +325,17 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       const re = new RegExp(`^${base}(?:-v(\\d+))?\\.(png|jpe?g|webp)$`, 'i');
       return pickFiles.filter((n) => re.test(n)).sort((a, b) => Number(re.exec(a)?.[1] ?? 1) - Number(re.exec(b)?.[1] ?? 1)).pop();
     };
+    // a look's (C01b) and a group's (C06-C06) is its person's: one 3D character plays them in every scene
+    const person = /^(C\d+)[a-z]?$/.exec(cid)?.[1] ?? GROUP_OF.exec(cid)?.[1];
+    const pin = pins.find((p) => p.cid === cid) ?? pins.find((p) => p.cid === person);
+    const pinDir = castDirs.find((x) => CAST_DIR.exec(x.name)![1] === pin?.cid)?.name;
+    const pinned = asNumber(pin?.version);
+    const from = /^library:(.+)@v(\d+)$/.exec(asString(pin?.from) ?? '');
+    const pick = pinned !== undefined ? (await list(abs(ctx, `cast/${pinDir}`))).map((e) => e.name).filter((n) => /^pick-model(-v\d+)?\.png$/.test(n)).sort(natCmp).pop() : undefined;
+    const front = `cast/${pinDir}/model/v${pinned}/front.png`;     // from the front, as the review sheet had it; else the turntable
+    const shown = pinned !== undefined && (await exists(abs(ctx, front))) ? front : pick && `cast/${pinDir}/${pick}`;
+    const model = pinned === undefined || !(await exists(abs(ctx, `cast/${pinDir}/model/v${pinned}/model.json`))) ? undefined
+      : { version: pinned, ...(from ? { id: from[1], v: Number(from[2]) } : {}), ...(shown ? { picture: shown } : {}) };
     const faceFile = newest('pick-face');
     const wardFile = newest('pick-wardrobe');
     const facePickFile = faceFile ? await matchPick(ctx, `${folder}/${faceFile}`, byKind.face) : undefined;
@@ -339,7 +357,9 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
           : undefined;
     if (byKind.sheet.length) applyTaste(byKind.sheet, sheetRows);
 
-    const isExtra = cid.includes('-');
+    // a group of extras cast as a 3D character has a folder of its own (cast/C06-crowd/) beside the group's (C06-C06-crowd): the
+    // same group, with no face, voice or lines of its own
+    const isExtra = cid.includes('-') || (blender && castDirs.some((x) => GROUP_OF.exec(CAST_DIR.exec(x.name)![1])?.[1] === cid));
     // "no lines": the script's ID table row or the brief's Cast entry of this character says so, as "no lines" or
     // "silent" (a sample film's ID row says "silent": its assistant counted as speaking), or the
     // script's cast note calls them silent
@@ -377,12 +397,18 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       if (f) { element = { path: f, state: /1080p/.test(f) ? 'final' : 'draft' }; files = /1080p/.test(f) ? { final: f } : { draft: f }; }
     }
 
+    // the voice that came with a character of the Workshop, in words: whose it is
+    const came = /^library: model (\S+?)(?: v\d+)?,/.exec(asString(asRecord(vf.cast?.[cid])?.source) ?? '');
+    if (came && model) for (const k of voice?.rounds.flatMap((r) => r.candidates) ?? []) if (k.id === 'preview') k.note = WORKSHOP_VOICES[came[1] === model.id ? 0 : 1];
+    const plannedName = pin && asString(asRecord(Object.entries(planned ?? {}).find(([t]) => t.toUpperCase() === pin.tag)?.[1])?.name);
+
     // the script's note on a silent person ("the lamp boy (no lines)") is read as `silent`, not kept in the name
     const name = (
       script?.names.get(cid) ??
       asString(asRecord(vf.cast?.[cid])?.name) ??
       asString(asRecord(lineFor(vf.lines, cid))?.name) ??
       asString(asRecord(vf.options?.[cid])?.name) ??
+      plannedName ??
       titleCase(slug)
     ).replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || titleCase(slug);
 
@@ -400,6 +426,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       silent: (!isExtra && noLines) || undefined,
       imageElement: elementKeys(cid, Object.keys(elementsJson ?? {})).some((k) => !!asString(asRecord(elementsJson?.[k])?.id)) || undefined,
       reused: reused || undefined,
+      ...(model ? { model } : {}),
       ...(lib?.title ? { reusedFrom: { title: lib.title, ...(lib.slug ? { slug: lib.slug } : {}), ...(lib.entry ? { entry: lib.entry } : {}) } } : {}),
       picks: faceFile || wardFile ? { face: faceFile ? `${folder}/${faceFile}` : undefined, wardrobe: wardFile ? `${folder}/${wardFile}` : undefined } : undefined,
       more: { sheetRounds: byKind.sheet, otherRounds: byKind.other, pickFiles, elementFiles: files },
