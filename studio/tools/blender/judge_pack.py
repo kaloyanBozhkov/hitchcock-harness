@@ -13,6 +13,7 @@ The first makes the pack in <film>/scratch.nosync/judge/<G>-take<N>/ and prints 
 The list also names, by their frames, the still stretches, the next largest changes that are on no tile, and frames that differ from
 both their neighbours.
     pack.json                 every tile's frame, second, shot, line, cue and word; what was missing; the picture tokens
+    numbers.txt               what take_check.py measured on the take's own scene file, a line a number: read after the pictures
 The second adds up to 4 frames to a pack, whole or cropped (x, y, w, h as parts of the picture, 0 to 1).
 
 Frames are counted from 1, as Blender does: frame f is on screen from (f - 1) / fps s. Every tile is taken by counting the
@@ -31,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('lib', 'previz')]
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-import filehash, filmpath, scene_id
+import filehash, filmpath, scene_id, take_check
 from dialogue import Refused
 from judge_report import fault_list
 from kit.film import Film
@@ -48,6 +49,7 @@ STILL = 12               # frames: a shorter stretch without a change is no stil
 CELL, CHANGED, FEW = 10, 1.0, 0.03     # still: under FEW of the picture's cells (CELL px of a 160 px picture) change by more than CHANGED of 255 from
                          # one frame to the next. A mouth that moves alone is under it, a breath or a sway is not (measured on 12 clips)
 STAYS = 0.005            # of the picture's height: a head or a hand that moves less stays where it is (a starting value: it rests on one frozen clip)
+ASKS = ('hand_depth', 'hand_rests', 'prop_depth', 'arm_twist', 'foot_slide', 'foot_height', 'jump', 'talks_still')      # the numbers past whose limit a movement strip shows the worst frame
 EARLY = 2                # frames of a mouth before its line and after it: whether it opens late or stays open
 MOUTH = (240, 148)       # px of a mouth's tile
 ROOM = 0.06              # of the head's height (its hat too): the room over and under every place the facts give for a face; at its sides twice that
@@ -99,11 +101,15 @@ def read_take(film, gid, n):
     w, h, fps = probe(clip); missing = []
     J = load(journal_of(folder)) or {}
     plan = load(os.path.join(F, J['beauty'][:-4] + '.json')) if J.get('beauty') else None
-    # the head places: the beauty run's, else the previz's, when they were measured on the scene this take shows
+    sha1 = filehash.sha1(clip); beside = lambda x: (lambda d: d if d and d.get('clip_sha1') == sha1 else None)(load(os.path.join(folder, f'{stem(folder)}-{x}.json')))
+    counted, heads = beside('numbers'), (beside('heads') or {}).get('heads')
+    if not counted: missing.append('the take\'s own numbers (tools/blender/take_check.py): whether a hand is in a body or in front of it, and whether a foot stands, was not measured')
+    # the head places: every frame's from the take's own scene file; else the beauty run's, else the previz's, when they were measured on the scene this take shows
     same = lambda d: {os.path.basename(k): v for k, v in (d.get('built_from') or {}).items()}
     found = [d for d in (load(os.path.join(F, 'previz', G, *p, f'{G}-facts.json')) for p in (['beauty'], [])) if d]
     facts = next((d for d in found if plan and same(d) == same(plan)), found[0] if found else None)
-    if not facts: missing.append('the scene\'s facts (where the heads are): no mouth strips, and no measure of a still stretch')
+    if heads: pass
+    elif not facts: missing.append('the scene\'s facts (where the heads are): no mouth strips, and no measure of a still stretch')
     elif plan and same(facts) != same(plan): missing.append('this take\'s own facts: the scene was built again since, so a mouth may lie outside its tile')
     cuts = load(os.path.join(folder, 'cuts.json'))
     if plan: starts = [(str(s['label']), s['t0']) for s in plan['shot_plan']]
@@ -129,7 +135,7 @@ def read_take(film, gid, n):
         lacks.add('transcript'); missing.append('the transcript (Whisper): the words are spread over their lines, so they may be a few frames off')
     tag_of = {c['cid']: t for t, c in (((plan or {}).get('beauty') or {}).get('cast') or {}).items()}
     return dict(F=F, G=G, take=n, clip=clip, name=stem(folder), size=(w, h), fps=fps, starts=starts, lines=lines, mouths=mouths, heard=heard,
-                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if s.get('move') or s.get('handheld')], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts else lacks | {'mouth strips'},
+                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if s.get('move') or s.get('handheld')], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
                 planned=(plan or {}).get('frames'), missing=missing)
 
 
@@ -236,7 +242,7 @@ def still_stretches(shots, share):
     return out
 
 
-def movement(T, shots, mean, share, most=MOVES, more=0):
+def movement(T, shots, mean, share, most=MOVES, more=0, still=None):
     """[(frames, why, how much changes there)] of the movement strips: one a shot at least, and more on top while there are frames on none"""
     out = []; n = shots[-1][2]; most = max(most, len(shots)); fps = T['fps']
     want = min(most, max(len(shots), round(6 * n / fps / 15)))
@@ -251,10 +257,12 @@ def movement(T, shots, mean, share, most=MOVES, more=0):
     for l, a, b in shots:
         f = peak(range(a, b + 1)); add(f or a, f'the largest change in shot {l}' + (f', at frame {f}' if f else ''))
     # the longest still stretch, one that is more than the take's last second before any other
-    still = max(still_stretches(shots, share), key=lambda s: (s[0] <= n - round(fps), s[1] - s[0]), default=None)
+    still = max(still_stretches(shots, share) if still is None else still, key=lambda s: (s[0] <= n - round(fps), s[1] - s[0]), default=None)
     if still and len(out) < most:
         a, b = still
         out.append([sorted({round(a + (b - a) * k / (STRIP - 1)) for k in range(STRIP)}), f'the still stretch from frame {a} to {b}', math.inf])
+    for x in (T.get('counted') or {}).get('numbers') or []:
+        if not x['ok'] and x['name'] in ASKS: add(x['frame'], f'a number asks about frame {x["frame"]}')
     for m in T['moves']:
         a, b = (min(n, max(1, round(t * fps) + 1)) for t in m['t'])
         add(peak(range(a, b + 1)), f'{m.get("who", "")} {m.get("what", "")}'.strip())
@@ -307,6 +315,19 @@ def head_boxes(T, shots):
     return {k: (*(max(0, v) for v in b[:2]), min(W, b[2]), min(H, b[3])) for k, b in out.items() if k[0] in {l for l, *_ in shots}}, tag
 
 
+def face_boxes(T, shots):
+    """({(frame, plain tag): the box of the mouth}, {plain tag: its tag}): from where the head is on that very frame when the take's scene file was
+    measured, so that a head that moves fast stays in its tile; else one box a shot, head_boxes()'"""
+    if not T.get('heads'): at, tag = head_boxes(T, shots); return {(f, who): at[l, who] for l, a, b in shots for who in tag if (l, who) in at for f in range(a, b + 1)}, tag
+    W, H = T['size']; out = {}
+    for tag, frames in T['heads'].items():
+        for f, (ex, ey, _, hy, tall, *_) in frames.items():
+            hp = tall * H; r = ROOM * hp; ex, ey, hy = ex * W, ey * H, hy * H
+            box = (max(0, ex - 0.25 * hp - 2 * r), max(0, ey - r), min(W, ex + 0.25 * hp + 2 * r), min(H, max(hy, ey) + 0.42 * hp + r))
+            if box[2] - box[0] >= 8 and box[3] - box[1] >= 8: out[int(f), plain(tag)] = box
+    return out, {plain(t): t for t in T['heads']}
+
+
 def cue_at(cues, t): return next((c['value'] for c in cues if c['start'] <= t < c['end']), None)
 
 
@@ -345,14 +366,14 @@ def plan(T, n, mean, share, save=(), more=0):
     for f in full_frames(shots):
         size = smaller(*smaller(W, H, LONGEST), S.get('full', 1) * max(smaller(W, H, LONGEST)))
         out.append(dict(file=f'full-{f:04d}.jpg', kind='full frame', size=size, tiles=[tile(f)]))
-    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more)):
+    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T))):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
-    boxes, tags = head_boxes(T, shots); off = []
+    boxes, tags = face_boxes(T, shots); off = []
     said = {plain(T['who'][c]): fs for c, fs in spoken_frames(T, n).items()} if boxes else {}
-    mouth = lambda who, fs: [tile(f, box=boxes[shot(f), who], **dict(zip(('line', 'cue', 'word'), said.get(who, {}).get(f) or ()))) for f in fs if (shot(f), who) in boxes]
+    mouth = lambda who, fs: [tile(f, box=boxes[f, who], **dict(zip(('line', 'cue', 'word'), said.get(who, {}).get(f) or ()))) for f in fs if (f, who) in boxes]
     for who, fs in sorted(said.items()):
         sheets(f'mouth-{tags.get(who, who).replace(" ", "_")}-%d.jpg', 'speaks', mouth(who, sorted(fs)), 8, 3, (1948, LONGEST), MOUTH[0] / MOUTH[1], who=who)
-        gone = [f for f in sorted(fs) if (shot(f), who) not in boxes]
+        gone = [f for f in sorted(fs) if (f, who) not in boxes]
         if gone: off.append(f'{who} speaks out of the picture in {len(gone)} frames from {gone[0]} to {gone[-1]}')
     for who in sorted({w for _, w in boxes}) if T['listens'] else ():        # (not known who has a line: a speaker would be shown as one who listens)
         sheets(f'listens-{tags[who]}-%d.jpg', 'listens', mouth(who, [f for f in range(1, n + 1, S.get('listens', 4)) if f not in said.get(who, {})]), 8, 3, (1948, LONGEST), MOUTH[0] / MOUTH[1], who=who)
@@ -433,8 +454,8 @@ def pack(T):
     mean, share, blink = changes(T['clip'], T['size']); n = len(mean); missing = list(T['missing'])
     if T['planned'] and T['planned'] != n: missing.append(f'frames: the clip has {n}, its render had {T["planned"]}')
     pictures, shots, off, cost, savings = fit(T, n, mean, share)
-    still = still_stretches(shots, share); moved = stays(T, still) if still else []
-    folder = folder_of(T); os.makedirs(folder, exist_ok=True); was = load(os.path.join(folder, 'pack.json')) or {}; sha1 = filehash.sha1(T['clip'])
+    counted = stills(T); still = still_stretches(shots, share) if counted is None else counted; moved = (stays(T, still) if counted is None else [as_moved(T, s) for s in T['counted']['still']]) if still else []
+    folder = folder_of(T); os.makedirs(folder, exist_ok=True); was = load(os.path.join(folder, 'pack.json')) or {}; sha1 = T['clip_sha1']
     for p in was.get('pictures') or []:      # an older pack's; anything else there stays
         if os.path.isfile(os.path.join(folder, os.path.basename(p['file']))): os.remove(os.path.join(folder, os.path.basename(p['file'])))
     draw(T, pictures, folder)
@@ -443,11 +464,32 @@ def pack(T):
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
              clip=os.path.relpath(T['clip'], T['F']), clip_sha1=sha1, tries=1 + (was.get('tries', 1) if (was.get('clip_sha1'), was.get('faults')) == (sha1, T['faults']) else 0), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
-             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']], still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
+             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']] if counted is None else [], talks_still=[[a, b, plain(x['who'])] for x in (T['counted'] or {}).get('numbers') or [] if x['name'] == 'talks_still' for a, b in x['frames']], holds=holds(T['counted']), past=sorted({x['fault'] for x in (T['counted'] or {}).get('numbers') or [] if not x['ok'] and x['fault']}), still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],
              tile=['frame', 'second', 'shot', 'line', 'cue', 'word'], extra=[],
              pictures=[dict(file=p['file'], kind=p['kind'], **{x: p[x] for x in ('who', 'why') if x in p}, size=list(p['size']), tokens=p['tokens'], tiles=[row(t) for t in p['tiles']]) for p in pictures])
-    keep(folder, J); return J
+    p = os.path.join(folder, 'numbers.txt')
+    if T['counted']: write(p, '\n'.join([take_check.said(x) for x in T['counted']['numbers']] + [f'not measured: {x}' for x in T['counted']['not_measured']]) + '\n')
+    elif os.path.exists(p): os.remove(p)
+    J['numbers'] = 'numbers.txt' if T['counted'] else None; keep(folder, J); return J
+
+
+def stills(T):
+    """[(first, last)] of the stretches in which nobody moves by the take's scene file, the camera's own movement taken out; None when it wasn't measured"""
+    return [(s['first'], s['last']) for s in T['counted']['still']] if (T.get('counted') or {}).get('still') is not None else None
+
+
+def as_moved(T, s):
+    """such a stretch as stays() gives one that was measured in the picture"""
+    k = T['size'][1] / T['counted']['still_px']; return dict(moved={plain(who): {part: round(px * k) for part, px in m.items()} for who, m in s['moved'].items()}, still=[s['first'], s['last']])
+
+
+def holds(counted):
+    """the faults of depth and contact that the numbers rule out (a flat picture can't show them, judge_report.py): everything the entry speaks of was
+    measured, nothing is past a limit (for a hand at rest: past the stricter one of a hand that moves, its sure), and nothing was deep in a body where the scene file says that the picture can't show it"""
+    if not counted or any('its body is too open' in x or 'not measured' in x or 'no body' in x or 'scene file is' in x for x in counted['not_measured']): return []
+    of = lambda k: [x['ok'] and x['value'] <= x.get('sure', x['value']) for x in counted['numbers'] if x['fault'] == k]; who = lambda name: {x['who'] for x in counted['numbers'] if x['name'] == name}
+    return [k for k in ('hand-through-body', 'feet-slide-or-float') if of(k) and all(of(k)) and k not in (counted.get('unseen') or []) and (k != 'feet-slide-or-float' or who('foot_slide') == who('foot_height'))]
 
 
 def keep(folder, J):
@@ -467,16 +509,18 @@ def said(J, folder):
         what = f'frame {fs[0]}' if len(fs) == 1 else f'frames {fs[0]} to {fs[-1]}' + (f', every {min(step)}' if len(step) == 1 and min(step) > 1 else '')
         out.append(f'  {p["file"]} · {what} · ' + (p.get('why') or {'full frame': f'shot {p["tiles"][0][2]}, as rendered', 'speaks': f'{p.get("who")} speaks', 'listens': f'{p.get("who")} has no line'}.get(p['kind'], 'the whole take')))
     for s in J['still']:
-        words = f'hardly any change (a mouth may move): frames {s["first"]} to {s["last"]}, {(s["last"] - s["first"] + 1) / J["fps"]:.1f} s'
+        words = f'{"nobody moves (a mouth may)" if J["numbers"] else "hardly any change (a mouth may move)"}: frames {s["first"]} to {s["last"]}, {(s["last"] - s["first"] + 1) / J["fps"]:.1f} s'
         if s.get('moved'):
             a, b = s['still']; most = ', '.join(f'{who}\'s {part} {px} px' for who, m in s['moved'].items() for part, px in m.items())
             words += f'; no head or hand moves more than {round(STAYS * J["size"][1])} px in frames {a} to {b} ({b - a + 1} frames); at most in all of them: {most}'
         else: words += '; how far heads and hands move was not measured (the facts name nobody there)'
         out.append(words)
+    out += [f'{who} speaks and does not move: frames {a} to {b}, {(b - a + 1) / J["fps"]:.1f} s' for a, b, who in J['talks_still']]
     if J['camera_moves']: out.append(f'the camera moves in shot{"s" * (len(J["camera_moves"]) > 1)} {", ".join(J["camera_moves"])}: a still body is not measured as still there, so for "frozen" go by the picture')
     if J['other_changes']: out.append('next largest changes, on no full frame or movement strip: frames ' + ', '.join(map(str, J['other_changes'])))
     if J['blinks']: out.append('unlike the frame before and the frame after (a blink of light?): frames ' + ', '.join(map(str, J['blinks'])))
     out += [f'not in the picture: {x}' for x in J['off_screen']] + [f'missing: {x}' for x in J['missing']] + [f'left out, no room: {x}' for x in J['left_out']] + [f'saved: {x}' for x in J['saved']]
+    if J['numbers']: out.append(f'{J["numbers"]}: the numbers, for after the pictures')
     return out + [f'{len(J["pictures"])} pictures, {J["tokens"]:,} picture tokens of {LIMIT:,}']
 
 
@@ -489,11 +533,11 @@ def extra(T, frames, crop):
     if bad: raise Refused(1, f'no frame {bad[0]}: the take has {J["frames"]}, counted from 1')
     W, H = T['size']; shots = [(s['shot'], s['first'], s['last']) for s in J['shots']]; name = ''; box = lambda f: (0, 0, W, H)
     if crop and crop.startswith('face:'):
-        who = plain(crop[5:]); boxes, tags = head_boxes(T, shots); shot = lambda f: next(l for l, a, b in shots if a <= f <= b); name = '-face-' + tags.get(who, who).replace(' ', '_')
-        lost = next((f for f in frames if (shot(f), who) not in boxes), None)
+        who = plain(crop[5:]); boxes, tags = face_boxes(T, shots); name = '-face-' + tags.get(who, who).replace(' ', '_')
+        lost = next((f for f in frames if (f, who) not in boxes), None)
         if lost: raise Refused(1, f'{crop[5:]} is not in frame {lost} by the scene\'s facts ({", ".join(sorted(tags.values())) or "which name nobody"}): crop with x,y,w,h')
         def box(f):
-            x0, y0, x1, y1 = boxes[shot(f), who]; return x0, max(0, y0 - (y1 - y0) / 2), x1, y1
+            x0, y0, x1, y1 = boxes[f, who]; return x0, max(0, y0 - (y1 - y0) / 2), x1, y1
     elif crop:
         try: x, y, w, h = (float(v) for v in crop.split(','))
         except ValueError: raise Refused(1, '--crop is face:<TAG> or x,y,w,h, parts of the picture from 0 to 1')

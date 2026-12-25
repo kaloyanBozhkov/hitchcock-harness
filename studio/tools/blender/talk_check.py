@@ -50,19 +50,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); sys.path.insert(0, HERE)
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 from kit import *  # noqa: F401,F403
 from kit import cast as kcast
 from kit.cameras import SHOTS, cam_state, project
 from kit.figures import FIGS, _body, _rig, clear_probes
-import face as faces, meshfit, rig as rigs
+import face as faces, measures
 K = sys.modules['kit.talk']
 
 NAME = (arg('--name') or 'BAKER').upper(); SEED = int(arg('--seed', 1))
 SAID = ('Look at this bread and tell me honestly.', 'Nobody ever told me about the butter.', 'We always bake everything in the morning.',
         'You know what I really want to say?', 'Maybe it was somebody from the kitchen.')
-M = {}; WITH = (arg('--with') or '').upper(); Z = meshfit.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
+M = {}; WITH = (arg('--with') or '').upper(); Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
 
 
 def measure(name, value, limit, ok, note=None):
@@ -81,23 +80,7 @@ def meshes(arm):
     return [o for o in arm.children_recursive if o.get('character') and not faces.is_face(o)] or [o for o in arm.children if o.type == 'MESH' and not o.hide_render]
 
 
-def weights(o, C=None):
-    """(n, 16): each vertex's weight on each kit bone"""
-    if o.parent_type == 'BONE' and not o.get('character'): return np.tile(np.eye(16)[Z.index(o.parent_bone)], (len(o.data.vertices), 1))
-    if C: return rigs.skin_weights(o, C['rig'], C['kit_of'])
-    W = np.zeros((len(o.data.vertices), 16)); idx = {g.index: Z.index(g.name) for g in o.vertex_groups if g.name in Z}
-    for v in o.data.vertices:
-        for g in v.groups:
-            if g.group in idx: W[v.index, idx[g.group]] = g.weight
-    return W
-
-
-def verts(body_):
-    dg = bpy.context.evaluated_depsgraph_get(); out = []
-    for o in body_:
-        e = o.evaluated_get(dg); me = e.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co)
-        m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()
-    return np.vstack(out)
+def shares(o, tag): C = kcast.RIGGED.get(tag); return measures.weights(o, C and C['rig'], C and C['kit_of'])
 
 
 def hand_box(sh, t, arm_, P, sd):
@@ -165,14 +148,14 @@ def pair():
     scores = {a.name: talk(a, lines, seed=SEED) for a in who}
     make_cameras(); clear_probes()
     if kcast.beauty(): kcast.bake_all()
-    P_ = {a.name: (meshes(a), None) for a in who}; P_ = {n: (o, np.vstack([weights(x, kcast.RIGGED.get(n)) for x in o])) for n, (o, _) in P_.items()}
+    P_ = {a.name: (meshes(a), None) for a in who}; P_ = {n: (o, np.vstack([shares(x, n) for x in o])) for n, (o, _) in P_.items()}
     has_ = lambda W, bones: W[:, [Z.index(b) for b in bones]].sum(1) > 0.5; worst = {NAME: (-9.0, None), WITH: (-9.0, None)}; gap = (9.0, None); foot = near = (9.0, None)
     for fr in range(1, S.nf + 1, 3):
         S.sc.frame_set(fr); t = sec(fr); sh = next(s for s in SHOTS if F(s['t0']) <= fr < F(s['t1']) or s is SHOTS[-1])
         for a in who:
             if a.name in was and a.name in sh['close_up'] and resting(scores[a.name], t): bent[a.name] = max(bent[a.name], (float(np.abs(bends(a) - was[a.name]).max()), 'at %.2fs' % t))
         if len(sh['close_up']) < 2: continue
-        V = {n: verts(o) for n, (o, _) in P_.items()}; X = {n: np.array([project(sh, t, p) for p in v]) for n, v in V.items()}
+        V = {n: measures.points(o) for n, (o, _) in P_.items()}; X = {n: np.array([project(sh, t, p) for p in v]) for n, v in V.items()}
         tree = KDTree(len(V[NAME][::3]))
         for i, p in enumerate(V[NAME][::3]): tree.insert(p, i)
         tree.balance(); near = min(near, (min(tree.find(p)[2] for p in V[WITH][::3]), 'at %.2fs' % t))
@@ -223,43 +206,21 @@ e = eyes_world(arm, 0.0); shot('0', 0.0, END, 63, ring(e, 270, 3.0 * HT), e, in_
 for i, size in enumerate(K.CLOSE): close_up(arm, size, END + 2 * i, END + 2 * i + 2, id=size.replace(' ', '-'), side=(0, 15, -15)[i])
 S.sc.frame_set(1); bpy.context.view_layer.update(); STOOD = bends(arm); given = {sd: ((T['hand.' + sd].location - arm.data.bones['uarm.' + sd].head_local).normalized()) for sd in 'LR'}                 # the arms as the scene left them
 score = talk(arm, LINES, seed=SEED)
-make_cameras(); clear_probes(); C = kcast.RIGGED.get(NAME)
+make_cameras(); clear_probes()
 if kcast.beauty(): kcast.bake_all()
 body_ = meshes(arm)
-W = np.vstack([weights(o, C) for o in body_]); base = np.cumsum([0] + [len(o.data.vertices) for o in body_])
-tris = []
-for o, b in zip(body_, base):
-    o.data.calc_loop_triangles(); tris += [tuple(v + b for v in t.vertices) for t in o.data.loop_triangles]
-arms = np.isin(W.argmax(1), ARMS); BODY = np.array([t for t in tris if not arms[list(t)].any()])            # the torso, the legs and the head, the arms off
+W = np.vstack([shares(o, NAME) for o in body_]); tris = measures.faces(body_)
+arms = np.isin(W.argmax(1), ARMS); BODY = tris[~arms[tris].any(1)]            # the torso, the legs and the head, the arms off
 
 
-def along(v, sd):
+def fore_part(v, sd):
     """how far along the forearm each vertex is, 0 the elbow, 1 the wrist"""
-    pb = arm.pose.bones['farm.' + sd]; h, t = (np.array(arm.matrix_world @ p) for p in (pb.head, pb.tail)); d = t - h; return (v - h) @ d / (d @ d)
+    pb = arm.pose.bones['farm.' + sd]; return measures.along(v, *(np.array(arm.matrix_world @ p) for p in (pb.head, pb.tail)))
 
 
-def inside(tri, p):
-    """which points p (n, 3) lie in the triangles tri (m, 3, 3): the winding number, the solid angle they are seen under over
-    4 pi, past a half: it holds for a mesh with holes (a torso without its arms), and for shells in or through one another"""
-    out = np.zeros(len(p), bool)
-    for i in range(0, len(p), 200):
-        a, b, c = (tri[None, :, k] - p[i:i + 200, None] for k in range(3)); la, lb, lc = (np.linalg.norm(x, axis=2) for x in (a, b, c))
-        top = np.einsum('ijk,ijk->ij', a, np.cross(b, c)); low = la * lb * lc + (a * b).sum(2) * lc + (b * c).sum(2) * la + (c * a).sum(2) * lb
-        out[i:i + 200] = np.abs(np.arctan2(top, low).sum(1) / (2 * np.pi)) > 0.5
-    return out
-
-
-def depth(v, pts):
-    """how deep the deepest of pts is in the body (BODY's faces); none inside: minus the nearest one's distance to it"""
-    tree = BVHTree.FromPolygons(v.tolist(), BODY.tolist()); d = np.array([tree.find_nearest(p)[3] for p in pts]); tri = v[BODY]
-    near = np.nonzero(((pts >= tri.min((0, 1))) & (pts <= tri.max((0, 1)))).all(1))[0]                # (a point outside the mesh's box is outside it)
-    deep = near[inside(tri, pts[near])] if len(near) else near
-    return float(d[deep].max()) if len(deep) else -float(d.min())
-
-
-S.sc.frame_set(1); clear_probes(); v = verts(body_); at = lambda b, u: arm.matrix_world @ arm.pose.bones[b].head.lerp(arm.pose.bones[b].tail, u)
+S.sc.frame_set(1); clear_probes(); v = measures.points(body_); at = lambda b, u: arm.matrix_world @ arm.pose.bones[b].head.lerp(arm.pose.bones[b].tail, u)
 for k, b in (('body', 'spine'), ('head', 'head')):        # the measure's own control: a point in the middle of each reads as deep inside
-    d = depth(v, np.array([at(b, 0.5)])); measure('control.%s' % k, d, '> 0', d > 0)
+    d = measures.depth(measures.solid(v, BODY), np.array([at(b, 0.5)])); measure('control.%s' % k, d, '> 0', d > 0)
 waist = None
 if P.get('rigid'):                                            # the vertices that meet across the waist at rest
     up, low = (np.nonzero(W[:, Z.index(b)] > 0.5)[0] for b in ('spine', 'hips')); rest = np.vstack([np.array([(o.matrix_basis @ q.co)[:] for q in o.data.vertices]) for o in body_]); tree = KDTree(len(low))
@@ -281,13 +242,13 @@ for fr in range(1, S.nf + 1):
         if not any(g['on'] < t < g['back'] + 0.3 for g in score['glances']): lens.append(off_lens(sh, t, arm)[0])
         cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR') if w < 0.03 or w > 0.95 else 0
         feet[sh['id']] = min([feet[sh['id']]] + [project(sh, t, arm.matrix_world @ arm.pose.bones['foot.' + sd].head)[1] for sd in 'LR'])
-    v = verts(body_)
+    v = measures.points(body_); solid = measures.solid(v, BODY)
     if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
     for sd in 'LR':
         g = next((g['name'] for g in score['gestures'] if sd in g['hands'] and g['on'] <= t <= g['off'] + g['down']), 'rest')
-        hand, fore = limb[sd]; fore = fore[along(v[fore], sd) > 0.5]; pts = v[np.concatenate([hand, fore])][::4]; d = depth(v, pts)
+        hand, fore = limb[sd]; fore = fore[fore_part(v[fore], sd) > 0.5]; pts = v[np.concatenate([hand, fore])][::4]; d = measures.depth(solid, pts)
         if d > worst.get(g, (-99,))[0]: worst[g] = (d, '%s hand at %.2fs' % (sd, t))
-lim = 0.02 * HT / 1.70
+lim = measures.scaled(measures.INSIDE, HT)
 for g, (d, note) in sorted(worst.items()): measure('%s.inside' % g, d, 'reported' if g == 'rest' else '<= %.3f' % lim, g == 'rest' or d <= lim, note)
 measure('rest.moved', moved[0], '<= 45 deg', moved[0] <= 45, moved[1]); P.get('rigid') and measure('rest.bend', bent[0], '<= 5 deg', bent[0] <= 5, bent[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
 short = [g for g in PLAYED if g not in worst]
@@ -296,7 +257,7 @@ measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])
 cut = lambda f: any(abs(f - F(x['t0'])) <= 1 for x in SHOTS)                       # (the shot changes there: the hands may be elsewhere)
 acc = max((float(a), '%s hand at %.2fs' % (sd, sec(i + 2))) for sd, p in tips.items() for i, a in enumerate(np.linalg.norm(np.diff(np.array(p), 2, axis=0), axis=1)) if not cut(i + 2))
 if waist: measure('waist', opened[0], '<= 0.005', opened[0] <= 0.005, opened[1])
-measure('jump', acc[0], '<= %.3f' % (0.055 * HT / 1.70), acc[0] <= 0.055 * HT / 1.70, acc[1])
+lim = measures.scaled(measures.JUMP, HT); measure('jump', acc[0], '<= %.3f' % lim, acc[0] <= lim, acc[1])
 def face(f): S.sc.frame_set(f); return (arm.matrix_world @ arm.pose.bones['head'].matrix).to_3x3() @ Vector((0, 0, 1))
 turned = max((math.degrees(face(F(x['t0'])).angle(face(F(x['t0']) + 1))), 'shot ' + x['id']) for x in SHOTS[1:])
 measure('cut', turned[0], '<= 4 deg', turned[0] <= 4, turned[1])

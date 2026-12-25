@@ -114,8 +114,9 @@ def absent(k, faults, pack):
 
 
 def statues(pack):
-    """[(first, last)] of the stretches the pack measured in which no head and no hand moves for STATUE frames, but those in the last second"""
-    return [tuple(s['still']) for s in pack['still'] if s.get('still') and s['still'][1] - s['still'][0] + 1 >= STATUE and s['still'][0] <= pack['frames'] - round(pack['fps'])]
+    """[(first, last, what)] of the stretches the pack measured in which no head and no hand moves for STATUE frames, but those in the last second; and of
+    those in which the one who speaks doesn't"""
+    return [(a, b, f'{who} speaks and doesn\'t move') for a, b, who in pack.get('talks_still') or []] + [(*s['still'], 'nobody moves') for s in pack['still'] if s.get('still') and s['still'][1] - s['still'][0] + 1 >= STATUE and s['still'][0] <= pack['frames'] - round(pack['fps'])]
 
 
 def check(A, faults, pack):
@@ -142,9 +143,11 @@ def check(A, faults, pack):
             elif a['reason'] == REASONS[0] and not (pack['left_out'] or (faults[k]['part'] == 'talking' and set(pack['lacks']) & NEEDS.get(k, set(pack['lacks'])))): wrong.append(f'{k}: the pack lacks nothing this one needs: look, and answer it')
             elif a['reason'] == REASONS[1] and not absent(k, faults, pack): wrong.append(f'{k}: this can always be looked for in a take: look, and answer it')
         if k == 'frozen' and g == 'fine' and not faults[k].get('own') and ASKED not in str(a.get('note')).lower():
-            for s in statues(pack): wrong.append(f'{k}: nobody moves in frames {s[0]} to {s[1]}, {s[1] - s[0] + 1} of them, and the entry says that is a fault (unless its note says "{ASKED}")')
+            for s in statues(pack): wrong.append(f'{k}: {s[2]} in frames {s[0]} to {s[1]}, {s[1] - s[0] + 1} of them, and the entry says that is a fault (unless its note says "{ASKED}")')
+        if g == 'fine' and k in (pack.get('past') or []) and not str(a.get('note') or '').strip(): wrong.append(f'{k}: a number of it is past its limit (numbers.txt): look at its worst frame, and say in a note that nothing is seen there')
         if g not in ('small', 'really bad'): continue
         if faults[k][g.capitalize() + ' when'].lower().startswith('never'): wrong.append(f'{k}: the list says it is never {"a small thing" if g == "small" else g}')
+        if g == 'really bad' and k in (pack.get('holds') or []) and not faults[k].get('own'): wrong.append(f'{k}: the take was measured (numbers.txt), and nothing goes in or slides: a flat picture can\'t show depth or contact, so it is small at most')
         if not fs and not heard(k): wrong.append(f'{k}: {g}, and no frame that shows it')
         elif g == 'really bad' and not heard(k) and 'one frame is enough' not in faults[k]['Really bad when'] and not neighbours(fs, pack):
             wrong.append(f'{k}: really bad needs two neighbouring frames that show it, and {fs} are none (small, or name them)')

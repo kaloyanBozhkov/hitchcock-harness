@@ -3,24 +3,26 @@
 // with the studio's Python. On tiny made-up clips it checks that every tile is the frame it says, that every frame of every
 // line is there with its cue and its word, that the shots are the scene's own, that a still stretch is found, the token limit,
 // and that a take with less beside it says what is missing. Needs ffmpeg; its films live under the studio's scratch.nosync/
-// and are removed after.
+// and are removed after. And the numbers the pack takes from the take's own scene file: test_take_check.py, the parts without Blender.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TEST = path.join(STUDIO, 'tools', 'blender', 'test_judge_pack.py');
+const TESTS = ['test_judge_pack.py', 'test_take_check.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
-  const r = spawnSync(pythonBin(), [TEST, '-v'], { cwd: STUDIO, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8' });
-  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  // unittest -v: "test_x (__main__.Case.test_x) ... ok", one line a case
-  for (const m of out.matchAll(/^(test_\S+) \(.*?\) \.\.\. (.+)$/gm)) console.log(`${m[2] === 'ok' ? 'ok' : 'FAIL'} · ${m[1]}`);
-  if (r.status !== 0) {
-    console.log(out.slice(-4000));
-    throw new Error(`test_judge_pack.py failed (exit ${r.status})`);
+  for (const name of TESTS) {
+    const r = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', name), '-v'], { cwd: STUDIO, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, encoding: 'utf8' });
+    const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    // unittest -v: "test_x (__main__.Case.test_x) ... ok", one line a case
+    for (const m of out.matchAll(/^(test_\S+) \(.*?\) \.\.\. (.+)$/gm)) console.log(`${m[2] === 'ok' ? 'ok' : 'FAIL'} · ${m[1]}`);
+    if (r.status !== 0) {
+      console.log(out.slice(-4000));
+      throw new Error(`${name} failed (exit ${r.status})`);
+    }
+    console.log(`\n${/Ran \d+ tests?/.exec(out)?.[0] ?? ''}: ${name} passed`);
   }
-  console.log(`\n${/Ran \d+ tests?/.exec(out)?.[0] ?? ''}: test_judge_pack.py passed`);
 }
 
 main().catch((e: unknown) => {

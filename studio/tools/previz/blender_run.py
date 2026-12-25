@@ -14,7 +14,7 @@ to serialise (SLOTS set in a run's environment beats the live file for that run)
 First come, first served: each waiting run takes a numbered ticket (<studio>/scratch.nosync/previz-blender/line-queue/), and only the lowest waiting
 number may take a freed slot, so a new run never jumps one that has waited longer.
 A fast lane for runs that render nothing: --project, --shots-file, --build, --facts and tools/previz/build_location.py only build
-the scene and print or write text. They never take a render slot: they have their own FAST_SLOTS (default 3, slot files
+the scene and print or write text (and tools/blender/take_check.py when take.py starts it: BLENDER_RUN_LANE=fast). They never take a render slot: they have their own FAST_SLOTS (default 3, slot files
 line-fast-N, their own queue), so a camera question is not stuck behind takes.
 A beauty lane for a Blender film's beauty renders (--beauty draft|final, or --beauty=...; a fast flag still wins): EEVEE
 with the style's materials, about three times a grey render's memory, and much longer. They never take a render slot either:
@@ -86,6 +86,7 @@ NOISE = ('Fra:', 'Read prefs', 'Shadow buffer full', 'Saved: ', 'Time: ', 'Appen
 
 
 def lane_of(script, rest):
+    if os.path.basename(script) == 'take_check.py' and os.environ.get('BLENDER_RUN_LANE') == 'fast': return 'fast'      # (it renders nothing; asked for in the environment, which a job of the Mac's runner can't set)
     if os.path.basename(script) in FAST_SCRIPTS or any(f in rest for f in FAST_FLAGS): return 'fast'
     return 'beauty' if any(a == '--beauty' or a.startswith('--beauty=') for a in rest) or large_place(rest) else 'render'
 

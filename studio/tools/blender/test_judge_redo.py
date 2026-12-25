@@ -248,6 +248,16 @@ class Redo(unittest.TestCase):
         with self.assertRaises(jr.Refused) as e: look([10, 14], 7.9)
         self.assertIn('17 from 4 to 20', str(e.exception)); self.assertIn('the change missed the fault', str(e.exception))
 
+    def test_what_a_redo_has_to_mend(self):
+        """the number on the judge's frames; elsewhere it may stay as it was, and not get worse"""
+        N = lambda *spans: dict(numbers=[dict(name='hand_depth', who='ANNA', fault='hand-through-body', limit=0.02, ok=False, value=1, frames=[[a, a + len(v) - 1] for a, v in spans], values=[v for _, v in spans])]); judge = range(2, 16)
+        ask = lambda old, new, frames=judge: jr.not_mended(old, new, ['hand-through-body'], frames); old = N((8, [0.08, 0.08]), (30, [0.021] * 19))
+        self.assertEqual(ask(old, N((30, [0.021] * 19))), []); self.assertEqual(ask(old, N((30, [0.022] * 19))), []); self.assertEqual(ask(old, None), [])
+        self.assertEqual(ask(old, N((12, [0.03] * 20))), ['hand_depth of ANNA is 0.03 at frame 12 (limit 0.02)', 'hand_depth of ANNA is 0.03 at frame 16 (limit 0.02), and was better there'])
+        self.assertEqual(ask(old, N((40, [0.07, 0.06]))), ['hand_depth of ANNA is 0.07 at frame 40 (limit 0.02), and was better there'])      # moved to another place
+        self.assertEqual(len(ask(old, N((30, [0.021] * 19)), None)), 1); self.assertEqual(jr.not_mended(old, N((8, [0.08])), ['frozen'], judge), [])
+        S = dict(numbers=[dict(name='nobody_moves', who='everybody', fault='frozen', limit=23, ok=False, value=40, frames=[[1, 40]], values=[40])]); self.assertEqual(jr.not_mended(S, S, ['frozen'], [20]), ['nobody_moves of everybody is 40 at frame 20 (limit 23)'])
+
     def test_the_command(self):
         def run(*a):
             out, err = io.StringIO(), io.StringIO()
@@ -276,12 +286,12 @@ class Redo(unittest.TestCase):
     def test_no_way_to_a_paid_job(self):
         """what the two tools import and start, by name: records and free programs. A paid job would need another one here"""
         paid = {'generate', 'rig_meshy', 'rig_hyper3d', 'fal_tts', 'fal', 'requests', 'urllib', 'http', 'higgsfield'}; free = {'add_row', '_spend_table', 'NO_TABLE', 'FalError'}
-        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_pack.py'):
+        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_pack.py', 'take_check.py', 'measures.py'):
             with open(os.path.join(HERE, name), encoding='utf-8') as fh: tree = ast.parse(fh.read())
             brought = {a.name.split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.Import) for a in x.names} | {(x.module or '').split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.ImportFrom)}
             self.assertFalse(brought & paid, name); self.assertLessEqual({x.attr for x in ast.walk(tree) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == 'fallib'}, free, name)
             started = {x.value.split('/')[-1] for x in ast.walk(tree) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.endswith('.py') and ' ' not in x.value and '-' not in x.value}
-            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_pack.py', 'take.py'}, name)
+            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_pack.py', 'take.py', 'take_check.py'}, name)
         with open(os.path.join(HERE, 'judge_redo.py'), encoding='utf-8') as fh: self.assertNotIn('subprocess', fh.read())
 
 
