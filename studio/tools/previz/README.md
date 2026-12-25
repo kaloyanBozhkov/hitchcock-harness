@@ -557,10 +557,86 @@ A Blender film's own picture: the same scene script, shots and moves as its prev
 | `kit/style.py` `apply(B)` | the style's materials, outline, lights and colour | `look` |
 | `kit/faces.py` `apply(B)` | the mouth and the blinks | `lipsync` |
 
-The first two do nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
+The backdrop does nothing yet (`None`). `B` gives them the level, the style, the size, the samples, the scene's id and generation
 folder, the clock, the lines, each character's model with its meshes, and what the ones before returned; one refuses with
 `raise Refused('<one plain line>')`. The full list is in `kit/beauty.py`'s doc. A look is changed in these files, never in
 `output.py` or `core.py`.
+
+### The look
+`kit/style.py` puts the film's frozen style (`tools/blender/README.md`, Styles) on the scene. Its doc has the how; what to know:
+- **The light is the style's,** not the script's: the scene's own lamps, suns and candles go out (the record's `look.lights_off`
+  names them). One sun as the key, from the backdrop's bright side when `kit/backdrop.py` gives one, else from the lens's
+  right, and at most 36° to the side of where every face looks, so a talking face is mostly lit. It stays where it is through
+  the cut. **One light can't do that for two who face each other,** in singles or side by side: it then comes from the
+  cameras' side, both are lit alike with a shadow side each, and the run names each shot and face with its angle (the
+  record's `look.key.far`). Who turns more than 60° away from the light within a shot is named too (`look.key.turns`); the
+  light doesn't follow. The view's exposure is left at the script's: leave it at 0 (the run warns, by shot, when it isn't).
+- **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
+  backdrop a character with no ink line (`flat`) is lit up to a quarter less, or its lit side would melt into it.
+- **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
+  other. `white_balance` takes it out by the whites it finds: bright, cream or grey, and not the colour of the face's own
+  skin, so light skin stays as it is. It goes no further than the skin can bear (three quarters of its warmth stay), and a
+  character with hardly any white, or whose face has no colour to read, is left alone. A large correction is printed.
+- **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
+  sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
+  With `toon`, a painted eye with no light in it gets two small ones, on the key's side.
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
+  see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
+  The run names what goes without one and how much of it (the record's `unlined`, by character). Through a hole in a hollow
+  body the ink of its far side shows, dark.
+- **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
+  its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
+- **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that
+  differ and the command that brings the film up to date, and the record has it (`look.newer_style`).
+- **Left alone:** the backdrop, things that glow, a character's own materials with `principled`.
+- **What it can't mend** in a generated model: flecks where the texture's pieces meet, and shadows painted into the texture.
+
+Look at it, and measure it, on stills before you render a take:
+```bash
+.venv/bin/python tools/previz/blender_run.py tools/previz/look_check.py -- --film $FILM --beauty draft --behind mint
+```
+`previz/LOOK/beauty/check/look.png` shows the character close, turned and chest-up, each at rest, mouth open and eyes closed.
+A line a still gives its numbers, and the run ends with exit 1 when one does not hold: face skin blown out at most 1 %; the
+head standing off what is behind it (below); less fine detail behind than in the face; the chin above 65 %
+and the head's top below 8 % of the frame. `--backdrop` takes a picture in the film folder or a colour of `kit/backdrop.py`,
+`--behind` a plain colour (`r,g,b`, or two, top and bottom: `r,g,b:r,g,b`), `--light` where the light comes from.
+`--set materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
+`--who ANNA,BEN --shots two` puts two in the frame, the first one speaking; each number is then the worse one's.
+
+**How far a head must stand off** is one distance in OKLab, where lightness and colour together are as far apart as they look:
+the middle one along the head's left edge, its right edge and its top, each 0.085 at least, so a head that melts on one side
+doesn't pass by its other. The colours compared are the head's and the background's own, a little way in from the edge, with
+an ink line left out: it is neither's, and a style without one is held to the same.
+- **Why 0.085:** brightness alone was the first measure (0.10 of the picture's own scale), and it failed a peach head on a blue
+  sky. 0.085 is that same step between two greys, so nothing got easier for a head that differs in brightness only. Stills made
+  to fail do: the blocky baker close before its own skin colour, a tan, a pink and a warm grey came to 0.041 to 0.080.
+- **The floor for lightness** is 0.04, over the whole edge, for a dim phone and for eyes that see colours otherwise: with the
+  stills turned grey, an edge at 0.021 or 0.030 was gone and one at 0.057 still there.
+- **What fails here** wants another colour behind the head, or a deeper one. A rim light does not help a flat face seen from
+  the front (tried on the blocky one). A pale character needs more care: the Meshy test baker, close on mint, comes to 0.076.
+A background counts as too busy only when it has more fine detail than the face and is not calm in itself (`busy`, 0.01: a
+picture blurred by 4 pixels of a 1080 frame is under it). The limits and the measuring are in `kit/stills.py`.
+
+**After a change to `kit/style.py`** run the check that reads the look back in Blender: settings, light, nodes, materials and the
+outline's real width, on a small scene of its own. It renders nothing, needs no film, and takes some 20 s. The gates have no
+Blender, so neither this nor `look_check.py` is in them.
+```bash
+.venv/bin/python tools/previz/blender_run.py tools/previz/style_check.py
+```
+
+Seconds a frame at 1080x1920 on the owner's M4 Max, one character and a plain backdrop, the frames written as PNG:
+
+| samples | cute (toon, outline) | blocky (flat) |
+|---|---|---|
+| 16 | 0.56 to 0.92 | 0.36 to 0.65 |
+| 32 | 0.87 to 1.09 | 0.76 to 1.13 |
+| 64 | 1.37 to 1.83 | 1.81 |
+
+The lower numbers are 3 s takes, the rest 12 frames of a still; what else the Mac does counts as much as the samples do, and
+0.2 to 0.5 s of each frame is its PNG. The shipped
+styles render finals at 16: against 64 the still differs by 0.2 of 255 on average, and nowhere by more than 8 at a phone's
+width; a moving take flickers no more. `--samples 64` is there for a still, or for grain in a wide soft shadow. `examples/beauty/g_turn.py` shows the look
+in motion.
 
 **The mouth and the blinks** (`kit/faces.py`) need nothing in the scene script. A scene with lines needs its dialogue track
 and its mouth cues first, made from its previz take:

@@ -13,6 +13,7 @@
 // Nothing here holds a film rule's number but the QC's own (QC_LOCK_SCORE, QC_MAX_ROUNDS, from types.ts).
 import { QC_LOCK_SCORE, QC_MAX_ROUNDS, type FilmState, type QCEntry } from '@/server/types';
 import { videoOf } from '@/lib/video';
+import { needs } from '@/components/lib/needs';
 
 export interface TakesReady {
   ready: boolean;
@@ -76,9 +77,9 @@ export function takesReady(s: FilmState, scenes: string[]): TakesReady {
   const higgsfield = hf.length > 0 || !bl.length;
   const cast = higgsfield ? s.characters : [];
   const group = (c: (typeof cast)[number]) => !!c.extra;
-  const sheetsOpen = cast.filter((c) => !group(c) && !(c.sheet?.approved || c.reused)).map((c) => c.name);
-  const groupsOpen = cast.filter((c) => group(c) && !(c.sheet?.path && c.sheet.approved)).map((c) => c.name);
-  const elemsOpen = cast.filter((c) => !c.extra && !c.silent && c.element?.state !== 'final').map((c) => c.name);
+  const sheetsOpen = cast.filter((c) => !group(c) && needs(c, 'sheet') && !(c.sheet?.approved || c.reused)).map((c) => c.name);
+  const groupsOpen = cast.filter((c) => group(c) && needs(c, 'sheet') && !(c.sheet?.path && c.sheet.approved)).map((c) => c.name);
+  const elemsOpen = cast.filter((c) => needs(c, 'element') && c.element?.state !== 'final').map((c) => c.name);
   if (sheetsOpen.length) miss.push(`${plural(sheetsOpen.length, 'sheet')} not locked (${names(sheetsOpen)})`);
   if (elemsOpen.length) miss.push(`${plural(elemsOpen.length, 'video element')} not made at 1080p (${names(elemsOpen)})`);
   if (groupsOpen.length) miss.push(`${plural(groupsOpen.length, 'group picture')} not made or approved (${names(groupsOpen)})`);

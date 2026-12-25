@@ -48,7 +48,7 @@ const executable = (p: string | undefined): p is string => {
   }
 };
 /** BLENDER_BIN, else the Mac's Blender.app, else blender on the PATH. */
-const findBlender = (): string => {
+export const findBlender = (): string => {
   const set = process.env.BLENDER_BIN;
   return executable(set) ? set : existsSync(MAC_BLENDER) ? MAC_BLENDER : 'blender';
 };

@@ -25,7 +25,7 @@ export function SheetVoice({ state, id, empty }: { state: FilmState; id: string;
   const whose = v.owner.id === id ? v.owner.name : `${v.owner.name} (${v.owner.id})`;
   return (
     <div data-sheet-voice={id} data-voice-of={v.owner.id} className="flex flex-col gap-2 duration-200 animate-in fade-in-0">
-      {v.picked && <Row path={to(v.picked.path)} seconds={v.picked.seconds} label={`${whose}'s voice, the one you picked`} />}
+      {v.picked && <Row path={to(v.picked.path)} seconds={v.picked.seconds} label={`${whose}'s voice, ${v.owner.voice?.own ? 'an own recording' : 'the one you picked'}`} />}
       {v.line && <Row path={to(v.line.path)} seconds={v.line.seconds} label={`${whose}'s line for the video element`} />}
     </div>
   );

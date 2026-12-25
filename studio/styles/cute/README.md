@@ -4,7 +4,8 @@ Smooth and cute: a big round head about a third of the height, soft pastel toon 
 light, a 2D mouth that speaks every sound. The schema of every key is in `tools/blender/README.md`, Styles.
 
 - **The look**: rounded cartoon models (a big round head, about 3 heads tall), two-band toon shading with a lilac
-  shadow tint and a soft rim, an ink outline, one large soft key and a bright pastel world.
+  shadow tint and a soft rim, an ink outline, one large soft key and a bright pastel world. White cloth reads white beside
+  the skin (`white_balance` 0.7, v3), and a painted eye gets two small lights.
 - **Choose it** for warm, funny or gentle films, and for characters whose faces carry the scene.
 - **Proportions**: `head_to_height` 0.30 (v2; it was 0.45 in v1), about 3 heads tall, so the rig can bend it. The
   prompt names the body's parts (child-like proportions, a slightly large head on a distinct neck, shoulders, chest,
@@ -21,4 +22,6 @@ light, a 2D mouth that speaks every sound. The schema of every key is in `tools/
   The images are smooth art (256 x 128, `Linear`, the ink line in the outline's colour) on a card feathered at its edge,
   over the face's own colours behind the card, the painted mouth filled with the skin around it (`tools/blender/face.py`).
   The blink: a feathered lid over each painted eye, a downward arc in the ink colour.
-- **Sample still**: comes with M3.2.
+- **v3** changes only the look (`saturation` 0.95, it was 1.05; `white_balance`; finals at 16 samples): a model made in v2
+  is as good in it.
+- **Sample stills**: [look.jpg](look.jpg), the test baker at 1080p on the Mac, talking, at rest and with its eyes closed.

@@ -13,6 +13,7 @@ import { clothingDone, faceDone, locationSettled, speaks, voiceDone, type FlowKe
 import { waitItemsOf, type WaitItem } from '@/components/flow/waitList';
 import { fmtDate } from '@/components/lib/format';
 import { wordsOnly } from '@/lib/notPath';
+import { WORKSHOP_VOICES } from '@/lib/workshop';
 
 /** The board's marks: done, yours to look at, being made, not yet; and not needed (a dash). */
 export type CastMark = 'done' | 'now' | 'run' | 'todo' | 'none';
@@ -112,6 +113,8 @@ function facePathOf(c?: CharacterRef): string | undefined {
   const id = c.face?.pick?.candidateId;
   return (id ? c.face?.rounds.flatMap((r) => r.candidates).find((k) => k.id === id)?.path : undefined) ?? c.picks?.face;
 }
+/** The picked voice's recording, to hear a character that has no element line (a Blender film's). */
+const pickedVoiceFile = (c: CharacterRef): string | undefined => c.voice?.rounds.flatMap((r) => r.candidates).find((k) => k.id === c.voice?.pick?.candidateId)?.path;
 /** "the lamp boy (no lines)" → "the lamp boy": the script's note on a silent person is not part of the name. */
 export const plainName = (name: string): string => name.replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || name;
 function wardrobePathOf(c?: CharacterRef): string | undefined {
@@ -149,27 +152,30 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
   const waitsOn = (id: string) => items.some((it) => waitAbout(it, id));
 
   // a delivered film's character with no files at all needed none (derive.ts castOf): left out
-  const chars = s.characters.filter((c) => !delivered || c.extra || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
-  const byBase = new Map<string, { base?: CharacterRef; looks: { letter: string; c: CharacterRef }[] }>();
+  const chars = s.characters.filter((c) => !delivered || c.extra || c.model || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
+  const byBase = new Map<string, { base?: CharacterRef; looks: { letter: string; c: CharacterRef }[]; also?: string }>();
   for (const c of chars) {
     const k = castKey(c);
     const e = byBase.get(k.base) ?? { looks: [] };
-    if (k.look) e.looks.push({ letter: k.look, c }); else e.base = c;
+    if (k.look) e.looks.push({ letter: k.look, c }); else { if (e.base) e.also = e.base.id; e.base = c; }
     byBase.set(k.base, e);
   }
 
   const people: CastMember[] = [];
   for (const [baseId, e] of byBase) {
-    const looksIn = [...e.looks].sort((a, b) => a.letter.localeCompare(b.letter));
-    const ref = e.base ?? looksIn[0]?.c;
+    const lettered = [...e.looks].sort((a, b) => a.letter.localeCompare(b.letter));
+    const ref = e.base ?? lettered[0]?.c;
     if (!ref) continue;
-    const group = !!ref.extra;
+    // a 3D character is one figure in every scene: no look of it has a picture or an element to make, and a group shown with
+    // one is one figure too
+    const looksIn = ref.model ? [] : lettered;
+    const group = !!ref.extra && !ref.model;
     const talks = speaks(ref);
-    const name = plainName(e.base?.name ?? commonName(looksIn.map((l) => l.c.name)));
+    const name = plainName(e.base?.name ?? commonName(lettered.map((l) => l.c.name)));
 
     // a look named in a scene file with no folder yet: a look to make (Edda's oilskin on)
     const namedLooks = [...new Set(s.scenes.flatMap((sc) => sc.names ?? []).filter((n) => new RegExp(`^${baseId}[a-z]$`).test(n)))];
-    const toMake = namedLooks.filter((id) => !looksIn.some((l) => l.c.id === id || castKey(l.c).look === id.slice(-1)));
+    const toMake = ref.model ? [] : namedLooks.filter((id) => !looksIn.some((l) => l.c.id === id || castKey(l.c).look === id.slice(-1)));
 
     // amber ("yours to look at") only when a card in "Waiting for you" asks about it; else a thing made and not yet
     // answered anywhere reads as being made (the Students group went amber with nothing to answer)
@@ -242,11 +248,17 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
         badge: ts.length > 1 ? (made && made < ts.length ? `${made}+${ts.length - made}` : String(ts.length)) : undefined };
     };
     let tiles: CastTile[];
-    const face = group ? undefined : faceShown(ref) ?? looksIn.map((l) => faceShown(l.c)).find(Boolean);
+    const face = group ? undefined : ref.model?.picture ?? faceShown(ref) ?? looksIn.map((l) => faceShown(l.c)).find(Boolean);
     const ownElement: CastTile = talks
       ? { key: 'element', label: 'Video el.', mark: videoMark(ref), path: ref.element?.path, media: ref.element?.path ? 'video' : 'none' }
       : { key: 'element', label: 'Image el.', mark: imageMark(ref), path: imagePath(ref), media: imagePath(ref) ? 'image' : 'none', words: imageWords(ref) };
-    if (group && many) {
+    if (ref.model) {
+      // a Blender film's: the 3D character is its face, its clothing and what the scenes show; beside it, its voice
+      tiles = [
+        { key: 'face', label: '3D character', mark: 'done', path: ref.model.picture, media: ref.model.picture ? 'image' : 'none' },
+        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path ?? pickedVoiceFile(ref) : undefined, media: talks ? 'audio' : 'none' },
+      ];
+    } else if (group && many) {
       // a group in looks: its group picture per look, and its image elements
       tiles = [
         ...looks.map((l): CastTile => { const t = l.tiles[0]; return { ...t, key: 'look', label: l.name }; }),
@@ -262,7 +274,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
         { key: 'face', label: group ? 'No face' : 'Face', mark: faceMark, path: group ? undefined : face, media: group ? 'none' : 'image' },
         agg('clothing', 'Clothing', { key: 'clothing', label: 'Clothing', mark: clothMark(ref), path: clothShown(ref), media: clothShown(ref) ? 'image' : 'none', words: clothWords(ref) }),
         agg('sheet', 'Sheet', { key: 'sheet', label: 'Sheet', mark: sheetMark(ref), path: ref.sheet?.path, media: ref.sheet?.path ? 'image' : 'none', words: sheetWords(ref) }),
-        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path : undefined, media: talks ? 'audio' : 'none' },
+        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path ?? (ref.voice?.own ? pickedVoiceFile(ref) : undefined) : undefined, media: talks ? 'audio' : 'none' },
         el,
       ];
     }
@@ -273,7 +285,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
       : tiles.map((t) => t.mark);
     const marks = counted.filter(isMark);
     const done = marks.filter((m) => m === 'done').length;
-    const ids = [baseId, ...(e.base ? [e.base.id] : []), ...looksIn.flatMap(lookIds), ...toMake];
+    const ids = [baseId, ...(e.base ? [e.base.id] : []), ...(e.also ? [e.also] : []), ...lettered.flatMap(lookIds), ...namedLooks];
     const mine = (id: string) => ids.includes(id) || new RegExp(`^${baseId}[a-z]?$`).test(id);
     const waiting = items.filter((it) => (it.card?.ids ?? []).some(mine) || (it.gate?.id ? mine(it.gate.id) : false) || (it.voiceIds ?? []).some(mine));
     const all = worst(marks);
@@ -331,10 +343,13 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
   // came from) is not counted beside them, as their row and their page count only the looks' (else
   // Maren read "Clothing 11 of 11" beside 8 clothing tiles); it stays in "Every round"
   const inLooks = new Set(people.filter((m) => m.looks.length && m.ref && !castKey(m.ref).look).map((m) => m.id));
+  // a 3D character is one card at each step: a look of it, or the group's other folder, is not counted beside it
+  const doubled = new Set(people.filter((m) => m.ref?.model).flatMap((m) => m.ids.filter((id) => id !== m.id)));
   const stageOf = (k: FlowKey, label: string): CastStage => {
     const n = N[k];
-    const parts = k === 'elements' && n.parts.some((p) => p.newElement) ? n.parts.filter((p) => p.newElement)
-      : k === 'clothing' || k === 'sheet' ? n.parts.filter((p) => !inLooks.has(p.id)) : n.parts;
+    const own = n.parts.filter((p) => !doubled.has(p.id));
+    const parts = k === 'elements' && own.some((p) => p.newElement) ? own.filter((p) => p.newElement)
+      : k === 'clothing' || k === 'sheet' ? own.filter((p) => !inLooks.has(p.id)) : own;
     const more = k === 'clothing' || k === 'sheet' ? toMakeLooks.length : 0;
     const mark: CastMark = n.state === 'done' || n.state === 'locked' ? (more ? 'todo' : 'done') : n.state === 'pick' ? 'now' : n.state === 'running' ? 'run' : 'todo';
     return { key: k, label, done: parts.filter((p) => p.state === 'done').length, of: parts.length + more, mark: parts.length + more ? mark : 'todo' };
@@ -407,8 +422,10 @@ export function memberOf(cast: CastByKind, id: string): CastMember | undefined {
 
 /** A made voice's line on the person page: a voice brought with a library character says where it came from ("Brought
  *  from The Tide Line"); one designed here says when it was picked. The candidate's note follows only when it
- *  is words, never a file path. */
+ *  is words, never a file path. A person's own recordings are nothing that was picked or made. */
 export function voiceDoneLine(c: CharacterRef | undefined, note?: string): string {
+  if (c?.voice?.own) return 'Own recording';
+  if (note && WORKSHOP_VOICES.includes(note)) return note;
   const head = c?.reused ? `Brought from ${c.reusedFrom?.title ?? 'the library'}`
     : c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : 'Picked';
   return [head, wordsOnly(note)].filter(Boolean).join(' · ');

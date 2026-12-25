@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Cost, FilmState, Round, SoundSummary } from '../types';
 import { harnessConfig } from '../config';
+import { videoOf } from '@/lib/video';
 import { readBrief } from './read/brief';
 import { readCut, readRecordAhead } from './read/cut';
 import { withTimeline } from '../edit/state';
@@ -71,14 +72,15 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   const cfg = harnessConfig();
   const repoForTaste = film.repo || cfg.filmRepo;
 
+  const briefRead = readBrief(ctx);
   const [brief, script, spend, tasteAll, previz, post, qc] = await Promise.all([
-    readBrief(ctx),
+    briefRead,
     readScript(ctx),
     readSpend(ctx),
     readTasteAll(repoForTaste, warn),
     readPreviz(ctx),
     readPost(ctx),
-    readQC(ctx),
+    briefRead.then((b) => readQC(ctx, (scene) => videoOf({ video: b?.video }, scene).backend === 'blender')),
   ]);
   const taste = tasteFor(tasteAll, [film.title, film.workingTitle]);
   const spendLines = spend?.lines ?? [];
@@ -123,7 +125,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   }
 
   const delivered = film.status === 'delivered';
-  const characters = await readCharacters(ctx, script, taste, delivered);
+  const characters = await readCharacters(ctx, script, taste, delivered, brief?.video?.backend === 'blender');
   // a yes the user gave on a sheet's own card (a card that asks, at the sheet step, for that character) approves it,
   // the same as the taste.md row the reader looks for (12 Nov: sheets locked by button kept asking at the gate)
   // and a yes given with the button in "Waiting for you", kept in the harness's own record

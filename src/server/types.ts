@@ -64,7 +64,9 @@ export interface CharacterRef {
   face?: { rounds: Round[]; pick?: Pick };
   wardrobe?: { rounds: Round[]; pick?: Pick };
   sheet?: { path?: string; approved?: boolean };
-  voice?: { rounds: Round[]; pick?: Pick; elementLine?: { path: string; seconds?: number; hz?: number } };
+  /** `own`: a person's own recordings are the voice (pick.py --own): nothing is made, picked or paid for. Its one round holds
+   *  the character's first built line, to hear. */
+  voice?: { rounds: Round[]; pick?: Pick; elementLine?: { path: string; seconds?: number; hz?: number }; own?: true };
   element?: { path?: string; state: 'none' | 'draft' | 'final' };
   extra?: boolean;              // extras share a group sheet, no voice
   /** No lines in the film (the script's ID table or the brief's Cast list says "no lines"): no voice and no video
@@ -77,6 +79,10 @@ export interface CharacterRef {
   /** The library entry a reused character came from (cast/<folder>/meta.json, written when it was taken): the film it
    *  was made for, and the entry's id. */
   reusedFrom?: { title: string; slug?: string; entry?: string };
+  /** On a Blender film: the 3D character it is shown with (blender/cast.json's pin), its picture (its front.png, else pick-model.png) and,
+   *  when it was cast from the library, the Workshop's model and version. It stands for the face, the clothing, the sheet
+   *  and the video element of a Higgsfield film. */
+  model?: { version: number; id?: string; v?: number; picture?: string };
   /** The pick files themselves (cast/<folder>/pick-face.png, pick-wardrobe.png, the newest version), so a character
    *  taken whole from the library, with no rounds, still shows its face (ASKS 46, 14 Nov 2026). */
   picks?: { face?: string; wardrobe?: string };
@@ -299,7 +305,18 @@ export interface QCMiss {
   where?: string;               // "shots 3 → 4", "5A → 5B", "L03": the shot, panel or line it is about (optional)
   title?: string;               // what is wrong in one plain sentence, no numbers or file names (the panel's headline; 12 Nov)
   risk?: string;                // what it would do to the paid take if left, in one sentence
+  // a judged Blender take's (studio/tools/blender/judge_report.py):
+  fault?: string;               // the entry of the studio's fault list it is ("frozen")
+  part?: string;                // what a new try would change ("movement"), or "the owner"
+  severity?: 'small' | 'really bad';
+  unchecked?: boolean;          // open since an earlier look, and this one couldn't check it: it has no severity and doesn't count in the grade
 }
+
+/** What a judge of a finished Blender take concluded: the take's worst fault. */
+export type QCGrade = 'fine' | 'small things' | 'really bad';
+export const QC_GRADES: QCGrade[] = ['fine', 'small things', 'really bad'];
+/** The judge's answer to one entry of the fault list. */
+export interface QCAnswer { fault: string; name: string; grade: 'fine' | 'small' | 'really bad' | 'not checked'; frames: number[]; note?: string }
 
 export interface QCReport {
   stage: QCStage | string;
@@ -313,6 +330,13 @@ export interface QCReport {
   misses: QCMiss[];
   next: string;                 // the "Next" sentence
   locked?: boolean;
+  // a judged Blender take's: with a grade the pages say it in words, and the score only orders it among the others
+  grade?: QCGrade;
+  take?: number;                // the take that was looked at
+  redo?: number;                // how many times in a row the judge had it made again: 0, 1 or 2 (a take the user asked for starts at 0)
+  faults?: string;              // the fault list's sum
+  answers?: QCAnswer[];         // one for every entry of the list
+  unread?: boolean;             // a take's newest report whose file can't be read: there is a report, and what it says isn't known
   file?: string;                // filled by the reader: qc/<stage>-<target>-r<n>.json
 }
 

@@ -147,6 +147,9 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   is its file in `fal/sent/`. The next quote of the film, or the same run again, finds it after five minutes: the item becomes
   `unknown`, with a `spend.md` row that counts against the cap. Until the user says yes to a later quote for the same character
   (or scene) and kind, nothing covers one: its card says that the earlier job may have been paid for.
+- **A character who speaks with a person's own recordings** (`tools/voices/pick.py --own`): `fallib.own_voice` is asked before
+  each item is sent, so nothing of a voice quote made for them before goes out any more, whatever its card says; what was sent
+  already still lands. The mark closes their voice cards of which nothing was sent (`close_voices`).
 - **Open quotes** (`fallib.open_eur`: the film's quotes not run yet, their cards not closed without a go) count against
   the cap as if spent, and the card says "in open quotes not run yet". For now only the paid rigs count them (path D's
   `tools/blender/rig_meshy.py`, an own rig's `tools/blender/rig_hyper3d.py`); the other tools count a batch's own earlier quotes ("more quoted in this

@@ -77,7 +77,7 @@ def line(film, vid, speaker, sentences, beat):
     for k, n in enumerate(sentences):
         if k: voices.silence(beat, tmp(f'{k}-beat')); pieces.append(tmp(f'{k}-beat')); at += beat
         src = recording(speaker, n); voices.trim(src, tmp(k)); pieces.append(tmp(k))
-        cut, long = max(0, sound.edges(src)[0] - 0.1), voices.dur(tmp(k))
+        cut, long = max(0, sound.speech_edges(src, cut=True)[0] - 0.1), voices.dur(tmp(k))
         told += [(max(at, at + a - cut), min(at + long, at + b - cut), p) for a, b, p in phones(speaker, n) if b > cut and a - cut < long]
         at += long
     rel = f'audio/lines/{vid}.wav'; path = os.path.join(film, rel)
@@ -177,7 +177,7 @@ def breath(job):
         speech = [int(1000 * t) for t in sound.speech_edges(cut)]
         samples = dialogue.decode(cut)
         a, _ = lipsync.heard(lipsync.hear(samples)[1], speech, len(samples) * 1000 // lipsync.RATE)
-        word = 800 - 1000 * max(0, sound.edges(raw)[0] - 0.1)
+        word = 800 - 1000 * max(0, sound.speech_edges(raw, cut=True)[0] - 0.1)
         return down, gap, a - word, speech[0] - word
 
 

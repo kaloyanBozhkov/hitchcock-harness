@@ -15,6 +15,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py base <id | models/<id> folder> --from <a model file | library:<id>@v<n>> [--provenance <json>]
     python tools/blender/model.py publish <id | models/<id> folder> --bench-version <k>
     python tools/blender/model.py pick <film> <CID> <N>
+    python tools/blender/model.py cast <film> <CID> --from library:<id>@v<n> [...]   (the app's alone: cast_model.py)
     python tools/blender/model.py clips <film> <CID> <N> [--set <verb>=<action> ...] [--drop <verb> ...] [--stride <verb>=<m> ...]
         [--loop <verb>=yes|no ...]
 
@@ -58,6 +59,9 @@ chosen in the app only, by the owner; there is no command for it.
 pick copies a film model's v<N>/turntable.png (import_model.py renders it) to its cast folder as pick-model.png, or as the
 next pick-model-v<k>.png when there is one (the newest is the pick; one is never overwritten), and prints the file. The 2D
 sheet's pick.png and pick-v<k>.png are never touched.
+cast copies the approved version of a library model into a film as its character, with its pin, picture, height and default
+voice, all of it or nothing (cast_model.py says how). It is the owner's press on the film's Characters page and no step of
+Alma's: the approval's own click is the app's to look at, before it runs this.
 clips prints an own rig's clip table (rig.kind own, #76: import_model.py --own writes a first guess), one "<verb>
 <action> (loop, stride 0.5 m, ...)" line each, and with --set (the clip made afresh from its action's import facts),
 --drop, --stride or --loop (a clip the import's seam called a one-shot played as a loop, or back: clip_check.py then
@@ -88,6 +92,7 @@ such version; base: no such model, version or file; publish: no bench, or no suc
     paid_from_receipt(path) -> paid | None     rig.paid from a rigging job's receipt (Meshy's, Hyper3D's); None for
                                                another job's (rig.py --path C, import_model.py --own; ModelError)
     pick(film, cid, n) -> path                 v<n>/turntable.png copied as the cast folder's next pick-model.png
+    next_pick(folder) -> name                  the name that next one gets
     VERB, KIT_VERBS, STRIDED, CLIP, LOOK       an own rig's clip keys, the kit's verbs, those with a stride, a clip's and
                                                a look's keys (#76)
     action_words(name) -> [str]                an action's (or a bone's) name as lower-case words, FBX's prefix dropped
@@ -830,16 +835,20 @@ def pick(film, cid, n):
     src = os.path.join(d, f'v{n}', 'turntable.png')
     if not os.path.isfile(src):
         raise NoModel(f'no turntable for {cid} v{n} ({rel(src, film)})')
-    folder = os.path.dirname(d)
-    k = max((int(m.group(1) or 1) for m in map(PICK.fullmatch, os.listdir(folder)) if m), default=0) + 1
     while True:
-        dest = os.path.join(folder, 'pick-model.png' if k == 1 else f'pick-model-v{k}.png')
+        dest = os.path.join(os.path.dirname(d), next_pick(os.path.dirname(d)))
         try:
             with open(src, 'rb') as a, open(dest, 'xb') as b:
                 shutil.copyfileobj(a, b)
             return dest
-        except FileExistsError:
-            k += 1
+        except FileExistsError:                                   # another pick got there first: the one after it
+            pass
+
+
+def next_pick(folder):
+    """The name a cast folder's next picked turntable gets: pick-model.png, or the one after the newest there"""
+    k = max((int(m.group(1) or 1) for m in map(PICK.fullmatch, os.listdir(folder) if os.path.isdir(folder) else ()) if m), default=0) + 1
+    return 'pick-model.png' if k == 1 else f'pick-model-v{k}.png'
 
 
 # ---------------------------------------------------------------- an own rig's clip table (#76)
@@ -1045,9 +1054,19 @@ def _film_style(film):
                       f'run tools/blender/style.py check {styles.frozen(film)}')
 
 
-def _pins(film, cast, frozen):
+def _cast_from(version_dir):
+    """The library version a film's version was cast from, as the cast wrote it down (check/library.json); None without it. A
+    pin's own `from` alone can be written by hand"""
+    try:
+        with open(os.path.join(version_dir, 'check', 'library.json'), encoding='utf-8') as fh:
+            return json.load(fh).get('from')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _pins(film, cast, frozen, notes):
     """The film's own checks of a valid cast list: each pin finds a good model, in the film's style (frozen, when it
-    has one), under a tag of previz/film.json."""
+    has one: styles.fit()), under a tag of previz/film.json. notes: a list that takes what is only to be said."""
     out, folders = [], _cast_folders(film)
     tags = _previz_tags(film)
     for tag, pin in cast.items():
@@ -1067,13 +1086,17 @@ def _pins(film, cast, frozen):
         data, probs = read(path)
         if probs:
             out.append(f'cast.{tag}: {cid} v{v} has problems ({shown})')
-        elif frozen and (data['style']['id'], data['style']['version']) != (frozen['id'], frozen['version']):
-            out.append(f'cast.{tag}: {cid} v{v} was made in {_label(data["style"])}; the film is {_label(frozen)}')
+        elif frozen:
+            f = styles.fit(data['style'], frozen)
+            if f and (f['why'] == 'style' or not pin.get('from') or _cast_from(os.path.dirname(path)) != pin['from']):
+                out.append(f'cast.{tag}: {cid} v{v} was {f["words"]}')
+            elif f:                                               # allowed when it was cast (cast_model.py asked), so said and no problem
+                notes.append(f'cast.{tag}: {cid} v{v} was {f["words"]}; it was cast from the library so')
     return out
 
 
-def _film_files(film):
-    """film_problems, each file's data with it: (path, data, problems)."""
+def _film_files(film, notes=None):
+    """film_problems, each file's data with it: (path, data, problems). notes: a list that takes what is no problem."""
     out, folders = [], _cast_folders(film)
     for path in sorted(glob.glob(os.path.join(film, 'cast', '*', 'model', 'v*', 'model.json'))):
         data, probs = read(path)
@@ -1088,7 +1111,7 @@ def _film_files(film):
         if broken:
             out.append((styles.frozen(film), None, [broken]))
         data, probs = read(path)
-        out.append((path, data, probs or _pins(film, data['cast'], frozen)))
+        out.append((path, data, probs or _pins(film, data['cast'], frozen, [] if notes is None else notes)))
     return out
 
 
@@ -2250,10 +2273,16 @@ def _check_film(film):
     if not os.path.isdir(film):
         print(f'no such film: {film}', file=sys.stderr)
         return 2
-    files = _film_files(film)
+    notes = []
+    files = _film_files(film, notes)
+    for part in glob.glob(os.path.join(glob.escape(film), '.cast-*.nosync', 'journal.json')):
+        print(f'{rel(os.path.dirname(part), film)}: a character is being cast into the film, or that was cut off; the Characters page '
+              'of the app settles it')
     if not files:
         print(f'no models in {film} yet')
     results = [_report(path, data, probs, rel(path, film)) for path, data, probs in files]
+    for note in notes:
+        print(f'blender/cast.json: {note}')
     return 0 if all(results) else 1
 
 
@@ -2342,6 +2371,41 @@ def _pick(film, cid, n):
     return 0
 
 
+def _cast(A):
+    """cast: its line (or the facts as JSON), or why not; a stop signal takes back what it had done"""
+    import signal
+    import cast_model                                             # (it imports this file as `model`: its errors are that one's)
+    said = cast_model.models
+    if not os.path.isdir(A.film):
+        print(f'no such film: {A.film}', file=sys.stderr)
+        return 2
+    late = 'it took too long, most likely because other Blender work was in the way'
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM):
+        why = late if s == signal.SIGALRM else 'it was stopped'
+        signal.signal(s, lambda *_, why=why: sys.exit(f'refused: {why}. The film is as it was; try again'))   # (exit 1, the words on stderr)
+    try:
+        if A.undo:
+            with cast_model.only_cast(A.film):
+                print('\n'.join(cast_model.undo(A.film)) or 'nothing to take back')
+            return 0
+        if not (A.cid and A.source):
+            print('cast needs <CID> and --from library:<id>@v<n>', file=sys.stderr)
+            return 2
+        got_ = cast_model.cast(A.film, A.cid, A.source, A.name, A.files, A.over, A.height_was, A.voice, A.made_in)
+    except said.NoModel as e:
+        print(e, file=sys.stderr)
+        return 2
+    except said.ModelError as e:
+        if A.json and isinstance(e, cast_model.Ask):
+            print(json.dumps(e.asks))
+        print(e, file=sys.stderr)
+        return 1
+    print(json.dumps(got_, ensure_ascii=False) if A.json else
+          f'cast: {got_["name"]} ({got_["cid"]}) v{got_["version"]} from {got_["from"]}, tag {", ".join(got_["tags"])}, {n(got_["height"])} m'
+          + (', with its default voice' if got_['voice'] else ''))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
@@ -2380,6 +2444,18 @@ def main():
     p.add_argument('film', help='the film folder')
     p.add_argument('cid', help='the character id (C01)')
     p.add_argument('n', type=int, help='the version')
+    p = sub.add_parser('cast', help='a library character copied into a film, by the app on the owner\'s press (cast_model.py)')
+    p.add_argument('film', help='the film folder')
+    p.add_argument('cid', nargs='?', help='the character id it becomes in the film (C01)')
+    p.add_argument('--from', dest='source', metavar='library:<id>@v<n>', help='the approved version')
+    p.add_argument('--name', help='who it is in the film')
+    p.add_argument('--files', metavar='SUM', help='the sum of the files that were approved')
+    p.add_argument('--over', type=int, metavar='V', help='the version of the character\'s model it takes the place of')
+    p.add_argument('--made-in', type=int, metavar='V', help='the version of the film\'s style it was made in, when that one\'s models differ')
+    p.add_argument('--height-was', type=float, metavar='M', help='the height previz/film.json has now, when it is another')
+    p.add_argument('--voice', metavar='DIR', help='the folder with its default voice, as the app made it')
+    p.add_argument('--json', action='store_true', help='print what was done as JSON')
+    p.add_argument('--undo', action='store_true', help='only finish or take back casts that were cut off')
     p = sub.add_parser('clips', help='an own rig\'s clip table, printed or edited (until the version is pinned)')
     p.add_argument('film', help='the film folder')
     p.add_argument('cid', help='the character id (C02)')
@@ -2392,6 +2468,8 @@ def main():
 
     if A.command == 'clips':
         sys.exit(_clips(A))
+    if A.command == 'cast':
+        sys.exit(_cast(A))
     if A.command == 'pick':
         sys.exit(_pick(A.film, A.cid, A.n))
     if A.command in ('new', 'next', 'hand-in', 'bench', 'base', 'publish'):

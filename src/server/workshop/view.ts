@@ -93,7 +93,7 @@ export interface WorkshopRow {
 export interface GenerateStart { text?: { eur: number; service: string }; image?: { eur: number; service: string }; checked?: string; why?: string }
 /** A style of the New model form, with the heights its hand-made characters pass at, and those that start from a generated
  *  model or a file, when they are known. */
-export interface ModelStyle { id: string; name: string; heights?: Heights; received?: Heights }
+export interface ModelStyle { id: string; name: string; version?: number; heights?: Heights; received?: Heights }
 export interface WorkshopList {
   root: string;
   models: WorkshopRow[];
@@ -301,6 +301,15 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   };
 }
 
+/** A handed-in version's picture from the front, as its review sheet has it, else its turntable: a path in the model. */
+export async function frontPicture(m: ModelEntry, v: number): Promise<string | undefined> {
+  const x = m.versions.find((y) => y.v === v);
+  if (!x) return undefined;
+  const pictures = (await sheetOf(m.dir, x)).items?.flatMap((i) => i.files).filter((f) => f.kind === 'image') ?? [];
+  const front = (pictures.find((f) => f.label === 'front') ?? pictures[0])?.file;
+  return front ? `v${v}/review/${front}` : x.files.includes('turntable.png') ? `v${v}/turntable.png` : undefined;
+}
+
 /** The heights a character passes its checks at, for a style's build: measured by the Modeler's tools and kept in the studio
  *  (tools/blender/build_heights.json, whose reader is build_guide.py): `boxes` for a style rigged in stiff parts, `rounded`
  *  for any other, built by hand; and under `received` the same for one that starts from a generated model or a file.
@@ -323,7 +332,7 @@ export async function modelStyles(heights: string = path.join(studioDir(), 'tool
       const s = await readJson(path.join(root, id, 'style.json'));
       if (!s || s.id !== id) continue;
       const [h, r] = [at(s), at(s, true)];
-      found.set(id, { id, name: str(s.name) ?? id, ...(h ? { heights: h } : {}), ...(r ? { received: r } : {}) });
+      found.set(id, { id, name: str(s.name) ?? id, ...(num(s.version) ? { version: num(s.version) } : {}), ...(h ? { heights: h } : {}), ...(r ? { received: r } : {}) });
     }
   }
   return [...found.values()];

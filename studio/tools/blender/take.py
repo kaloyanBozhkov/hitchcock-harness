@@ -495,7 +495,8 @@ def make(F, G, gd, script, more):
                                'purpose': f'{G}, {"first take" if first else "rendered again"}', "the user's go": go})
         say(f'{G} take {n} is under way (job {job}){"; about %s" % minutes_words(q) if q else ""}')
         mp4, build_s = beauty(F, G, script, 'final')
-        note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')))
+        note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')),
+             cues_sha1={p: filehash.sha1(os.path.join(F, p)) for p in load(mp4[:-4] + '.json')['beauty']['lipsync']['cues'] if os.path.isfile(os.path.join(F, p))})
         return finish(F, G, n, folder)
     return guarded(folder, work)
 

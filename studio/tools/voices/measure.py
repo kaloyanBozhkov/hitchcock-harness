@@ -1,8 +1,11 @@
-"""Audio measurements for the voice scripts (numpy + ffmpeg, no service calls): pcm, f0 (median pitch), edges, speech_edges
-(the same threshold, ignoring blips shorter than 40 ms), loud, dur.
+"""Audio measurements for the voice scripts (numpy + ffmpeg, no service calls): pcm, f0 (median pitch), speech_edges (the
+first and last word, by tools/lib/speech.py), line_edges (the same for a line in lines.json, by the rule it was made with),
+speech_level (how loud the voice is), loud (the whole file's mean level), dur.
     .venv/bin/python tools/voices/measure.py FILE ...   prints seconds, speech edges, median pitch and mean level of each file"""
-import re, subprocess, sys
+import os, re, subprocess, sys
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import speech
 
 
 def pcm(p, sr=16000):
@@ -22,16 +25,23 @@ def f0(p, sr=16000):
     return round(float(np.median(out)), 1) if out else 0.0
 
 
-def edges(p, sr=16000, thr=-38.0):
-    """(first, last) speech time in seconds: 10 ms frames above thr dBFS."""
-    x = pcm(p, sr); n = sr // 100
-    e = 20 * np.log10(np.array([np.sqrt((x[i:i + n] ** 2).mean()) for i in range(0, len(x) - n, n)]) + 1e-9)
-    on = np.where(e > thr)[0]
-    return (round(on[0] / 100, 2), round((on[-1] + 1) / 100, 2)) if len(on) else (0.0, len(x) / sr)
+def samples(p):
+    """A file as tools/lib/speech.py measures it: 16-bit mono at its RATE, as numbers."""
+    return pcm(p, speech.RATE).astype(float) * 32768
 
 
-def speech_edges(path, thr_db=-38.0, min_run=4):
-    """Like edges(), but runs of speech frames shorter than min_run x 10 ms (a click, a breath) are ignored."""
+def speech_edges(p, cut=False):
+    """(first, last) speech time in seconds, by the recording's own loudness and room (tools/lib/speech.py); the whole file
+    when there is no voice in it. cut: for a cut (film.trim), from any soft sound right before the first word, which may
+    belong to it."""
+    x = samples(p); ab = speech.edges(x)
+    if ab is None: return 0.0, round(len(x) / speech.RATE, 3)
+    return round((speech.cut_from(x, ab[0]) if cut else ab[0]) / 1000, 3), round(ab[1] / 1000, 3)
+
+
+def fixed_edges(path, thr_db=-38.0, min_run=4):
+    """The rule lines were measured by before (#147): 10 ms frames above thr_db dBFS, runs shorter than min_run x 10 ms (a
+    click) ignored. Late on a soft first sound; only for a line that has it on record (line_edges)."""
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True).stdout
     x = np.frombuffer(raw, np.int16).astype(float) / 32768; n = 160
     e = np.array([np.sqrt((x[i:i + n] ** 2).mean()) for i in range(0, len(x) - n, n)])
@@ -44,6 +54,21 @@ def speech_edges(path, thr_db=-38.0, min_run=4):
         prev = i
     runs.append((start, prev)); runs = [r for r in runs if r[1] - r[0] + 1 >= min_run] or runs
     return round(runs[0][0] * 0.01, 3), round((runs[-1][1] + 1) * 0.01, 3)
+
+
+def line_edges(l, p):
+    """A line's speech edges by the rule its record was made with ("edges": "heard" since #147), so an old film keeps its timing."""
+    return speech_edges(p) if l.get('edges') == 'heard' else fixed_edges(p)
+
+
+def speech_level(p):
+    """How loud the voice itself is, in dBFS: the mean over its sound, without the pauses, the breaths and the room; None
+    when there is no voice."""
+    x = samples(p)
+    if speech.empty(x): return None
+    e = speech.level(x) - speech.FULL; hush = speech.silences(e - np.percentile(e, 95))
+    on = [v for k, v in enumerate(e) if not any(a <= k * speech.HOP < b for a, b in hush)]
+    return round(float(10 * np.log10(np.mean(10 ** (np.array(on) / 10)))), 1) if on else None
 
 
 def loud(p):

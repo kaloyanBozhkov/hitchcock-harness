@@ -8,7 +8,8 @@ import { useFilm } from '@/components/data/film';
 import { useUI } from '@/components/data/ui';
 import { useThread } from '@/components/data/thread';
 import { repoPath } from '@/components/lib/format';
-import { fmtScore, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
+import { fmtScore, markOf, nextSentence, openOf, passes, qcStatus, recipePath, qcNoteWords, runQCText, type QCSpec } from '@/components/lib/qc';
+import { faultBadge, lookedAt, lookStatus, partWords, type TakeLook } from '@/components/lib/judge';
 import { Media, isImagePath, isVideoPath } from '@/components/media/Media';
 import { IconChevronDown, IconChevronRight } from '@/components/shell/icons';
 import { QC_CATEGORIES, QC_LOCK_SCORE, QC_MAX_ROUNDS, type QCCategory, type QCEntry, type QCMiss } from '@/server/types';
@@ -21,11 +22,11 @@ import type { InlineRef } from '@/lib/refs';
 import type { QCReport } from '@/server/types';
 
 /** A QC round as a thing for Alma's message box (Option-click): the stage, the target, the round, its score, its file. */
-function qcRefOf(r: QCReport, label: string, page: string, fileOf: (p: string) => string): InlineRef {
-  return { kind: 'qc', label: `QC · ${label} · round ${r.round}`, place: String(r.stage), item: r.target, round: r.round, title: r.score === null ? 'no score' : `score ${r.score}`, page, ...(r.file ? { file: fileOf(r.file) } : {}) };
+export function qcRefOf(r: QCReport, label: string, page: string, fileOf: (p: string) => string): InlineRef {
+  return { kind: 'qc', label: `QC · ${label} · round ${r.round}`, place: String(r.stage), item: r.target, round: r.round, title: r.grade ?? (r.score === null ? 'no score' : `score ${r.score}`), page, ...(r.file ? { file: fileOf(r.file) } : {}) };
 }
 /** One miss of a QC round: its id (stable across rounds), what is wrong and the fix. */
-function findingRefOf(r: QCReport, label: string, m: QCMiss, page: string, fileOf: (p: string) => string): InlineRef {
+export function findingRefOf(r: QCReport, label: string, m: QCMiss, page: string, fileOf: (p: string) => string): InlineRef {
   return { kind: 'finding', label: `QC · ${m.where ?? label} · ${m.id}`, place: String(r.stage), item: m.id, round: r.round, title: m.title ?? m.sub, page,
     words: capWords(`${m.finding} Fix: ${m.fix}${m.open ? '' : ` (fixed in ${m.fixedIn ?? 'an earlier round'})`}`), ...(r.file ? { file: fileOf(r.file) } : {}) };
 }
@@ -50,10 +51,13 @@ export interface QCTarget {
   pickup?: string;
   /** The scene's own check while a pick-up's is current: kept below the misses as the earlier record, folded. */
   earlier?: { label: string; entry: QCEntry };
+  /** A scene the judge of finished Blender takes looks at: JudgePanel shows it, and its words come from lib/judge.ts. */
+  look?: TakeLook;
 }
 
 /** The chip's words after "QC · <label> · ". */
 export function targetStatus(t: QCTarget): string {
+  if (t.look) return lookStatus(t.look);
   if (t.source && t.entry) {
     const n = openOf(t.entry.latest).length;
     return `${n} open · ${t.source}`;
@@ -61,10 +65,15 @@ export function targetStatus(t: QCTarget): string {
   return qcStatus(t.entry);
 }
 
-const Shield = () => (
+/** Whether a target has a grade or a score of its own to show: a judged take only when the judge looked at the newest one. */
+export const targetHas = (t: QCTarget): boolean => (t.look ? lookedAt(t.look) : !!t.entry && !t.source);
+/** A target in a row of them: "really bad", "8.6", "·" for none yet. */
+export const targetMark = (t: QCTarget): string => (!targetHas(t) ? '·' : markOf(t.look?.report ?? t.entry!.latest));
+
+export const Shield = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>
 );
-const Arrow = ({ className }: { className?: string }) => (
+export const Arrow = ({ className }: { className?: string }) => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className={className}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
 const Lock = () => (
@@ -335,19 +344,19 @@ function EarlierCheck({ e, compact, fileOf, nine }: { e: { label: string; entry:
   );
 }
 
-function Footer({ children, note, compact }: { children: React.ReactNode; note: string; compact?: boolean }) {
+export function Footer({ children, note, compact, phoneNote }: { children: React.ReactNode; note: string; compact?: boolean; phoneNote?: boolean }) {
   return (
     <div className={cn('sticky bottom-0 z-[2] mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-edge bg-hdr shadow-[0_-10px_24px_rgba(9,9,11,0.9)]', compact ? 'px-4 py-3' : 'px-[18px] py-3')}>
-      <span className="max-w-[300px] text-[12px] leading-normal text-sub max-[760px]:hidden">{note}</span>
+      <span className={cn('max-w-[300px] text-[12px] leading-normal text-sub', !phoneNote && 'max-[760px]:hidden')}>{note}</span>
       <span className="flex flex-wrap items-center gap-2">{children}</span>
     </div>
   );
 }
 
-function FilterBtn({ on, dim, onClick, children }: { on: boolean; dim?: boolean; onClick: () => void; children: React.ReactNode }) {
+export function FilterBtn({ on, dim, tall, onClick, children }: { on: boolean; dim?: boolean; tall?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
-      className={cn('inline-flex h-[26px] flex-none cursor-pointer items-center gap-[5px] whitespace-nowrap rounded-[13px] border px-2 text-[11.5px] tabular-nums', on ? 'border-mute bg-raised text-ink' : 'border-line bg-transparent text-sub hover:text-ink', dim && 'opacity-55')}>
+      className={cn('inline-flex h-[26px] flex-none cursor-pointer items-center gap-[5px] whitespace-nowrap rounded-[13px] border px-2 text-[11.5px] tabular-nums', on ? 'border-mute bg-raised text-ink' : 'border-line bg-transparent text-sub hover:text-ink', dim && 'opacity-55', tall && 'max-[760px]:h-11 max-[760px]:rounded-[22px] max-[760px]:px-3.5')}>
       {children}
     </button>
   );
@@ -406,13 +415,13 @@ function headline(m: QCMiss): { head: string; rest: string[] } {
 /** One finding as a card that can be read at a glance: where it is, what is wrong in a sentence, the pictures that
  *  show it, and the fix in a line. A click opens the reasoning, the full fix and the files. One layout at every width:
  *  the old three-column row let a long "where" run into the finding. */
-function MissRow({ m, mark, compact, openRow, onClick, fileOf, nine }: { m: QCMiss; mark?: InlineRef; compact?: boolean; openRow: boolean; onClick: () => void; fileOf: (p: string) => string; nine: boolean }) {
+export function MissRow({ m, mark, judged, compact, openRow, onClick, fileOf, nine }: { m: QCMiss; mark?: InlineRef; judged?: boolean; compact?: boolean; openRow: boolean; onClick: () => void; fileOf: (p: string) => string; nine: boolean }) {
   const hue = QC_HUE[m.category];
   const { head, rest } = headline(m);
   const fixAll = sentences(m.fix);
   const pictures = (m.evidence ?? []).filter((e) => isImagePath(e.path) || isVideoPath(e.path));
   const fixed = m.open
-    ? <span className="inline-flex h-[22px] flex-none items-center whitespace-nowrap rounded-[11px] border border-dashed border-sub px-2 text-[11.5px] font-medium text-ink">open</span>
+    ? <span className={cn('inline-flex h-[22px] flex-none items-center whitespace-nowrap rounded-[11px] border border-dashed px-2 text-[11.5px] font-medium', judged && m.severity === 'really bad' ? 'border-bad text-bad' : 'border-sub text-ink')}>{judged ? faultBadge(m) : 'open'}</span>
     : <span className="inline-flex max-w-[45%] flex-none items-start gap-1.5 rounded-[11px] border border-edge-strong bg-raised px-2 py-[3px] text-[11.5px] font-medium leading-[1.35] text-ink-3 [overflow-wrap:anywhere]"><Check />{m.fixedIn ?? 'fixed'}</span>;
   return (
     <div {...(mark ? refData(mark) : {})} className={cn('border-b border-line', m.open ? 'border-l-2 border-l-[#FBBF24]' : '', openRow ? 'bg-tile' : '', compact ? 'px-4 py-3' : 'px-[18px] py-3.5')}>
@@ -421,7 +430,7 @@ function MissRow({ m, mark, compact, openRow, onClick, fileOf, nine }: { m: QCMi
         <span className="flex w-full items-start gap-2.5">
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className={cn('inline-flex flex-none items-center gap-[7px] whitespace-nowrap text-[12px] font-medium', m.open ? 'text-ink-2' : 'text-sub')}>
-              <span className="size-[7px] flex-none rounded-full" style={{ background: hue, opacity: m.open ? 1 : 0.7 }} />{m.sub || m.category}
+              <span className="size-[7px] flex-none rounded-full" style={{ background: hue, opacity: m.open ? 1 : 0.7 }} />{judged ? partWords(m) : m.sub || m.category}
             </span>
             {m.where && <span className={cn('min-w-0 font-mono text-[11px] [overflow-wrap:anywhere]', m.open ? 'text-sub' : 'text-mute')}>{m.where}</span>}
           </span>
@@ -443,7 +452,7 @@ function MissRow({ m, mark, compact, openRow, onClick, fileOf, nine }: { m: QCMi
         <div className="mt-2.5 flex flex-wrap gap-2">
           {pictures.slice(0, openRow ? 24 : 6).map((e) => (
             <span key={e.path} className="flex flex-col gap-1" title={`${e.note} · ${e.path}`}>
-              <Media path={fileOf(e.path)} w={320} t={0.5} play={isVideoPath(e.path)} alt={e.note || e.path.split('/').pop()} missingLabel={e.path.split('/').pop()}
+              <Media path={fileOf(e.path)} w={320} t={0.5} play={isVideoPath(e.path)} alt={e.note || e.path.split('/').pop()} missingLabel={e.path.split('/').pop()} gone={judged ? 'Picture not there any more' : undefined}
                 className={cn('box-border rounded-[5px] border border-edge bg-raised', nine ? 'h-[128px] w-[72px]' : 'h-[72px] w-[128px]')} />
               {e.note && <span className={cn('truncate text-[10.5px] text-sub', nine ? 'max-w-[72px]' : 'max-w-[128px]')}>{e.note}</span>}
             </span>
@@ -455,7 +464,7 @@ function MissRow({ m, mark, compact, openRow, onClick, fileOf, nine }: { m: QCMi
         <div className="flex max-w-[76ch] flex-col gap-3 pt-3">
           {rest.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <span className="lbl">How the critic got there</span>
+              <span className="lbl">{judged ? 'What the judge saw' : 'How the critic got there'}</span>
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                 {rest.map((x, i) => <li key={i} className="text-[13px] leading-[1.5] text-ink-3">{x}</li>)}
               </ul>

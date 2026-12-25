@@ -71,6 +71,8 @@ def main():
     if vtype and vtype not in ('preset', 'element'): sys.exit('--voice-type is preset or element')
     if kind == 'preset' and not vid: sys.exit('a preset candidate needs --voice-id (the preset\'s voice_id)')
     if instr and len(instr) > 128: print(f'note: the instruction is {len(instr)} characters; Higgsfield takes at most 128')
+    cj = os.path.join(H, 'cast.json')
+    if film.own((json.load(open(cj)) if os.path.exists(cj) else {}).get(cid)): sys.exit(f'{cid} {film.OWN_NOTHING}: no candidate was recorded')
     add(F, O, cid, rnd, kind, src, vid, vtype, job, instr, brief, onum)
 
 

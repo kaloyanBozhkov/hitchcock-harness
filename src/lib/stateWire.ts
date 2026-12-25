@@ -3,7 +3,7 @@
 // readers expect at once (fromWire), so no page reads a different shape:
 // - qc: an entry's `latest` was its last round a second time: sent once (in `history`), linked again on the page;
 //   older rounds' misses were the latest round's findings again (the critic carries them forward, with fixedIn): the
-//   pages read only the round and score of older rounds (the score track) and the misses of the latest; every round's
+//   pages read only the round and score of older rounds (the score track) and the misses and answers of the latest; every round's
 //   `inputs` (file and sha1 list) is read by no page.
 // - spend lines: `more` (the reader's side channel) was `details` again, plus the row's place in spend.md; the pages read
 //   `details` only.
@@ -23,8 +23,10 @@ export function toWire<T extends FilmState>(s: T): T {
   if (s.qc) {
     const qc: Record<string, QCEntry> = {};
     for (const [k, e] of Object.entries(s.qc)) {
+      // (a judged take's last look keeps its findings: it is shown when it is about the newest take, or when the newest report can't be read)
       const last = e.history.length - 1;
-      const history = e.history.map((r, i): QCReport => ({ ...r, inputs: [], misses: i === last ? r.misses : [] }));
+      const whole = (i: number): boolean => i === last || (!!e.history[i].grade && !e.history.slice(i + 1).some((r) => r.grade && r.take === e.history[i].take));
+      const history = e.history.map((r, i): QCReport => ({ ...r, inputs: [], misses: whole(i) ? r.misses : [], ...(r.answers && !whole(i) ? { answers: [] } : {}) }));
       // `latest` is history's last: left out, linked again by fromWire
       qc[k] = { key: e.key, stage: e.stage, target: e.target, history } as QCEntry;
     }
