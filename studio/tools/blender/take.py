@@ -4,6 +4,7 @@ take landed in the app, at 0 credits.
     python tools/blender/take.py --film <film> --id <G> [--script <scene script>] [--phonetic]
     python tools/blender/take.py --film <film> --id <G> --quote     how long the take will need: writes the render quote
     python tools/blender/take.py --film <film> --id <G> --look      a 480p clip with sound to look at; nothing lands
+    python tools/blender/take.py --film <film> --id <G> --redo-of N    take N made again after the judge (judge_redo.py start first)
 
 A take, in this order:
   1. what a render would be wasted on is refused first, and no take is made: another run on the scene, no yes on the
@@ -15,10 +16,13 @@ A take, in this order:
   6. cuts.json, record_sent.py, then land.py: the clip gets its name in one step, its card, and its place on the timeline
   7. verify_clip.py; what it finds never unmakes the take
 The scene script is --script, else the one the newest previz take was made from. --phonetic (with --quote and --look too) is
-lipsync.py's: for lines that are not English.
+lipsync.py's: for lines that are not English; --method its way of making them.
 
 Written: generations/<G>/takes/take<N>/ holds <G>-take<N>-480p.mp4 (the name every tool finds a take by; it is 1080p),
 .jobid, -sent.json, cuts.json, -action.txt, -render.json (record_sent.py's settings) and -run.json (how far the run got);
+A redo (--redo-of) changes something or is refused: before any render, when nothing went in that take N didn't have; after a 480p look,
+when the fault's frames show take N again. A third in a row is refused, and one that the user's own work has overtaken. Its record,
+<G>-take<N>-redo.json, says which take it replaces and what was changed; it never takes that take's place in the cut by itself.
 --quote writes blender/<G>/<G>-render-quote.json, --look blender/<G>/<G>-look-<n>.mp4.
 It is safe to run again. Each run makes the next take and none is written over. A run that fails or is stopped leaves
 failed.txt in its take's folder, which the app shows in place of "rendering", also when it is killed outright (guard()).
@@ -408,6 +412,7 @@ def finish(F, G, n, folder, *flags):
     say(f'{G} take {n} landed: {os.path.relpath(clip, F)}, 0 credits')
     try: verify(F, folder)
     except Exception as e: say(f'checks: not finished ({e}); the take has landed')
+    say(f'judge due: {G} take {n}')
     return 3 if code else 0
 
 
@@ -460,9 +465,10 @@ def left_over(F, G, gd, previz, script, more):
     return None
 
 
-def make(F, G, gd, script, more):
-    """the take (see the module doc); the exit code"""
+def make(F, G, gd, script, more, redo_of=None):
+    """the take (see the module doc); the exit code. redo_of: the take the judge has made again"""
     can_land(F)
+    redo = judge().ready(F, G, gd, redo_of) if redo_of is not None else None
     previz = take_json(F, G)
     first = not any(os.path.exists(clip_of(d)) and (landed(d) or not load(journal_of(d))) for d in takes(gd).values())
     go = previz_yes(F, G, previz, first)
@@ -476,21 +482,31 @@ def make(F, G, gd, script, more):
     if old is not None: return old
     cues(F, G, more)
     D = track(F, G)
+    if redo:
+        redo = dict(redo, went_in=judge().went_in(F, G, redo_of, previz))
+        say(f'{G}: changed since take {redo_of}: {redo["went_in"]}; a look at 480p first')
+        redo['look'] = judge().look_shows_it(F, G, redo_of, redo, beauty(F, G, script, 'draft')[0]); say(f'{G}: {redo["look"]}')
     n, folder = claim(gd)
     job = str(uuid.uuid4())
     def work():
+        if redo: write(os.path.join(folder, f'{G}-take{n}-redo.json'), redo)
         note(folder, job=job, started=now(), previz=os.path.relpath(previz, F), script=script, flags=more)
         write(os.path.join(folder, f'{G}-take{n}.jobid'), job + '\n')
         with locked(os.path.join(F, 'blender', '.landing.lock')):
             fallib.add_row(F, {'date': datetime.date.today().isoformat(), 'stage': '7 Takes', 'service': 'Blender (local) · EEVEE 1080p', 'job id': job,
                                'units': f'{D["frames"] / D["fps"]:g} s', 'rate': '0 cr', 'cost': '0 cr', 'version or take': f'{G} take {n}',
-                               'purpose': f'{G}, {"first take" if first else "rendered again"}', "the user's go": go})
+                               'purpose': f'{G}, {"first take" if first else f"take {redo_of} made again" if redo else "rendered again"}', "the user's go": go})
         say(f'{G} take {n} is under way (job {job}){"; about %s" % minutes_words(q) if q else ""}')
         mp4, build_s = beauty(F, G, script, 'final')
         note(folder, beauty=os.path.relpath(mp4, F), build_s=build_s, wav_sha1=filehash.sha1(os.path.join(out_dir(F, G), f'{G}-dialogue.wav')),
              cues_sha1={p: filehash.sha1(os.path.join(F, p)) for p in load(mp4[:-4] + '.json')['beauty']['lipsync']['cues'] if os.path.isfile(os.path.join(F, p))})
         return finish(F, G, n, folder)
     return guarded(folder, work)
+
+
+def judge():
+    """judge_redo.py, which reads this module: loaded only for a redo"""
+    import judge_redo; return judge_redo
 
 
 def guarded(folder, work):
@@ -576,18 +592,20 @@ def quote(F, G, script, more):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='take.py', description='A Blender scene\'s take: rendered, with its sound, and landed in the app.')
     ap.add_argument('--film'); ap.add_argument('--id', required=True); ap.add_argument('--script', help='the scene script (the newest previz take\'s)')
+    ap.add_argument('--method', choices=('rhubarb', 'loudness'), help='how every line\'s mouth cues are made (lipsync.py\'s flag)')
     ap.add_argument('--phonetic', action='store_true', help='for lines in a language other than English (lipsync.py\'s flag)')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--quote', action='store_true', help='measure how long the take needs and write its render quote; no take')
     g.add_argument('--look', action='store_true', help='a quick 480p clip with sound; no take')
+    g.add_argument('--redo-of', type=int, metavar='N', help='take N made again after the judge: judge_redo.py start first')
     a = ap.parse_args(argv)
     def stop(sig, frame): raise Stopped('the run was stopped')
     signal.signal(signal.SIGTERM, stop); signal.signal(signal.SIGINT, stop); signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         F, G, gd = film_and_scene(a.film, a.id)
         with locked(os.path.join(F, 'blender', G, '.take.lock'), f'{G} is being rendered by another run of take.py: wait for it, or stop it first'):
-            more = ['--phonetic'] if a.phonetic else []
-            return quote(F, G, a.script, more) if a.quote else look(F, G, a.script, more) if a.look else make(F, G, gd, a.script, more)
+            more = (['--phonetic'] if a.phonetic else []) + (['--method', a.method] if a.method else [])
+            return quote(F, G, a.script, more) if a.quote else look(F, G, a.script, more) if a.look else make(F, G, gd, a.script, more, a.redo_of)
     except (Refused, Stopped, styles.StyleError, fallib.FalError) as e:
         print(f'take.py: {e}', file=sys.stderr)
         return getattr(e, 'code', 1) if isinstance(e, Refused) else 1

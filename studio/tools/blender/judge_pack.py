@@ -66,12 +66,12 @@ def smaller(w, h, longest):
 
 # ---- the take, as its files say it
 
-def frames_of(clip, size=None):
-    """the clip's frames, one after the other from the first, as arrays; size: (w, h), small and grey"""
+def frames_of(clip, size=None, pix='gray'):
+    """the clip's frames, one after the other from the first, as arrays; size: (w, h), small, and grey unless pix is rgb24"""
     w, h = size or probe(clip)[:2]
-    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', clip, '-an', '-vf', f'scale={w}:{h}:flags=area,format=gray' if size else 'format=rgb24', '-fps_mode', 'passthrough',
+    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', clip, '-an', '-vf', f'scale={w}:{h}:flags=area,format={pix}' if size else 'format=rgb24', '-fps_mode', 'passthrough',
                           '-f', 'rawvideo', '-'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
-    shape = (h, w) if size else (h, w, 3); n = int(np.prod(shape))
+    shape = (h, w) if size and pix == 'gray' else (h, w, 3); n = int(np.prod(shape))
     with p.stdout:
         while len(b := p.stdout.read(n)) == n: yield np.frombuffer(b, np.uint8).reshape(shape)
     if p.wait(): raise Refused(1, f'ffmpeg could not read {clip}')
@@ -434,14 +434,14 @@ def pack(T):
     if T['planned'] and T['planned'] != n: missing.append(f'frames: the clip has {n}, its render had {T["planned"]}')
     pictures, shots, off, cost, savings = fit(T, n, mean, share)
     still = still_stretches(shots, share); moved = stays(T, still) if still else []
-    folder = folder_of(T); os.makedirs(folder, exist_ok=True)
-    for p in (load(os.path.join(folder, 'pack.json')) or {}).get('pictures') or []:      # an older pack's; anything else there stays
+    folder = folder_of(T); os.makedirs(folder, exist_ok=True); was = load(os.path.join(folder, 'pack.json')) or {}; sha1 = filehash.sha1(T['clip'])
+    for p in was.get('pictures') or []:      # an older pack's; anything else there stays
         if os.path.isfile(os.path.join(folder, os.path.basename(p['file']))): os.remove(os.path.join(folder, os.path.basename(p['file'])))
     draw(T, pictures, folder)
     row = lambda t: [t['frame'], round((t['frame'] - 1) / T['fps'], 3), t['shot']] + ([t.get('line'), t.get('cue'), t.get('word')] if 'box' in t else [])
     saved = {'full': 'full frames smaller', 'listens': 'the listening mouths every eighth frame', 'moves': 'fewer movement strips', 'strip': 'movement strips smaller'}
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
-             clip=os.path.relpath(T['clip'], T['F']), clip_sha1=filehash.sha1(T['clip']), fps=T['fps'], frames=n, size=list(T['size']),
+             clip=os.path.relpath(T['clip'], T['F']), clip_sha1=sha1, tries=1 + (was.get('tries', 1) if (was.get('clip_sha1'), was.get('faults')) == (sha1, T['faults']) else 0), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
              left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']], still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],

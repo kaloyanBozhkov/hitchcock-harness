@@ -30,7 +30,7 @@ if do.get('sleep'): open(F + '/previz/pid', 'w').write(str(os.getpid())); time.s
 T = json.load(open(sorted(glob.glob(F + '/previz/' + G + '/' + G + '-previz-take-*.json'))[-1])); T.update(do.get('take', {}))
 n = 1 + len([x for x in os.listdir(d) if x.endswith('.mp4')]); mp4 = d + '/%%s-beauty-%%d.mp4' %% (G, n)
 short = 1080 if level == 'final' else 480; size = do.get('size') or [short, {1080: 1920, 480: 854}[short]]
-subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=%%dx%%d:r=%%d' %% (*size, T['fps']), '-frames:v', str(T['frames']),
+subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=%%s:s=%%dx%%d:r=%%d' %% (do.get('color', 'navy'), *size, T['fps']), '-frames:v', str(T['frames']),
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', mp4], check=True)
 open(mp4[:-4] + '.blend', 'w').close()
 T['beauty'] = dict(level=level, style=dict(id=style['id'], version=style['version']), cast={t: dict(p, rig='auto_weights') for t, p in json.load(open(F + '/blender/cast.json'))['cast'].items()}, background=None,
@@ -177,6 +177,36 @@ class Film(unittest.TestCase):
         card = rjson(self.at('review/cards.json'))['sections'][0]['cards'][0]
         self.assertEqual((card['file'], card['sub']), (os.path.relpath(clip, self.film), 'Blender · 2.0 s · 1080x1920 · 0 credits'))
         with open(self.at('cues.log')) as fh: self.assertEqual(fh.read(), '1 False\n')      # the cues, after the track
+
+    # ---- made again after the judge (judge_redo.py; the stop rules are in test_judge_redo.py)
+
+    def judged(self, n, grade='really bad'):
+        """the judge's report on take n: nobody moves in frames 5 to 40"""
+        self.put(f'qc/take-S1-r{n}.json', dict(take=n, grade=grade, misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
+                 answers=[dict(fault='frozen', grade='really bad', frames=[5, 40])]))
+    def redo(self, *args): return subprocess.run([sys.executable, os.path.join(HERE, 'judge_redo.py'), *args, '--film', self.film, '--id', 'S1'], env=self.env(), capture_output=True, text=True)
+    def runs(self): return len(os.listdir(self.at('previz/S1/beauty'))) if os.path.isdir(self.at('previz/S1/beauty')) else 0
+
+    def test_a_redo_changes_something_and_there_is_no_third(self):
+        self.assertEqual(self.ok().strip().splitlines()[-1], 'judge due: S1 take 1'); self.judged(1); one = {n: self.sha(f'generations/S1/takes/take1/{n}') for n in self.names(1)}
+        again = lambda n, *more: self.take('--redo-of', str(n), *more); last = lambda out: out.strip().splitlines()[-1]
+        code, out = again(1); self.assertEqual((code, self.takes()), (1, ['take1'])); self.assertIn('was not started', last(out))
+        p = self.redo('start', '--change', 'she waves'); self.assertEqual(p.returncode, 0, p.stderr); was = self.runs()
+        code, out = again(1); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1']), out); self.assertIn('nothing was changed since take 1', last(out))        # refused before any render
+        self.put('previz/scenes/S1.py', '# the scene, a comment more\n'); code, out = again(1); self.assertIn('render the previz again', last(out)); self.previz(n=2)
+        code, out = again(1); self.assertEqual((code, self.takes()), (1, ['take1']), out); self.assertIn('the 480p look shows take 1 again', last(out)); self.assertGreater(self.runs(), was)      # …and by the look
+        self.stand_in(color='olive'); code, out = again(1, '--method', 'loudness'); self.assertEqual(code, 0, out); self.assertEqual(last(out), 'judge due: S1 take 2')
+        R = rjson(os.path.join(self.folder(2), 'S1-take2-redo.json')); self.assertEqual((R['replaces'], R['change'], R['faults'], R['went_in']), (1, 'she waves', ['frozen'], 'script (S1.py), cues (S1-mouth-C01.json)')); self.assertIn('differs from take 1 by', R['look'])
+        self.assertEqual({n: self.sha(f'generations/S1/takes/take1/{n}') for n in one}, one); self.assertIn('take 1 made again', self.rows()[1]); self.assertIn('judge · take 2', self.redo('next').stdout)
+        self.assertEqual(rjson(os.path.join(self.folder(2), 'S1-take2-run.json'))['flags'], ['--method', 'loudness'])
+        # the second one fails at its look: it goes on from the files
+        self.judged(2); self.assertEqual(self.redo('start', '--change', 'she turns').returncode, 0); self.put('previz/scenes/S1.py', '# she turns\n'); self.previz(n=3); self.stand_in(refuse='no room')
+        code, out = again(2); self.assertEqual((code, self.takes()), (1, ['take1', 'take2']), out); self.assertIn('started: she turns', self.redo('next').stdout)
+        self.stand_in(color='red'); code, out = again(2); self.assertEqual(code, 0, out); self.judged(3)
+        self.assertIn('S1: ask · take 3 · 2 redos were made', self.redo('next').stdout); self.assertEqual(self.redo('start', '--change', 'a third').returncode, 1)
+        self.put('blender/S1/S1-redo.json', dict(replaces=3)); self.put('generations/S1/takes/take3/S1-take3-redo.json', dict(replaces=2)); was = self.runs()                # (a record that lost its reason)
+        code, out = again(3); self.assertEqual((code, self.runs(), self.takes()), (1, was, ['take1', 'take2', 'take3'])); self.assertIn('redo number 2 in a row already', last(out))
+        self.assertIn('S1 take 4 landed', self.ok())                                                       # the user can always ask for one
 
     def test_the_sound_is_in_step(self):
         self.ok()
