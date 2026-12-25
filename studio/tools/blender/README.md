@@ -2319,7 +2319,7 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 |---|---|
 | `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
 | `full-<frame>.jpg` | each shot's first and last frame as rendered, the two sides of every cut; the middles too while there are 12 at most |
-| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes. One a shot, six for 15 s, ten at most unless there are more shots |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top as many as there are tokens for, each where no strip is yet |
 | `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
 | `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
 
@@ -2333,7 +2333,10 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
   a sway of the body does. For each the list says how far heads and hands move, found by following what lies over the eyes and round
   each hand the facts see, and in which frames nobody's moves by more than 0.5 % of the picture's height. That limit is a starting
   value. On the seven takes it was tried on, the one graded frozen stays under it for 35 frames of its line; in the others the longest such
-  part of a shot is 22 frames, at the end of a take. A camera that moves counts as movement.
+  part of a shot is 22 frames, at the end of a take.
+- **What that measure doesn't see yet** (the scene file itself will tell, in a later tool): a statue while the camera moves, because a push-in
+  counts as movement: the list names those shots, and there the picture decides. And somebody who talks like a statue beside one
+  who moves: the stretch is about everybody in the picture.
 - **By their frames the list also names** the next largest changes that are on no strip, and frames that differ from both their
   neighbours (a blink of light). In the seven takes there is none of the second kind.
 - **Letters only from this take's own cues.** `take.py` notes the sums of the mouth cue files it rendered with (`cues_sha1` in
@@ -2348,13 +2351,15 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 
 | Clip, 1080 x 1920 | Pictures | Picture tokens |
 |---|---|---|
-| 4 s, 2 shots, one character | 15 | 29,220 |
-| 14 s, 4 shots, two characters (a 480p clip made larger) | 34 | 69,660 |
-| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 35 | 70,990 |
+| 4 s, 2 shots, one character | 18 | 35,460 |
+| 14 s, 4 shots, two characters (a 480p clip made larger) | 46 | 98,052 |
+| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 47 | 99,694 |
 | 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
 | 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
 
-- **Two real looks** (a judge on Opus 5.6): the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
+- **What is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
+  the places it could be (31 to 36 % with six strips), one of a second in 99 %.
+- **Two real looks** (a judge on Opus 5.6), before those strips were added: the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
   added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
   about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
   thinking and writing. Each look took two to three minutes.
@@ -2379,14 +2384,17 @@ remembers:
   - really bad without two neighbouring frames (two in a row, or two tiles side by side on a strip), unless the entry says one is enough or
     it is settled by the transcript;
   - a `next` sentence of more than 160 characters;
-  - `not checked` without a reason: `missing`, when the pack lacks what the entry needs or left something out, or `not in the picture`; and
-    more than a third of the list not checked;
+  - `not checked` without a reason. `missing`: the pack lacks what the entry needs, or left something out; a mouth can be judged without
+    letters and without a transcript. `not in the picture`: only for feet, covering another, sizes, a jump at a cut, the mouths and the words
+    when nobody speaks (or no speaker is seen), and faults the user added. And more than a third of the list not checked;
+  - `frozen` as `fine` when the pack measured 24 frames or more in which nobody moves, not only in the last second, unless its note says
+    "the scene asks for it" (the user's own entry for it isn't held to that);
   - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
     (`answers-r<n>.json`), so none is handed in twice.
 - **The grade is the worst of this take's own answers,** never another take's, and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
   `really bad` 4.0. The pages show the grade in words.
 - **From look to look,** at the same take or along its redos: a fault keeps its id, by the shot when there are two of a kind. One that was open and is answered `fine` now is written as
-  fixed in this take; one that is `not checked` now stays in sight (`unchecked`), with no grade. A check from before this judge, or a report written by hand, is left as it is.
+  fixed in this take; one that is `not checked` now stays in sight (`unchecked`), with no grade. When that one was really bad, the take is `small things` at best and the printed verdict `watch`: a take made again for a fault nobody checked isn't good. A check from before this judge, or a report written by hand, is left as it is.
 - **An older take may be looked at again.** The page goes on showing the newest one's grade.
 - **Which look it is** (`redo`: 0, 1 or 2) is counted from the takes: a take the judge had made again has
   `<G>-take<N>-redo.json` in its folder, with `"replaces": <the number of the take it was made for>`. A take that failed on the way isn't counted. A take the user asked for has none and starts again at look 1.

@@ -10,7 +10,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## hand-through-body · A hand or a thing goes through a body
 - Looks like: a hand, a sleeve or a held thing disappears into a chest, a belly, a head or another character.
-- Spot it: movement strips at each gesture; then the full frame where the hand is nearest the body. Look for the body's surface closing over the fingers. Measured: deeper than 0.02 m on a body 1.70 m tall\*.
+- Spot it: movement strips; then, wherever the overview shows a hand near a body and no strip does, extra frames of that moment. Look for the body's surface closing over the fingers. Measured: deeper than 0.02 m on a body 1.70 m tall\*.
 - Really bad when: it can be seen on two neighbouring frames.
 - Small when: only a sleeve's edge goes in, or less than a finger's width.
 - Settled by: number (hand_depth); the picture when it did not run.
@@ -40,7 +40,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## frozen · Nobody moves
 - Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. A breath or a blink alone is no movement.
-- Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. No still stretch on the list: fine.
+- Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. No still stretch on the list: fine, but where the list says that the camera moves in a shot: there it can't measure a still body, so go by that shot's movement strips.
 - Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second. A starting value: it rests on one clip.
 - Small when: it is shorter, or only in the take's last second.
 - Settled by: number (how far heads and hands move); the picture when it was not measured.

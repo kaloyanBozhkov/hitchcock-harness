@@ -49,7 +49,7 @@ class Report(unittest.TestCase):
         strip = lambda *fs: [[f, 0, '1'] for f in fs]
         self.put(f'{here}/pack.json', dict(frames=96, clip_sha1=filehash.sha1(os.path.join(self.film, f'generations/S1/takes/take{n}/S1-take{n}-480p.mp4')),
                  pictures=[dict(file='overview-1.jpg', kind='overview', tiles=strip(1, 13, 25)), dict(file='move-1.jpg', kind='movement', tiles=strip(1, 7, 14, 20)), dict(file='full-0023.jpg', kind='full frame', tiles=strip(23))],
-                 **dict(dict(lacks=[], left_out=[], faults=faults, extra=[dict(file='extra-0040.jpg', frame=40)]), **more)))
+                 **dict(dict(fps=24, still=[], lines=[dict(id='V01')], off_screen=[], lacks=[], left_out=[], faults=faults, extra=[dict(file='extra-0040.jpg', frame=40)]), **more)))
 
     def answers(self, **faults):
         """the judge's file: every fault fine but these, each (grade, frames)"""
@@ -122,16 +122,48 @@ class Report(unittest.TestCase):
         A = self.answers(); A['answers'].append(dict(fault='frozen', grade='small', frames=[1])); self.refused(A, 'frozen: answered twice')
         self.refused(self.answers(frozen=('small', [])), 'frozen: small, and no frame that shows it')
 
+    def skip(self, *faults, reason='not in the picture', n=1, note='no foot in frame', **pack):
+        A = self.answers()
+        for a in A['answers']:
+            if a['fault'] in faults: a.update(grade='not checked', reason=reason, note=note)
+        self.take(n, **pack); return A
+
     def test_not_checked_only_where_there_is_nothing_to_check(self):
-        def skip(*faults, reason='not in the picture', n=1, **pack):
-            A = self.answers()
-            for a in A['answers']:
-                if a['fault'] in faults: a.update(grade='not checked', reason=reason, note='no foot in frame')
-            self.take(n, **pack); return A
-        self.assertEqual(self.judge(skip('broken-body'))['grade'], 'fine'); self.refused(skip('broken-body', reason='no time'), 'not checked needs a "reason" (missing or not in the picture)')
-        self.refused(skip('broken-body', reason='missing'), 'the pack lacks nothing this one needs'); self.refused(skip('broken-body', reason='missing', lacks=['transcript']), 'lacks nothing')      # (a body needs no words)
-        self.assertEqual(self.judge(skip('words-wrong', reason='missing', lacks=['transcript']))['grade'], 'fine'); self.assertEqual(self.judge(skip('broken-body', reason='missing', left_out=['shot 9: a movement strip']))['grade'], 'fine')
-        self.refused(skip('broken-body', 'frozen'), '2 of 5 not checked')
+        self.lists(APP + ''.join(entry(k, k) for k in ('feet-slide-or-float', 'wrong-size')) + entry('mouth-off-the-words', 'The mouth', 'talking'), entry('no-thumb', 'No thumb')); skip, extra = self.skip, [dict(fault=k, grade='fine') for k in ('feet-slide-or-float', 'wrong-size', 'mouth-off-the-words', 'no-thumb')]
+        def ask(*faults, **more):
+            base = self.answers; self.answers = lambda **f: dict(base(**f), answers=base(**f)['answers'] + [dict(x) for x in extra])
+            try: return self.skip(*faults, **more)
+            finally: del self.answers
+        for k in ('feet-slide-or-float', 'wrong-size', 'no-thumb'): self.assertEqual(self.judge(ask(k))['grade'], 'fine')                 # (the last is the user's own)
+        for k in ('frozen', 'broken-body', 'cut-off', 'mouth-off-the-words', 'words-wrong'): self.refused(ask(k, note='could not tell'), f'{k}: this can always be looked for')
+        self.assertEqual(self.judge(ask('mouth-off-the-words', 'words-wrong', lines=[]))['grade'], 'fine')                                 # nobody speaks
+        self.refused(ask('mouth-off-the-words', lines=[], lacks=['who speaks when']), 'always be looked for')                              # …which isn't known here
+        self.assertEqual(self.judge(ask('mouth-off-the-words', off_screen=['ANNA speaks out of the picture'], ))['grade'], 'fine'); self.refused(ask('words-wrong', off_screen=['ANNA speaks out of the picture']), 'always be looked for')
+        self.refused(ask('broken-body', reason='no time'), 'not checked needs a "reason" (missing or not in the picture)')
+        self.refused(ask('broken-body', reason='missing', lacks=['transcript']), 'broken-body: the pack lacks nothing this one needs')      # (a body needs no words)
+        for lack, k, good in (('mouth cues', 'mouth-off-the-words', False), ('transcript', 'mouth-off-the-words', False), ('mouth strips', 'mouth-off-the-words', True), ('who speaks when', 'mouth-off-the-words', True), ('transcript', 'words-wrong', True), ('mouth cues', 'words-wrong', False)):
+            A = ask(k, reason='missing', lacks=[lack])
+            if good: self.assertEqual(self.judge(A)['grade'], 'fine')
+            else: self.refused(A, f'{k}: the pack lacks nothing')
+        self.assertEqual(self.judge(ask('broken-body', reason='missing', left_out=['shot 9: a movement strip']))['grade'], 'fine')
+        self.refused(ask('feet-slide-or-float', 'wrong-size', 'no-thumb', 'words-wrong', lines=[]), '4 of 9 not checked')
+
+    def test_fine_against_the_measured_stillness(self):
+        def still(a, b): self.take(1, still=[dict(first=a, last=b, still=[a, b], moved={})])
+        still(12, 46); self.refused(self.answers(), 'frozen: nobody moves in frames 12 to 46, 35 of them'); self.assertEqual(self.judge(self.answers(frozen=('small', [14])))['grade'], 'small things')
+        A = self.answers(); A['answers'][0]['note'] = 'He is a photo: the scene asks for it.'; self.assertEqual(self.judge(A)['grade'], 'fine')
+        for a, b in ((12, 34), (73, 96)): still(a, b); self.assertEqual(self.judge(self.answers())['grade'], 'fine')                     # too short; the last second alone
+        still(72, 96); self.refused(self.answers(), 'frozen: nobody moves')
+        self.lists(APP, entry('frozen', 'My own frozen')); still(12, 46); self.assertEqual(self.judge(self.answers())['grade'], 'fine')       # the user's own words win
+        self.take(1, still=[dict(first=12, last=46)]); self.assertEqual(self.judge(self.answers())['grade'], 'fine')                          # not measured
+
+    def test_a_redo_whose_own_fault_nobody_checked(self):
+        self.lists(APP + entry('feet-slide-or-float', 'Feet')); feet = lambda g, fs: dict(fault='feet-slide-or-float', grade=g, frames=fs)
+        A = self.answers(frozen=('small', [1])); A['answers'].append(feet('really bad', [1, 7])); A['misses'].append(dict(A['misses'][0], fault='feet-slide-or-float', title='His feet slide.')); self.judge(A)
+        self.redo(2, 1); B = self.answers(); B['answers'].append(dict(feet('not checked', []), reason='not in the picture', note='no foot in frame')); R = self.judge(B, 2)
+        self.assertEqual((R['grade'], R['score']), ('small things', 8.5)); out = jr.said(R, 'x'); self.assertEqual(out[1:3], ['findings.md: Verdict: usable: not checked this time: His feet slide', 'S1-findings.json: "verdict": "watch"'])
+        self.redo(3, 2); self.assertEqual(self.judge(B, 3)['grade'], 'small things')                                                      # and not after another look either
+        B['answers'][-1] = feet('fine', []); self.assertEqual(self.judge(B, 3)['grade'], 'fine')
 
     def test_the_evidence_is_this_packs(self):
         def shows(*files, **faults):
@@ -171,12 +203,12 @@ class Report(unittest.TestCase):
         self.redo(2, 1); second = self.judge(self.answers(cut_off=('small', [23])), 2); same(second, 'take-S1-r2.json')
         self.assertEqual((first['redo'], second['redo'], second['label']), (0, 1, 'S1 take 2'))
         gone = next(m for m in second['misses'] if m['id'] == 'frozen'); self.assertEqual((gone['open'], gone['fixedIn']), (False, 'S1 take 2'))
-        self.redo(3, 2); A = self.answers(); A['answers'][1].update(grade='not checked', reason='not in the picture', note='no close shot'); third = self.judge(A, 3)
+        self.redo(3, 2); A = self.skip('cut-off', reason='missing', note='shot 2', n=3, left_out=['shot 2: a movement strip']); third = self.judge(A, 3)
         left = next(m for m in third['misses'] if m['id'] == 'cut-off'); self.assertEqual((third['redo'], third['grade'], left['open'], left['unchecked'], 'severity' in left), (2, 'fine', True, True, False))      # nobody looked: shown, not graded
         self.take(4); fourth = self.judge(self.answers(frozen=('really bad', [1, 7])), 4); self.assertEqual((fourth['redo'], fourth['round'], [m['id'] for m in fourth['misses']]), (0, 4, ['frozen']))      # the user asked for it: look 1, and nobody's faults but its own
 
     def test_a_take_is_never_bad_for_another_takes_fault(self):
-        self.judge(self.answers(frozen=('really bad', [1, 7]))); A = self.answers(); A['answers'][0].update(grade='not checked', reason='not in the picture', note='nobody is there'); R = self.judge(A, 2)
+        self.judge(self.answers(frozen=('really bad', [1, 7]))); A = self.skip('frozen', reason='missing', note='shot 1', n=2, left_out=['shot 1: a movement strip']); R = self.judge(A, 2)
         self.assertEqual((R['grade'], R['score'], R['misses']), ('fine', 9.5, []))
         self.judge(self.answers(frozen=('really bad', [1, 7])), 3); R = self.judge(self.answers(), 1)            # an older one again: its own fault is gone, take 3's isn't its business
         self.assertEqual([m['fixedIn'] for m in R['misses']], ['S1 take 1, looked at again']); self.assertIn('take 3 was looked at too', self.notes[-1])
@@ -202,6 +234,8 @@ class Report(unittest.TestCase):
     def test_a_report_written_by_hand(self):
         by_hand = dict(stage='take', target='S1', round=1, score=4.0, take=1, answers=[dict(fault='frozen', grade='really bad')], misses=[dict(id='m1', fault='frozen', open=True)]); self.put('qc/take-S1-r1.json', by_hand)
         self.assertEqual(self.judge(self.answers())['misses'], []); self.assertIn("take-S1-r1.json wasn't written by this tool", self.notes[0])
+        for n, odd in enumerate(([], ['x'], 'x', dict(answers=[], grade=['fine']), dict(answers=[], grade='fine', take='1', misses=['x']), dict(answers=[], grade='fine', take=1, misses=['x', dict(fault='frozen', id='frozen', open=True)])), 3):
+            self.put(f'qc/take-S1-r{n}.json', json.dumps(odd)); self.assertEqual(self.judge(self.answers())['grade'], 'fine'); os.remove(os.path.join(self.film, f'qc/take-S1-r{n + 1}.json'))
 
     def test_an_older_check_is_left_alone(self):
         old = dict(stage='take', target='S1', round=1, score=7.2, misses=[dict(id='m1', category='lines', finding='x', fix='y', open=True)]); self.put('qc/take-S1-r1.json', old)

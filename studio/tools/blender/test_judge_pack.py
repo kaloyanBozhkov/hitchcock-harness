@@ -147,13 +147,16 @@ class Pack(unittest.TestCase):
 
     def test_the_tokens_stay_under_the_limit(self):
         self.assertEqual(jp.tokens(1080, 1920), 2691)
-        for seconds, every, most in ((4, 3, 45000), (15, 3, 85000), (30, 3, jp.LIMIT), (30, 2, jp.LIMIT)):          # two who never stop talking, at 1080p
+        for seconds, every, most in ((4, 3, jp.LIMIT), (15, 3, jp.LIMIT), (30, 3, jp.LIMIT), (30, 2, jp.LIMIT)):          # two who never stop talking, at 1080p
             with self.subTest(seconds=seconds, every=every):
                 n = seconds * FPS; self.scene(n, (1080, 1920), starts=[float(t) for t in range(0, seconds, every)], lines=[(f'V{t:02d}', ('ANNA', 'BEN')[t % 2], 'So it goes on and on.', t + 0.05, t + 0.95) for t in range(seconds)])
                 self.clip([np.zeros((32, 18, 3))] * 2); T = jp.read_take(self.film, 'S1', 2); T['size'] = (1080, 1920); share = [1.0] * n; mean = [float(i % 17 + i // 48) for i in range(n)]
                 pictures, shots, _, cost, savings = jp.fit(T, n, mean, share); self.assertLessEqual(cost, most); self.assertEqual(cost, sum(jp.tokens(*p['size']) for p in pictures)); self.assertEqual(len(shots), -(-seconds // every))
                 self.assertEqual(len(savings), 3 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
-                self.assertTrue({f for _, a, b in shots for f in (a, b)} <= full, 'both sides of every cut'); gone = jp.left_out(pictures, shots); every_ = {p['file']: p['much'] for p in jp.plan(T, n, mean, share, savings)[0] if p['kind'] == 'movement'}; kept = {p['file'] for p in pictures}
+                self.assertTrue({f for _, a, b in shots for f in (a, b)} <= full, 'both sides of every cut'); gone = jp.left_out(pictures, shots); strips = [t['frame'] for p in pictures if p['kind'] == 'movement' for t in p['tiles']]; self.assertEqual(len(strips), len(set(strips)), 'a frame on two strips')
+                if seconds == 4: self.assertTrue(all({f, f + 1, f + 2, f + 3} & set(strips) for f in range(1, n - 2)), 'room for all of it')
+                if seconds == 15: self.assertGreater(cost, jp.LIMIT - 2 * jp.tokens(1452, 1320)); self.assertGreater(sum(p['kind'] == 'movement' for p in pictures), 14)
+                every_ = {p['file']: p['much'] for p in jp.plan(T, n, mean, share, savings)[0] if p['kind'] == 'movement'}; kept = {p['file'] for p in pictures}
                 self.assertGreaterEqual(min(v for k, v in every_.items() if k in kept), max([v for k, v in every_.items() if k not in kept] or [0]))      # the smallest changes go
                 self.assertEqual(len(gone), 0 if every == 3 else 15 - sum(p['kind'] == 'movement' for p in pictures)); self.assertTrue(all(x.endswith(': a movement strip') for x in gone), gone)
         T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
@@ -220,6 +223,33 @@ class Pack(unittest.TestCase):
                 self.assertTrue(y0 > 0 and x0 > 0 and y1 < h - 1 and x1 < cw - 1, (p['file'], t, 'cut off')); self.assertAlmostEqual((x1 - x0 + 1) / (y1 - y0 + 1), size[p['who'], t[0]], delta=0.9)
                 self.assertGreater(x1 - x0, 18, 'too small to read'); self.assertLess(a[y - jp.BAND:y, x:x + 60].min(), 90, 'nothing stands over it')
         self.assertGreater(seen, 100)
+
+    def test_a_face_in_its_own_shot_and_a_speaker_nobody_sees(self):
+        self.scene(96, (360, 640), starts=(0.0, 2.0), lines=self.LINES); F = jp.load(os.path.join(self.film, 'previz/S1/beauty/S1-facts.json')); one, two = (s['moments'][0]['figures'] for s in F['shots'])
+        one['ANNA'] = head(0.2, 0.2, 0.2, 640); two['ANNA'] = head(0.8, 0.7, 0.2, 640); two['BEN']['in_frame'] = False; self.json('previz/S1/beauty/S1-facts.json', F)
+        half = lambda f: np.where(np.arange(640)[:, None, None] < 320, np.array([200, 40, 40]), np.array([40, 40, 200])) * np.ones((640, 360, 3)); self.clip([half(f) for f in range(96)]); J = self.pack()
+        for p in J['pictures']:
+            if p.get('who') != 'ANNA': continue
+            a = self.picture(p['file']).astype(int)
+            for i, t in enumerate(p['tiles']):
+                r, _, b = a[i // 8 * (a.shape[0] + jp.GAP) // -(-len(p['tiles']) // 8) + 90, i % 8 * 244 + 120]; self.assertEqual(r > b, t[2] == '1', (p['file'], t))
+        self.assertEqual(J['off_screen'], ['BEN speaks out of the picture in 19 frames from 59 to 77']); self.assertIn('not in the picture: BEN speaks', self.out); self.assertFalse([p for p in J['pictures'] if p.get('who') == 'BEN' and any(t[2] == '2' for t in p['tiles'])])
+
+    def test_the_facts_of_this_takes_own_build(self):
+        self.scene(48, (360, 640), lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (640, 360, 3)) for f in range(1, 49)]); p = 'previz/S1/beauty/S1-facts.json'; F = jp.load(os.path.join(self.film, p))
+        self.json('previz/S1/S1-facts.json', F); later = json.loads(json.dumps(F)); later['built_from'] = {'/a/scene.py': 'later'}; later['shots'][0]['moments'][0]['figures']['ANNA'] = head(0.9, 0.9, 0.1, 640); self.json(p, later)
+        T = jp.read_take(self.film, 'S1', 2); self.assertEqual(T['facts'], F); self.assertNotIn('built again', ' '.join(T['missing']))      # the previz's own, not the beauty run's of a later scene
+
+    def test_a_new_pack_leaves_nothing_of_the_old_one(self):
+        self.scene(96, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.pack(); open(os.path.join(self.folder, 'answers-r1.json'), 'w').close(); old = set(os.listdir(self.folder))
+        self.scene(24); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 25)]); J = self.pack(); there = set(os.listdir(self.folder))
+        self.assertEqual(there, {p['file'] for p in J['pictures']} | {'pack.json', 'answers-r1.json'}); self.assertTrue(old - there)
+
+    def test_the_camera_that_moves_is_named(self):
+        self.scene(96, starts=(0.0, 2.0)); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.assertEqual(self.pack()['camera_moves'], []); self.assertNotIn('camera', self.out)
+        p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['shots'] = [{'id': '1', 'move': None, 'handheld': 0.0}, {'id': '2', 'move': {'t0': 2.0}, 'handheld': 0.0}]; self.json(p, R)
+        self.assertEqual(self.pack()['camera_moves'], ['2']); self.assertIn('the camera moves in shot 2: a still body is not measured as still there, so for "frozen" go by the picture', self.out)
+        R['shots'][0]['handheld'] = 0.4; self.json(p, R); self.assertEqual(self.pack()['camera_moves'], ['1', '2'])
 
     def test_what_stands_over_a_tile(self):
         t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s'])

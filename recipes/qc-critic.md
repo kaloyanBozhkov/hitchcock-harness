@@ -114,14 +114,14 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > - `move-…`: 8 frames, two apart, and the list says why this moment. Across a still stretch they are further apart: compare the first tile with the last.
 > - `mouth-<NAME>-…`: every frame while NAME speaks, and two before and after. Over each tile: the frame, the letter of the mouth it should show (none when the list says the cues are missing), the word being said. `X` and `A` are shut, `B` shows the teeth, `C` is open, `D` wide open, `E` and `F` are round, `G` bites the lip, `H` lifts the tongue; a face with few mouths shows the nearest it has. The words may be a few frames off, and a face may hold a mouth a frame or two longer than its letter.
 > - `listens-<NAME>-…`: NAME's mouth in every fourth frame in which NAME has no line. It should keep one shape.
-> - **Up to 4 more frames** wherever you aren't sure, from the studio folder (`<the studio's full path>`): `.venv/bin/python tools/blender/judge_pack.py --film <film> --id <G> --take <N> --frames 81,82`, with `--crop face:<NAME>` or `--crop x,y,w,h` (parts of the picture, 0 to 1) for a part of them. For a jump, ask for the frames right before and after it.
+> - **Up to 4 more frames** wherever you aren't sure, from the studio folder (`<the studio's full path>`): `.venv/bin/python tools/blender/judge_pack.py --film <film> --id <G> --take <N> --frames 81,82`, with `--crop face:<NAME>` or `--crop x,y,w,h` (parts of the picture, 0 to 1) for a part of them. Spend them first where the overview shows a hand near a body and no strip covers the moment. For a jump, ask for the frames right before and after it.
 > - **By their frames only,** the list names the still stretches, the next largest changes that are on no strip, and frames unlike both their neighbours. Ask for a frame of the last two when an entry (`jerky`, `flicker`) hangs on it.
 >
 > Two faces in one mouth tile: NAME is the one nearest the middle. A tile with no mouth in it (a fast turn of the head) shows nothing: go by the others.
 > What the list calls missing, or left out for want of room, you haven't seen. A fault you do see is graded as always. An entry you can't answer without the missing part is `not checked`, with the shots in its note.
 >
 > **3. Write down what you see** before you read any number: for **every** entry of the list, one answer. Go through the list, not through your memory of the pictures. For an entry you can't settle from the pictures, look again (the 4 extra frames) before you answer.
-> - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked`. That one is for two cases only, never for want of time: `"reason": "missing"`, the list says that something this entry needs is missing or left out; `"reason": "not in the picture"`, there is nothing of its kind to look at (no foot in frame). `note` says what. When more than a third of the list isn't checked, the tool refuses the answers.
+> - `grade`: `fine`, `small` or `really bad`, by the entry's own lines "Really bad when", "Small when" and "Not a fault when", or `not checked`. That one is for two cases only, never for want of time: `"reason": "missing"`, the list says that something this entry needs is missing or left out; `"reason": "not in the picture"`, there is nothing of its kind to look at (no foot in frame, one character alone, nobody speaks). A body, a face, the light and the frame are always there: answer those. `note` says what. When more than a third of the list isn't checked, the tool refuses the answers.
 > - **Really bad needs two neighbouring frames that show it:** two tiles next to each other on a strip, or two frames in a row. One frame only: `small`, unless the entry says that one frame is enough.
 > - A thing you noticed that no entry covers (grain in the shadows, a frame half empty) goes at the end of what you send back, a line each. It has no grade.
 >
@@ -158,6 +158,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 >
 > - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
 > - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide, said to them ("You decide: keep the model as it is, or …"). `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
+> - **`frozen`**: the tool refuses `fine` when the list says that nobody moves for 24 frames or more, unless its note says "the scene asks for it".
 > - **`next`**: one sentence for the panel, of 160 characters at most (the tool refuses a longer one): the worst fault and what Alma proposes. She changes nothing by herself.
 >
 > **6. Have them checked,** from the studio folder: `.venv/bin/python tools/blender/judge_report.py --film <film> --id <G> --take <N>`. It names everything that isn't whole: put that right in `answers.json` and run it again. When a reason makes you change a grade, look at the frames again first. It works out the grade and the score from your answers, writes `qc/take-<G>-r<n>.json`, which the app shows, and sets `answers.json` aside: a second look needs new answers.
@@ -168,8 +169,8 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 1. Open the frames of every really bad fault yourself; the judge's word is a claim.
 2. Write it down as for any take (the flow note 7 Takes, step 15). The judge's last lines hold the words:
-   - `findings.md` in the take's folder: the line `Verdict: good`, `Verdict: usable — …` or `Verdict: redo — …` as printed;
-   - `<G>-findings.json`: the printed verdict (`use` or `fix`), the faults as its `findings`;
+   - `findings.md` in the take's folder: the line `Verdict: good`, `Verdict: usable: …` or `Verdict: redo: …` as printed;
+   - `<G>-findings.json`: the printed verdict (`use`, `fix`, or `watch` when the fault a take was made again for couldn't be checked), the faults as its `findings`;
    - the take's card: the grade in words, then each fault with its seconds, and what was not checked.
 3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
 4. Say it in one or two lines, with the change you propose, and wait for the user's word.

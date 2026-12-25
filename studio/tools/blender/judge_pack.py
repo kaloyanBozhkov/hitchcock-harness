@@ -7,7 +7,7 @@ The first makes the pack in <film>/scratch.nosync/judge/<G>-take<N>/ and prints 
     overview-<k>.jpg          the whole take, two frames a second, 16 to a sheet: where to look, never what to grade
     full-<frame>.jpg          the first and the last frame of each shot as rendered, the two sides of every cut; the middles too up to 12
     move-<k>.jpg              8 frames, every second one: at each shot's largest change, across a still stretch, at the moves the
-                              scene's record names, then at the next largest changes; 10 at most, or one a shot
+                              scene's record names, then at the next largest changes, as many as there are tokens for
     mouth-<TAG>-<k>.jpg       every frame of the lines TAG speaks, 24 to a sheet, each with its cue's letter and its word
     listens-<TAG>-<k>.jpg     TAG's mouth in every fourth frame in which it has no line: a mouth that moves there is a fault
 The list also names, by their frames, the still stretches, the next largest changes that are on no tile, and frames that differ from
@@ -24,7 +24,7 @@ reads the take's folder. A look may cost 100,000 picture tokens (LIMIT); over th
 smaller first (SAVINGS), and what is then still left out is named.
 Exit codes: 0 written, 1 refused, 2 no film, no such scene id or no such take. Pillow, numpy, ffmpeg and ffprobe on the PATH.
 Tested by tools/blender/test_judge_pack.py."""
-import argparse, json, math, os, re, subprocess, sys
+import argparse, itertools, json, math, os, re, subprocess, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +129,7 @@ def read_take(film, gid, n):
         lacks.add('transcript'); missing.append('the transcript (Whisper): the words are spread over their lines, so they may be a few frames off')
     tag_of = {c['cid']: t for t, c in (((plan or {}).get('beauty') or {}).get('cast') or {}).items()}
     return dict(F=F, G=G, take=n, clip=clip, name=stem(folder), size=(w, h), fps=fps, starts=starts, lines=lines, mouths=mouths, heard=heard,
-                listens=track is not None and not other, facts=facts, who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts else lacks | {'mouth strips'},
+                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if s.get('move') or s.get('handheld')], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts else lacks | {'mouth strips'},
                 planned=(plan or {}).get('frames'), missing=missing)
 
 
@@ -236,8 +236,8 @@ def still_stretches(shots, share):
     return out
 
 
-def movement(T, shots, mean, share, most=MOVES):
-    """[(frames, why, how much changes there)] of the movement strips: one a shot at least"""
+def movement(T, shots, mean, share, most=MOVES, more=0):
+    """[(frames, why, how much changes there)] of the movement strips: one a shot at least, and more on top while there are frames on none"""
     out = []; n = shots[-1][2]; most = max(most, len(shots)); fps = T['fps']
     want = min(most, max(len(shots), round(6 * n / fps / 15)))
     shot = lambda f: next(s for s in shots if s[1] <= f <= s[2])
@@ -258,10 +258,13 @@ def movement(T, shots, mean, share, most=MOVES):
     for m in T['moves']:
         a, b = (min(n, max(1, round(t * fps) + 1)) for t in m['t'])
         add(peak(range(a, b + 1)), f'{m.get("who", "")} {m.get("what", "")}'.strip())
-    while len(out) < want:
-        f = peak([f for f in range(1, n + 1) if not any(s[0][0] - STRIP < f < s[0][-1] + STRIP for s in out)])
+    for _ in range(max(0, want - len(out)) + more):          # the largest change on no strip, and as many frames round it as are on none
+        gap = lambda f: (max([shot(f)[1]] + [s[0][-1] + 1 for s in out if s[0][-1] < f]), min([shot(f)[2]] + [s[0][0] - 1 for s in out if s[0][0] > f]))
+        free = {f: gap(f) for f in range(1, n + 1) if not seen(f)}
+        f = peak([f for f, (a, b) in free.items() if b - a >= 2 * STEP - 1])          # (one or two frames between two strips are no strip)
         if not f: break
-        add(f, f'the next largest change, at frame {f}')
+        a, b = free[f]
+        out.append([strip_at(f, a, b), f'the next largest change, at frame {f}', mean[f - 1]])
     return sorted(out, key=lambda s: s[0])
 
 
@@ -327,8 +330,8 @@ def spoken_frames(T, n):
     return out
 
 
-def plan(T, n, mean, share, save=()):
-    """every picture of the pack: {file, kind, size, cell, tiles: [{frame, shot, ...}], ...}; save: the SAVINGS made"""
+def plan(T, n, mean, share, save=(), more=0):
+    """every picture of the pack: {file, kind, size, cell, tiles: [{frame, shot, ...}], ...}; save: the SAVINGS made; more: movement strips on top"""
     S = {k: v for s in save for k, v in s.items()}
     W, H = T['size']; shots = shots_of(T, n); shot = lambda f: next(l for l, a, b in shots if a <= f <= b); tall = W < H; out = []
     def sheets(name, kind, tiles, cols, rows, box, aspect, **more):
@@ -342,7 +345,7 @@ def plan(T, n, mean, share, save=()):
     for f in full_frames(shots):
         size = smaller(*smaller(W, H, LONGEST), S.get('full', 1) * max(smaller(W, H, LONGEST)))
         out.append(dict(file=f'full-{f:04d}.jpg', kind='full frame', size=size, tiles=[tile(f)]))
-    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES))):
+    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more)):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
     boxes, tags = head_boxes(T, shots); off = []
     said = {plain(T['who'][c]): fs for c, fs in spoken_frames(T, n).items()} if boxes else {}
@@ -409,11 +412,16 @@ def folder_of(T): return os.path.join(T['F'], 'scratch.nosync', 'judge', T['name
 
 
 def fit(T, n, mean, share):
-    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. When all the savings are not enough, movement
-    strips go, the smallest change first; the two sides of every cut stay"""
+    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. What is to spare goes into more movement strips, until
+    every frame lies in one, or between two. When all the savings are not enough, movement strips go, the smallest change first; the two sides of every
+    cut stay"""
     for k in range(len(SAVINGS) + 1):
         pictures, shots, off = plan(T, n, mean, share, SAVINGS[:k]); cost = sum(p['tokens'] for p in pictures)
         if cost <= LIMIT: break
+    for more in itertools.count(1) if not k else ():
+        fuller = plan(T, n, mean, share, (), more)[0]; dearer = sum(p['tokens'] for p in fuller)
+        if dearer > LIMIT or len(fuller) == len(pictures): break
+        pictures, cost = fuller, dearer
     while cost > LIMIT and (strips := [p for p in pictures if p['kind'] == 'movement']):
         gone = min(strips, key=lambda p: p['much']); pictures.remove(gone); cost -= gone['tokens']
     if cost > LIMIT: raise Refused(1, f'{T["name"]} takes {cost:,} picture tokens at its smallest, and a look has {LIMIT:,}: the take is too long for one look')
@@ -435,7 +443,7 @@ def pack(T):
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
              clip=os.path.relpath(T['clip'], T['F']), clip_sha1=filehash.sha1(T['clip']), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
-             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
+             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']], still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],
              tile=['frame', 'second', 'shot', 'line', 'cue', 'word'], extra=[],
              pictures=[dict(file=p['file'], kind=p['kind'], **{x: p[x] for x in ('who', 'why') if x in p}, size=list(p['size']), tokens=p['tokens'], tiles=[row(t) for t in p['tiles']]) for p in pictures])
@@ -465,6 +473,7 @@ def said(J, folder):
             words += f'; no head or hand moves more than {round(STAYS * J["size"][1])} px in frames {a} to {b} ({b - a + 1} frames); at most in all of them: {most}'
         else: words += '; how far heads and hands move was not measured (the facts name nobody there)'
         out.append(words)
+    if J['camera_moves']: out.append(f'the camera moves in shot{"s" * (len(J["camera_moves"]) > 1)} {", ".join(J["camera_moves"])}: a still body is not measured as still there, so for "frozen" go by the picture')
     if J['other_changes']: out.append('next largest changes, on no full frame or movement strip: frames ' + ', '.join(map(str, J['other_changes'])))
     if J['blinks']: out.append('unlike the frame before and the frame after (a blink of light?): frames ' + ', '.join(map(str, J['blinks'])))
     out += [f'not in the picture: {x}' for x in J['off_screen']] + [f'missing: {x}' for x in J['missing']] + [f'left out, no room: {x}' for x in J['left_out']] + [f'saved: {x}' for x in J['saved']]

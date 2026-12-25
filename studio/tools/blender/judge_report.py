@@ -41,6 +41,13 @@ GRADES = ('fine', 'small', 'really bad')
 TAKE = {'fine': ('fine', 'good', 'use'), 'small': ('small things', 'usable', 'use'), 'really bad': ('really bad', 'redo', 'fix')}
                                        # an answer's grade: the take's, findings.md's verdict, <G>-findings.json's
 SKIPPED, REASONS = 'not checked', ('missing', 'not in the picture')
+# what may be "not in the picture" of a take, of the app's own faults: the first four always, the last three when nobody speaks (or, for the
+# mouths, when no speaker is seen). A fault the user added may be, too
+ABSENT, SPOKEN = ('feet-slide-or-float', 'covers-the-other', 'wrong-size', 'jump-at-cut'), ('mouth-off-the-words', 'wrong-mouth', 'words-wrong')
+# what the pack has to lack for "missing". A mouth can be seen without letters and without a transcript
+NEEDS = {'mouth-off-the-words': {'who speaks when', 'mouth strips'}, 'wrong-mouth': {'who speaks when', 'mouth strips'}, 'words-wrong': {'who speaks when', 'transcript'}}
+STATUE = 24               # frames in which nobody moves: the entry "frozen" calls that really bad
+ASKED = 'the scene asks for it'
 NEXT = 160                # characters: three lines on a phone
 MOST_SKIPPED = 1 / 3      # of the list: a look that skips more is none
 NEAR = 8                  # frames between two tiles of a mouth's sheet that still are neighbours
@@ -80,7 +87,7 @@ def fault_list(folder=STUDIO):
     (app, w1), (own, w2) = (entries(t, n) for t, n in zip(texts, LISTS))
     if not app: w1.append(f'{LISTS[0]}: no entry found')
     if w1 or w2: raise Refused(1, '\n  '.join(['the fault list is not whole:'] + w1 + w2))
-    faults = {**app, **own}; instead = [k for k in own if k in app]
+    faults = {**app, **{k: dict(e, own=True, added=k not in app) for k, e in own.items()}}; instead = [k for k in own if k in app]
     return faults, hashlib.sha1('\0'.join(texts).encode()).hexdigest(), \
         f'{len(faults)} faults, {len(own)} of them the user\'s own' + (f' (in place of the app\'s: {", ".join(instead)})' if instead else '')
 
@@ -95,6 +102,19 @@ def neighbours(frames, pack):
         if p['kind'] in ('overview', 'full frame'): continue
         pairs += [(a[0], b[0]) for a, b in zip(p['tiles'], p['tiles'][1:]) if p['kind'] == 'movement' or b[0] - a[0] <= NEAR]
     return any(a in have and b in have for a, b in pairs)
+
+
+def absent(k, faults, pack):
+    """whether there may be nothing of a fault's kind to look at in this take"""
+    if faults[k].get('added') or k in ABSENT: return True
+    quiet = not pack['lines'] and 'who speaks when' not in pack['lacks']
+    unseen = k != 'words-wrong' and pack['off_screen'] and not any(p['kind'] == 'speaks' for p in pack['pictures'])
+    return k in SPOKEN and bool(quiet or unseen)
+
+
+def statues(pack):
+    """[(first, last)] of the stretches the pack measured in which no head and no hand moves for STATUE frames, but those in the last second"""
+    return [tuple(s['still']) for s in pack['still'] if s.get('still') and s['still'][1] - s['still'][0] + 1 >= STATUE and s['still'][0] <= pack['frames'] - round(pack['fps'])]
 
 
 def check(A, faults, pack):
@@ -118,7 +138,10 @@ def check(A, faults, pack):
         named[k] = set(fs)
         if g == SKIPPED:
             if a.get('reason') not in REASONS or not a.get('note'): wrong.append(f'{k}: {SKIPPED} needs a "reason" ({" or ".join(REASONS)}) and a note that says what')
-            elif a['reason'] == REASONS[0] and not (pack['left_out'] or (pack['lacks'] and faults[k]['part'] == 'talking')): wrong.append(f'{k}: the pack lacks nothing this one needs: look, and answer it')
+            elif a['reason'] == REASONS[0] and not (pack['left_out'] or (faults[k]['part'] == 'talking' and set(pack['lacks']) & NEEDS.get(k, set(pack['lacks'])))): wrong.append(f'{k}: the pack lacks nothing this one needs: look, and answer it')
+            elif a['reason'] == REASONS[1] and not absent(k, faults, pack): wrong.append(f'{k}: this can always be looked for in a take: look, and answer it')
+        if k == 'frozen' and g == 'fine' and not faults[k].get('own') and ASKED not in str(a.get('note')).lower():
+            for s in statues(pack): wrong.append(f'{k}: nobody moves in frames {s[0]} to {s[1]}, {s[1] - s[0] + 1} of them, and the entry says that is a fault (unless its note says "{ASKED}")')
         if g not in ('small', 'really bad'): continue
         if faults[k][g.capitalize() + ' when'].lower().startswith('never'): wrong.append(f'{k}: the list says it is never {"a small thing" if g == "small" else g}')
         if not fs and not heard(k): wrong.append(f'{k}: {g}, and no frame that shows it')
@@ -167,10 +190,12 @@ def older(qc, G):
     return sorted(got)
 
 
-def graded(answers):
-    """(the take's grade, its score in the app) from what the judge answered about it, and nothing else"""
+def graded(answers, unsure=False):
+    """(the take's grade, its score in the app) from what the judge answered about it, and nothing else. unsure: what was really bad in the last look
+    couldn't be checked in this one, so the take isn't fine"""
     seen = [a['grade'] for a in answers if a['grade'] in ('small', 'really bad')]
     worst = max(seen, key=GRADES.index, default='fine')
+    if unsure and worst == 'fine': return 'small', 8.5
     return worst, 9.5 if worst == 'fine' else 4.0 if worst == 'really bad' else round(max(8.5, 9.5 - 0.1 * len(seen)), 1)
 
 
@@ -212,21 +237,21 @@ def report(film, gid, n, folder=STUDIO):
     label = f'{G} take {n}'; got = {a['fault']: a for a in A['answers']}; rel = lambda p: os.path.relpath(os.path.join(here, p), F); notes = []
     qc = os.path.join(F, 'qc'); past = older(qc, G); r = past[-1][0] + 1 if past else 1; was = chain(folders, n); last = None; newest = n
     for i, p in past:                                           # the last look at this take, or at one it was made again from: no other take's
-        old = load(p) or {}
-        if isinstance(old.get('answers'), list) and old.get('grade') not in {t[0] for t in TAKE.values()}: notes.append(f'{os.path.basename(p)} wasn\'t written by this tool: it is left as it is, and its faults are not followed'); continue
+        old = load(p); shape = isinstance(old, dict)
+        if not shape or (isinstance(old.get('answers'), list) and old.get('grade') not in [t[0] for t in TAKE.values()]): notes.append(f'{os.path.basename(p)} wasn\'t written by this tool: it is left as it is, and its faults are not followed'); continue
         if not old.get('grade'): continue                       # (a check from before this judge)
-        newest = max(newest, old.get('take') or 0)
+        newest = max(newest, old['take'] if type(old.get('take')) is int else 0)
         if old.get('take') in [n] + was: last = old
-    before = [m for m in (last or {}).get('misses') or [] if m.get('fault') in faults]
+    before = [m for m in (last or {}).get('misses') or [] if isinstance(m, dict) and m.get('fault') in faults and isinstance(m.get('id'), str) and 'open' in m]
     misses = ids([dict(fault=m['fault'], part=faults[m['fault']]['part'], severity=got[m['fault']]['grade'], category=PARTS[faults[m['fault']]['part']], sub=faults[m['fault']]['part'],
                        **{s: m[s].strip() for s in SAYS}, open=True, evidence=[dict(path=rel(e['path']), note=str(e.get('note') or '')) for e in m.get('evidence') or []])
                   for m in sorted(A.get('misses') or [], key=lambda m: -GRADES.index(got[m['fault']]['grade']))], before)
     for m in before:
         if m['id'] in {x['id'] for x in misses}: continue
-        if m['open'] and got[m['fault']]['grade'] == SKIPPED: m = {**{k: v for k, v in m.items() if k != 'severity'}, 'unchecked': True}      # no grade: nobody looked
-        elif m['open']: m = {**{k: v for k, v in m.items() if k != 'unchecked'}, 'open': False, 'fixedIn': label + (', looked at again' if last['take'] == n else '')}
+        if m['open'] and got[m['fault']]['grade'] == SKIPPED: m = {**{k: v for k, v in m.items() if k != 'severity'}, 'unchecked': True, 'was': m.get('severity') or m.get('was')}      # no grade: nobody looked
+        elif m['open']: m = {**{k: v for k, v in m.items() if k not in ('unchecked', 'was')}, 'open': False, 'fixedIn': label + (', looked at again' if last['take'] == n else '')}
         misses.append(m)
-    worst, score = graded(A['answers'])
+    worst, score = graded(A['answers'], any(m['open'] and m.get('was') == 'really bad' for m in misses))
     if len(was) > 2: notes.append(f'{label} is the redo number {len(was)} in a row, and the judge gets two: the user decides from here')
     if newest > n: notes.append(f'take {newest} was looked at too: the page goes on showing that one')
     path = os.path.join(qc, f'take-{G}-r{r}.json')
@@ -241,10 +266,11 @@ def report(film, gid, n, folder=STUDIO):
 def said(R, path, notes=()):
     """what Alma writes on the take's card and in its two findings files"""
     worst = next(k for k, v in TAKE.items() if v[0] == R['grade']); left = [m for m in R['misses'] if m['open']]
-    one = '; '.join(m['title'].rstrip('.') for m in left if m.get('severity') == worst) or 'nothing on the list was seen'
+    unsure = [m for m in left if m.get('was') == 'really bad']       # (it was why this take was made)
+    one = '; '.join([m['title'].rstrip('.') for m in left if m.get('severity') == worst] + [f'not checked this time: {m["title"].rstrip(".")}' for m in unsure]) or 'nothing on the list was seen'
     skipped = [a['name'] for a in R['answers'] if a['grade'] == SKIPPED]
     return [f'{path}: {R["label"]}, look {R["redo"] + 1} of 3: {R["grade"]}, {R["score"]:.1f}',
-            f'findings.md: Verdict: {TAKE[worst][1]}: {one}', f'{R["target"]}-findings.json: "verdict": "{TAKE[worst][2]}"'] + \
+            f'findings.md: Verdict: {TAKE[worst][1]}: {one}', f'{R["target"]}-findings.json: "verdict": "{"watch" if unsure and worst != "really bad" else TAKE[worst][2]}"'] + \
         [f'  {m.get("severity", "not checked this time")} · {m["where"]} · {m["title"]} ({m["id"]}; {m["part"]})' for m in left] + ([f'not checked: {", ".join(skipped)}'] if skipped else []) + list(notes)
 
 
