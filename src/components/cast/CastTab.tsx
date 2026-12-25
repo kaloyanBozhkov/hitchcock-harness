@@ -16,6 +16,8 @@ import { Reveal } from '@/components/shell/Reveal';
 import { cn } from '@/lib/utils';
 import { refData } from '@/components/lib/refPick';
 import { characterRefOf } from '@/components/characters/Cards';
+import { filmVideo } from '@/lib/video';
+import { FromWorkshop } from './FromWorkshop';
 import { Avatar, CastGlyph, SceneChip, Tag, TileView, type ToRepo } from './parts';
 
 const NOTE: Partial<Record<CastKind, string>> = {
@@ -28,7 +30,7 @@ export function memberLine(m: CastMember): string {
   const where = m.scenes.length ? scenesWords(m.scenes) : '';
   if (m.kind === 'object') return m.notUsed ? 'Not used: no scene file names it any more' : where ? `In ${where}` : 'Object';
   if (m.looks.length && m.kind === 'speaking') return `${m.group ? 'Group' : 'Face'}, voice and ${m.looks.length} looks${where ? ` · in ${where}` : ''}`;
-  const from = m.reusedFrom ? ` · from ${m.reusedFrom}` : m.reused ? ' · from the library' : '';
+  const from = m.ref?.model?.id ? ' · from the Workshop' : m.reusedFrom ? ` · from ${m.reusedFrom}` : m.reused ? ' · from the library' : '';
   if (m.kind === 'speaking') return `${where ? `Speaks in ${where}` : 'Speaking'}${from}`;
   // a group says it is one (on the phone its tag is hidden): "Group of extras · in S1, S2, S3"
   return `${m.group ? 'Group of extras' : 'Silent'}${where ? ` · in ${where}` : ''}${from}`;
@@ -204,16 +206,20 @@ export function castTabLine(cast: CastByKind): string {
 }
 
 export function CastTab({ s, cast, base, toRepo, focus, onChip }: { s: FilmState; cast: CastByKind; base: string; toRepo: ToRepo; focus?: CastKind; onChip?: (id: string, label: string) => void }) {
+  // a Blender film's characters come from the Workshop, before its script is locked too
+  const workshop = filmVideo(s).backend === 'blender' ? <FromWorkshop s={s} base={base} /> : null;
   if (!cast.listed) {
-    return (
+    const empty = (
       <div data-cast-empty className="flex flex-col gap-1.5 rounded-[10px] border border-dashed border-edge-strong px-4 py-4">
         <span className="text-[14px] font-medium">No cast yet</span>
         <span className="text-[12.5px] leading-normal text-sub">Once the script is locked, Alma lists the cast here by kind (speaking, non-speaking, objects), and every row starts at 0.</span>
       </div>
     );
+    return workshop ? <div className="flex min-w-0 flex-col gap-6">{workshop}{empty}</div> : empty;
   }
   return (
     <div data-cast-tab className="flex min-w-0 flex-col gap-6">
+      {workshop}
       {KINDS.map((k) => <GroupView key={k} s={s} g={cast.groups[k]} toRepo={toRepo} base={base} onChip={onChip} focus={focus === k} />)}
     </div>
   );

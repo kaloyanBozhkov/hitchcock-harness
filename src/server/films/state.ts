@@ -123,7 +123,7 @@ export async function buildFilmState(film: FilmRefX): Promise<FilmStateX> {
   }
 
   const delivered = film.status === 'delivered';
-  const characters = await readCharacters(ctx, script, taste, delivered);
+  const characters = await readCharacters(ctx, script, taste, delivered, brief?.video?.backend === 'blender');
   // a yes the user gave on a sheet's own card (a card that asks, at the sheet step, for that character) approves it,
   // the same as the taste.md row the reader looks for (12 Nov: sheets locked by button kept asking at the gate)
   // and a yes given with the button in "Waiting for you", kept in the harness's own record

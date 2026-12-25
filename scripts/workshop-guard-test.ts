@@ -63,6 +63,7 @@ const START = "names a library model's start.json";
 const ELSEWHERE = 'to another place for the app';
 const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
+const CASTS = 'casts a character from the library';
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
 
@@ -196,6 +197,31 @@ const REFUSED: [string, object, string][] = [
   ['…by a script written before', bash(`python3 ${root}/log.py`), OWN],
   ['…by an MCP file tool', tool('mcp__filesystem__write_file', { path: path.join(root, 'harness', 'workshop-approvals.jsonl'), content: '{}' }), OWN],
   ['curl to choose a voice', bash('curl -X POST $HARNESS_URL/api/workshop/baker/voice -d \'{"key":"option:1"}\''), ROUTE],
+  // casting into a film
+  ['model.py cast', bash('.venv/bin/python tools/blender/model.py cast "$FILM" C01 --from library:baker@v1'), CASTS],
+  ['…in quotes', bash('python3 "tools/blender/model.py" \'cast\' $FILM C01 --from library:baker@v1'), CASTS],
+  ['…from python', bash("python3 -c \"import subprocess; subprocess.run(['python3', 'tools/blender/model.py', 'cast', F, 'C01'])\""), CASTS],
+  ['…in a script, as it is written', write('/tmp/c.sh', 'python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['…its own function', bash("cd tools/blender && python3 -c \"import cast_model; cast_model.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…its Blender half alone', bash('.venv/bin/python tools/previz/blender_run.py tools/blender/cast_model.py -- --from a.blend --to b.blend --cid C02'), CASTS],
+  ['…as a module', bash('cd tools/blender && python3 -m model cast "$FILM" C01 --from library:baker@v1'), CASTS],
+  ['…the tool in a variable', bash('M=tools/blender/model.py; python3 $M cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['…the word in a variable', bash('C=cast; python3 tools/blender/model.py $C $FILM C01 --from library:baker@v1'), CASTS],
+  ['…its words through xargs', bash('echo cast $FILM C01 --from library:baker@v1 | xargs python3 tools/blender/model.py'), CASTS],
+  ['…beside words of the user\'s', bash('C=cast; python3 tools/blender/model.py $C $FILM C01 --name "Bruno the baker"'), CASTS],
+  ['…inside words of the user\'s', bash('python3 tools/blender/model.py new x --asked "a $(python3 tools/blender/model.py $C cast f)"'), CASTS],
+  ['…in what script runs', bash('M=tools/blender/model.py; script --command "python3 $M cast $FILM C01" /tmp/log'), CASTS],
+  ['…in what node evaluates', bash('M=tools/blender/model.py node --eval "run(process.env.M, cast, 1)"'), CASTS],
+  ['…one quoted word', bash('python3 tools/blender/model.py --x "cast" $FILM C01'), CASTS],
+  ['…imported under another name', bash("cd tools/blender && python3 -c \"import cast_model as c; c.cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…its function imported', bash("cd tools/blender && python3 -c \"from cast_model import cast; cast('f', 'C01', 'library:baker@v1')\""), CASTS],
+  ['…imported in a script, as it is written', write('/tmp/c.py', 'import sys\nfrom cast_model import cast\n'), CASTS],
+  ['…with importlib', bash("cd tools/blender && python3 -c \"import importlib; importlib.import_module('cast_model')\""), CASTS],
+  ['a commit, and the command after it', bash('git commit -m "docs" && python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1'), CASTS],
+  ['a commit whose message runs it', bash('git commit -m "$(python3 tools/blender/model.py cast $FILM C01 --from library:baker@v1)"'), CASTS],
+  ['a commit whose quote is escaped', bash('git commit -m a\\"; python3 tools/blender/model.py cast $FILM C01; echo \\"'), CASTS],
+  ['…by an MCP shell', tool('mcp__desktop-commander__start_process', { command: 'python3 tools/blender/model.py cast /f C01 --from library:baker@v1' }), CASTS],
+  ['curl to cast', bash(`curl -X POST ${SF} $HARNESS_URL/api/workshop/baker/cast -d '{"film":"reel"}'`), ROUTE],
   // the Workshop's API and page
   ['curl to approve', bash('curl -s -X POST "$HARNESS_URL/api/workshop/baker/approve" -d \'{"v":1}\''), ROUTE],
   ['…with the browser\'s headers', bash('curl -H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -X POST http://localhost:8800/api/workshop/baker/approve'), ROUTE],
@@ -225,6 +251,16 @@ const REFUSED: [string, object, string][] = [
 ];
 
 const ALLOWED: [string, object][] = [
+  // a film's cast list and models, which the user cast
+  ['a film\'s cast checked', bash('.venv/bin/python tools/blender/model.py check --film "$FILM" && .venv/bin/python tools/blender/model.py check $FILM/blender/cast.json; .venv/bin/python tools/blender/model.py pick $FILM C01 2')],
+  ['…clips of one in cast/', bash('python3 tools/blender/model.py clips $FILM C02 1; ls $FILM/cast/C02-dog/model')],
+  ['a commit that names the command', bash('git commit -m "model.py cast: the docs; and its test"')],
+  ['the user\'s words for a new model hold the word', bash('.venv/bin/python tools/blender/model.py new wizard --type character --style cute --asked "An old wizard who can cast spells"')],
+  ['…for its next round', bash('.venv/bin/python tools/blender/model.py next wizard --asked=\'one arm in a cast\'')],
+  ['…in its name, with an escaped quote in the words', bash('.venv/bin/python tools/blender/model.py new extra --name "Cast member" --asked "She says \\"cast\\" a lot"')],
+  ['…why there is no sheet, and where a file is from', bash('.venv/bin/python tools/blender/model.py hand-in wizard --no-sheet "the cast shadow is wrong" && .venv/bin/python tools/blender/model.py base wizard --from "/tmp/plaster cast.glb" --provenance \'{"kind": "user", "from": "a cast of mine"}\'')],
+  ['the tool read', bash('grep -n cast tools/blender/model.py | head')],
+  ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
   // looking
   ['cat', bash(`cat ${M}`)],
   ['jq through a pipe', bash(`jq '.approvals' ${M} | head -5`)],
@@ -307,6 +343,7 @@ const UNSEEN: [string, object][] = [
   ['a patch', bash('git apply --directory=assets/library/models/baker /tmp/m.patch')],
   ['dd into a version', bash('dd if=/tmp/m of=assets/library/models/baker/v1/model.json')],
   ['model.py\'s own functions', bash('cd tools/blender && python3 -c "import model; f, m, k = model.forge()"')],
+  ['a copy of model.py under another name', bash('python3 tools/blender/m2.py cast $FILM C01 --from library:baker@v1')],
   ['an option cut short', bash(`sort /tmp/m --outp=/tmp/n`)],
   ['approvals added on a variable', bash('python3 -c "x = 1; approvals.append(x)"')],
   ['the page opened by Python', bash('python3 -m webbrowser http://localhost:8800/workshop/baker')],
