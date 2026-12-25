@@ -8,9 +8,10 @@ import numpy as np
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [HERE]
+sys.path[:0] = [HERE, os.path.join(STUDIO, 'tools', 'blender')]
 from kit import cast, stills
 from kit import style as look
+import mouths
 
 styles = cast._model().styles
 CUTE, BLOCKY = (styles.load(s) for s in ('cute', 'blocky'))
@@ -126,12 +127,24 @@ class Whites(unittest.TestCase):
 
 class Drawing(unittest.TestCase):
     def cell(self):
-        """a lid's image: skin that grows redder to the right, specks of the eye, a dark lash line"""
-        c = np.ones((64, 64, 4), np.float32); c[..., :3] = (0.9, 0.65, 0.5); c[..., 0] += np.linspace(0, 0.08, 64); c[20:23, 12:15, :3] -= 0.12; c[31:34, 12:52, :3] = (0.1, 0.06, 0.08); return c
+        """a lid's image: skin that grows redder to the right, a speck of the eye (a cell of the face map, drawn large: no sharp edge), a dark lash line"""
+        c = np.ones((64, 64, 4), np.float32); c[..., :3] = (0.9, 0.65, 0.5); c[..., 0] += np.linspace(0, 0.08, 64); y, x = np.mgrid[:64, :64]; c[..., :3] -= 0.12 * np.clip(1 - np.hypot(y - 21, x - 13) / 6, 0, 1)[..., None]; c[31:34, 12:52, :3] = (0.1, 0.06, 0.08); return c
 
     def test_specks_go_and_the_line_stays(self):
         c = self.cell(); drawn = look.clean(c); self.assertLess(abs(c[21, 13, :3] - (0.9 + 0.08 * 13 / 63, 0.65, 0.5)).max(), 0.02)
         self.assertLess(c[32, 32, :3].max(), 0.15); self.assertGreater(drawn[32, 32], 0.99); self.assertEqual(drawn[21, 13], 0)
+
+    def test_a_mouth_keeps_its_colours_on_any_skin(self):
+        """The tongue on a chin as red as itself, the line and the black inside on dark skin or a beard: all of it is the drawing. Nothing
+        outside its line is"""
+        beard = np.ones((128, 256, 3)) * (0.99, 0.67, 0.42); beard[64:] = (0.30, 0.17, 0.10)
+        for name, skin in dict(pale=(0.98, 0.88, 0.82), orange=(0.99, 0.67, 0.42), chin=(0.88, 0.53, 0.35), brown=(0.50, 0.32, 0.22), dark=(0.26, 0.16, 0.11), beard=beard).items():
+            for shape in mouths.LETTERS.lower():
+                c, other = (mouths.draw(shape, 'smooth', back, (0.12, 0.08, 0.10)).astype(np.float32) for back in (skin, (np.asarray(skin) + 0.5) % 1)); drawing = np.abs(c - other)[..., :3].max(-1) < 0.004
+                was = c.copy(); drawn = look.clean(c)
+                with self.subTest(skin=name, shape=shape):
+                    self.assertLess(np.abs(c - was)[drawing][:, :3].max(), 0.01); self.assertTrue((drawn[drawing] > 0.99).all()); self.assertEqual(drawn[2:8].max(), 0)
+                    if name == 'beard': self.assertLess(np.abs(c - was)[..., :3].max(), 0.01)        # skin and beard as they are: no plane across both
 
     def test_it_fades_out_round(self):
         c = self.cell(); look.clean(c); self.assertEqual((c[0, 0, 3], c[63, 63, 3]), (0, 0)); self.assertEqual(c[32, 32, 3], 1)

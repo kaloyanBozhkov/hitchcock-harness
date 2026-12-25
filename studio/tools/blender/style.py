@@ -141,6 +141,7 @@ SCHEMA = {
         'lipsync': one_of('open_close', 'open_close', 'shapes', 'visemes'),
         'mouth': one_of('texture', 'texture', 'shape_keys', 'bone'),
         'shapes': Leaf(FROM_LIPSYNC, 'an object with the letters ' + ' '.join(LETTERS), lambda v: isinstance(v, dict), None),
+        'mouth_width': number(0.22, 0.1, 0.5),
         'min_hold_frames': integer(2, 1, 12),
         'blink': flag(True),
     },

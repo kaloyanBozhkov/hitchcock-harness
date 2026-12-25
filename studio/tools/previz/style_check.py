@@ -12,6 +12,7 @@ from kit import beauty, cast
 from kit.core import S, ARGV, arg
 from kit.cameras import PLAN
 import numpy as np
+sys.path.insert(0, os.path.join(STUDIO, 'tools', 'blender')); import mouths
 look = sys.modules.get('kit.style') or __import__('kit.style', fromlist=['apply'])
 bad, done = [], [0]
 
@@ -35,6 +36,9 @@ def painted(name, image=None, rgb=(0.8, 0.5, 0.3), alpha=1.0, tint=None):
 def holes(name, size, share):
     """a picture whose top rows, that share of it, are clear"""
     im = picture(name, size, (0.93, 0.70, 0.55, 1)); px = np.empty(size * size * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(size, size, 4); px[size - round(size * share):, :, 3] = 0; im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); return im
+def mouths_atlas():
+    """two of face.py's own mouth images, x and d, over a chin nearly as red as the tongue"""
+    px = np.concatenate([mouths.draw(n, 'smooth', (0.88, 0.53, 0.35), (0.12, 0.08, 0.10)) for n in 'xd'], axis=1)[::-1].astype(np.float32); im = bpy.data.images.new('mouths', px.shape[1], px.shape[0], alpha=True); im.pixels.foreach_set(px.ravel()); im.update(); im.pack(); return im
 def face_card(name, part, spots, size, on, atlas, body):
     """a face mesh as tools/blender/face.py builds it, small: a grid of 12 x 6 quads at each spot (x, z), laid on the surface y = on(x, z)"""
     co, quads, uv = [], [], []; at = lambda r, c: r * 13 + c
@@ -69,7 +73,7 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
         if i == 0 and face:         # two moulded eyes 8 mm proud, a mouth card and lids
             T.eyes = [(e.x - 0.045, e.z + 0.02), (e.x + 0.045, e.z + 0.02)]; on = lambda x, z, e=e: e.y + 0.1 - 0.12 * math.sqrt(max(0.0, 1 - ((x - e.x) / 0.12) ** 2 - ((z - e.z) / 0.15) ** 2)); T.on = on
             for v in o.data.vertices: v.co.y -= 0.008 * max((max(0.0, 1 - (math.hypot(v.co.x - x_, v.co.z - z_) / 0.017) ** 4) for x_, z_ in T.eyes), default=0.0) if v.co.y < e.y + 0.1 else 0.0
-            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, picture('mouths', 32, (0.84, 0.63, 0.5, 1)), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
+            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas(), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
     models = {t: dict(cid='C01', version=1, rig='auto_weights', dir='', data=dict(height=1.6), meshes=[o for o in S.sc.objects if o.get('character') == t]) for t in ('ANNA', 'BEN')}
@@ -142,6 +146,8 @@ def face(style, name):
         rec, T, figs = scene(style, light=dict(compass=compass), face=True); body = figs['ANNA']; m = body.material_slots[0].material; spots.append([tuple(round(x, 3) for x in n.inputs[1].default_value) for n in nodes(m, 'VECT_MATH') if n.operation == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'VECT_MATH'])
     check(name + ': a light in each eye, on the key\'s side', rec['characters']['ANNA']['glints'] == 2 and len(spots[0]) == 4 and near(np.array(spots[0])[::2, 0], -np.array(spots[1])[::2, 0]) and spots[0][0][0] > 0, spots)
     for o in (T.mouth, T.lids): mt = o.material_slots[0].material; check(name + ': %s shaded with the skin\'s normals' % o['hh_face'], 'look_normal' in o.data.color_attributes and bool(nodes(mt, 'NORMAL_MAP')) and nodes(mt, 'BSDF_DIFFUSE')[0].inputs['Normal'].is_linked, 'not')
+    im = nodes(T.mouth.material_slots[0].material, 'TEX_IMAGE')[0].image; w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
+    tongue, teeth = (px[round(h * up), w * 3 // 4, :3] / was for up, was in ((0.17, mouths.TONGUE), (0.84, mouths.TEETH))); check(name + ': the tongue is as it was drawn, on a red chin too', near(tongue, teeth, 0.03) and tongue.min() > 0.8, (tongue.round(2), teeth.round(2)))
     check(name + ': the skin round them evened out', body.data.has_custom_normals, 'its normals were not set'); proud = []
     for blink in (0, 1):
         T.lids['hh_blink'] = blink; T.lids.update_tag(); body.update_tag(); bpy.context.view_layer.update(); me = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()

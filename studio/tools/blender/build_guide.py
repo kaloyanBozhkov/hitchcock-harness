@@ -63,7 +63,7 @@ EYE_X, EYE = 0.22, (0.13, 0.17)     # each eye's middle off the centre line, and
 EYE_DEEP, EYE_SUNK = (0.16, 0.55), (0.0, 0.2)   # an eye's thickness and how far its middle lies behind the face, shares of its
                                     # width, a box and a round one. Thicker out of the face, a closed lid stands off it; a round
                                     # one all outside the head gets no bone heat, and path B's weights fall back to the proxy
-MOUTH = 0.36                        # the mouth zone's width, a share of the head's (face.py's card takes 0.22 at least)
+MOUTH = 0.36                        # the mouth zone's width, a share of the head's (face.py's card takes the style's face.mouth_width, 0.22 or more)
 
 
 def _r(v):

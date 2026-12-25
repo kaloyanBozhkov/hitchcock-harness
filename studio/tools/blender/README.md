@@ -193,6 +193,8 @@ render look, how they move, which rig path a new model tries first, and how mout
   `styles/<id>/models.json` keeps those keys for the versions before this one; **raise `version` and change one of them, and the
   version before must be in it**. A style without the file: the owner is asked for each version.
 - Colours are `[r, g, b]`, three numbers from 0 to 1, in linear RGB.
+- `face.mouth_width` is not one of them: a character keeps the mouth it was made with, and plays in a film of any version.
+  To give it the style's newer mouth, see Faces, A newer mouth for a character.
 - `check` names every problem in one run, one `<file>: <key>: <problem>` line each. Bad JSON is one line with its line
   and column.
 - "Resolved" is the complete style, every default filled in; `copy` writes it and `load` returns it.
@@ -298,6 +300,7 @@ Resolution and fps are not style keys: they come from the film and the take name
 | `lipsync` | `open_close` \| `shapes` \| `visemes` | `open_close` | How many mouth states: 2, 3 to 5, or all 9 Rhubarb shapes. The cues are always full Rhubarb (A–H, X); the style maps them down |
 | `mouth` | `texture` \| `shape_keys` \| `bone` | `texture` | `texture`: a mouth image swapped on a mouth card or face region. `shape_keys`: the model's own keys, mapped in its `model.json`. `bone`: a jaw bone |
 | `shapes` | object with exactly the keys `A B C D E F G H X`; each an image name: lower case, letters, digits, `_` and `-`, up to 24 characters | by `lipsync`, below | Which mouth image shows for each cue. The different names are the images the mouth atlas holds |
+| `mouth_width` | number 0.1–0.5 | `0.22` | `mouth: texture`: the mouth card's width, as a share of the head's width with its ears, hair or hat (a wider painted mouth makes it wider). The widest mouth drawn on it is about two thirds of the card. `face.py` reads it (Faces, The card) |
 | `min_hold_frames` | integer 1–12 | `2` | The fewest frames a mouth shape is held |
 | `blink` | boolean | `true` | Random blinks every 3–6 s, by the same mechanism as the mouth |
 
@@ -1326,14 +1329,26 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   the X cue's first (the mouth at rest), then in cue order. The art set follows the style's
   `materials.texture_filter`: `Closest` draws pixel art (16 x 8: the mouth in the skin colour x 0.3; `closed` one row,
   `half` two, `open` four with a row of teeth), `Linear` smooth art (256 x 128: the spike's shapes a … h and x, the
+  clenched `b` and `g` with round corners and the closed ones shorter than the open ones, so a wide mouth is a small one at rest; the
   ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
   covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
   colours behind the card (the painted mouth's cells filled with the skin around it), feathered over the outer 15 % of
-  each half of the card, so its edge meets the face. Covering a moulded mouth also hides anything painted with it: the
+  each half of the card, so its edge meets the face. Only what is whole behind the card is filled, with the cells right round it: a beard or a moustache
+  that runs on past it keeps its colour there, and the mouth is drawn on it. Covering a moulded mouth also hides anything painted with it: the
   blocky bakers' moustaches are under the card. `--images <folder>` takes the owner's own `<name>.png` (over the same backing,
   all one size); a name the art set cannot draw and no PNG gives is refused, naming it.
 - **The card** `<CID>-mouth`: a 12 x 6 grid of quads built from data, centred on the mouth, the painted mouth's box x
-  1.2 (at least 0.22 of the head's width), as wide as the images to their height. The face behind it is sampled four
+  1.2 and at least the style's `face.mouth_width` of the head's width (`cute` 0.29, else 0.22), as wide as the images to
+  their height. For that share it is never wider than the eyes with what is between them: big ears or a hat make the head
+  wide, not the face. **Its top stays at or below the bottom of the eyes and of a moulded nose over it** (`under_eyes()`;
+  `face_find.nose()`: what stands 1 % of the head's width out from the cheeks beside it, orange in `face-front.png`): the
+  card goes down, as far as it still covers the painted mouth, and only then gets smaller. A card that would not pass the
+  distance check below, at rest, looking or nodding (a wide head, the chin), gets smaller too, down to 0.22 (`settle()`,
+  `lies()`: each width is measured as the check measures it); when none passes it stays as wide as the style says, and
+  fails. `--mouth` keeps the place, whatever nose is there, and `--mouth-w` the size you give. `face.json`'s `card` says
+  what set the width (`size_by`), `lowered_m`, `narrowed_m`, `over_eyes_m`, how far it covers the eyes all the same (more
+  than 0 fails the check; `null`, with a WARN, for an eye given by hand where none was found: its size is a guess), and
+  `over_nose_m`, how far it covers a moulded nose (not held to a limit; `null` with no nose above the mouth). The face behind it is sampled four
   times a quad and lifted 1.5 mm x (height / 1.70) off it; each vertex sits on the sample under it and moves forward
   only as far as a sample in a quad it touches stands in front of the card, so a moulded feature never pokes through:
   flat on a flat face, curved on a round head. It casts no shadow.
@@ -1343,7 +1358,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   `pushed_m`: the card has to stand that far off the skin beside it. `face_find.mouth_depth()` measures the relief
   against a quadric fitted to the skin around the mouth, so a round head falling away is none, and whenever a painted
   mouth is found, even under a card placed with `--mouth`. `face.json`'s `checks.gap_m` and the WARN say how much was
-  allowed), no feature cell of the painted mouth's box shows past the card (or where
+  allowed), the card is not over the eyes, no feature cell of the painted mouth's box shows past the card (or where
   its backing is not opaque), and every image shows (the sheet's front tiles differ over the card); else `fail` with
   the reasons (`FACE C01 v<N> fail …`, exit 0: written). `face.json` also gives the card's `relief_m` (how far the face
   behind it ranges front to back) and the mouth's `mouth_depth_m` (how far the painted mouth lies behind the skin).
@@ -1388,6 +1403,20 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   `--eyes` or `--images`; a mesh with nothing above the record's head base; no face surface in front at the mouth or
   the eyes; a malformed `--eyes`; an image name with no art and no PNG. Exit 0 ok or fail, 1 refused,
   2 no such film or version.
+
+**A newer mouth for a character.** A character keeps the mouth it has until `face.py` runs on it again; a film keeps the style it
+was started with (`blender/style.json`), and `face.py` reads that one. For a character of the Workshop, whose approved version is locked, in its bench:
+
+```sh
+.venv/bin/python tools/blender/model.py next <id> --asked "the style's newer mouth"      # a new round; not when the user's notes opened one
+.venv/bin/python tools/blender/style.py copy --film <bench> --replace                    # the bench's style as it is now
+blender tools/blender/face.py -- --film <bench> --cid C01 --version <k> --again          # <k>: the bench version the approved one came from
+blender tools/blender/figure_check.py -- --film <bench> --model C01@<k>                  # FIGURE CHECK PASS
+```
+
+(`<k>` is `bench_version` in the approved version's `check/bench.json`; `blender` as in `recipes/model.md`, 5.) Then publish, the review sheet and the hand-in, as for any version. The
+user approves it in the Workshop and casts it again in each film that should have it: it takes the earlier one's place there,
+and takes made before stay as they are. Eyes or a mouth given by hand the first time (`face.json`'s `found_by: given`) are given again.
 
 **The contract** (`kit/faces.py` keys it, #17 shades it, #37 renders it, #76 reuses it):
 

@@ -67,10 +67,11 @@ PIXEL = {
                '................'],
 }
 # smooth: (mouth width, mouth height) as shares of the card, teeth from the top, tongue from the bottom (shares of the
-# mouth's height), round or not: the lip-sync spike's table (spike/lipsync_scene.py DRAW)
+# mouth's height), how round: 1 an oval, 0 a box, between them a box whose corners are rounded by this share of its half
+# height. From the lip-sync spike's table (spike/lipsync_scene.py DRAW)
 SMOOTH = {'closed': (0.7, 0.10, 0, 0, 0), 'half': (0.65, 0.35, 0, 0, 0), 'open': (0.6, 0.75, 0, 0.3, 0),
-          'x': (0.55, 0.08, 0, 0, 1), 'a': (0.6, 0.12, 0, 0, 0), 'b': (0.65, 0.35, 0.35, 0, 0), 'c': (0.6, 0.55, 0.2, 0.2, 1),
-          'd': (0.65, 0.85, 0.15, 0.3, 1), 'e': (0.4, 0.6, 0, 0.2, 1), 'f': (0.25, 0.3, 0, 0, 1), 'g': (0.6, 0.35, 0.5, 0, 0),
+          'x': (0.45, 0.1, 0, 0, 1), 'a': (0.5, 0.12, 0, 0, 0.9), 'b': (0.65, 0.35, 0.35, 0, 0.8), 'c': (0.6, 0.55, 0.2, 0.2, 1),
+          'd': (0.65, 0.85, 0.15, 0.3, 1), 'e': (0.4, 0.6, 0, 0.2, 1), 'f': (0.25, 0.3, 0, 0, 1), 'g': (0.6, 0.35, 0.5, 0, 0.8),
           'h': (0.55, 0.6, 0.15, 0.45, 1)}
 SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
 
@@ -146,11 +147,12 @@ def _smooth(name, skin, ink, size):
     nx, ny = _grid(size)
     hw, hh = mw * w / 2, mh * h / 2                         # the mouth's half sizes, px
     mx, my = nx * w / 2 / hw, -ny * h / 2 / hh             # mouth coordinates, -1..1, y down
-    if round_:
-        r = np.hypot(mx, my)
-        d = (r - 1) * min(hw, hh)                           # px outside the mouth's edge (about)
+    if round_ == 1:
+        d = (np.hypot(mx, my) - 1) * min(hw, hh)           # px outside the mouth's edge (about)
     else:
-        d = np.maximum((np.abs(mx) - 1) * hw, (np.abs(my) - 1) * hh)
+        r = round_ * hh                                     # the corners' radius, px
+        qx, qy = (np.abs(mx) - 1) * hw + r, (np.abs(my) - 1) * hh + r
+        d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
     inside = np.clip(0.5 - d, 0.0, 1.0)                     # antialiased over a pixel
     px = _backing(size, skin, 'smooth')
     _paint(px, INSIDE, inside)
