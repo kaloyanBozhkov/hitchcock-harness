@@ -7,7 +7,7 @@ import { castSampleState } from '../src/fixtures/cast';
 import { BOX_OF, defaultOpen, flowOf, ORDER, PEOPLE, PLACES, THEN, type Flow } from '../src/components/lib/flow';
 import { castBoxLines, castLine } from '../src/components/characters/Cards';
 import { castByKind } from '../src/components/lib/castKinds';
-import { locSay } from '../src/components/intro/intros';
+import { BLENDER_INTROS, INTROS, introSay, type IntroKey } from '../src/components/intro/intros';
 import { noTakeYet, takeStanding } from '../src/components/pages/takeStanding';
 import type { FeedCard, FilmState, TakeRef } from '../src/server/types';
 import { masterYesOf } from '../src/server/films/read/master';
@@ -37,8 +37,13 @@ bl.locations = bl.locations.map((l) => ({ ...l, views: undefined }));
 const fb = flowOf(bl, []);
 ok('a Blender film: Locations, Shots, Previz, with no Views', fb.places.join() === 'loc,shots,previz' && fb.nodes.views.state === 'done', [fb.places, fb.nodes.views.state]);
 
-// …the Locations step's own words there, and a take's standing: nothing was sent anywhere, and no prompt comes first
-ok('Locations on a Blender film: no 3D room; a Higgsfield film: the step\'s own words', !/3D room/.test(locSay(bl) ?? '3D room') && locSay(base) === undefined);
+// …Alma's words at each step there: none names what only a Higgsfield film has, and that film's steps keep their own
+const HIGGSFIELD_ONLY = /3D room|video model\b(?! has never)|the prompt|one of three outfits|five-second|pick your cast|before a credit|has its own price|ready-made voices/i;
+const steps: IntroKey[] = ['loc', 'previz', 'shotlist', 'shotdetails', 'faces', 'clothing', 'sheet', 'voices', 'elements', 'cast', 'object', 'go', 'scene'];
+ok('a Blender film: every step whose words are Higgsfield\'s has its own', steps.every((k) => !!introSay(bl, k)), steps.filter((k) => !introSay(bl, k)));
+ok('…and no step shows it what it does not have', (Object.keys(INTROS) as IntroKey[]).filter((k) => !['idea', 'finish', 'character', 'views'].includes(k)).every((k) => !HIGGSFIELD_ONLY.test(introSay(bl, k) ?? INTROS[k].text)), (Object.keys(INTROS) as IntroKey[]).filter((k) => HIGGSFIELD_ONLY.test(introSay(bl, k) ?? INTROS[k].text)));
+ok('a Higgsfield film: each step says its own words', (Object.keys(BLENDER_INTROS) as IntroKey[]).every((k) => introSay(base, k) === undefined));
+// …and a take's standing: nothing was sent anywhere, and no prompt comes first
 const take = (more: Partial<TakeRef> = {}): TakeRef => ({ id: 'take1', kind: 'take', ...more }) as TakeRef;
 const said = (b: boolean) => [takeStanding(take(), b).detail, takeStanding(take({ stopped: 'failed', stoppedWhy: 'no room' }), b).detail, noTakeYet(b)].join(' | ');
 ok('a take on Blender: made on this computer, never sent, no prompt', !/video service|prompt/.test(said(true)) && /on your own computer/.test(said(true)) && /no room/.test(said(true)), said(true));

@@ -6,6 +6,7 @@
 // whole film, opened full screen on a tap, so the page stays light.
 // Which shot is which place: components/shots/places.ts.
 import Link from 'next/link';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -504,7 +505,7 @@ function ShotsPageIn() {
           {phone ? (
             <>
               <p className="m-0 text-[13px] leading-normal text-sub">{counts ? `${counts}. ` : ''}Scenes in story order; tap a shot for its versions and Shot details.</p>
-              <StepIntro step="shotlist" />
+              <StepIntro step="shotlist" say={introSay(state, 'shotlist')} />
               {pv && <PrevizTile pv={pv} titles={titles} phone />}
             </>
           ) : (
@@ -512,7 +513,7 @@ function ShotsPageIn() {
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <h1 className="m-0 text-[20px] font-semibold tracking-[-0.01em]">Shots</h1>
                 <p className="m-0 max-w-[680px] text-[13px] leading-normal text-sub">Each scene in story order, each place in the scene in order. A place keeps every version made of it, newest first. Tap a picture to open its Shot details.</p>
-                <StepIntro step="shotlist" />
+                <StepIntro step="shotlist" say={introSay(state, 'shotlist')} />
               </div>
               <div className="flex flex-none flex-col items-end gap-2">
                 {pv && <PrevizTile pv={pv} titles={titles} />}

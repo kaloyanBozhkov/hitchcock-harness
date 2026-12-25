@@ -23,10 +23,11 @@ import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
 import { cn } from '@/lib/utils';
 import { Feed } from '@/components/feed/Feed';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { refData } from '@/components/lib/refPick';
 import { voiceRefOf } from '@/components/shell/refItems';
-import { voicesOnFal } from '@/lib/video';
+import { filmVideo, voicesOnFal } from '@/lib/video';
 
 /** A voice option's name: "3" and "option-3" both read "option 3". */
 /** A voice that came with a character of the Workshop goes by its words, any other by its option. */
@@ -76,13 +77,14 @@ export function VoicesPage() {
     <>
       <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Voices' }]}
         back={{ label: 'Back to Voices', href: `${base}?open=voices`, soft: true }}
-        meta={<>{[state.film.aspect, filmPath(state, 'voices'), 'Higgsfield'].filter(Boolean).join(' · ')} · <span title={filmCost(state).title}>{filmCost(state).text}</span></>} phoneSub={`Voices · ${picked} of ${total} picked`}
+        meta={<>{[state.film.aspect, filmPath(state, 'voices'), voicesOnFal(state) ? 'fal.ai' : 'Higgsfield'].filter(Boolean).join(' · ')} · <span title={filmCost(state).title}>{filmCost(state).text}</span></>} phoneSub={`Voices · ${picked} of ${total} picked`}
         actions={<HeaderLink icon={<IconPlay size={11} />} onClick={() => ui.command({ id: 'voices:play-all', label: 'Play all the picked voices' }, 'Play all the picked voices, one after the other')}>Play all picks</HeaderLink>} />
       <PageBody wide>
         <StageTitle kicker="Stage 3 · Voices" title={<>Voices <span className="text-[15px] font-normal text-sub">· {picked} of {total} picked</span></>}
-          sub="One designed voice per character. The element line, “This is how I look and this is how I sound.”, is cut from the picked preview. The video elements have their own page."
+          sub={filmVideo(state).backend === 'blender' ? 'One voice per speaking character. Every line of the film is spoken in it, before the scenes are staged.'
+            : 'One designed voice per character. The element line, “This is how I look and this is how I sound.”, is cut from the picked preview. The video elements have their own page.'}
           right={<QCChip spec={qcSpec('voice')} targets={{ target: FILM_TARGET, label: 'voices', entry: qcEntry(state, 'voice', FILM_TARGET), ready: total > 0 && picked === total, waitsFor: !total ? 'the voice picks' : picked === total ? `the ${word(total)} picked voices` : `the ${word(total)} picks (${picked} made)` }} />} />
-        <StepIntro step="voices" />
+        <StepIntro step="voices" say={introSay(state, 'voices')} />
 
         <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
           {speaking.map((x) => {

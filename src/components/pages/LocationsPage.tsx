@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { Feed } from '@/components/feed/Feed';
 import { refData } from '@/components/lib/refPick';
 import { locationRefOf, viewRefOf } from '@/components/shell/refItems';
-import { locSay } from '@/components/intro/intros';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
@@ -88,14 +88,14 @@ export function LocationsPage() {
         </nav>
 
         <PageBody>
-          {!l ? <><StepIntro step="loc" say={locSay(state)} /><span className="text-[13px] text-sub">No locations in locations/ yet.</span></> : (
+          {!l ? <><StepIntro step="loc" say={introSay(state, 'loc')} /><span className="text-[13px] text-sub">No locations in locations/ yet.</span></> : (
             <>
               <StageTitle kicker="Stage 4 · Locations and props" title={<><span className="font-mono text-[18px] font-normal text-sub">{l.id}</span> {l.name}</>}
                 sub={!r ? (lMaking.length ? 'The looks of the place are being painted. They appear here as they land, for your pick of the master.' : 'No style images yet.') : st === 'picked' && r.pick
                   ? `Round ${rn(r)} of ${rounds.length}, the style image: ${word(r.candidates.length)} 16:9 candidates of the place. You picked ${r.pick}; it is the master, and the views below are made from it.`
                   : `Round ${rn(r)}, the style image: ${word(r.candidates.length)} 16:9 candidates of the place. Your pick becomes the master, then the plan from above.`}
                 right={<QCChip spec={qcSpec('views')} targets={{ target: l.id, label: `${l.id} views`, entry: qcEntry(state, 'views', l.id), ready: !!l.master?.picked && !!l.views?.length, waitsFor: !l.master?.picked ? `the ${l.id} master pick` : l.views?.length ? `${l.id}'s ${word(l.views.length)} views` : `${l.id}'s views` }} />} />
-              <StepIntro step="loc" say={locSay(state)} />
+              <StepIntro step="loc" say={introSay(state, 'loc')} />
               {rounds.length > 1 && (
                 <div role="tablist" aria-label="Style-image rounds" className="flex flex-wrap gap-4 border-b border-line">
                   {rounds.map((x) => (

@@ -24,6 +24,11 @@ const NOTE: Partial<Record<CastKind, string>> = {
   silent: 'Silent people and groups of extras: no voice, and an image element in place of a video element.',
   object: 'Props: a picture each, inside and outside if it has both, and an element where one is made.',
 };
+/** The same on a Blender film, whose people are 3D characters and need no element. */
+const NOTE_BLENDER: typeof NOTE = {
+  silent: 'Silent people and groups of extras: a 3D character each, and no voice.',
+  object: 'Props of the story. A 3D character can’t hold or use one yet.',
+};
 
 /** The line under a member's name: where it is used, where it came from, what it is. */
 export function memberLine(m: CastMember): string {
@@ -148,6 +153,7 @@ function GroupView({ s, g, toRepo, base, onChip, focus }: { s: FilmState; g: Cas
     box.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }, [focus]);
   if (!g.members.length) return null;
+  const note = (filmVideo(s).backend === 'blender' ? NOTE_BLENDER : NOTE)[g.kind];
   const waitM = g.members.find((m) => m.state === 'now');
   const unused = g.members.filter((m) => m.notUsed).length;
   const head = `${g.done} of ${g.of} done${unused ? ` · ${unused} not used` : ''}`;
@@ -178,7 +184,7 @@ function GroupView({ s, g, toRepo, base, onChip, focus }: { s: FilmState; g: Cas
       </h2>
       <Reveal open={open}>
         <div className="flex flex-col gap-2.5 pt-1">
-          {NOTE[g.kind] && <span className="px-0.5 text-[12.5px] text-sub max-[760px]:hidden">{NOTE[g.kind]}</span>}
+          {note && <span className="px-0.5 text-[12.5px] text-sub max-[760px]:hidden">{note}</span>}
           <div className="flex flex-col overflow-hidden rounded-[10px] border border-edge bg-panel">
             {g.members.map((m, i) => <MemberRow key={m.id} s={s} m={m} toRepo={toRepo} base={base} onChip={onChip} first={i === 0} />)}
           </div>
