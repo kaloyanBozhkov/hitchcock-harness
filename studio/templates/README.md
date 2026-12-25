@@ -12,7 +12,7 @@ One template for every file Alma writes by hand for a film. The rules live in `f
 | `generation/shots.json` | `generations/<G>/<G>-shots.json` | `tools/prompts/check.py` (`id`, `in_frame`, `duration`); `tools/prompts/assemble.py` (`duration` fallback); the previz scene script |
 | `generation/media.json` | `generations/<G>/prompt/<G>-media-<v>.json` (written by `assemble.py`; by hand only for a set it does not build) | `tools/prompts/check.py` |
 | `generation/stands.json` | `generations/FIX-<name>/FIX-<name>-stands.json` (written by `tools/film/land.py --stands-for`; by hand only for what that cannot say) | the Hitchcock Harness (the Takes view, the Shots page, Shot details) |
-| `generation/cuts.json` | `generations/<G>/takes/take<N>/cuts.json`, only where the app's cuts of a take were wrong | the Hitchcock Harness (the take's shots) |
+| `generation/cuts.json` | `generations/<G>/takes/take<N>/cuts.json`, only where the app's cuts of a take were wrong; every Blender take has one (`tools/blender/take.py`) | the Hitchcock Harness (the take's shots) |
 | `experiments.md` | `experiments.md` (one entry per experiment, then the post-analysis) | no script |
 | `previz/previz-take.json` | `previz/<G>/<G>-previz-take-<N>.json` (written by the scene script's `run()`) | `tools/prompts/assemble.py`, `tools/prompts/check.py`, `tools/previz/assemble_film.py` |
 | `previz/board.json` | `previz/<G>/storyboard/v<N>/board.json` | `tools/previz/storyboard.py` |
@@ -21,7 +21,7 @@ One template for every file Alma writes by hand for a film. The rules live in `f
 | `blender/model.json` | `cast/<CID>-<name>/model/v<N>/model.json`, beside `<CID>-model-v<N>.blend`; a library model at `<library>/models/<id>/v<N>/model.json` | `tools/blender/model.py`; later import, rigging, the beauty pass and the Model Workshop |
 | `blender/cast.json` | `blender/cast.json` | `tools/blender/model.py`; the kit's beauty mode later |
 | `blender/work.blend` | `<library>/models/<id>/bench/cast/C01-<id>/model/source/<id>-work.blend`, copied by `tools/blender/model.py bench` (an empty file: Blender's factory settings, no objects; made by `tools/blender/fixtures/empty_blend.py`) | the Modeler, who opens it in the GUI Blender through Blender MCP |
-| `blender/render-quote.json` | `blender/<G>/<G>-render-quote.json`, one per Blender scene, beside its `.blend` takes; written by Alma by hand from `tools/previz/blender_run.py`'s run log and `tools/previz/timing.py` (later perhaps by `tools/takes/take.py --dry-run`) | the app (`src/server/films/read/prompts.ts` and `scenes.ts`: the Go page's "0 credits · about N min to render" and whether the go can start) |
+| `blender/render-quote.json` | `blender/<G>/<G>-render-quote.json`, one per Blender scene, beside its `.blend` takes; written by `tools/blender/take.py --quote`, which measures it | the app (`src/server/films/read/prompts.ts` and `scenes.ts`: the Go page's "0 credits · N to M min to render" and whether the go can start) |
 | `elements.json` | `elements.json` | no script (looked up for prompts, finalizes, the record) |
 | `higgsfield.json` | `higgsfield.json` | no script (`folder_id` for every Higgsfield job) |
 | `spend.md` | `spend.md` | no script (cost lines are added up by hand) |

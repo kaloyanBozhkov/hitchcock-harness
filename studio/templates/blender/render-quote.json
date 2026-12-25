@@ -1,10 +1,11 @@
 {
   "_about": [
-    "Copy to blender/<G>/<G>-render-quote.json in the film, one per Blender scene: minutes (above 0, at most 1440) is about how long the scene's take holds the Mac, basis says where that number came from (tools/previz/blender_run.py's run log, blender-runs.log, and tools/previz/timing.py's run times, times the style's factor); resolution 480p (the default) or 1080p; written the ISO day. Written by Alma by hand in v1; read by the app (src/server/films/read/prompts.ts) for the Go page's \"0 credits · about N min to render\" and whether the go can start",
+    "Copy to blender/<G>/<G>-render-quote.json in the film, one per Blender scene: minutes (above 0, at most 1440) is the most the scene's take is likely to hold the Mac, minutes_low (optional) the least, basis says where they came from; resolution 480p (the default) or 1080p; written the ISO day. Written by tools/blender/take.py --quote, which measures it; read by the app (src/server/films/read/prompts.ts) for the Go page's \"0 credits · N to M min to render\" and whether the go can start",
     "Described in: the app's docs/blender/epic-plan.md, 2.8 and M5.4 (Go for the video on Blender)"
   ],
-  "minutes": 14,
-  "resolution": "480p",
-  "basis": "S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 for the blocky style's beauty draft",
-  "written": "2026-12-22"
+  "minutes": 7.4,
+  "minutes_low": 4.7,
+  "resolution": "1080p",
+  "basis": "288 frames at 0.93 to 1.40 s each with 32 samples, measured on 6 stills of S1; a wait for another render is not in it",
+  "written": "2026-12-24"
 }
