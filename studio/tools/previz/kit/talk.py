@@ -34,6 +34,7 @@ STEADY = 0.6                  # the head's share of the torso's sway it takes ba
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
 SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
+SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is smoothed over; how many times a second it is asked for
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
 STRAIGHT = (0.97, 1.02)       # how much of the arm a hanging hand is from its shoulder at most (a cube arm all of it, and a little: it stays straight as it sways)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
@@ -406,7 +407,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
             v = (R.uniform(-0.05, 0.05), R.uniform(-0.06, 0.03), R.uniform(-0.05, 0.05) - 0.05 * i); x = dirs[s]
             tip, pole, off = aim(P, s, name, v, inside and (lambda p: inside(s, hit, p)))
             if tip is None: return out if i and name == 'open' else {}      # one of a shrug's two hands is no shrug; an open hand is one alone too
-            room = min(1.0, min((inside(s, hit, _add(p, (x * 0.3 * A, 0.0, 0.0))) - x * p[0]) / A for p in (tip, arm(P, s, tip, pole, G_['wrist'])[1]))) if inside else 1.0     # arms it may still go outward
+            room = _clip(min((inside(s, hit, _add(p, (x * 0.3 * A, 0.0, 0.0))) - x * p[0]) / A for p in (tip, arm(P, s, tip, pole, G_['wrist'])[1])), 0.0, 1.0) if inside else 1.0     # arms it may still go outward
             out[s] = dict(tip=tip, pole=pole, palm=G_['palm'] * R.uniform(0.85, 1.1), wrist=0.0 if P.get('rigid') else G_['wrist'],       # (rigid parts come apart at a bent wrist)
                           late=R.uniform(0.04, 0.09) if i else 0.0, room=room, off=off)
         return out
@@ -488,7 +489,7 @@ def plan(P, lines, t0, t1, energy=1.0, idle=IDLE, seed=1, rest=None, inside=None
     for k in posture: posture[k].sort(key=lambda m: m[0])
     breaths = [(p[0]['t0'], min(1.0, 0.5 + (p[0]['t0'] - (ph[i - 1][-1]['t1'] if i else t0)) / 1.2)) for i, p in enumerate(ph)
                if not i or p[0]['t0'] - ph[i - 1][-1]['t1'] > 0.25]
-    return dict(P=P, t0=t0, t1=t1, energy=energy, idle=idle, rest=home, rests=rests, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
+    return dict(P=P, t0=t0, t1=t1, cuts=tuple(cuts), moved={}, energy=energy, idle=idle, rest=home, rests=rests, lines=lines, phrases=ph, gestures=G, posture=posture, glances=glances, beats=beats, breaths=breaths,
                 drift={k: [(p * R.uniform(0.9, 1.1), R.uniform(0, math.tau)) for p in (2.3, 3.7, 6.1)]
                        for k in ('turn', 'tilt', 'nod', 'lean', 'twist', 'shift', 'sway', 'Lx', 'Ly', 'Lz', 'Rx', 'Ry', 'Rz')},
                 breath=R.uniform(0, math.tau), hang=hang, clear={s: hang and within(P, s, *home[s]) < 1e-3 for s in 'LR'})
@@ -520,8 +521,9 @@ def _arc(sh, a, b, u):
     d = _add(_mul(p, math.sin((1 - u) * w) / math.sin(w) / lp), _mul(q, math.sin(u * w) / math.sin(w) / lq)); return _add(sh, _mul(d, lp + (lq - lp) * u))
 
 
-def _hand(S_, s, t):
-    """(tip, pole, palm, wrist) of hand s at t, the torso at rest"""
+def _path(S_, s, t):
+    """(tip, pole, palm, wrist, k) of hand s at t, the torso at rest: its way through its gestures, not yet moved out of the
+    body; k: how much of that move it is to get"""
     P, A = S_['P'], S_['P']['arm']; sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; tip, pole = _home(S_['rest'], S_['rests'], s, t); palm = 0.0; w = 0.0
     home = (tip, pole, 0.0, 0.0); at = home; on = False
     to = lambda a, b, u, v=None: (_arc(sh, a[0], b[0], u if v is None else v), _mix(a[1], b[1], u), a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u)
@@ -550,9 +552,26 @@ def _hand(S_, s, t):
     if w < 1:                                                # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
     k = 1.0 if S_['clear'][s] and home[0] == S_['rest'][s][0] else ease(w / 0.8)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
-    if k > 1e-4:
-        out = settle(P, s, tip, pole, wrist, 6, 0.97); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
-    return reach(P, s, tip, STRAIGHT[bool(P.get('rigid'))]), pole, palm, wrist
+    return tip, pole, palm, wrist, k
+
+
+def _clear(S_, s, i):
+    """how far hand s's (tip, pole) are moved out of the body and the one beside it, at the i-th step of SETTLED; kept in the score"""
+    if (s, i) not in S_['moved']:
+        tip, pole, _, wrist, k = _path(S_, s, i / SETTLED); out = settle(S_['P'], s, tip, pole, wrist, 6, STRAIGHT[bool(S_['P'].get('rigid'))]) if k > 1e-4 else (tip, pole)
+        S_['moved'][s, i] = _mul(_sub(out[0], tip), k), _mul(_sub(out[1], pole), k)
+    return S_['moved'][s, i]
+
+
+def _hand(S_, s, t):
+    """(tip, pole, palm, wrist) of hand s at t, the torso at rest: _path() moved out of the body. settle() may go round it one way
+    at one moment and the other way at the next, so its move is the mean of those within SMOOTH s (in the same shot), or the
+    hand would jump"""
+    tip, pole, palm, wrist, _ = _path(S_, s, t); lo = max([c for c in S_['cuts'] if c <= t + 1e-6], default=-math.inf); hi = min([c for c in S_['cuts'] if c > t + 1e-6], default=math.inf)
+    near = [(i, hump(i / SETTLED, t, SMOOTH)) for i in range(math.ceil((t - SMOOTH) * SETTLED), math.floor((t + SMOOTH) * SETTLED) + 1) if lo - 1e-6 <= i / SETTLED < hi - 1e-6]
+    if all_ := sum(k for _, k in near):
+        for i, k in near: a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k / all_)), _add(pole, _mul(b, k / all_))
+    return reach(S_['P'], s, tip, STRAIGHT[bool(S_['P'].get('rigid'))]), pole, palm, wrist
 
 
 def frame(S_, t):

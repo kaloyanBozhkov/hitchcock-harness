@@ -190,6 +190,14 @@ class Body(unittest.TestCase):
                             self.assertEqual(K.push(head, q, r), (0.0, 0.0, 0.0), (n, seed, i / 24))
                             if x['w'] > 0.5 or q == p[i]: self.assertLess(math.hypot(*K.push(torso, q, r, True)[:2]), 0.03, (n, seed, i / 24))
 
+    def test_no_hand_jumps_round_the_one_beside_it(self):
+        """the way out of the body and of the one beside it can change sides from a moment to the next: the hand goes over in a few frames"""
+        for n, P in BODIES.items():
+            Q = dict(P, others=[(-0.52, -0.62, 0.46)]); tight = lambda side, t, tip: 0.36
+            for seed in range(10):
+                S = score(Q, seed, inside=tight if seed % 2 else None); p = {s: [K.frame(S, i / 24)['hands'][s][0] for i in range(int(END * 24))] for s in 'LR'}
+                self.assertLess(max(math.dist(a, [2 * v - u for u, v in zip(c, b)]) for q in p.values() for c, b, a in zip(q, q[1:], q[2:])), 0.055, (n, seed))
+
     def test_never_picks_what_short_arms_do_not_make(self):
         self.assertFalse([g for s in range(20) for g in score(BODIES['blocky'], s)['gestures'] if g['name'] == 'chest'])
 
