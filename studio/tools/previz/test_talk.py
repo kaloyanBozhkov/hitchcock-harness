@@ -170,7 +170,9 @@ class Body(unittest.TestCase):
             for wide in (0.0, 0.1, 0.2):
                 Q = P if not wide else dict(P, half_width=P['half_width'] + wide, extents={k: dict(e, left=e['left'] + wide * (k in ('spine', 'hips')), right=e['right'] + wide * (k in ('spine', 'hips'))) for k, e in P['extents'].items()} if P.get('extents') else None)
                 rest = {s: (body.hand(Q, 'side', x, body.HANDS['side'](x)[0]), body.elbow(Q, 'side', x, body.HANDS['side'](x)[1])) for s, x in (('L', 1), ('R', -1))}
-                for s, (tip, _) in K.at_rest(Q, rest)[0].items():
+                for s, (tip, pole) in K.at_rest(Q, rest)[0].items():
+                    turn = lambda p, q, o=body.shoulder(Q, s): math.degrees(math.acos(sum((u - w) * (v - w) for u, v, w in zip(p, q, o)) / math.dist(p, o) / math.dist(q, o)))
+                    self.assertAlmostEqual(turn(tip, pole), turn(*rest[s]), delta=15, msg='the elbow\'s pole swings with the hand, or the arm rolls %s' % ((n, wide),))
                     sh = body.shoulder(Q, s); a, b = ([v - u for u, v in zip(sh, p)] for p in (rest[s][0], tip)); cos = sum(u * v for u, v in zip(a, b)) / math.hypot(*a) / math.hypot(*b)
                     self.assertLess(math.degrees(math.acos(min(1.0, cos))), 45, (n, wide)); self.assertLess(tip[2], sh[2] - 0.6 * math.dist(tip, sh), (n, wide))
 

@@ -34,6 +34,7 @@ STEADY = 0.6                  # the head's share of the torso's sway it takes ba
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
 SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
+NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
 STRAIGHT = (0.97, 1.02)       # how much of the arm a hanging hand is from its shoulder at most (a cube arm all of it, and a little: it stays straight as it sways)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
@@ -324,12 +325,14 @@ def at_rest(P, rest):
     for s in 'LR':
         tip, pole = reach(P, s, _add(rest[s][0], bend), STRAIGHT[bool(P.get('rigid'))]), rest[s][1]
         if P.get('rigid'): sh = body.shoulder(P, s); tip = _add(sh, _mul(_unit(_sub(tip, sh)), STRAIGHT[1] * A))       # (a cube arm hangs straight: its parts come apart at a bent elbow)
-        out[s] = next(((q, pole) for a in range(0, SWING + 1, 3) for q in [swung(P, s, tip, a)] if within(P, s, q, pole, SNUG[bool(P.get('rigid'))]) < 1e-3), (swung(P, s, tip, SWING), pole))
+        at = [(swung(P, s, tip, a), swung(P, s, pole, a)) for a in range(0, SWING + 1, 3)]
+        out[s] = next((q for q in at if within(P, s, *q, SNUG[bool(P.get('rigid'))]) < 1e-3), at[-1])
     return out, True
 
 
 def swung(P, side, tip, out, back=0.0):
-    """a hanging hand's tip with its arm swung about the shoulder: out to its side and back, deg"""
+    """a hanging arm's point (its hand's tip, its elbow's pole) with the arm swung about the shoulder: out to its side and back,
+    deg. Both, always: a hand swung without its pole rolls the arm about its own length, and cube parts come apart"""
     sh = body.shoulder(P, side); x, y, z = _sub(tip, sh); k = 1 if side == 'L' else -1; a, b = math.radians(out), math.radians(back)
     x, z = k * (k * x * math.cos(a) - z * math.sin(a)), z * math.cos(a) + k * x * math.sin(a); return _add(sh, (x, y * math.cos(b) - z * math.sin(b), z * math.cos(b) + y * math.sin(b)))
 
@@ -701,7 +704,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             R = regions(_body(_fig(m)[0]))[0]; xs = [at(m, (R['c'][0] + R['half'][0] * math.cos(a), R['c'][1] + R['half'][1] * math.sin(a), R['c'][2]))[0] for a in (i * math.tau / 16 for i in range(16))]
             return min(xs), max(xs)
         me, other = edges(key), edges(n); x = 1 if sum(me) < sum(other) else -1; edge = max(other[0], (me[1] + other[0]) / 2) if x > 0 else min(other[1], (me[0] + other[1]) / 2)
-        if s_.get('front') != n: return x, edge, edge, 1.0
+        if s_.get('front') != n: edge -= x * NEAR_EDGE; return x, edge, edge, 1.0
         Q = _body(_fig(n)[0]); E = _fig(n)[1]; h = at_rest(Q, {s: (tuple(_loc_at(E['hand.' + s], f0)), tuple(_loc_at(E['elbow.' + s], f0))) for s in 'LR'})[0]; r_ = thick(Q, 'hand')
         near_ = [at(n, (v[0][0] + k * r_, v[0][1], v[0][2] + 2 * r_)) for v in h.values() for k in (-1, 1)]; hand = (min if x > 0 else max)(near_, key=lambda p: p[0])
         return x, edge, min(edge, hand[0]) if x > 0 else max(edge, hand[0]), hand[1]
@@ -844,8 +847,8 @@ def _tuck(q, M, P, side, home, hang, over, inside):
     fold = lambda: None if inside is None else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
     if over and (got := fold()): return got
     for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in range(-33, 43, 3)), key=lambda v: v[0] + 0.8 * abs(v[1])):
-        tip = swung(P, side, home[0], a, b); d = _sub(tip, body.shoulder(P, side))
-        if (a or b) and abs(d[0]) <= max(-d[2], 0.0) + 1e-6 and shown(q, M, P, side, tip, home[1]) is not None and within(P, side, tip, home[1], 0.6) < 0.01: return tip, home[1]
+        got = swung(P, side, home[0], a, b), swung(P, side, home[1], a, b); d = _sub(got[0], body.shoulder(P, side))
+        if (a or b) and abs(d[0]) <= max(-d[2], 0.0) + 1e-6 and shown(q, M, P, side, *got) is not None and within(P, side, *got, 0.6) < 0.01: return got
     return fold()
 
 
