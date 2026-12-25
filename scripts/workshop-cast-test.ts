@@ -216,6 +216,10 @@ async function main(): Promise<void> {
   put(path.join(duo, 'voices', 'cast.json'), { C01: { name: 'Bruno', source: 'voice round r1, option 3 (face)', preview: 'voices/options/C01-r1-3.mp3' } });
   put(path.join(duo, 'cast', 'C01-bruno', 'notes.md'));
   check('a voice picked by its recording alone is the film\'s own too', (await list('duo')).body.people.find((p) => p.cid === 'C01')?.voice === 'own', (await list('duo')).body.people);
+  const picked = readFileSync(path.join(duo, 'voices', 'cast.json'), 'utf8');
+  put(path.join(duo, 'voices', 'cast.json'), { C01: { name: 'Bruno', voice_type: 'own', source: 'library: model singer v1, its default voice' } });
+  check('…and so are the owner\'s own recordings (#156)', (await list('duo')).body.people.find((p) => p.cid === 'C01')?.voice === 'own', (await list('duo')).body.people);
+  put(path.join(duo, 'voices', 'cast.json'), picked);
   x = await press('baker', go('baker', { film: 'duo' }));
   check('…it stays, and the page is told', x.body.done?.voice === 'kept' && json<Record<string, { preview: string }>>(path.join(duo, 'voices', 'cast.json')).C01.preview === 'voices/options/C01-r1-3.mp3', x);
   const metaFile = path.join(baker, 'meta.json');

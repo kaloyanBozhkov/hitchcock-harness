@@ -175,8 +175,9 @@ async function peopleOf(film: FilmTarget): Promise<{ people: CastPerson[]; free:
     return {
       cid, name,
       ...(num(pin?.version) ? { now: { version: num(pin?.version)!, ...(from ? { id: from[1], v: Number(from[2]), name: models.get(from[1]) } : {}) } } : {}),
-      // a pick by its recording alone (pick.py's face and variant options, --preview) is a voice too, without an id
-      ...(str(row.voice_id) || str(row.preview) || Object.keys(obj(row.fal)).length ? { voice: /^library: model /.test(str(row.source) ?? '') ? 'default' as const : 'own' as const } : {}),
+      // a pick by its recording alone (pick.py's face and variant options, --preview) is a voice too, without an id, and so are
+      // the owner's own recordings (voice_type own, #156)
+      ...(row.voice_type === 'own' || str(row.voice_id) || str(row.preview) || Object.keys(obj(row.fal)).length ? { voice: row.voice_type !== 'own' && /^library: model /.test(str(row.source) ?? '') ? 'default' as const : 'own' as const } : {}),
     };
   }).sort((a, b) => a.cid.localeCompare(b.cid, undefined, { numeric: true }));
   const taken = [...names.keys(), ...folders.flatMap((f) => FOLDER.exec(f)?.[1].split('-') ?? []), ...Object.keys(obj(voices)), ...pins.map((p) => String(p.cid)), ...(script?.names.keys() ?? [])];
