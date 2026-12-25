@@ -1335,7 +1335,7 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   ink line the style's outline colour when the outline is on). Each is drawn over a backing the size of the card, which
   covers the painted mouth: for pixel art the skin around it, opaque and hard-edged; for smooth art the face's own
   colours behind the card (the painted mouth's cells filled with the skin around it), feathered over the outer 15 % of
-  each half of the card, so its edge meets the face. Only what is whole behind the card is filled: a beard or a moustache
+  each half of the card, so its edge meets the face. Only what is whole behind the card is filled, with the cells right round it: a beard or a moustache
   that runs on past it keeps its colour there, and the mouth is drawn on it. Covering a moulded mouth also hides anything painted with it: the
   blocky bakers' moustaches are under the card. `--images <folder>` takes the owner's own `<name>.png` (over the same backing,
   all one size); a name the art set cannot draw and no PNG gives is refused, naming it.
@@ -1344,11 +1344,13 @@ little taller than 0.35 of their width would otherwise be taken for the eyes sil
   their height. For that share it is never wider than the eyes with what is between them: big ears or a hat make the head
   wide, not the face. **Its top stays at or below the bottom of the eyes and of a moulded nose over it** (`under_eyes()`;
   `face_find.nose()`: what stands 1 % of the head's width out from the cheeks beside it, orange in `face-front.png`): the
-  card goes down, as far as it still covers the painted mouth, and only then gets smaller. A card that would not lie on the
-  face, past the chin say, gets smaller too, down to 0.22 (`lies()`, the check's own limit); one that does not lie there either stays as
-  wide as the style says, and fails. `--mouth` keeps the place, whatever nose is there, and `--mouth-w` the size you give. `face.json`'s `card` says
-  what set the width (`size_by`), `lowered_m`, `narrowed_m`, and `over_eyes_m`, how far it covers the eyes all the same (more
-  than 0 fails the check; not measured for eyes given by hand, whose size is a guess). The face behind it is sampled four
+  card goes down, as far as it still covers the painted mouth, and only then gets smaller. A card that would not pass the
+  distance check below, at rest, looking or nodding (a wide head, the chin), gets smaller too, down to 0.22 (`settle()`,
+  `lies()`: each width is measured as the check measures it); when none passes it stays as wide as the style says, and
+  fails. `--mouth` keeps the place, whatever nose is there, and `--mouth-w` the size you give. `face.json`'s `card` says
+  what set the width (`size_by`), `lowered_m`, `narrowed_m`, `over_eyes_m`, how far it covers the eyes all the same (more
+  than 0 fails the check; `null`, with a WARN, for an eye given by hand where none was found: its size is a guess), and
+  `over_nose_m`, how far it covers a moulded nose (not held to a limit; `null` with no nose above the mouth). The face behind it is sampled four
   times a quad and lifted 1.5 mm x (height / 1.70) off it; each vertex sits on the sample under it and moves forward
   only as far as a sample in a quad it touches stands in front of the card, so a moulded feature never pokes through:
   flat on a flat face, curved on a round head. It casts no shadow.
