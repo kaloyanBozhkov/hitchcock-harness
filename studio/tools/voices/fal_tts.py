@@ -32,6 +32,8 @@ only (laughs)-style interjections); Kokoro and Chatterbox hear the words only. A
 spec.CONTEXT) is spoken after the part before it, in this voice, and record.py cuts it out by its word times. run: each
 take into audio/raw/<VID>-<name>-<part><ext> (-t<N>- before the part when that name is taken; a take is never
 overwritten), then record.py builds the lines as for any film.
+A character who speaks with a person's own recordings (pick.py --own) is left out of the takes to speak, and any command that
+names it is refused, a run of an earlier quote too.
 run: fal.py's run into voices/fal/<QID>/ (the files and their receipts), then the copies above; safe to run again (a job
 is never sent twice, a file never copied twice). The plan of each quote is voices/fal/<QID>.plan.json.
 A film whose voices are on Higgsfield (no "- Video: Blender" line, or "- Voices: Higgsfield" in the brief) is refused:
@@ -122,6 +124,15 @@ def clone_source(F, rel, min_seconds=MIN_CLONE_S):
     if secs < min_seconds:
         raise fal.FalError(f'{rel}: {secs:.1f} s of voice; a clone needs {min_seconds} s or more')
     return rel
+
+
+def not_own(F, cids):
+    """FalError when one of these characters speaks with a person's own recordings (pick.py --own): nothing is made for
+    them, quoted or sent."""
+    C = _json(os.path.join(F, 'voices', 'cast.json'), {})
+    for cid in cids:
+        if film.own(C.get(cid)):
+            raise fal.FalError(f'{cid} {C[cid].get("name") or ""}'.strip() + f' {film.OWN_NOTHING}. Hand a recording in with own_voice.py')
 
 
 def presets():
@@ -263,6 +274,7 @@ def _say(qs, dry):
 def preview_quote(F, cid, rnd, voices, pairs, go, dry):
     if not voices:
         raise fal.FalError('name the candidates: --voice [<endpoint>#]<voice> (fal_tts.py voices lists them)')
+    not_own(F, [cid])
     if len(voices) > MAX_A_ROUND:
         raise fal.FalError(f'{len(voices)} candidates: at most {MAX_A_ROUND} a round')
     text, name, sets = _candidate_text(F, cid), _name(F, cid), settings_of(pairs)
@@ -293,6 +305,7 @@ def preview_quote(F, cid, rnd, voices, pairs, go, dry):
 
 
 def clone_quote(F, cid, src, rnd, go, dry):
+    not_own(F, [cid])
     rel = clone_source(F, src)
     text, name = _candidate_text(F, cid), _name(F, cid)
     ep = fal.endpoint(CLONE)
@@ -330,6 +343,7 @@ def record_quote(F, cids, redo, go, dry):
     if unknown:
         raise fal.FalError(f'no lines for {", ".join(unknown)} in voices/spec.py')
     want = [w for w in want if not cids or w['cid'] in cids]
+    not_own(F, sorted({*(cids or ()), *(w['cid'] for w in want)}))
     if not want:
         print('no takes to speak: every line has its raw takes (record.py builds the lines)')
         return []
@@ -423,6 +437,8 @@ def run(F, qid, timeout=900):
     if plan is None:
         raise fal.FalError(f'{qid}: not a quote of fal_tts.py (no voices/fal/{qid}.plan.json)')
     q = fal.load_quote(F, qid)
+    if any(j['state'] == 'quoted' for j in q['jobs']):      # what was sent before the character got own recordings still lands
+        not_own(F, sorted({w['cid'] for w in plan['items']} if plan['kind'] == 'record' else {plan['cid']}))
     ext = fal.catalogue()['endpoints'][q['endpoint']].get('ext', '')
     try:
         receipts = fal.run(F, qid, os.path.join('voices', 'fal', qid), qid, timeout)

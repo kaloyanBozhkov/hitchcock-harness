@@ -3,7 +3,7 @@
 Never calls fal: every request goes to the stand-in on 127.0.0.1 (tools/fal/standin.py, HARNESS_FAL_TEST_URL) with a
 fake key. Each case works in a tiny film of its own under the studio's scratch.nosync/, removed after. The audio is tones
 made by ffmpeg, and each take's words are written in a .stt.json beside it, so Whisper never runs. The Higgsfield case
-compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40."""
+compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40 (its measured numbers with room)."""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -561,7 +561,10 @@ class FalVoices(Fal):
 
 
 class HiggsfieldUnchanged(unittest.TestCase):
-    """A Higgsfield film's voices stage prints and writes what it did before #40."""
+    """A Higgsfield film's voices stage prints and writes what it did before #40, but for where a new recording's words start
+    and end, measured by its own loudness since #147: the lines say so ("edges"), and the numbers move a little."""
+    MEASURED = re.compile(r'\d+\.\d+')
+
     def test_hf_candidates_pick_and_record_as_before(self):
         os.makedirs(SCRATCH, exist_ok=True)
         d = tempfile.mkdtemp(prefix='voicestest-', dir=SCRATCH)
@@ -570,7 +573,11 @@ class HiggsfieldUnchanged(unittest.TestCase):
         want = json.loads(read(EXPECTED))
         self.maxDiff = None
         for k in want:
-            self.assertEqual(got[k], want[k], k)
+            g, w = (x if isinstance(x, str) else json.dumps(x, indent=1) for x in (got[k], want[k]))
+            g = g.replace('  "edges": "heard",\n', '')
+            self.assertEqual(self.MEASURED.sub('#', g), self.MEASURED.sub('#', w), k)
+            for a, b in zip(self.MEASURED.findall(g), self.MEASURED.findall(w)):
+                self.assertLess(abs(float(a) - float(b)), 0.1 if float(b) < 60 else 1.0, k)       # s, else the pitch in Hz
 
 
 if __name__ == '__main__':
