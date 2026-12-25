@@ -38,6 +38,7 @@ A film is made overnight, over hours of the model's work, not in one sitting. Qu
 | [[Flow v3.5 - Task - Release texts]] | Before writing or changing any title, caption, description, comment, tag list, thumbnail text or contest text |
 | [[Flow v3.5 - Task - Just after a compaction]] | As the first thing after a compaction |
 | [[Flow v3.5 - Task - A film or a take on Muse Video 2]] | When the user names Muse Video 2 for a film or a take: before you plan, prompt, send, redo or finish anything on it |
+| The app's recipe `blender-film.md` (`../recipes/blender-film.md`) | When the brief says `Video: Blender`: before you plan, cast, stage or render anything on it |
 
 The chest is the list of your tools, drawer by drawer, run from the app's folder (one level above the studio): `(cd .. && npm run -s chest)` lists the drawers, and `(cd .. && npm run -s chest -- <drawer> --film <film>)` opens one with its tools and the rules it pulls in from other notes. Open a drawer with the command, not as a file: only the command prints the tools' list and the pulled-in rules. The Retake drawer is the first drawer of film methods; the other stages still use their task pages and rows.
 

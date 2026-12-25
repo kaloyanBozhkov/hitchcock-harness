@@ -33,7 +33,7 @@ import { StepBar } from '@/components/flow/StepBar';
 import { StepMenu } from '@/components/flow/StepMenu';
 import { glyphOf, type Glyph } from '@/components/flow/FlowBoard';
 import { StepIntro } from '@/components/intro/StepIntro';
-import { CHARACTER_BLENDER } from '@/components/intro/intros';
+import { CHARACTER_BLENDER, introSay } from '@/components/intro/intros';
 import { filmVideo } from '@/lib/video';
 import { castByKind, memberOf } from '@/components/lib/castKinds';
 import { ObjectView, PersonView } from '@/components/cast/PersonView';
@@ -268,7 +268,7 @@ export function CharacterPage() {
         <Header crumbs={crumbs(member.name)} back={{ label: backWords, href: back }} phoneSub={`Cast · ${state.film.title}`} />
         <PageBody wide>
           <StepBar waiting={flow.waiting} step={member.name} deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)} />
-          <StepIntro step="object" />
+          <StepIntro step="object" say={introSay(state, 'object')} />
           <ObjectView s={state} m={member} base={base} toRepo={toRepo} onChip={chipTo} onPrefill={prefill} />
           <Feed query={`id=${member.id}`} title={`Shown to you · ${member.name}`} note="the object's pictures" from={`${member.name}'s page`} />
         </PageBody>

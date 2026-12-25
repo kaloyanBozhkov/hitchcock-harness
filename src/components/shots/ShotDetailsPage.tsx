@@ -7,6 +7,7 @@
 // What the data cannot say, said plainly on the page: the model got one prompt and every input for the whole take
 // (a shot's inputs are the ones its part names); the shots match the prompt's parts by count only; a take made before
 // the records were kept has none.
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -277,7 +278,7 @@ export function ShotDetailsPage() {
               {tech.length > 0 && <TechDetails rows={tech} tell={tellSetting} />}
             </div>
           )}
-          <StepIntro step="shotdetails" width="full" />
+          <StepIntro step="shotdetails" say={introSay(state, 'shotdetails')} width="full" />
         </div>
 
         {/* the take's shots, the whole take first */}

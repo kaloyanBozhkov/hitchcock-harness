@@ -12,7 +12,7 @@
 // (cast/CastBoard.tsx); the props left the Locations box for Objects. The board is four boxes wide.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { PEOPLE, PLACES, type Flow, type FlowNode, type NodeState } from '@/components/lib/flow';
+import { PEOPLE, type Flow, type FlowNode, type NodeState } from '@/components/lib/flow';
 import type { CastByKind, CastKind } from '@/components/lib/castKinds';
 import { CastRow } from '@/components/cast/CastBoard';
 import type { ToRepo } from '@/components/cast/parts';
@@ -137,7 +137,7 @@ export function FlowBoard({ flow, open, onOpen: openStep, lines = {}, cast }: { 
   }, [live]);
   const count = flow.waiting;
   const story = N.story;
-  const before = [...PLACES, ...PEOPLE].map((k) => N[k]);
+  const before = [...flow.places, ...PEOPLE].map((k) => N[k]);
   const allBefore = before.every((n) => n.state === 'done' || n.state === 'locked');
   // the gate: the picks waiting, else done once every step before it is done
   const gateG: Glyph = count ? 'now' : allBefore || flow.done ? 'done' : 'todo';
@@ -190,7 +190,9 @@ export function FlowBoard({ flow, open, onOpen: openStep, lines = {}, cast }: { 
         </div>
         <div className="grid grid-cols-[52px_repeat(4,minmax(0,1fr))] items-stretch gap-x-2 gap-y-1.5 max-[760px]:grid-cols-2">
           <RowLabel>Places</RowLabel>
-          {PLACES.map(box)}
+          {flow.places.map(box)}
+          {/* the row keeps its four columns when a step is left out, so the next row starts on its own line */}
+          {flow.places.length < 4 && <span aria-hidden="true" className="max-[760px]:hidden" />}
           {cast ? (
             <>
               <RowLabel>Cast</RowLabel>

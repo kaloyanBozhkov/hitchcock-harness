@@ -23,10 +23,11 @@ import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
 import { cn } from '@/lib/utils';
 import { Feed } from '@/components/feed/Feed';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { refData } from '@/components/lib/refPick';
 import { voiceRefOf } from '@/components/shell/refItems';
-import { voicesOnFal } from '@/lib/video';
+import { filmVideo, voicesOnFal } from '@/lib/video';
 
 /** A voice option's name: "3" and "option-3" both read "option 3". */
 /** A voice that came with a character of the Workshop goes by its words, any other by its option. */
@@ -61,6 +62,7 @@ export function VoicesPage() {
   usePage(state ? `stage 3 · ${picked} of ${total} voices picked` : undefined, 'Ask Alma to redo a voice, or move on to Elements…',
     picked === total ? ['Play all picks', 'Open Elements'] : c ? [`Play ${c.id}’s options`] : []);
   if (!state) return <Loading error={error} />;
+  const onBlender = filmVideo(state).backend === 'blender';
 
   const r = c ? lastRound(c.voice?.rounds) : undefined;
   const speaker = c?.name.replace(/^the /, '').toUpperCase();
@@ -76,13 +78,14 @@ export function VoicesPage() {
     <>
       <Header crumbs={[{ label: 'Films' }, { label: state.film.title, href: base }, { label: 'Voices' }]}
         back={{ label: 'Back to Voices', href: `${base}?open=voices`, soft: true }}
-        meta={<>{[state.film.aspect, filmPath(state, 'voices'), 'Higgsfield'].filter(Boolean).join(' · ')} · <span title={filmCost(state).title}>{filmCost(state).text}</span></>} phoneSub={`Voices · ${picked} of ${total} picked`}
+        meta={<>{[state.film.aspect, filmPath(state, 'voices'), voicesOnFal(state) ? 'fal.ai' : 'Higgsfield'].filter(Boolean).join(' · ')} · <span title={filmCost(state).title}>{filmCost(state).text}</span></>} phoneSub={`Voices · ${picked} of ${total} picked`}
         actions={<HeaderLink icon={<IconPlay size={11} />} onClick={() => ui.command({ id: 'voices:play-all', label: 'Play all the picked voices' }, 'Play all the picked voices, one after the other')}>Play all picks</HeaderLink>} />
       <PageBody wide>
         <StageTitle kicker="Stage 3 · Voices" title={<>Voices <span className="text-[15px] font-normal text-sub">· {picked} of {total} picked</span></>}
-          sub="One designed voice per character. The element line, “This is how I look and this is how I sound.”, is cut from the picked preview. The video elements have their own page."
+          sub={onBlender ? 'One voice per speaking character. Every line of the film is spoken in it, before the scenes are staged.'
+            : 'One designed voice per character. The element line, “This is how I look and this is how I sound.”, is cut from the picked preview. The video elements have their own page.'}
           right={<QCChip spec={qcSpec('voice')} targets={{ target: FILM_TARGET, label: 'voices', entry: qcEntry(state, 'voice', FILM_TARGET), ready: total > 0 && picked === total, waitsFor: !total ? 'the voice picks' : picked === total ? `the ${word(total)} picked voices` : `the ${word(total)} picks (${picked} made)` }} />} />
-        <StepIntro step="voices" />
+        <StepIntro step="voices" say={introSay(state, 'voices')} />
 
         <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
           {speaking.map((x) => {
@@ -96,7 +99,7 @@ export function VoicesPage() {
                   {noVoice(x) && <span className="rounded-[4px] border border-edge px-1 text-[10px] text-sub">no voice</span>}
                 </span>
                 <span className="text-[13px] font-medium">{x.name}</span>
-                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.voice?.own ? 'own recording' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) ? 'after the face pick' : x.voice?.pick ? `${called(x, x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : 'not designed yet'}</span>
+                <span className="text-[11.5px] text-sub">{noVoice(x) ? 'no lines' : x.voice?.own ? 'own recording' : x.reused ? 'from the library' : !x.voice?.pick && voiceDone(x) ? 'from the library' : !faceDone(x) && !onBlender ? 'after the face pick' : x.voice?.pick ? `${called(x, x.voice.pick.candidateId)}${x.voice.pick.date ? ` · ${fmtDate(x.voice.pick.date)}` : ''}` : xr ? `${xr.candidates.length} options · your pick` : onBlender ? 'no voice yet' : 'not designed yet'}</span>
               </button>
             );
           })}
@@ -115,7 +118,7 @@ export function VoicesPage() {
                   {(['round', 'lib'] as const).map((t) => (
                     <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)}
                       className={cn('-mb-px h-[30px] cursor-pointer border-b-2 text-[12.5px] font-medium', tab === t ? 'border-ink text-ink' : 'border-transparent text-sub')}>
-                      {t === 'round' ? (c.voice?.own ? 'Own recording' : 'Design rounds') : 'From the library'}
+                      {t === 'round' ? (c.voice?.own ? 'Own recording' : onBlender ? 'Voices to choose from' : 'Design rounds') : 'From the library'}
                     </button>
                   ))}
                 </div>
@@ -170,8 +173,9 @@ export function VoicesPage() {
               ) : cMaking.length ? (
                 // the loading state: the voices being designed, before the first lands
                 <Card dashed className="p-4"><MakingLines items={cMaking} bar /></Card>
-              ) : <Card dashed className="p-4 text-[12.5px] text-sub">{faceDone(c) ? `No voice designed for ${c.id} yet.` : `No voice for ${c.id} yet: it is designed once ${c.name}’s face is picked.`}</Card>}
-              {!c.reused && !c.voice?.own && <p className="m-0 text-[12.5px] leading-normal text-sub">One design call per brief returns three previews; each starts with the element line, then the character’s own lines. Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. A pick runs the flow’s pick.py and calls no service: the picked preview is the voice, and Alma cuts the element line from it next.</p>}
+              ) : <Card dashed className="p-4 text-[12.5px] text-sub">{onBlender ? 'No voice yet. One you chose in the Workshop comes along with the character; else Alma makes a few to choose from, or you speak the lines yourself.' : faceDone(c) ? `No voice designed for ${c.id} yet.` : `No voice for ${c.id} yet: it is designed once ${c.name}’s face is picked.`}</Card>}
+              {c.voice?.own ? null : onBlender ? (r && !c.reused && <p className="m-0 text-[12.5px] leading-normal text-sub">Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. {c.name}’s lines are then recorded in it.</p>)
+                : !c.reused && <p className="m-0 text-[12.5px] leading-normal text-sub">One design call per brief returns three previews; each starts with the element line, then the character’s own lines. Choose an option to pick it here, or say it in chat, e.g. “{c.id} option 2”. A pick runs the flow’s pick.py and calls no service: the picked preview is the voice, and Alma cuts the element line from it next.</p>}
             </div>
 
             <Card>
@@ -180,7 +184,8 @@ export function VoicesPage() {
                 <span className="text-[14px] font-semibold">{state.film.title} – {c.name}</span>
                 <span className="text-[12px] text-sub">{c.voice?.own ? 'Own recording' : c.reused ? `Reused from the library: ${c.reusedFrom?.title ?? 'an earlier film'}` : pick ? `${called(c, pick.candidateId) === opt(pick.candidateId) ? 'Your pick: ' : ''}${called(c, pick.candidateId)}${pick.date ? ` · ${fmtDate(pick.date)}` : ''}` : 'Not picked yet'}</span>
               </div>
-              {!c.voice?.own && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
+              {/* no element line on a Blender film: nobody has a video element there */}
+              {!onBlender && !c.voice?.own && <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
                 <span className="lbl">Element line</span>
                 <p className="m-0 border-l-2 border-edge-strong pl-3 text-[13px] leading-normal">“This is how I look and this is how I sound.”</p>
                 {/* the line's own file plays here; no button when there is no file */}

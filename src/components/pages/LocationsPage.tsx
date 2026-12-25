@@ -6,6 +6,7 @@ import { usePage } from '@/components/data/ui';
 import { inPlaceRound, lastRound, locationState, propBrief, roundProgress } from '@/components/lib/derive';
 import { fmtDate } from '@/components/lib/format';
 import type { FilmState, LocationRef, PropRef } from '@/server/types';
+import { placeWords } from './backgroundLine';
 import { capital, word } from '@/components/lib/format';
 import { Header } from '@/components/shell/Header';
 import { PageBody, StageTitle, Loading } from '@/components/shell/StageTitle';
@@ -19,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { Feed } from '@/components/feed/Feed';
 import { refData } from '@/components/lib/refPick';
 import { locationRefOf, viewRefOf } from '@/components/shell/refItems';
+import { introSay } from '@/components/intro/intros';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { MakingLines, useMaking } from '@/components/flow/Making';
 import { makingFor } from '@/components/lib/making';
@@ -36,13 +38,14 @@ export function LocationsPage() {
   const r = rounds.find((x) => x.id === roundId) ?? (st === 'picked' && pickedRound ? pickedRound : lastRound(rounds));
   const p = roundProgress(r);
   const [cand, setCand] = useState<string>();
+  const say = placeWords(state ?? {});
   const chosen = cand ?? (st === 'picked' ? r?.pick : r?.prediction);
   const rn = (x: { id: string }) => /^r(\d+)/.exec(x.id)?.[1] ?? x.id;
   // what is being painted for the places and has not landed (the loading state, lib/making.ts)
   const making = useMaking();
   const lMaking = l ? makingFor(making, ['loc'], l.id) : [];
-  usePage(l ? `4 Locations · ${l.id} ${st === 'picked' ? 'master picked' : r ? `round ${rn(r)}` : 'not started'}` : undefined, undefined,
-    l && chosen && st !== 'picked' ? [`Pick ${chosen} as master`, `Show the ${l.props?.[0]?.name.replace(/^the /, '') ?? 'props'} alone`] : []);
+  usePage(l ? `4 Locations · ${l.id} ${st === 'picked' ? say.picked : r ? `round ${rn(r)}` : 'not started'}` : undefined, undefined,
+    l && chosen && st !== 'picked' ? [say.pick(chosen), ...(!say.more ? [] : [`Show the ${l.props?.[0]?.name.replace(/^the /, '') ?? 'props'} alone`])] : []);
   if (!state) return <Loading error={error} />;
   // a prop used in several places is listed under each of them: once here (two children keyed P04)
   const props = [...new Map(locs.flatMap((x) => x.props ?? []).map((p) => [p.id, p])).values()];
@@ -64,7 +67,7 @@ export function LocationsPage() {
               <button key={x.id} type="button" aria-current={x.id === l?.id ? 'true' : undefined} {...refData(locationRefOf(x))} onClick={() => { setSelId(x.id); setCand(undefined); setRoundId(undefined); ui.addChip({ id: `loc:${x.id}`, label: `${x.id} · ${x.name}` }); }}
                 className={cn('flex cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left', x.id === l?.id ? 'bg-panel' : 'hover:bg-panel')}>
                 <span className="flex items-center gap-2"><span className="font-mono text-[11.5px] text-sub">{x.id}</span><span className="flex-1 truncate text-[13px] font-medium">{x.name}</span><Dot state={s2 === 'running' ? 'running' : s2 === 'waiting' ? 'waiting' : 'done'} /></span>
-                <span className="text-[11.5px] text-sub">{s2 === 'picked' ? `master picked · ${x.styleImages?.length ?? 0} rounds` : rr ? `round ${rn(rr)} · ${s2 === 'running' ? 'being painted' : 'your pick'}` : s2 === 'running' ? 'being painted' : 'not started'}</span>
+                <span className="text-[11.5px] text-sub">{x.unused ? 'not used' : s2 === 'picked' ? `${say.picked} · ${x.styleImages?.length ?? 0} rounds` : rr ? `round ${rn(rr)} · ${s2 === 'running' ? 'being painted' : 'your pick'}` : s2 === 'running' ? 'being painted' : 'not started'}</span>
               </button>
             );
           })}
@@ -87,14 +90,14 @@ export function LocationsPage() {
         </nav>
 
         <PageBody>
-          {!l ? <><StepIntro step="loc" /><span className="text-[13px] text-sub">No locations in locations/ yet.</span></> : (
+          {!l ? <><StepIntro step="loc" say={introSay(state, 'loc')} /><span className="text-[13px] text-sub">{state.plainColour ? 'This film has no places.' : 'No locations in locations/ yet.'}</span></> : (
             <>
               <StageTitle kicker="Stage 4 · Locations and props" title={<><span className="font-mono text-[18px] font-normal text-sub">{l.id}</span> {l.name}</>}
-                sub={!r ? (lMaking.length ? 'The looks of the place are being painted. They appear here as they land, for your pick of the master.' : 'No style images yet.') : st === 'picked' && r.pick
+                sub={say.sub ? say.sub(l, r, rounds.length, st === 'picked', lMaking.length > 0) : !r ? (lMaking.length ? 'The looks of the place are being painted. They appear here as they land, for your pick of the master.' : 'No style images yet.') : st === 'picked' && r.pick
                   ? `Round ${rn(r)} of ${rounds.length}, the style image: ${word(r.candidates.length)} 16:9 candidates of the place. You picked ${r.pick}; it is the master, and the views below are made from it.`
                   : `Round ${rn(r)}, the style image: ${word(r.candidates.length)} 16:9 candidates of the place. Your pick becomes the master, then the plan from above.`}
-                right={<QCChip spec={qcSpec('views')} targets={{ target: l.id, label: `${l.id} views`, entry: qcEntry(state, 'views', l.id), ready: !!l.master?.picked && !!l.views?.length, waitsFor: !l.master?.picked ? `the ${l.id} master pick` : l.views?.length ? `${l.id}'s ${word(l.views.length)} views` : `${l.id}'s views` }} />} />
-              <StepIntro step="loc" />
+                right={!say.more ? undefined : <QCChip spec={qcSpec('views')} targets={{ target: l.id, label: `${l.id} views`, entry: qcEntry(state, 'views', l.id), ready: !!l.master?.picked && !!l.views?.length, waitsFor: !l.master?.picked ? `the ${l.id} master pick` : l.views?.length ? `${l.id}'s ${word(l.views.length)} views` : `${l.id}'s views` }} />} />
+              <StepIntro step="loc" say={introSay(state, 'loc')} />
               {rounds.length > 1 && (
                 <div role="tablist" aria-label="Style-image rounds" className="flex flex-wrap gap-4 border-b border-line">
                   {rounds.map((x) => (
@@ -114,8 +117,8 @@ export function LocationsPage() {
                     return (
                       <button key={k.id} type="button" disabled={!k.path} aria-pressed={on} data-zoom-choose {...refData({ kind: 'location', label: `${l.id} · ${k.id}`, location: l.id, item: k.id, title: `${l.name}, candidate ${k.id}`, page: 'locations', ...(k.path ? { file: filmPath(state, k.path) } : {}) })} onClick={() => { setCand(k.id); ui.addChip({ id: `cand:${l.id}`, label: `${l.id} · ${k.id}`, ref: k.path }); }}
                         className="flex cursor-pointer flex-col gap-2 text-left disabled:cursor-default">
-                        <span className={cn('relative block aspect-[16/9] w-full rounded-[7px] border', !k.path ? 'border-dashed border-edge-strong' : on ? 'border-ink bg-tile outline outline-1 outline-offset-2 outline-ink' : 'border-edge bg-tile hover:border-sub')}>
-                          {k.path && <Media path={filmPath(state, k.path)} w={640} className="absolute inset-0 rounded-[6px]" />}
+                        <span className={cn('relative block w-full rounded-[7px] border', say.whole ? 'aspect-square' : 'aspect-[16/9]', !k.path ? 'border-dashed border-edge-strong' : on ? 'border-ink bg-tile outline outline-1 outline-offset-2 outline-ink' : 'border-edge bg-tile hover:border-sub')}>
+                          {k.path && <Media path={filmPath(state, k.path)} w={640} fit={say.whole ? 'contain' : undefined} className="absolute inset-0 rounded-[6px]" />}
                           <span className={cn('absolute left-2 top-1.5 font-mono text-[11px]', k.path ? 'rounded-[4px] bg-black/60 px-1 text-ink-3' : 'text-sub')}>{k.id}</span>
                           {r.pick === k.id ? <span className="absolute right-2 top-1.5 rounded-[4px] bg-ink px-1.5 text-[10.5px] font-semibold text-bg">Your pick{r.prediction === k.id ? ' · Alma’s too' : ''}</span>
                             : r.prediction === k.id && <span className={cn('absolute right-2 top-1.5 rounded-[4px] px-1.5 text-[10.5px] font-semibold', r.pick ? 'border border-edge-strong text-ink-3' : 'bg-ink text-bg')}>{r.pick ? 'Alma predicted' : 'Alma’s pick'}</span>}
@@ -133,16 +136,16 @@ export function LocationsPage() {
                   {capital(word(p.landed))} of {word(p.asked)} have landed.
                 </p>
               )}
-              {r && st !== 'picked' && chosen && (
+              {r && st !== 'picked' && chosen && !l.unused && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Btn primary onClick={() => ui.command({ id: `pick:${l.id}`, label: `Pick as master · ${l.id} ${chosen}` }, `Pick ${chosen} as the master for ${l.id}`)}>Pick {chosen} as master</Btn>
+                  <Btn primary onClick={() => ui.command({ id: `pick:${l.id}`, label: `Pick${say.more ? ' as master' : ''} · ${l.id} ${chosen}` }, say.ask(chosen, l.id))}>{say.pick(chosen)}</Btn>
                   <Btn ghost onClick={() => ui.command({ id: `save:${l.id}`, label: `Save to the library · ${l.id} ${chosen}` }, `Save ${l.id} ${chosen} to the library`)}><IconBookmark size={13} />Save to library</Btn>
                 </div>
               )}
               {l.master?.picked && (
                 <div className="flex items-center gap-3">
-                  {l.master.path && <Media path={filmPath(state, l.master.path)} w={320} className="aspect-[16/9] w-[132px] flex-none rounded-[6px] border border-edge" />}
-                  <p className="m-0 text-[13px] text-ink-3">Master picked{l.master.path ? <>: <span className="font-mono text-[12px] text-sub">{filmPath(state, l.master.path)}</span></> : ''}.</p>
+                  {l.master.path && <Media path={filmPath(state, l.master.path)} w={320} fit={say.whole ? 'contain' : undefined} className={cn('flex-none rounded-[6px] border border-edge', say.whole ? 'aspect-square w-[96px] bg-tile' : 'aspect-[16/9] w-[132px]')} />}
+                  <p className="m-0 min-w-0 break-words text-[13px] text-ink-3">{say.under}{l.master.path && say.path ? <>: <span className="font-mono text-[12px] text-sub">{filmPath(state, l.master.path)}</span></> : ''}.</p>
                 </div>
               )}
               {(l.views ?? []).length > 0 && (
@@ -160,7 +163,7 @@ export function LocationsPage() {
               {(l.props ?? []).length > 0 && <PropsSection s={state} l={l} onChip={(id, label, ref) => ui.addChip({ id, label, ref })} />}
             </>
           )}
-          <Feed query="place=loc,views" note="masters, views and props, round by round" from="the Locations page" />
+          <Feed query="place=loc,views" note={say.feed} from="the Locations page" />
         </PageBody>
       </div>
     </>

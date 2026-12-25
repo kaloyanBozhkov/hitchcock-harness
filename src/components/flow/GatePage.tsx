@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { storyWait, type GateItem, type ReleaseWait, type StoryWait } from '@/components/lib/derive';
-import { CHAIN_A, CHAIN_B, ORDER, runningSummary, type Flow } from '@/components/lib/flow';
+import { CHAIN_B, ORDER, runningSummary, type Flow } from '@/components/lib/flow';
 import { Reveal } from '@/components/shell/Reveal';
 import { capital, fmtDate, repoPath, word } from '@/components/lib/format';
 import { useFilm } from '@/components/data/film';
@@ -290,9 +290,6 @@ function WaitRow({ s, it, children }: { s: FilmState; it: WaitItem; children: Re
   );
 }
 
-/** The steps whose picks the gate collects, in board order. */
-const GATE_INPUTS = [...CHAIN_A, ...CHAIN_B];
-
 /** When nothing waits: what Alma is doing (the live sub-agents, else the node in progress on the files). */
 function idleLines(s: FilmState, flow: Flow): { title: string; sub: string } {
   const live = runningSummary(flow);
@@ -353,7 +350,8 @@ export function GatePage({ s, flow, base, onChip, onPrefill }: { s: FilmState; f
       <StepIntro step="gate" width="full" />
       {flow.done && idle && (
         <div className="flex max-w-[560px] flex-col overflow-hidden rounded-[10px] border border-edge bg-well">
-          {GATE_INPUTS.map((k, i) => (
+          {/* the steps whose picks the gate collects, in board order */}
+          {[...flow.places, ...CHAIN_B].map((k, i) => (
             <Link key={k} href={`${base}?open=${k}`} className={cn('flex items-baseline justify-between gap-3 px-4 py-2.5 text-[13px] text-ink no-underline hover:bg-raised', i > 0 && 'border-t border-line')}>
               <span className="font-medium">{flow.nodes[k].name}</span>
               <span className="min-w-0 truncate text-[12.5px] text-sub">{boxWords[k] ?? flow.nodes[k].status}</span>

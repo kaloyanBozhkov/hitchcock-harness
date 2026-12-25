@@ -4,7 +4,8 @@
 // rounds and the picking stay on the Locations page and at "Waiting for you"; these read the same files.
 import Link from 'next/link';
 import type { FilmState, LocationRef, Round } from '@/server/types';
-import { lastRound, locationSettled, roundProgress } from '@/components/lib/derive';
+import { lastRound, locationSettled, PLAIN_COLOUR, placesOf, roundProgress } from '@/components/lib/derive';
+import { filmVideo } from '@/lib/video';
 import { fmtDate, repoPath } from '@/components/lib/format';
 import { Media } from '@/components/media/Media';
 import { Dot } from '@/components/shell/atoms';
@@ -49,13 +50,17 @@ function mainLine(l: LocationRef): { done: boolean; text: string } {
   return { done: false, text: p.pending ? `main image: ${p.landed} of ${p.asked} landed` : `main image: ${p.landed} to pick from` };
 }
 
+/** The same, for a place the script no longer names (a Blender film's plain colour took its stead). */
+const placeLine = (l: LocationRef) => (l.unused ? { done: true, text: 'not used: the script names no such place' } : mainLine(l));
+
 const propPicture = (p: NonNullable<LocationRef['props']>[number]): string | undefined =>
   p.path ?? p.rounds?.flatMap((r) => r.candidates).find((c) => c.id === p.pick)?.path ?? lastRound(p.rounds)?.candidates.find((c) => c.path)?.path;
 
 /** "2 places, 4 props". */
 export function placesLine(s: FilmState): string {
+  if (s.plainColour) return PLAIN_COLOUR;
   const props = s.locations.reduce((n, l) => n + (l.props?.length ?? 0), 0);
-  return [plural(s.locations.length, 'place'), props ? plural(props, 'prop') : ''].filter(Boolean).join(', ');
+  return [plural(placesOf(s).length, 'place'), props ? plural(props, 'prop') : ''].filter(Boolean).join(', ');
 }
 
 /** "56 views of the 2 places". */
@@ -69,11 +74,13 @@ export function viewsLine(s: FilmState): string {
 /** Board 8: each place as a card with its main image; a press opens the place. */
 export function LocationsStep({ s, onAt, onChip }: { s: FilmState; onAt: (id: string) => void; onChip: Chip }) {
   const toRepo = (rel?: string) => (rel ? repoPath(s.film.folder, s.film.repo, rel) : undefined);
-  if (!s.locations.length) return <p className="m-0 text-[13px] text-sub">No places in locations/ yet.</p>;
+  if (!s.locations.length) return <p className="m-0 text-[13px] text-sub">{s.plainColour ? 'This film has no places.' : 'No places in locations/ yet.'}</p>;
+  // a Blender film's picture is the background itself, upright and wider than the frame: shown whole, not cut to a strip
+  const whole = filmVideo(s).backend === 'blender';
   return (
     <div data-places className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
       {s.locations.map((l) => {
-        const main = mainLine(l);
+        const main = placeLine(l);
         const where = scenesIn(s, l);
         const props = l.props ?? [];
         const views = l.views?.length ?? 0;
@@ -82,7 +89,7 @@ export function LocationsStep({ s, onAt, onChip }: { s: FilmState; onAt: (id: st
             {/* the whole card opens the place; its picture opens full screen there */}
             <button type="button" data-no-zoom onClick={() => { onAt(l.id); onChip(`loc:${l.id}`, `${l.id} · ${l.name}`, l.master?.path); }} aria-label={`Open ${l.name}`}
               className="group/place flex min-w-0 cursor-pointer flex-col border-0 bg-transparent p-0 text-left text-ink">
-              <Media path={toRepo(l.master?.path)} w={640} missingLabel={l.master?.path ? undefined : 'no main image yet'} className="aspect-[16/9] w-full" />
+              <Media path={toRepo(l.master?.path)} w={640} missingLabel={l.master?.path ? undefined : 'no main image yet'} fit={whole ? 'contain' : undefined} className={cn('w-full', whole ? 'aspect-square bg-tile' : 'aspect-[16/9]')} />
               <span className="flex items-center gap-2 px-3 pb-1 pt-3">
                 <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{placeName(l.name)}</span>
                 <IconChevronRight size={14} className="flex-none text-mute transition-colors duration-150 group-hover/place:text-ink" />
@@ -164,19 +171,21 @@ export function PlaceDeep({ s, l, base, onChip }: { s: FilmState; l: LocationRef
   const toRepo = (rel?: string) => (rel ? repoPath(s.film.folder, s.film.repo, rel) : undefined);
   const r = pickedRound(l);
   const others = r ? r.candidates.filter((c) => c.id !== r.pick && c.path) : [];
-  const main = mainLine(l);
+  const main = placeLine(l);
   const where = scenesIn(s, l);
   const views = (l.views ?? []).filter((v) => !isPlan(v));
   const plan = (l.views ?? []).find(isPlan);
   const props = l.props ?? [];
+  const onBlender = filmVideo(s).backend === 'blender'; // its picture whole, and no views
+  const shape = cn('w-full border border-edge', onBlender ? 'aspect-square bg-tile' : 'aspect-[16/9]');
   return (
     <div data-place-deep={l.id} className="grid grid-cols-[300px_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
       <div className="flex min-w-0 flex-col gap-3">
-        <Media path={toRepo(l.master?.path)} w={640} missingLabel={l.master?.path ? undefined : 'no main image yet'} className="aspect-[16/9] w-full rounded-[9px] border border-edge" />
+        <Media path={toRepo(l.master?.path)} w={640} missingLabel={l.master?.path ? undefined : 'no main image yet'} fit={onBlender ? 'contain' : undefined} className={cn(shape, 'rounded-[9px]')} />
         <dl className="m-0 grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px] leading-normal">
           <dt className="text-sub">Main image</dt>
           <dd className="m-0 flex items-center gap-1.5">{main.done ? <IconCheck size={12} className="flex-none text-ok" /> : <Dot state="waiting" />}{main.text.replace(/^main image:? /, '')}</dd>
-          <dt className="text-sub">Views</dt><dd className="m-0">{views.length || 'none yet'}{plan ? ', and the floor plan' : ''}</dd>
+          {!onBlender && <><dt className="text-sub">Views</dt><dd className="m-0">{views.length || 'none yet'}{plan ? ', and the floor plan' : ''}</dd></>}
           <dt className="text-sub">Used in</dt><dd className="m-0">{where || 'no scene file names it yet'}</dd>
           <dt className="text-sub">Props</dt><dd className="m-0">{props.length ? listWords(props.map((p) => p.name)) : 'none here'}</dd>
         </dl>
@@ -189,7 +198,7 @@ export function PlaceDeep({ s, l, base, onChip }: { s: FilmState; l: LocationRef
             <div className="grid grid-cols-2 gap-1.5 px-3 pb-3 duration-200 animate-in fade-in-0">
               {others.map((c) => (
                 <button key={c.id} type="button" onClick={() => onChip(`cand:${l.id}`, `${l.id} · ${c.id}`, c.path)} aria-label={`${l.id}, ${c.id}`} className="cursor-pointer rounded-[5px] border-0 bg-transparent p-0">
-                  <Media path={toRepo(c.path)} w={320} className="aspect-[16/9] w-full rounded-[5px] border border-edge" />
+                  <Media path={toRepo(c.path)} w={320} fit={onBlender ? 'contain' : undefined} className={cn(shape, 'rounded-[5px]')} />
                 </button>
               ))}
             </div>

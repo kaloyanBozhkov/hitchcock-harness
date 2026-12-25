@@ -15,6 +15,7 @@ import { creditsBasis, fmtCr, goMessage, isRender, renderWords, useGo } from './
 import { cn } from '@/lib/utils';
 import { sceneLabel } from '@/lib/scene-id';
 import { oneApproval } from '@/lib/flow-version';
+import { videoOf } from '@/lib/video';
 
 export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: FilmState; base: string }) {
   const ui = useUI();
@@ -32,6 +33,9 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
   };
   // from v3.5 a scene's first take goes on the previz approval: no go of its own is asked for it here
   const firstCovered = oneApproval(state.flow?.version) && !sc.takes.some((t) => t.kind === 'take');
+  // a scene Blender renders: no prompt is written, and another take costs nothing
+  const onBlender = videoOf(state, sc.id).backend === 'blender';
+  const taken = sc.takes.some((t) => t.kind === 'take');
   const goOnly = () => {
     if (!g) return;
     ui.command({ id: `go:${g.id}`, label: `Go · ${g.id} only · ${isRender(g) ? renderWords(g) : `≈ ${fmtCr(g.credits ?? 0)}`}` }, goMessage([g]).replace(`Go for the video: ${g.id} `, `Go for the video: ${g.id} only `));
@@ -39,11 +43,11 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
   };
 
   return (
-    <article aria-label={`${sceneLabel(state.sceneNames, sc.id)} prompt`} className="flex min-w-0 flex-col rounded-[12px] border border-edge bg-well">
+    <article aria-label={`${sceneLabel(state.sceneNames, sc.id)} ${onBlender ? 'render' : 'prompt'}`} className="flex min-w-0 flex-col rounded-[12px] border border-edge bg-well">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-3.5">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[14.5px] font-semibold">Prompt <span className="font-mono text-[13.5px] font-medium">{p?.version ?? newest ?? '—'}</span>{old && <span className="ml-2 text-[12px] font-normal text-warn">an older version · the newest is {newest}</span>}</span>
-          <span className="text-[12.5px] text-sub">{sc.promptVersions.length ? `${sc.promptVersions.length} ${sc.promptVersions.length === 1 ? 'version' : 'versions'} in ${repoPath(state.film.folder, state.film.repo, `${sc.folder}/prompt`).replace(/^assets\/films\/[^/]+\//, '')}/` : 'No prompt written yet.'}</span>
+          {onBlender ? <><span className="text-[14.5px] font-semibold">Render</span><span className="text-[12.5px] text-sub">Blender makes this scene from its previz.</span></> : <><span className="text-[14.5px] font-semibold">Prompt <span className="font-mono text-[13.5px] font-medium">{p?.version ?? newest ?? '—'}</span>{old && <span className="ml-2 text-[12px] font-normal text-warn">an older version · the newest is {newest}</span>}</span>
+          <span className="text-[12.5px] text-sub">{sc.promptVersions.length ? `${sc.promptVersions.length} ${sc.promptVersions.length === 1 ? 'version' : 'versions'} in ${repoPath(state.film.folder, state.film.repo, `${sc.folder}/prompt`).replace(/^assets\/films\/[^/]+\//, '')}/` : 'No prompt written yet.'}</span></>}
         </div>
         {g && !isRender(g) && <PromptQC scene={g} s={state} />}
       </div>
@@ -62,7 +66,7 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
         </div>
       )}
       {!g ? (
-        <div className="px-4 py-3.5 text-[12.5px] text-sub">{error ?? (sc.promptVersions.length ? 'Reading the prompt…' : 'No prompt yet. Alma writes it from the scene file and the previz; nothing runs until you say go.')}</div>
+        <div className="px-4 py-3.5 text-[12.5px] text-sub">{error ?? (onBlender ? 'Reading the render’s quote…' : sc.promptVersions.length ? 'Reading the prompt…' : 'No prompt yet. Alma writes it from the scene file and the previz; nothing runs until you say go.')}</div>
       ) : (
         <>
           {(g.blockers.length > 0 || g.warnings.length > 0) && (
@@ -82,12 +86,12 @@ export function ScenePromptPanel({ sc, state, base }: { sc: SceneRef; state: Fil
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="flex items-baseline gap-2"><span className="lbl">Quote</span><Credits scene={g} review={review} /></span>
               <span className="text-[12px] leading-normal text-sub" title={creditsBasis(g, review)}>
-                {g.duration !== undefined ? `${g.duration} s at ${p?.media?.settings.resolution ?? '480p'}` : 'no length yet'}{review?.rate ? ` · ${review.rate.crPerSec} cr/s, as spend.md's seedance_2_5 rows` : ''}{firstCovered ? ' · its first take goes on your approval of the previz' : ' · nothing is spent until you say go'}
+                {g.duration !== undefined ? `${g.duration} s at ${onBlender ? g.render?.resolution ?? '1080p' : p?.media?.settings.resolution ?? '480p'}` : 'no length yet'}{onBlender ? (taken ? ' · another take is free: tell Alma what to change' : ' · made once you say yes to the quick version') : <>{review?.rate ? ` · ${review.rate.crPerSec} cr/s, as spend.md's seedance_2_5 rows` : ''}{firstCovered ? ' · its first take goes on your approval of the previz' : ' · nothing is spent until you say go'}</>}
               </span>
             </span>
             <span className="flex flex-none flex-wrap items-center gap-2">
               <Link href={`${base}/go`} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium text-sub no-underline hover:text-ink">Review every scene<IconChevronRight size={13} /></Link>
-              {!firstCovered && <Btn disabled={!g.ready || old} onClick={goOnly} title={old ? `The go sends the newest prompt, ${newest}` : g.ready ? undefined : g.blockers[0]}>
+              {!firstCovered && !(onBlender && taken) && <Btn disabled={!g.ready || old} onClick={goOnly} title={old ? `The go sends the newest prompt, ${newest}` : g.ready ? undefined : g.blockers[0]}>
                 Go for {sceneLabel(state.sceneNames, sc.id)} only{g.credits !== undefined ? <span className="font-normal text-sub tabular-nums">· {isRender(g) ? renderWords(g) : `≈ ${fmtCr(g.credits)}`}</span> : null}
               </Btn>}
             </span>

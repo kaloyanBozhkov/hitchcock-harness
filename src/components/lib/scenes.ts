@@ -21,8 +21,8 @@ const rank = (t: TakeRef): number => (t.verdict === 'good' ? 3 : t.verdict === '
 const lower = (s?: string): string => (s ? s[0].toLowerCase() + s.slice(1) : '');
 
 /** `oneGo`: the live flow's previz approval is the go for the first takes (v3.5 and later): a checked prompt is then
- *  ready for its take, not for a go. */
-export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard[], delivered: boolean, oneGo = false): SceneNow {
+ *  ready for its take, not for a go. `onBlender`: the scene is rendered from its previz, so no prompt is spoken of. */
+export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard[], delivered: boolean, oneGo = false, onBlender = false): SceneNow {
   const takes = sc.takes;
   const landed = takes.filter((t) => t.path);
   const running = takes.filter((t) => !t.path && !t.stopped);
@@ -62,6 +62,7 @@ export function sceneNow(sc: SceneRef, cut: CutInfo | undefined, tasks: TaskCard
     return { ...base, tone: 'bad', label: stopped.length === 1 ? `${takeLabel(last.id)} ${last.stopped}` : `${stopped.length} takes ${how}`, line: last.stoppedWhy ? `No clip yet. Last: ${lower(last.stoppedWhy)}` : 'No clip yet' };
   }
   const v = sc.promptVersions[sc.promptVersions.length - 1];
+  if (!v && onBlender) return { ...base, tone: 'idle', label: sc.previzPath ? 'Previz made' : 'Not started', line: sc.previzPath ? 'No take yet' : sc.sceneFile ? 'The shot list is written; the previz comes next' : 'No shot list yet' };
   if (!v) return { ...base, tone: 'idle', label: 'Not started', line: sc.sceneFile ? 'The shot list is written; no prompt yet' : 'No prompt yet' };
   if (v.checkPassed === false) return { ...base, tone: 'warn', label: 'Prompt check failed', line: `prompt ${v.version}` };
   if (v.checkPassed) return { ...base, tone: 'idle', label: oneGo ? 'Ready for its take' : 'Ready for the go', line: `prompt ${v.version} passed its check; no take yet` };
