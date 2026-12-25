@@ -118,7 +118,7 @@ elif vid:
         ch['voice_id'] = vid
         if vtype: ch['voice_type'] = vtype
     if not source:
-        source = (C.get(cid) or {}).get('source') or 'voice id given by hand'
+        source = (not film.own(C.get(cid)) and (C.get(cid) or {}).get('source')) or 'voice id given by hand'
     if not vtype:
         o = next((x for x in (O.get(cid) or {}).get('options', []) if x.get('voice_id') == vid), None)
         vtype = (o or {}).get('voice_type')
@@ -158,6 +158,11 @@ if O:
     json.dump(O, open(oj, 'w'), indent=1, ensure_ascii=False)
 print(cid, name, '->', 'own recordings' if own else vid or '(recorded, not saved)', '|', vtype or '-', '|', row['source'])
 if own:
+    if os.path.isdir(os.path.join(F, 'fal', 'quotes')):
+        sys.path.insert(0, film.FAL_DIR)
+        import fallib
+        shut = fallib.close_voices(F, cid, f'{name} speaks with own recordings now: no voice is made for them')
+        if shut: print('  closed, nothing of it was sent or paid:', ' '.join(shut))
     print('  no voice is made or paid for: hand the recordings in with own_voice.py; record.py --todo lists the lines still to record')
 elif not vid:
     print('  recorded: the preview is the voice; element_line.py cuts the element line from it. Only if a later job must\n'

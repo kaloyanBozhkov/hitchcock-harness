@@ -5,6 +5,7 @@ fake key. Each case works in a tiny film of its own under the studio's scratch.n
 made by ffmpeg, and each take's words are written in a .stt.json beside it, so Whisper never runs. The Higgsfield case
 compares with fixtures/higgsfield-voices/expected.json, written by the tools before #40 (its measured numbers with room)."""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -257,18 +258,43 @@ class FalVoices(Fal):
         self.picked('C01', f'{ELEVEN}#Aria')
         self.picked('C02', f'{MINIMAX}#Deep_Voice_Man')
         self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
-        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        code, out, err = self.tool(PICK, 'C01', '--own')
+        self.assertEqual((code, err), (0, '')); self.assertIn('closed, nothing of it was sent or paid: GO-FAL-C01-lines-1', out)
+        self.assertIn('own recordings', self.card('GO-FAL-C01-lines-1')['answer']['note'])
         self.stand.payloads.clear()
+        # neither its own tool nor the client itself runs it, and it no longer counts as money to be spent; not even with a new yes
+        run = ('run', self.film, '--quote', 'C01-lines-1', '--out', 'voices/fal/x', '--name', 'x')
+        self.assertEqual([self.tts('run', '--quote', 'C01-lines-1')[0], self.fal(*run)[0]], [3, 3])
+        self.answer('GO-FAL-C01-lines-1', True)
+        for code, out, err in (self.tts('run', '--quote', 'C01-lines-1'), self.fal(*run)):
+            self.assertEqual((code, out), (1, '')); self.assertIn('items 1, 2 not sent: C01 speaks with own recordings now', err)
+        self.assertEqual(fallib.open_quotes(self.film), [])
         for args in (('preview', 'quote', 'C01', '--round', 'r2', '--voice', f'{ELEVEN}#Aria', '--go', 'yes'),
                      ('clone', 'quote', 'C01', '--from', 'voices/options/C01-agnes-r1-1.mp3', '--go', 'yes'),
-                     ('record', 'quote', 'C01', '--go', 'yes'), ('record', 'quote', '--redo', 'V01', '--go', 'yes'),
-                     ('run', '--quote', 'C01-lines-1')):
+                     ('record', 'quote', 'C01', '--go', 'yes'), ('record', 'quote', '--redo', 'V01', '--go', 'yes')):
             code, out, err = self.tts(*args)
             self.assertEqual((code, out), (1, ''), args)
             self.assertIn('C01 Agnes speaks with own recordings', err)
         code, out, err = self.tts('record', 'quote')                   # the other character's lines are quoted without hers
         self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-1']))
         self.assertEqual(self.stand.payloads, [])
+
+    def test_a_take_sent_before_the_mark_still_lands(self):
+        self.picked('C01', f'{ELEVEN}#Aria')
+        self.assertEqual(self.tts('record', 'quote', 'C01')[0], 0)
+        with mock.patch.dict(os.environ, self.env, clear=True):        # item 1 is sent, then the command is cut off
+            real, n = fallib.submit, []
+            def once(*a):
+                if n: raise KeyboardInterrupt
+                n.append(1); return real(*a)
+            with mock.patch.object(fallib, 'submit', once), mock.patch.object(fallib, 'wait', side_effect=fallib.StillRunning('cut off')):
+                with self.assertRaises(fallib.StillRunning): fallib.run(self.film, 'C01-lines-1', 'voices/fal/C01-lines-1', 'C01-lines-1')
+        self.assertEqual(self.tool(PICK, 'C01', '--own')[0], 0)
+        self.assertIsNone(self.card('GO-FAL-C01-lines-1').get('answer'))
+        self.stand.payloads.clear()
+        code, out, err = self.tts('run', '--quote', 'C01-lines-1')
+        self.assertEqual(code, 1); self.assertIn('item 2 not sent', err); self.assertIn('V01-agnes-1.mp3: V01 part 1', out)
+        self.assertEqual((self.stand.payloads, [j['state'] for j in self.quote_file('C01-lines-1')['jobs']]), ([], ['done', 'quoted']))
 
     def test_tags_context_and_dotted_voice_sent(self):
         self.picked('C01', f'{ELEVEN}#Aria')

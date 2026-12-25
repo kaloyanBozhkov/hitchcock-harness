@@ -156,9 +156,95 @@ class Own(unittest.TestCase):
         self.put('voices/spec.py', SPEC)
         code, out, _ = self.tool('record.py', '--changed')
         self.assertEqual(code, 1); self.assertIn('V04 Agnes: NOT BUILT', out); self.assertEqual(read(wav), now)
-        # heard wrong, the person says: these very words only
-        self.ok('own_voice.py', *self.recording('c.wav', [0.5, 'The lamb has not gone out.', 0.5]), '--said', 'V04')
+        # heard wrong, the person says: what was shown to them, and for the script's text of now only
+        lamb = self.recording('c.wav', [0.5, 'The lamb has not gone out.', 0.5])
+        code, out, _ = self.tool('own_voice.py', *lamb, '--said', 'V04')
+        self.assertEqual(code, 1); self.assertIn('nothing was shown for it yet', out)
+        self.assertEqual(self.tool('own_voice.py', *lamb, '--lines', 'V04')[0], 1)
+        self.ok('own_voice.py', *lamb, '--said', 'V04')
         self.assertTrue(self.lines()['V04']['verified'])
+        self.put('voices/spec.py', SPEC.replace('has not gone out.', 'has not come out.'))
+        code, out, _ = self.tool('record.py', '--changed')
+        self.assertEqual(code, 1); self.assertIn('V04 Agnes: NOT BUILT', out)
+
+    def spec(self, *lines, more=''):
+        self.put('voices/spec.py', f"LINES = {[(f'V0{k}', 'C01', '', [t]) for k, t in enumerate(lines, 1)]!r}\n{more}")
+
+    def shown(self, out): return re.findall(r'^(V\d+) Agnes: OTHER WORDS.*\n.*\n    recording: "(.*)"', out, re.M)
+
+    def filed(self, lid):
+        l = self.lines()[lid]; return l['transcript'], l['verified']
+
+    def test_said_files_what_was_shown(self):
+        """Neighbours heard wrong, with no word in common to tell them apart: shown in the script's order, and each then filed as
+        it was shown, one at a time and in any order."""
+        for script, heard, args in ((('Niamh?', 'Saoirse!'), ('Neve?', 'Sarah?'), ()), (('Yes.', 'Sorry.'), ('Sure.', 'Yep.'), ()),
+                                    (('Yes sir.', 'No sir.'), ('Yep sir.', 'Nope sir.'), ()),
+                                    (('Кой е там?', 'Чакам те от 40 години.', 'Няма да дойда с теб.'), ('Кое там?', 'Чакам те 40 дни.', 'Няма додой до степ.'), ('--character', 'C01'))):
+            for order in (1, -1):
+                with self.subTest(heard=heard, order=order):
+                    shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+                    self.spec(*script)
+                    rec = self.recording('a.wav', [0.6] + [p for w in heard for p in (w, 1.2)])
+                    code, out, _ = self.tool('own_voice.py', *rec, *args)
+                    want = [(f'V0{k}', w) for k, w in enumerate(heard, 1)]
+                    self.assertEqual((code, sorted(self.shown(out))), (1, want))
+                    for lid, w in want[::order]:
+                        self.ok('own_voice.py', *rec, '--said', lid); self.assertEqual(self.filed(lid), (w, True))
+
+    def test_a_sentence_that_goes_on(self):
+        self.spec('I left the key under the mat.', 'Not once.')
+        rest = 'I left the key under the mat, the red one.'
+        said = ['I left the key under the mat,', 0.32, 'the red one.']                                   # 0.4 s with the tone's own end
+        for parts, args, want in ((said + [0.5], ('--lines', 'V01'), rest), (said + [1.5, 'Not once.', 0.5], (), rest),
+                                  (['okay so', 0.5, 'I left the key under the mat.', 1.5], ('--lines', 'V01'), 'okay so I left the key under the mat.')):
+            code, out, _ = self.tool('own_voice.py', *self.recording('a.wav', [0.5, *parts]), *args)
+            self.assertEqual((code, self.shown(out)), (1, [('V01', want)]), out)
+        # talk between two lines, and a false start before the line, are not the line going on; the last go is the one used
+        rec = self.recording('b.wav', [0.5, 'I left the', 0.6, 'I left the key under the mat.', 0.7, 'okay next one', 0.8, 'Not once.', 0.6, 'Not once.', 0.6])
+        self.ok('own_voice.py', *rec); self.assertGreater(self.lines()['V02']['takes'][0]['cut_from'], 8)
+        self.ok('own_voice.py', *self.recording('c.wav', [0.5, 'I left the', 0.6, 'I left the key under the mat.', 1.5]), '--lines', 'V01')
+
+    def test_words_that_only_look_the_same(self):
+        self.spec('It costs $40.', 'Чакам те от 40 години.', more="LANGUAGE = 'bg'")
+        for heard in ('It costs £40.', 'It costs 40%.', 'It costs 40.'):
+            self.assertEqual(self.tool('own_voice.py', *self.recording('a.wav', [0.5, heard, 0.5]), '--lines', 'V01')[0], 1, heard)
+        self.ok('own_voice.py', *self.recording('b.wav', [0.5, 'It costs forty dollars.', 0.5]), '--lines', 'V01')
+        self.ok('own_voice.py', *self.recording('c.wav', [0.5, 'чакам те от 40 години', 0.5]), '--lines', 'V02')
+        self.spec('It costs $40.', 'Дължиш ми 40 лева.')
+        code, out, _ = self.tool('record.py', '--changed')
+        self.assertEqual(code, 1); self.assertIn('V02 Agnes: NOT BUILT', out)
+        for a, b, same in (("the café's 5%", "The cafe's five per cent", True), ('мой', 'мои', False), ('Bread & butter', 'bread and butter', True), ('€1', 'one euro', True)):
+            self.assertEqual(film.canon(a) == film.canon(b), same, a)
+        self.assertEqual(film.canon('forty', {'forty': '40'}), film.canon('40', {'forty': '40'}))
+        # what Whisper is asked: the film's language or the character's, in a model that knows it
+        spec = film.load_spec(self.film); spec.LANGUAGE = {'C01': 'bg'}
+        self.assertEqual([film.language_of(spec, c) for c in ('C01', 'C02')], ['bg', 'en'])
+        with mock.patch.object(film._stt, 'uv_bin', lambda: 'uv'), mock.patch.object(film._stt, 'MODEL', 'small.en'):
+            self.assertEqual([film._stt.whisper_cmd('a', 'b', language=l)[-4:] for l in ('bg', 'en')],
+                             [['--model', 'large-v3-turbo', '--language', 'bg'], ['a', 'b', '--model', 'small.en']])
+
+    def test_the_files_are_kept(self):
+        first = self.recording('Note.wav', [0.5, "Who's there?", 0.5]); second = self.recording('two/note.wav', [0.7, "Who's there?", 0.7])
+        self.ok('own_voice.py', *first, '--lines', 'V01'); self.ok('own_voice.py', *second, '--lines', 'V01')
+        self.assertEqual([read(os.path.join(self.film, 'audio', 'own', f)) for f in ('Note.wav', 'note-2.wav')], [read(first[0]), read(second[0])])
+        self.assertEqual([self.lines()['V01']['takes'][0]['recording'], len(os.listdir(os.path.join(self.film, 'audio', 'own')))], ['audio/own/note-2.wav', 4])
+        # a take newer than its note, as a copy without file times leaves it: the note stays, and Whisper is not asked
+        take = os.path.join(self.film, self.lines()['V01']['takes'][0]['raw']); os.utime(take, (4e9, 4e9)); before = read(take[:-4] + '.stt.json')
+        self.ok('record.py', '--redo', 'V01'); self.ok('record.py', '--redo', 'V01')
+        self.assertEqual((read(take[:-4] + '.stt.json'), self.lines()['V01']['takes'][0]['recording']), (before, 'audio/own/note-2.wav'))
+
+    def test_no_other_tool_works_on_an_own_voice(self):
+        self.ok('own_voice.py', *self.recording('a.wav', [0.5, "Who's there?", 0.5]), '--lines', 'V01')
+        clip = os.path.join(self.d, 'phone', 'a.wav'); before = [read(os.path.join(self.film, p)) for p in ('voices/cast.json', 'audio/lines.json')]
+        for args in (('element_line.py', 'C01', '--preview', clip), ('takes.py', 'V01', '--add', 'A', clip),
+                     ('hf_candidates.py', 'add', 'C01', '--round', 'r1', '--kind', 'face', '--file', clip)):
+            code, _, err = self.tool(*args)
+            self.assertEqual(code, 1, args); self.assertRegex(err, "own recording")
+        self.assertEqual([read(os.path.join(self.film, p)) for p in ('voices/cast.json', 'audio/lines.json')], before)
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'voices', 'options.json')))
+        self.ok('pick.py', 'C01', '--voice-id', 'fal:elevenlabs/tts/eleven-v4#Aria', '--voice-type', 'fal')
+        self.assertEqual(self.cast()['C01']['source'], 'voice id given by hand')
 
     def test_a_short_line_said_otherwise_or_not_at_all(self):
         """Few words leave little to be alike by: such a line is told by its place too, and one that was not filed is never passed over."""
@@ -173,10 +259,7 @@ class Own(unittest.TestCase):
                 self.assertEqual(said([other], '--lines', lid), (1, [(lid, other)], []))
                 self.assertEqual(said(among), (1, [(lid, other)], []))
                 shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
-        self.put('voices/spec.py', "LINES = [('V01', 'C01', '', ['Кто там?'])]")       # no word of it can be compared: only the person can say
-        self.assertEqual(said(['Kto tam'], '--lines', 'V01'), (1, [('V01', 'Kto tam')], []))
-        self.assertEqual(said(['Kto tam'], '--said', 'V01')[0], 0)
-        self.put('voices/spec.py', SHORT); shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+        shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
         self.assertEqual(said([script[0], *script[2:]]), (1, [], ['V02']))          # left out altogether
         self.assertEqual(said([script[0], 'okay next one', *script[1:]]), (0, [], []))
         self.assertEqual(said([script[0], 'Never again.', *script[2:]]), (1, [('V02', 'Never again.')], []))      # said again, with a recording there

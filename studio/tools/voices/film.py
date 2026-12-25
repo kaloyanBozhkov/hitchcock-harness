@@ -13,7 +13,7 @@
 - a voice on fal.ai: fal_id() makes "fal:<endpoint>#<voice>", the voice id a fal pick records; fal_voice() reads it
   back; fal_label() is the endpoint's name in tools/fal/endpoints.json
 - small ffmpeg helpers (trim to speech edges, silence, concat, atempo, dur)"""
-import importlib.util, json, os, re, shutil, subprocess, sys, time
+import importlib.util, json, os, re, shutil, subprocess, sys, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'lib'))
@@ -123,9 +123,11 @@ def own_take(F, lid):
 
 def take_note(path):
     """What own_voice.py wrote beside a take (<take>.stt.json): its words, and where they come from (recording, cut_from,
-    cut_to, clean, said)."""
-    d = json.load(open(os.path.splitext(path)[0] + '.stt.json', encoding='utf-8'))
-    return {k: v for k, v in d.items() if k != 'words'}
+    cut_to, clean, said). Nothing for a take that lost it."""
+    try:
+        with open(os.path.splitext(path)[0] + '.stt.json', encoding='utf-8') as fh: return json.load(fh)
+    except (OSError, ValueError):
+        return dict(words=[])
 
 
 def todo(F, LINES, beat):
@@ -190,10 +192,24 @@ def number(t):
     return ONES[n] if n < 20 else ' '.join([TENS[n // 10 - 2]] + ([ONES[n % 10]] if n % 10 else []))
 
 
+MONEY = {'£': 'pound', '$': 'dollar', '€': 'euro'}
+
+
+def letters(c):
+    """A character as words() keeps it: a letter of any alphabet and its marks, a digit, an apostrophe; a Latin letter without
+    its accent (Whisper writes "café" both ways); a sign (£, °, ♪) as a word of its own; anything else is a space."""
+    if unicodedata.category(c)[0] == 'S': return f' {c} '
+    if c != "'" and unicodedata.category(c)[0] not in 'LMN': return ' '
+    return unicodedata.normalize('NFD', c)[0] if unicodedata.name(c, '').startswith('LATIN') else c
+
+
 def words(t):
-    """Lower-case word tokens, with [tags] removed."""
-    t = re.sub(r'\[[^\]]*\]', ' ', t).lower().replace('’', "'").replace('-', ' ')
-    t = re.sub(r"[^a-z0-9' ]+", ' ', t); return t.split()
+    """Lower-case word tokens, with [tags] removed. Money, % and & as they are said: "$40" is forty dollars."""
+    t = unicodedata.normalize('NFC', re.sub(r'\[[^\]]*\]', ' ', t)).lower().replace('’', "'")
+    t = re.sub(r'([£$€])\s?(\d+)', lambda m: f' {m[2]} {MONEY[m[1]]}{"" if m[2] == "1" else "s"} ', t)
+    t = re.sub(r'(\d+)\s?([£$€])', lambda m: f' {m[1]} {MONEY[m[2]]}{"" if m[1] == "1" else "s"} ', t)
+    t = re.sub(r'\bper cent\b', 'percent', t.replace('%', ' percent ').replace('&', ' and '))
+    return ''.join(map(letters, t)).split()
 
 
 def canon(text, extra=None):
@@ -201,27 +217,35 @@ def canon(text, extra=None):
     out = []
     for t in words(text):
         t = t.strip("'")
-        if t: out.extend(eq.get(t, number(t)).split())
+        for u in eq.get(t, t).split() if t else (): out.extend(number(u).split())
     return out
 
 
-def stt_words(path):
+def language_of(spec, cid):
+    """The language a character speaks, as Whisper names it: LANGUAGE in spec.py ('bg', or {'C01': 'bg', 'default': 'en'})."""
+    l = getattr(spec, 'LANGUAGE', 'en')
+    return l.get(cid, l.get('default', 'en')) if isinstance(l, dict) else l
+
+
+def stt_words(path, language='en'):
     """Word times of any audio file: [{text, start, end, type}, ...] (Whisper on this Mac, free)."""
-    return _stt.stt_words(path)
+    return _stt.stt_words(path, language=language)
 
 
 def stt_text(path):
     return _stt.stt_text(path)
 
 
-def words_of(path, again=False):
-    """Word times of a file, cached as <file without extension>.stt.json beside it (a list, or {"words": [...]})."""
+def words_of(path, again=False, language='en'):
+    """Word times of a file, cached as <file without extension>.stt.json beside it (a list, or {"words": [...]}, with its
+    "language" when it is not English). The one beside a person's own take (.own.wav) is own_voice.py's note: never written here."""
+    if OWN_TAKE.search(path): return take_note(path)['words']
     sj = os.path.splitext(path)[0] + '.stt.json'
     if os.path.exists(sj) and not again and os.path.getmtime(sj) >= os.path.getmtime(path):
-        d = json.load(open(sj))
-        return d['words'] if isinstance(d, dict) else d
-    W = stt_words(path)
-    json.dump(W, open(sj, 'w'), indent=1, ensure_ascii=False)
+        with open(sj, encoding='utf-8') as fh: d = json.load(fh)
+        if (d.get('language') or language if isinstance(d, dict) else 'en') == language: return d['words'] if isinstance(d, dict) else d
+    W = stt_words(path, language)
+    with open(sj, 'w', encoding='utf-8') as fh: json.dump(W if language == 'en' else dict(language=language, words=W), fh, indent=1, ensure_ascii=False)
     return W
 
 

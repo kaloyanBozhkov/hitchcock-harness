@@ -48,13 +48,13 @@ def parts_of(tags, parts): return film.parts_of(tags, parts, BEAT)
 def raw_take(lid, k, nparts): return film.raw_take(F, lid, k, nparts)
 
 
-def take(lid, k, text, nparts):
+def take(lid, k, text, nparts, language='en'):
     """Part k of a line from its raw take: (file to trim, transcript, verified, info). The part's words are cut out of a
     take that speaks more than the line (the line before it as context), 0.1 s before the first word to the middle of the
     pause after the last."""
     fn = raw_take(lid, k + 1, nparts)
     if not fn: return None
-    W = [w for w in film.words_of(fn) if w.get('type', 'word') == 'word']
+    W = [w for w in film.words_of(fn, language=language) if w.get('type', 'word') == 'word']
     heard = ' '.join(w['text'] for w in W)
     toks = [(i, t) for i, w in enumerate(W) for t in film.canon(w['text'], EQ)]
     want = film.canon(text, EQ)
@@ -79,7 +79,7 @@ def own_take(lid, text):
     said so of exactly this text (own_voice.py --said)."""
     fn = film.own_take(F, lid)
     if not fn: return None
-    note = film.take_note(fn); heard = ' '.join(w['text'] for w in film.words_of(fn)); want = film.canon(text, EQ)
+    note = film.take_note(fn); heard = ' '.join(w['text'] for w in note.pop('words')); want = film.canon(text, EQ)
     ok = note.get('said') == text or (bool(want) and film.canon(heard, EQ) == want)
     return fn, heard, ok, dict(raw=os.path.relpath(fn, F), **note)
 
@@ -158,7 +158,7 @@ def main():
                                + (f'[{P[k][1]}] ' if P[k][1] else '') + P[k][0])
             if old: out.append(dict(old))
             prev = plain; continue
-        spoken = [own_take(lid, plain)] if own else [take(lid, k, clean(p[0]), len(P)) for k, p in enumerate(P)]
+        spoken = [own_take(lid, plain)] if own else [take(lid, k, clean(p[0]), len(P), film.language_of(S_, cid)) for k, p in enumerate(P)]
         if own and not spoken[0][2]:
             differs.append((lid, cast[cid]['name'], plain, spoken[0]))
             if old: out.append(dict(old))
