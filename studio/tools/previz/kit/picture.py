@@ -18,7 +18,9 @@ import numpy as np
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 FILL = 0.4              # look()'s fill: its smallest channel, linear
 # base, deep (the lower edge and the shapes), glow (the light near the head). All as bright as each other. With GLOW, both
-# test characters' heads stand off on every side, close, turned and to the chest, as the look asks (look_check.py)
+# test characters' heads stand off on every side, close, turned and to the chest, as the look asks (look_check.py). Peach and
+# butter hold for the blocky one only while the cameras are near each other: 32 degrees apart they do (0.089 and more), 54 apart,
+# as look_check.py's own three shots, close and chest miss the 0.085 by a little (0.077 to 0.085), in a draft and a final alike
 COLOURS = {
     'peach': ('#F7BEA3', '#D8806D', '#FFF2D6'),
     'mint': ('#A0D5C4', '#5FA39E', '#E3F9E2'),
