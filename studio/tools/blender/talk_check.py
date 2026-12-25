@@ -15,6 +15,9 @@ The measures (world metres; a limit times height / 1.70 where it says so):
   control.*            the middle of the torso and of the head read as inside: > 0
   reach                how far a fingertip is from its target: <= 0.02 (past it, the arm is stretched)
   jump                 the most a fingertip's speed changes from one frame to the next, a cut aside: <= 0.055 (a pop)
+  seeds.jump           the same over --seeds performances (default 12) with the gestures talk() picks
+                       itself: other lines each time, in the close_up() sizes, and for two in a two_shot() and alone; from the
+                       pose's numbers, nothing rendered
   cut                  how far the face turns from a shot's first frame to its second: <= 4 degrees (it is on the new lens at once)
   waist                a rigid-parts body only: how far the edges that meet across its waist at rest come apart: <= 0.005
                        (talk() leans such a body whole, about the hips; a bent waist opens a crack across it)
@@ -25,6 +28,7 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        in the frame): 0
   feet.*               where the highest foot is in it: >= 1 (below the picture), but for a body whose head is too big (its WARN)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
+--only seeds: that one alone.
 --with <TAG>: instead, NAME and that one side by side (stand_together()), each saying two lines: both in a two_shot(), each alone
 in a close_up(), both again. The two-shots judged in the camera's picture, every third frame (in frame widths, and heights
 for the feet), and every shot for who is in it and where each looks:
@@ -37,7 +41,7 @@ for the feet), and every shot for who is in it and where each looks:
   looks.<TAG>          how far off the lens it looks toward the other, the least of its lines and the other's (the middle of a
                        line's frames, + toward where the other stands, or stood in the shot of both): 5 to 38 degrees
 Writes <film>/previz/TALKCHK/talk-check.json, prints TALK CHECK PASS, or TALK CHECK FAIL <the measures> (exit 1)."""
-import json, os, sys
+import contextlib, io, json, os, random, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'previz')); sys.path.insert(0, HERE)
 import bpy
@@ -47,7 +51,7 @@ from mathutils.kdtree import KDTree
 from kit import *  # noqa: F401,F403
 from kit import cast as kcast
 from kit.cameras import SHOTS, cam_state, project
-from kit.figures import FIGS, _body, clear_probes
+from kit.figures import FIGS, _body, _rig, clear_probes
 import face as faces, meshfit, rig as rigs
 K = sys.modules['kit.talk']
 
@@ -108,6 +112,37 @@ def off_lens(sh, t, arm_):
     return math.degrees(look.angle(lens)), turn(look), lambda p: turn(Vector(p) - e)
 
 
+SAY = SAID + ('That is terrible. Who would do such a thing?', 'Somebody ate all of my bread. Every single one!', 'No. That is snow. It never stops snowing in here.',
+              'I baked these at four in the morning, and I was so proud of them.', 'You have flour on your nose.', "I don't even want to know who it was.", 'Just bring me more butter. And maybe, a very big apology.')
+
+
+def seeds():
+    """seeds.jump: the worst change of speed of a fingertip (m a frame, over its figure's height / 1.70)"""
+    worst = (0.0, None); n = int(arg('--seeds', 12))
+    for seed in range(1, n + 1):
+        R = random.Random(seed); names = [NAME] + [WITH] * bool(WITH)
+        with contextlib.redirect_stdout(io.StringIO()):
+            setup('TALKCHK', 14.0, title='talk check'); who = [figure(t, height=float(arg('--height')) if arg('--height') and not WITH else None)[0] for t in names]
+            if WITH: stand_together(*who, facing=270); two_shot(*who, 0.0, 4.4, id='1'); close_up(who[1], R.choice(list(K.CLOSE)), 4.4, 7.6, id='2'); close_up(who[0], R.choice(list(K.CLOSE)), 7.6, 10.2, id='3'); two_shot(*who, 10.2, 14.0, id='4')
+            else:
+                stand(who[0], 0.0, loc=(0, 0), facing=270)
+                for i, size in enumerate(R.sample(list(K.CLOSE), 3) + ['medium']): close_up(who[0], size, 3.5 * i, 3.5 * i + 3.5, id=str(i + 1), side=R.choice((-20, 0, 15)))
+            t = 0.5; lines = []
+            for i, x in enumerate(R.sample(SAY, 4)): d = 0.24 * len(x.split()) + 0.4; lines.append(dict(who=names[i % len(names)], text=x, t=[t, t + d])); t += d + R.uniform(0.3, 0.9)
+            for a in who: talk(a, lines, seed=seed)
+        cuts = {F(s_['t0']) for s_ in SHOTS}
+        for a in who:
+            p = {}
+            for f in range(1, S.nf + 1):
+                e = _rig(a, f)
+                for sd in 'LR': p.setdefault(sd, []).append(np.array(e.matrix_world @ e.pose.bones['hand.' + sd].tail))
+            for sd, v in p.items():
+                for i, x in enumerate(np.linalg.norm(np.diff(np.array(v), 2, axis=0), axis=1)):
+                    if not cuts & {i + 2, i + 3}: worst = max(worst, (float(x) * 1.70 / FIGS[a.name]['height'], '%s %s hand, seed %d at %.2fs' % (a.name, sd, seed, sec(i + 2))))
+        clear_probes()
+    measure('seeds.jump', worst[0], '<= 0.055 (at 1.70 m)', worst[0] <= 0.055, worst[1])
+
+
 def pair():
     """--with: the two in one picture"""
     global HT
@@ -157,6 +192,8 @@ def pair():
     report()
 
 
+seeds()
+if arg('--only') == 'seeds': HT = None; report()
 if WITH: pair()
 setup('TALKCHK', 4.2 * len(K.GESTURES) + 7.0, title='talk check ' + NAME)
 arm, T = figure(NAME, height=float(arg('--height')) if arg('--height') else None); P = _body(arm); s = arm.scale[0]; HT = FIGS[NAME]['height']
