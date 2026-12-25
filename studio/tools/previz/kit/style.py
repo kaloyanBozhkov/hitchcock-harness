@@ -493,6 +493,16 @@ def skin_round(patches, g, skin):
     return np.array([p for p, c in got if tone is None or c is not None and np.linalg.norm(np.asarray(c) - tone) < 0.16]).reshape(-1, 3)
 
 
+def hold(me, moved):
+    """the faces that touch no moved point keep their light when those move: the edge between the two is a sharp one, so no face past it
+    turns its shading with them (a long one would show it beside the lid). The normals stay as they are"""
+    import numpy as np
+    nor = np.empty(3 * len(me.loops)); me.corner_normals.foreach_get('vector', nor); touch = [any(moved[v] for v in p.vertices) for p in me.polygons]; sides = {}
+    for p, t in zip(me.polygons, touch):
+        for e in p.edge_keys: sides.setdefault(e, set()).add(t)
+    sharp = np.zeros(len(me.edges), bool); me.edges.foreach_get('use_edge_sharp', sharp); sharp |= np.array([len(sides.get(e.key, ())) == 2 for e in me.edges]); me.edges.foreach_set('use_edge_sharp', sharp); me.normals_split_custom_set(nor.reshape(-1, 3).tolist())
+
+
 def shut(home, o, patches, skin):
     """a moulded eye goes with the blink: under a closed lid (hh_blink) the body's eye sinks behind the skin's own surface, taken
     from the skin round it and carried on across, and the lid lies on that surface: flat on the face, not on the eye's bulge."""
@@ -510,6 +520,7 @@ def shut(home, o, patches, skin):
         P = G.reshape(-1, 3) - mid; P = P + (WIDER - 1) * (P - (P @ out)[:, None] * out)
         for _ in range(8): P = P + ((face(P) + lift - P @ n) / (out @ n))[:, None] * out          # each point out or in, never sideways: the drawing keeps its shape
         patches.co[g] = (P + mid).reshape(G.shape)
+    hold(me, np.linalg.norm(move, axis=1) > 0)
     patches.points.foreach_set('co', patches.co.ravel()); o.data.update(); key = None if me.shape_keys else home.shape_key_add(name='Basis', from_mix=False); key = home.shape_key_add(name='look_shut', from_mix=False)
     co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); key.data.foreach_set('co', (co.reshape(-1, 3) + move @ np.array(skin.M)[:3, :3].T).ravel())
     drv = key.driver_add('value').driver; drv.type = 'AVERAGE'; v = drv.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'

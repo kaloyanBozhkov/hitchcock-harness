@@ -152,12 +152,15 @@ def face(style, name):
     for o in (T.mouth, T.lids): mt = o.material_slots[0].material; check(name + ': %s shaded with the skin\'s normals' % o['hh_face'], 'look_normal' in o.data.color_attributes and bool(nodes(mt, 'NORMAL_MAP')) and nodes(mt, 'BSDF_DIFFUSE')[0].inputs['Normal'].is_linked, 'not')
     im = nodes(T.mouth.material_slots[0].material, 'TEX_IMAGE')[0].image; w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
     tongue, teeth = (px[round(h * up), w * 3 // 4, :3] / was for up, was in ((0.17, mouths.TONGUE), (0.84, mouths.TEETH))); check(name + ': the tongue is as it was drawn, on a red chin too', near(tongue, teeth, 0.03) and tongue.min() > 0.8, (tongue.round(2), teeth.round(2)))
-    check(name + ': the skin round them evened out', body.data.has_custom_normals, 'its normals were not set'); proud = []
+    check(name + ': the skin round them evened out', body.data.has_custom_normals, 'its normals were not set'); proud, light = [], []
     off = [1000 * abs(p.co.y - T.on(p.co.x, p.co.z)) for p in T.lids.data.shape_keys.key_blocks['closed'].data]
     check(name + ': a closed lid lies on the skin, whatever stands out beside it', max(off) < 3, 'it stands up to %.1f mm off' % max(off))
     for blink in (0, 1):
         T.lids['hh_blink'] = blink; T.lids.update_tag(); body.update_tag(); bpy.context.view_layer.update(); me = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        n = np.empty(3 * len(me.loops)); me.corner_normals.foreach_get('vector', n); light.append((n.reshape(-1, 3), np.array([v.co[:] for v in me.vertices])))
         proud.append(max(T.on(v.co.x, v.co.z) - v.co.y for v in me.vertices for x, z in T.eyes if math.hypot(v.co.x - x, v.co.z - z) < 0.012 and v.co.y < T.on(x, z) + 0.02))
+    still = np.linalg.norm(light[1][1] - light[0][1], axis=1) < 1e-6; loops = np.array([l for p in body.data.polygons if all(still[v] for v in p.vertices) for l in p.loop_indices]); turn = np.degrees(np.arccos(np.clip((light[0][0][loops] * light[1][0][loops]).sum(1), -1, 1))).max()
+    check(name + ': a blink turns the light on no face that stays', turn < 0.5, 'by up to %.1f degrees' % turn)
     check(name + ': a moulded eye sinks with the blink', proud[0] > 0.006 and proud[1] < 0.002, 'it stands %.1f mm out, then %.1f' % (1000 * proud[0], 1000 * proud[1]))
 
 
