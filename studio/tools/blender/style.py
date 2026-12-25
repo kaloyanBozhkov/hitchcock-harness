@@ -110,6 +110,7 @@ SCHEMA = {
         },
         'texture_filter': one_of('Linear', 'Closest', 'Linear'),
         'saturation': number(1.0, 0, 2),
+        'white_balance': number(0, 0, 1),
     },
     'lighting': {
         'rig': one_of('three_point', 'sun_sky', 'three_point', 'soft_key'),
