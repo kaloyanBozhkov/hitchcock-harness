@@ -39,6 +39,14 @@ export const FINISH_BLENDER = {
   full: 'Your takes are all at full quality already, 1080p. What’s left is the master: the whole cut in one file, with its sound.',
 };
 
+/** The Cast tab's words on a Blender film, whose people are 3D characters of the Workshop. */
+export const CAST_BLENDER = 'Everyone and everything in your film: the people who speak, the ones who don’t, and the objects. This film is made in Blender, so each person is played by a 3D character you make and approve in the Workshop, then cast here. A voice you chose for it comes along.';
+/** One person's page there: with a 3D character, and before one is cast. */
+export const CHARACTER_BLENDER = {
+  cast: 'One character, one page: the 3D character that plays them in every scene, and their voice. To give them another one, cast it on the Cast tab. Boards and takes you have keep the earlier one until they’re made again.',
+  none: 'Nobody plays this person yet. This film is made in Blender: cast a 3D character from the Workshop on the Cast tab, and it stands in every scene as them. A voice you chose for it comes along.',
+};
+
 export const INTROS: Record<IntroKey, Intro> = {
   idea: {
     name: 'the idea and Higgsfield',

@@ -1,0 +1,4 @@
+{
+  "1": {"modelling.head_to_height": 0.45, "rig.default": "auto_weights", "face.lipsync": "visemes", "face.mouth": "texture", "face.shapes": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e", "F": "f", "G": "g", "H": "h", "X": "x"}, "face.blink": true},
+  "2": {"modelling.head_to_height": 0.3, "rig.default": "auto_weights", "face.lipsync": "visemes", "face.mouth": "texture", "face.shapes": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e", "F": "f", "G": "g", "H": "h", "X": "x"}, "face.blink": true}
+}

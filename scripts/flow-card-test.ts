@@ -2,13 +2,13 @@
 // The live flow folder setting and the flow's card (src/server/flow.ts, scripts/flow-card-hook.py,
 // process.ts). In a temp folder (deleted after): which folder is live (env, setting, the default studio/flow);
 // --set refuses a folder with no index note; front matter stripped and the cap; with no card the start's arguments
-// and environment carry nothing new (the prompt is the standing text itself, no --settings); with a card the prompt
-// ends with it and the hook's settings and variable are passed; the hook answers a compaction input (the documented
+// and environment carry nothing new (the prompt is the standing text itself; its --settings hold the one hook that has no
+// switch, the Workshop's, and any other fails here); with a card the prompt ends with it and the hook's settings and variable are passed; the hook answers a compaction input (the documented
 // SessionStart shape) with the card and nothing else. Alma runs against a stand-in CLI that records its arguments;
 // never a real Alma, never the real setting, never a write in a flow folder. The card is the app's own
 // studio/flow/Flow v3.5 - Card.md when the app has it (proved under 6,000 characters), else a stand-in of its shape.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -135,8 +135,11 @@ async function main(): Promise<void> {
   const s0 = starts()[0];
   const p0 = s0.argv[s0.argv.indexOf('--append-system-prompt') + 1];
   check('no card: the prompt is the standing text byte for byte', p0 === ALMA_APPEND_PROMPT);
-  check('no card: no --settings, no card variable', !s0.argv.includes('--settings') && s0.card === null && s0.cap === null, s0);
-  check('no card: no hook settings file written', !existsSync(process.env.HARNESS_DIR!) || !readdirSync(process.env.HARNESS_DIR!).some((n) => n.startsWith('alma-hooks')));
+  // the one hook with no switch, the tripwire around the Workshop's approvals (almaSettings.ts; its own rules: alma-start-test), and no other
+  const settingsOf = (s: Start) => s.argv.flatMap((x, i) => (x === '--settings' ? [JSON.parse(readFileSync(s.argv[i + 1], 'utf8')) as { hooks: Record<string, unknown[]> }] : []));
+  const { almaSettings } = await import('../src/server/claude/almaSettings');
+  const tripwire = (almaSettings({ cap: false, agents: false, card: false, blender: false, workshop: 'light' }) as { hooks: { PreToolUse: unknown[] } }).hooks.PreToolUse;
+  check('no card: --settings holds the Workshop\'s hook alone, no card variable', tripwire.length === 1 && JSON.stringify(settingsOf(s0)) === JSON.stringify([{ hooks: { PreToolUse: tripwire } }]) && s0.card === null && s0.cap === null, { settings: settingsOf(s0), card: s0.card, cap: s0.cap });
   await a.close(5000);
 
   // a start with the card (v3.5 copy)
@@ -147,10 +150,11 @@ async function main(): Promise<void> {
   const s1 = starts()[1];
   const p1 = s1.argv[s1.argv.indexOf('--append-system-prompt') + 1];
   check('card: the prompt is the standing text, then the card block', p1 === `${ALMA_APPEND_PROMPT}\n\n${f.cardBlock(card!.file, card!.text)}` && p1.endsWith(card!.text));
-  const si = s1.argv.indexOf('--settings');
-  const settings = si >= 0 ? JSON.parse(readFileSync(s1.argv[si + 1], 'utf8')) : undefined;
-  check('card: --settings names one SessionStart hook on "compact", the hook script, a 10 s timeout',
-    settings?.hooks?.SessionStart?.length === 1 && !settings.hooks.PreToolUse && settings.hooks.SessionStart[0].matcher === 'compact' && settings.hooks.SessionStart[0].hooks[0].command.endsWith(` '${HOOK}'`) && existsSync(HOOK) && settings.hooks.SessionStart[0].hooks[0].timeout === 10, settings);
+  const [settings, ...more] = settingsOf(s1);
+  const onStart = settings?.hooks.SessionStart as { matcher: string; hooks: { command: string; timeout: number }[] }[] | undefined;
+  check('card: --settings adds one SessionStart hook on "compact", the hook script, a 10 s timeout, and nothing else',
+    !more.length && Object.keys(settings?.hooks ?? {}).join() === 'PreToolUse,SessionStart' && JSON.stringify(settings.hooks.PreToolUse) === JSON.stringify(tripwire)
+    && onStart?.length === 1 && onStart[0].matcher === 'compact' && onStart[0].hooks.length === 1 && onStart[0].hooks[0].command.endsWith(` '${HOOK}'`) && existsSync(HOOK) && onStart[0].hooks[0].timeout === 10, settings);
   check('card: the hook variable names the card file, cap 6000', s1.card === card!.file && s1.cap === '6000', s1);
   const rest = (s: Start) => { const v = [...s.argv]; v.splice(v.indexOf('--append-system-prompt'), 2); const i = v.indexOf('--settings'); if (i >= 0) v.splice(i, 2); return v.map((x) => x.replace(/flow-[ab]/, 'F')); };
   check('card: every other argument as with no card', JSON.stringify(rest(s0)) === JSON.stringify(rest(s1)), [rest(s0), rest(s1)]);

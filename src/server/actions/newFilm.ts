@@ -163,10 +163,10 @@ export function firstMessage(slug: string, title: string, setup: NewFilmSetup, i
     `${idea || '(the user gave no idea text yet)'}\n\n${attached}${output}`);
 }
 
-/** One run of a studio tool, its output kept (the Workshop's model.py too). */
-export function runTool(cmd: string, args: string[], cwd: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+/** One run of a studio tool, its output kept (the Workshop's model.py too). `env`: more for its environment. */
+export function runTool(cmd: string, args: string[], cwd: string, env: Record<string, string> = {}): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1', ...env }), maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const e = err as (Error & { code?: unknown; signal?: NodeJS.Signals | null }) | null;
       resolve({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, signal: e?.signal ?? null, stdout: String(stdout), stderr: String(stderr) });
     });

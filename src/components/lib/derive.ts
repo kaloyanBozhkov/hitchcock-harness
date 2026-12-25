@@ -2,6 +2,7 @@
 // Pure functions, no I/O; everything here is derived from the contract in src/server/types.ts.
 import type { CharacterRef, CutInfo, FeedCard, FilmRef, FilmState, LocationRef, Round, SceneRef, ScriptLine, Stage, TakeRef, TaskCard, ThreadEvent } from '@/server/types';
 import { cutTakeIds as timelineTakeIds } from './cut';
+import { needs, speaks } from './needs';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
 import { videoOf } from '@/lib/video';
@@ -38,7 +39,7 @@ export function taskFor(tasks: TaskCard[], job: string, target: string): TaskCar
 }
 
 export function faceState(c: CharacterRef, tasks: TaskCard[]): PickState {
-  if (c.face?.pick) return 'picked';
+  if (c.face?.pick || c.model) return 'picked';
   const r = lastRound(c.face?.rounds);
   if (!r) {
     const t = taskFor(tasks, 'faces', c.id);
@@ -103,13 +104,13 @@ export function liveAims(tasks: TaskCard[], node: FlowKey, id?: string): TaskAim
 export function castOf(s: FilmState): CharacterRef[] {
   const speaking = s.characters.filter((c) => !c.extra);
   if (s.film.status !== 'delivered') return speaking;
-  return speaking.filter((c) => c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
+  return speaking.filter((c) => c.model || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
 }
-/** Needs a voice and a video element: not an extra, and has lines. A silent character is done with the image element. */
-export const speaks = (c: CharacterRef) => !c.extra && !c.silent;
-/** A face counts as picked when the record says so, or when what follows it exists (an approved sheet, a final element). */
-export const faceDone = (c: CharacterRef) => !!(c.face?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
-export const clothingDone = (c: CharacterRef) => !!(c.wardrobe?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
+export { needs, speaks };
+/** A face counts as picked when the record says so, or when what follows it exists (an approved sheet, a final element). A
+ *  character shown with a 3D model (a Blender film's) has its face and clothing on it. */
+export const faceDone = (c: CharacterRef) => !!(c.model || c.face?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
+export const clothingDone = (c: CharacterRef) => !!(c.model || c.wardrobe?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
 export const voiceDone = (c: CharacterRef) => !!(c.voice?.pick || c.voice?.elementLine || c.element?.state === 'final' || c.reused);
 /** The Voices step is one of this character's steps (Flow v3.5): it speaks, it was not taken from the
  *  library (a reused character brings its voice), and its face is picked (a voice comes inside the character's
@@ -156,7 +157,7 @@ const sheetsOnLooks = (s: FilmState, c: CharacterRef): boolean => !c.sheet && s.
 export function sheetParts(s: FilmState, tasks: TaskCard[]): Part[] {
   return castOf(s).filter((c) => !sheetsOnLooks(s, c)).map((c) => {
     const aims = liveAims(tasks, 'sheet', c.id);
-    if (c.sheet?.approved) return { id: c.id, name: c.name, state: 'done', line: 'approved', aims };
+    if (c.sheet?.approved || c.model) return { id: c.id, name: c.name, state: 'done', line: c.sheet?.approved ? 'approved' : 'its 3D character', aims };
     if (aims.length) return { id: c.id, name: c.name, state: aims.some((a) => a.task.state === 'running') ? 'running' : 'queued', line: 'running', aims };
     if (c.sheet?.path) return { id: c.id, name: c.name, state: 'ready', line: 'made · waiting for your yes', aims };
     return { id: c.id, name: c.name, state: 'waiting', line: clothingDone(c) ? 'not started' : 'after clothing', aims };
@@ -180,9 +181,10 @@ export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
  *  character not brought whole from the library needs a new video element, and only those count ("1 of 1" while
  *  Tobias's is made); a reused one with its final element is done "from the library"; a silent character or a group of
  *  extras has its image element only and is done at once (Flow v3.5, 3, step 19: extras get no video element). */
-export const needsNewElement = (c: CharacterRef) => speaks(c) && !(c.reused && c.element?.state === 'final');
+export const needsNewElement = (c: CharacterRef) => needs(c, 'element') && !(c.reused && c.element?.state === 'final');
 export function elementPart(s: FilmState, tasks: TaskCard[], c: CharacterRef): Part {
   const base = { id: c.id, name: c.name, newElement: needsNewElement(c) || undefined };
+  if (c.model) return { ...base, state: 'done', aims: [], line: 'No video element needed: the 3D character is in the scenes itself' };
   if (!speaks(c))
     return { ...base, state: 'done', aims: [], line: c.extra ? 'Image element only · a group of extras, no video element needed' : 'Image element only · no lines, no video element needed' };
   const aims = liveAims(tasks, 'elements', c.id);

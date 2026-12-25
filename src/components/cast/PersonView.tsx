@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { CastLook, CastMember, CastTile } from '@/components/lib/castKinds';
+import { needs } from '@/components/lib/derive';
 import { asksId, lookOfWait, scenesWords, standWords, voiceDoneLine } from '@/components/lib/castKinds';
 import type { WaitItem } from '@/components/flow/waitList';
 import { fmtDate, repoPath } from '@/components/lib/format';
@@ -136,6 +137,7 @@ const owner = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 
 function facePicked(c?: CharacterRef): string {
   if (!c) return '';
+  if (c.model) return c.model.id ? `From the Workshop${c.model.v ? ` · v${c.model.v}` : ''}` : 'Made for this film';
   if (c.reused) return c.reusedFrom ? `From the library · made for ${c.reusedFrom.title}` : 'From the library';
   // no face round and no face file: the face was made inside the sheet (a silent one made from the clothing)
   if (!c.face?.rounds.length && !c.picks?.face && c.sheet?.path) return 'Made with the sheet';
@@ -187,14 +189,14 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
 
       {!m.group && (
         <section aria-label="The same in every scene" className="flex min-w-0 flex-col gap-2.5">
-          <h2 className="m-0 flex flex-wrap items-baseline gap-x-2 text-[14px] font-semibold">The same in every scene<span className="text-[12.5px] font-normal text-sub">{shared ? 'the face, the voice and the video element' : m.kind === 'speaking' ? 'the face and the voice' : 'the face'}</span></h2>
+          <h2 className="m-0 flex flex-wrap items-baseline gap-x-2 text-[14px] font-semibold">The same in every scene<span className="text-[12.5px] font-normal text-sub">{shared ? 'the face, the voice and the video element' : m.kind === 'speaking' ? `the ${c?.model ? '3D character' : 'face'} and the voice` : c?.model ? 'the 3D character' : 'the face'}</span></h2>
           <div className={cn('grid gap-3 max-[760px]:grid-cols-2 max-[760px]:gap-2', shared ? 'grid-cols-3' : 'grid-cols-2')}>
             {face && (
               <div className="flex min-w-0 items-center gap-3 rounded-[10px] border border-edge bg-panel p-3 max-[760px]:p-2.5">
                 {face.path ? <Media path={toRepo(face.path)} w={320} alt={`${m.name}, face`} className="aspect-square w-16 flex-none rounded-[6px] border border-edge max-[760px]:w-11" />
                   : <span className="box-border aspect-square w-16 flex-none rounded-[6px] border border-dashed border-edge-strong max-[760px]:w-11" />}
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={face.mark} />Face</span>
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={face.mark} />{face.label}</span>
                   <span className="text-[12px] leading-snug text-sub">{facePicked(c)}</span>
                 </span>
               </div>
@@ -205,7 +207,7 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
                   : <span className="box-border size-16 flex-none rounded-[6px] border border-dashed border-edge-strong max-[760px]:size-11" />}
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="inline-flex items-center gap-1.5 text-[13px] font-medium"><CastGlyph m={voice.mark} />Voice</span>
-                  <span className="line-clamp-2 text-[12px] leading-snug text-sub">{voice.mark === 'done' ? voiceDoneLine(c, v?.note) : voice.mark === 'now' ? 'Waiting for your pick' : 'After the face'}</span>
+                  <span className="line-clamp-2 text-[12px] leading-snug text-sub">{voice.mark === 'done' ? voiceDoneLine(c, v?.note) : voice.mark === 'now' ? 'Waiting for your pick' : c?.model ? 'Not made yet' : 'After the face'}</span>
                 </span>
               </div>
             )}
@@ -236,13 +238,13 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
         </section>
       )}
 
-      <details className="group rounded-[10px] border border-edge">
+      {!(c?.model && !needs(c, 'voice')) && <details className="group rounded-[10px] border border-edge">
         <summary className="flex h-11 cursor-pointer list-none items-center gap-2 px-4 text-[13px] [&::-webkit-details-marker]:hidden">
           <IconChevronRight size={13} className="text-sub transition-transform duration-200 group-open:rotate-90" />
           <span className="whitespace-nowrap font-medium">Every round</span><span className="truncate text-sub max-[760px]:hidden">the rounds and picks behind each part</span>
         </summary>
         <div className="border-t border-line px-4 py-4 duration-200 animate-in fade-in-0">{rounds}</div>
-      </details>
+      </details>}
     </div>
   );
 }
