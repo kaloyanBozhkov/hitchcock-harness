@@ -509,7 +509,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   right, and at most 36° to the side of where the faces look, so a talking face is mostly lit. It stays where it is through
   the cut. The view's exposure is left at the script's: leave it at 0.
 - **A face turned to the lens shows its texture's own colours,** a little under white, so skin is not blown out. Before a bright
-  backdrop a character with no ink line (`flat`) is lit up to a fifth less, or its lit side would melt into it.
+  backdrop a character with no ink line (`flat`) is lit up to a quarter less, or its lit side would melt into it.
 - **White cloth is white.** A generated texture has warm light painted into it: cream whites and orange skin, close to each
   other. `white_balance` takes it out by the whites it finds. A character with hardly any white is left as it is.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
@@ -527,10 +527,21 @@ Look at it, and measure it, on stills before you render a take:
 ```
 `previz/LOOK/beauty/check/look.png` shows the character close, turned and chest-up, each at rest, mouth open and eyes closed.
 A line a still gives its numbers, and the run ends with exit 1 when one does not hold: face skin blown out at most 1 %; the
-head's edge at least 0.10 lighter or darker than what is behind; less fine detail behind than in the face; the chin above 65 %
+head standing off what is behind it (below); less fine detail behind than in the face; the chin above 65 %
 and the head's top below 8 % of the frame. `--backdrop` takes a picture in the film folder or a colour of `kit/backdrop.py`,
 `--behind` a plain colour (`r,g,b`, or two, top and bottom: `r,g,b:r,g,b`), `--light` where the light comes from.
 `--set materials.saturation=0.8` tries a style's key without changing the film's, and `--times 16,64` times a frame.
+`--who ANNA,BEN --shots two` puts two in the frame, the first one speaking; each number is then the worse one's.
+
+**How far a head must stand off** is one distance in OKLab, where lightness and colour together are as far apart as they look:
+the middle one along the head's edge, 0.085 at least. Brightness alone was the first measure (0.10 of the picture's own scale),
+and it failed a peach head on a blue sky. 0.085 is that same step between two greys, so nothing got easier for a head that
+differs in brightness only. It was set on stills made to fail: the blocky baker close before its own skin colour, two
+shades of tan, a warm grey and a grey green came to 0.026 to 0.078, and there the head does melt; the plain colours of
+`kit/backdrop.py` came to 0.091 and more.
+Lightness must differ by 0.04 of it all the same, for a dim phone and for eyes that see colours otherwise: with the stills
+turned grey, an edge at 0.02 was gone and one at 0.065 still there, and 0.04 lies between them. What fails here wants another
+colour behind the head, or a deeper one; a rim light does not help a flat face seen from the front (tried on the blocky one).
 
 Seconds a frame at 1080x1920 on the owner's M4 Max, one character and a plain backdrop, the frames written as PNG:
 

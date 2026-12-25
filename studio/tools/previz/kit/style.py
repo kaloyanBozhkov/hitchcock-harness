@@ -28,7 +28,7 @@ import math
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
-DIM = 0.20              # before a bright background a character with no ink line is this much darker, or its lit side melts into it
+DIM = 0.26              # before a bright background a character with no ink line is this much darker, or its lit side melts into it
 GLOSS = 0.74            # the same with the model's own materials, which shine on top of it
 # each rig's key: degrees to the side of the lens and up, and the sun's width with hard and with soft shadows
 RIGS = {'sun_sky': dict(side=32, up=36, hard=0.5, soft=8), 'three_point': dict(side=42, up=35, hard=3, soft=18),
