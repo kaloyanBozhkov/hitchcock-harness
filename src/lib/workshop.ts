@@ -138,3 +138,7 @@ export function faceWords(f: FaceFacts | null | undefined): string {
   const mouth = f.mouth === 'texture' ? 'drawn mouth' : f.mouth ? 'its own mouth shapes' : 'no mouth';
   return `${mouth}, ${f.blink ? 'blinks' : 'does not blink'}`;
 }
+
+/** A film character's voice that came with a character of the Workshop, as its pages call it: its own, or the one of a character
+ *  that was in its place before. */
+export const WORKSHOP_VOICES = ['Its own voice, from the Workshop', 'From the Workshop, the voice of the character before this one'];

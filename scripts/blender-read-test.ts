@@ -9,13 +9,19 @@
 //   - A Blender film: #23's fixture (studio/tools/takes/fixtures/blender-sent/film), copied, with the take landed as
 //     land.py leaves it (its job file, its video, its -sent.json, its card). Its spend row is Blender (local) at 0
 //     credits, its chip "Blender · 480p", its Sent panel's "Rendered with" block, its take in flight on Blender (local),
-//     and the go keeps the seedance warnings and rate off its Blender scene and on a Seedance one.
+//     and
+//     failed once the run that makes it is gone; the go keeps the seedance warnings and rate off its Blender scene and on a Seedance one.
 // No real film is read or written.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readScenes } from '../src/server/films/read/scenes';
+import { lostRun } from '../src/server/films/read/renderRun';
+import { getFilmState, type FilmStateX } from '../src/server/films/state';
+import { checkWatches, filmWatches, subscribeFilm } from '../src/server/films/watcher';
+import type { FilmRefX } from '../src/server/films/registry';
 import { readLanded } from '../src/server/films/read/landed';
 import { addCosts, parseCost, readSpend, serviceOf } from '../src/server/films/read/spend';
 import { modelChip } from '../src/components/takes/landed';
@@ -27,6 +33,7 @@ import { madeOf, madeWords } from '../src/components/edit/takeMade';
 import { blenderLines } from '../src/components/go/sentBlender';
 import { briefVideo, videoOf } from '../src/lib/video';
 import type { FilmTarget } from '../src/server/actions/film';
+import type { FilmState } from '../src/server/types';
 
 const GOLDEN = path.resolve('scripts/fixtures/blender-read/higgsfield-golden.json');
 const FIXTURE = path.resolve('studio/tools/takes/fixtures/blender-sent');
@@ -183,6 +190,47 @@ async function blenderFilm(): Promise<void> {
     const words = flightRows({ scenes: flying }, soon).map((r) => flightWords(r, soon).what);
     check(fl?.on === 'Blender (local)' && fl.model === 'Blender' && words[0] === 'S1 take 1 · Blender · rendering on Blender (local)', `in flight, from ${what}: "${words[0]}"`);
   }
+  // its run gone with nobody left to mark it (take.py's own -run.json says whose it is): this test plays the run, then a
+  // process of the same number that started at another time, one that is over, another computer's, and restarts since
+  const env = { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
+  const mine = { started: new Date().toISOString(), host: os.hostname(), platform: process.platform, pid: process.pid, pid_start: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], { env, encoding: 'utf8' }).trim() };
+  const over = spawnSync('true').pid;
+  const before = new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString();
+  const film = { folder: dir } as FilmState['film'];
+  const flying = (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes;
+  for (const [what, run, gone] of [
+    ['its run at work', mine, false],
+    ['its number another process\'s now', { ...mine, pid_start: 'Mon Nov 16 10:00:00 2026' }, true],
+    ['its run over', { ...mine, pid: over }, true],
+    ['its run at work, though the clock jumped since', { ...mine, started: before }, false],
+    ['another computer\'s run', { ...mine, pid: over, host: 'elsewhere', platform: 'other' }, false],
+    ['another computer\'s run, from before this one started', { ...mine, pid: over, host: 'elsewhere', platform: 'other', started: before }, false],
+    ['the Mac restarted since, under another name', { ...mine, host: 'elsewhere', started: before }, true],
+    ['another name, no restart since', { ...mine, host: 'elsewhere' }, false],
+    ['no process on record, and a restart since', { started: before }, true],
+  ] as const) {
+    await fs.writeFile(path.join(dir, `${TAKE}/S1-take1-run.json`), JSON.stringify(run));
+    const t = (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes.find((s) => s.id === 'S1')?.takes.find((x) => x.id === 'take1');
+    check((t?.stopped === 'failed') === gone && !t?.flight === gone && (await lostRun({ film, scenes: flying })) === gone, `${what}: ${t?.stoppedWhy ?? 'in flight'}`);
+  }
+  // and an open page is told, though no file changes when a run is killed: the watcher's look every minute
+  const child = spawn('sleep', ['60']);
+  await fs.writeFile(path.join(dir, `${TAKE}/S1-take1-run.json`), JSON.stringify({ ...mine, pid: child.pid, pid_start: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(child.pid)], { env, encoding: 'utf8' }).trim() }));
+  const ref = { slug: 'watched', folder: dir, repo: root } as FilmRefX;
+  const build = async () => ({ updatedAt: new Date().toISOString(), film: ref, scenes: (await readScenes({ dir, warn: new Warnings() }, [...lines], [])).scenes }) as unknown as FilmStateX;
+  const deps = { find: async () => ref, build };
+  const told: (string | undefined)[] = [];
+  const off = await subscribeFilm('watched', (s) => { told.push(s.scenes[0].takes.find((t) => t.id === 'take1')?.stopped); }, { find: deps.find, state: deps });
+  await getFilmState('watched', deps);
+  await checkWatches();
+  const quiet = told.length;
+  child.kill('SIGKILL');
+  await new Promise((r) => child.once('exit', r));
+  await checkWatches();
+  await new Promise((r) => setTimeout(r, 900));
+  check(!!off && quiet === 0 && told.length === 1 && told[0] === 'failed', `an open page hears of a run that was killed (${JSON.stringify([quiet, told])})`);
+  off?.();
+  filmWatches.closeAll();
 }
 
 async function main(): Promise<void> {

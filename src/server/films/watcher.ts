@@ -12,6 +12,7 @@ import { findFilm, refreshReleasing } from './registry';
 import { LEFT_REL } from '@/components/edit/left';
 import { RELEASE_REL } from '@/components/release/file';
 import { FULL_PICTURE_RE, SETTLE_MS } from '@/components/edit/fullsize';
+import { lostRun } from './read/renderRun';
 import { filmRefStale, getFilmState, invalidateFilmState, markWatched, onFilmRefChanged, type FilmStateX, type StateDeps } from './state';
 import type { FilmRefX } from './registry';
 
@@ -302,7 +303,7 @@ export function pokeFilm(slug: string): void {
 /** Looks every watch over (every CHECK_MS): a folder gone or replaced (a drive unmounted, then mounted again: FSEvents
  *  may say nothing) is not trusted and is opened again; a page's state whose registry part changed (a delivery in the
  *  final cuts, a new stage folder: the registry refreshes once a minute, the watch does not see them) is rebuilt and
- *  pushed; and the cap is kept. */
+ *  pushed, and so is one that shows a Blender take as rendering whose run is gone; and the cap is kept. */
 export async function checkWatches(): Promise<void> {
   for (const [slug, fw] of [...watches]) {
     if (watches.get(slug) !== fw) continue;
@@ -312,7 +313,9 @@ export async function checkWatches(): Promise<void> {
       if (watches.get(slug) !== fw) continue;
       if (!now || now !== fw.ino) { fw.broken?.(); continue; }
     }
-    if (fw.listeners.size && await filmRefStale(slug, fw.deps).catch(() => false)) fw.fire?.();
+    if (!fw.listeners.size) continue;
+    const gone = async (): Promise<boolean> => { const s = await getFilmState(slug, fw.deps); return !!s && lostRun(s); };
+    if (await filmRefStale(slug, fw.deps).catch(() => false) || await gone().catch(() => false)) fw.fire?.();
   }
   trimWatches();
 }

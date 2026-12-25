@@ -4,7 +4,7 @@
 // pick-up has its own boards or prompt check shows that check, its own kept as the earlier one.
 import type { FilmState, QCStage } from '@/server/types';
 import { FILM_TARGET, qcEntry } from '@/components/lib/qc';
-import { cutTakeIds } from '@/components/lib/derive';
+import { cutTakeIds, needs } from '@/components/lib/derive';
 import { withPickupCheck } from '@/components/lib/pickupCheck';
 import type { QCTarget } from './QCPanel';
 
@@ -23,7 +23,7 @@ export function qcTargets(s: FilmState, stage: QCStage): QCTarget[] {
       return film('elements', done > 0, done ? 'the finished elements' : 'the first element');
     }
     case 'sheet':
-      return s.characters.map((c) => ({ target: c.id, label: `${c.id} sheet`, entry: qcEntry(s, stage, c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : 'the sheet' }));
+      return s.characters.filter((c) => needs(c, 'sheet')).map((c) => ({ target: c.id, label: `${c.id} sheet`, entry: qcEntry(s, stage, c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : 'the sheet' }));
     case 'views':
       return s.locations.map((l) => ({ target: l.id, label: `${l.id} views`, entry: qcEntry(s, stage, l.id), ready: !!l.master?.picked && !!l.views?.length, waitsFor: l.master?.picked ? `${l.id}'s views` : `the ${l.id} master pick` }));
     case 'previz':

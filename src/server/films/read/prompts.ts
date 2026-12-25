@@ -199,6 +199,8 @@ function quoteProblem(j: Record<string, unknown> | undefined): string | undefine
   const m = asNumber(j.minutes);
   if (m === undefined || m <= 0) return 'minutes must be a number above 0';
   if (m > 1440) return 'minutes must be at most 1440 (a day)';
+  const low = j.minutes_low;
+  if (low !== undefined && !(typeof low === 'number' && low > 0 && low <= m)) return 'minutes_low must be a number above 0 and at most minutes';
   if (!asString(j.basis)?.trim()) return 'basis must say where the minutes came from';
   if (j.resolution !== undefined && j.resolution !== '480p' && j.resolution !== '1080p') return 'resolution must be 480p or 1080p';
   if (j.written !== undefined && !(typeof j.written === 'string' && /^\d{4}-\d\d-\d\d$/.test(j.written))) return 'written must be a day, as 2026-12-22';
@@ -214,7 +216,8 @@ export async function readRenderQuote(ctx: FilmCtx, id: string): Promise<RenderQ
   try { j = asRecord(JSON.parse(text)); } catch { return { problem: 'it is not valid JSON', path }; }
   const problem = quoteProblem(j);
   if (problem || !j) return { problem: problem ?? 'it is not a JSON object', path };
-  return { minutes: asNumber(j.minutes)!, basis: String(j.basis).trim(), resolution: j.resolution === '1080p' ? '1080p' : '480p', path };
+  const low = asNumber(j.minutes_low);
+  return { minutes: asNumber(j.minutes)!, ...(low !== undefined ? { low } : {}), basis: String(j.basis).trim(), resolution: j.resolution === '1080p' ? '1080p' : '480p', path };
 }
 
 /** What FilmState keeps of a scene's render quote (SceneRef.renderQuote): its minutes, or its problem. */
