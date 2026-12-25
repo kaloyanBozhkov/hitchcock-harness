@@ -377,7 +377,7 @@ export function ScenePage() {
                   <div className="scroll flex gap-1.5 overflow-x-auto pb-1">
                     {frames.map((f) => (
                       <button key={f} type="button" onClick={() => seek(f)} aria-label={`Seek to ${f} s`}
-                        style={aspectStyle(state.film.aspect)} className={cn('relative flex aspect-[9/16] flex-none cursor-pointer', wide ? 'w-[96px]' : 'w-[60px]', ' items-end justify-center overflow-hidden rounded-[6px] border bg-tile pb-1.5 font-mono text-[10.5px]', Math.abs(pos - f) < 0.05 ? 'border-ink text-ink' : 'border-line text-mute hover:border-sub')}>
+                        style={aspectStyle(state.film.aspect)} className={cn('relative flex aspect-[9/16] flex-1 cursor-pointer', wide ? 'min-w-[72px] max-w-[96px]' : 'min-w-[44px] max-w-[60px]', ' items-end justify-center overflow-hidden rounded-[6px] border bg-tile pb-1.5 font-mono text-[10.5px]', Math.abs(pos - f) < 0.05 ? 'border-ink text-ink' : 'border-line text-mute hover:border-sub')}>
                         {take.path && <Media path={filmPath(state, take.path)} w={160} t={f} missingLabel="" className="absolute inset-0" />}
                         <span className={cn('relative', take.path && 'rounded-[3px] bg-black/60 px-1 text-ink-3')}>{f.toFixed(1)}</span>
                       </button>
