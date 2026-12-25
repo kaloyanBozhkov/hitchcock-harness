@@ -69,7 +69,10 @@ class Place(unittest.TestCase):
     def test_wider_and_larger(self):
         s = self.script("place('x'); light('left'); picture()")
         self.make(s, flags=('--wide', '2.5', '--size', '2')); self.assertEqual(self.size, (5400, 3840))
+        self.make(s, ratio='16:9', flags=('--wide', '2.5', '--size', '2')); self.assertEqual(self.size, (9600, 2160))       # the most backdrop() asks for
         with self.assertRaisesRegex(SystemExit, 'go from 1 to 3'): self.make(s, flags=('--size', '9'))
+        for ratio, px in (('9:16', '9720x5760'), ('16:9', '17280x3240')):
+            with self.subTest(ratio=ratio), self.assertRaisesRegex(SystemExit, f'makes {px} px, more than Blender'): self.make(s, ratio=ratio, flags=('--wide', '3', '--size', '3'))
 
     def test_what_stops_a_script_leaves_nothing(self):
         ok = "place('x'); light('left'); picture()"

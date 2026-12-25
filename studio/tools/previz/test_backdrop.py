@@ -264,6 +264,11 @@ class Scene(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, r'shot 2 at (9|8\.[5-9]).*would show past'):
             self.run_scene([still, dict(self.LINE[0], id='2', t0=8, t1=10, move=dict(pos=side))], picture=self.png())
 
+    def test_the_closest_shot_has_pixels_enough(self):
+        near = dict(self.LINE[1], pos=(0, -0.7, 0.8), diag=30); px = self.run_scene([self.LINE[0], near], picture=self.png(size=(2160, 3840)))[2]
+        place = bd.stand([view('1', 0, half=(12.04, 20.76)), view('2', 4, d=0.7, half=(7.48, 13.14))], 9 / 16)     # the 47 and 30 degree lenses
+        self.assertGreaterEqual(px.shape[0] * min(b[3] - b[2] for b in place['boxes']), 0.98 * 96)              # the frame's 96 rows, in the closest shot too
+
     def test_a_camera_in_the_hand_gets_room_to_shake(self):
         wide = lambda **k: self.run_scene([dict(self.LINE[0], **k)], colours='mint')[1]['size']
         still, hand, jolt = wide(), wide(handheld=4), wide(handheld=4, jolts=[1.0])

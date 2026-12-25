@@ -48,8 +48,12 @@ def _open(path, tmp):
 
 def clean(path):
     """(the photo upright, in sRGB, at most MOST px, with nothing noted in it; its own size in px, upright)"""
-    limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, PIXELS
     name = os.path.basename(path)
+    try:
+        open(path, 'rb').close()
+    except PermissionError:
+        raise Refused(f'{name} cannot be opened: there is no permission to read it')
+    limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, PIXELS
     try:
         with tempfile.TemporaryDirectory() as tmp:
             im = _open(path, tmp)

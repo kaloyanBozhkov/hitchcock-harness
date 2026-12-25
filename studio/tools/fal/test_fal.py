@@ -452,6 +452,9 @@ class Picture(Fal):
         os.environ.pop('FAL_KEY', None)
         ep = fallib.endpoint(FLUX)                                       # a square one and an upright one, each at its price
         self.assertEqual(fallib.price(ep, [{'prompt': 'a'}, words])['per_item_usd'], [0.012, 0.024])
+        for k in ('num_images', 'seed'):                                 # a null is a key left out: never the cheaper price
+            q = fallib.quote(self.film, FLUX, [{**words, k: None}], 'L01', 'picture', 'A background', '4 Locations and props', at='loc', dry_run=True)['quote']
+            self.assertEqual((k, q['price']['usd'], q['price']['eur']), (k, 0.024, eur(0.024)))
         code, _, err = self.quote('--at', 'loc', input={**words, 'image_size': 'portrait_16_9'}, endpoint=FLUX, env={'FAL_KEY': ''})
         self.assertEqual(code, 1)
         self.assertIn('is for image_size "square_hd" or {"width": 1056, "height": 1888}, and fal gave no estimate', err)

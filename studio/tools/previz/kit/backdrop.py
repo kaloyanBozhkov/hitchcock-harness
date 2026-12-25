@@ -1,6 +1,6 @@
 """What stands behind the character: a picture or a plain colour, on one upright plane sized for every shot of the scene (#16).
 
-    backdrop(picture='locations/L01-bakery/L01-bakery-pick.png')      after the scene's last shot(), before run()
+    backdrop(picture='locations/L01-bakery/L01-bakery-pick-r1-1.png')      after the scene's last shot(), before run()
     backdrop(colours='mint')          a name (picture.COLOURS), or one to three '#rrggbb': base, deep, glow
         blur       how soft, as a share of the frame's height: 0 as it is, 0.005 a little, 0.012 soft, 0.03 only shapes.
                    Left out: the style's (BLUR). The camera's own depth of field comes on top
@@ -15,9 +15,9 @@ off its own colours, so no light changes the picture and it casts nothing on any
 whose frame would show past the edge (named, with its time) and a picture too small for the frame (with the size it needs).
 It is made for a talker in one place: it stops working when a figure walks or the cameras go round it.
 
-What the look gets from it, 'light': compass, where the key comes FROM (sun()'s way), always on the camera's side of the
-character, SIDE degrees off the camera most of the scene is seen through, toward the picture's bright side (with a
-colour away from its glow, which then sets off the head's shadow side); rgb, that light's colour; fill, the whole picture's
+What the look gets from it, 'light': compass, where the key comes FROM (sun()'s way): SIDE degrees off the camera most of
+the scene is seen through, toward the picture's bright side (with a colour away from its glow, which then sets off the head's
+shadow side), so a shot from far round may see more of the shadow side; rgb, that light's colour; fill, the whole picture's
 colour; behind, how bright it is around the head (all linear, picture.look()). The plane is the object with o['hh_backdrop'].
 stand() and fault() are plain Python: tools/previz/test_backdrop.py."""
 import hashlib, json, math, os, sys

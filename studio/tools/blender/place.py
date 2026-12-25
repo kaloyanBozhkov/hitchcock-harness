@@ -8,8 +8,8 @@ A place is a small script of its own, kept with its pictures as $FILM/locations/
 
 It writes a new round, locations/L01-bakery/r1/L01-r1-1.png (then r2, r3: nothing is written over),
 which the Locations page shows to be picked. --wide: how many times as wide as the film's frame (1.6), so that cameras from
-several sides, or two characters, still have the place behind them; --size: how many times the frame's pixels (1), for a scene
-with a wide shot and a very close one. backdrop() says when a scene needs more of either. Look at the picture before you use it: a script can run and still make a poor place.
+several sides, or two characters, still have the place behind them; --size: how many times as large (1), for a scene
+with a wide shot and a very close one. Each goes up to 3, both together up to PIXELS (2.5 and 2). backdrop() says when a scene needs more of either. Look at the picture before you use it: a script can run and still make a poor place.
 If two tries don't make it a place anyone would know, use a plain colour (kit/backdrop.py backdrop(colours=...)).
 
     place('bakery')                       first: the empty scene; the location's name when it is new
@@ -38,6 +38,7 @@ from kit.picture import mark, rgb
 BACK, EYE, NEAR = 3.0, 1.95, -2.0                   # m: the back wall's y; the camera's height, and its y
 TALL = 12 / 26                                      # half the frame's height over its distance (a 26 mm lens, 24 mm high)
 SAMPLES = 32
+LONGEST, PIXELS = 16384, 21_000_000                 # px: a longer side renders black and Blender says nothing; and the memory it takes
 S = {}                                              # what place() read: film, dir, lid, soft, rnd, px (the picture's size), side (light()'s)
 
 
@@ -52,8 +53,11 @@ def place(name):
     try:
         wide, size = (float(_arg(k) or d) for k, d in (('--wide', 1.6), ('--size', 1)))
         if not (1 <= wide <= 3 and 1 <= size <= 3): raise ValueError('--wide and --size go from 1 to 3')
-        soft = styles.load(None, film=film)['materials']['texture_filter'] != 'Closest'; w, h = Film(film).size(round(1080 * size))
-        S.update(film=film, dir=location_dir(film, lid or '', name), lid=lid, rnd=random.Random(name), soft=soft, px=(2 * round(w * wide / 2), h), side=None)
+        soft = styles.load(None, film=film)['materials']['texture_filter'] != 'Closest'; w, h = Film(film).size(round(1080 * size)); w = 2 * round(w * wide / 2)
+        if max(w, h) > LONGEST or w * h > PIXELS:
+            raise ValueError(f'--wide {wide:g} with --size {size:g} makes {w}x{h} px, more than Blender renders safely (at most {LONGEST} px a side '
+                             f'and {PIXELS // 10**6} megapixels): make one of them smaller')
+        S.update(film=film, dir=location_dir(film, lid or '', name), lid=lid, rnd=random.Random(name), soft=soft, px=(w, h), side=None)
     except (ValueError, styles.StyleError) as e: sys.exit(f'place: {e}')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     w = bpy.data.worlds.new('world'); bpy.context.scene.world = w; w.use_nodes = True

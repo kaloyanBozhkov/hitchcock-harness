@@ -857,8 +857,9 @@ def _units(c):
 
 
 def _also(ep, item):
-    """The entry of the catalogue's price.also that this input, under the endpoint's defaults, is priced by, or None."""
-    full = {**(ep.get('defaults') or {}), **item}
+    """The entry of the catalogue's price.also that this input, under the endpoint's defaults, is priced by, or None.
+    A null is a key left out, to fal as here."""
+    full = {**(ep.get('defaults') or {}), **{k: v for k, v in item.items() if v is not None}}
     return next((a for a in (ep.get('price') or {}).get('also') or () if all(dig(full, k) == v for k, v in a['priced_as'].items())), None)
 
 

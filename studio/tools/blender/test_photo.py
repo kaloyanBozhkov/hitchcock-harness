@@ -99,6 +99,11 @@ class Photo(unittest.TestCase):
         with self.assertRaisesRegex(photo.Refused, 'link out of the film'): photo.add(self.film, p, 'L03')
         self.assertEqual(os.listdir(out), [])
 
+    def test_a_photo_that_may_not_be_read_is_not_called_damaged(self):
+        for name in ('mine.jpg', 'mine.heic'):
+            with self.subTest(name=name), mock.patch('builtins.open', side_effect=PermissionError(13, 'Permission denied')), \
+                    self.assertRaisesRegex(photo.Refused, name + ' cannot be opened: there is no permission'): photo.clean(os.path.join(self.d, name))
+
     def test_sixteen_bits_of_grey(self):
         im = Image.fromarray(np.full((30, 40), 40000, np.uint16)); self.near(self.add('g16.png', im), (5, 5), (156, 156, 156), by=1)
 

@@ -20,7 +20,7 @@ from the studio folder with `.venv/bin/python`.
   `$FILM/locations/<LID>-<name>/<name>.py`; start from `places/bakery.py` or `places/village.py` and run it with
   `.venv/bin/python tools/previz/blender_run.py <script> -- --film <film> --location L01`. The same script gives round shapes in a
   soft style and cubes in a style of crisp pixels. Each run writes a new round (`r1/L01-r1-1.png`) that the Locations page shows.
-  It is 1.6 times as wide as the film's frame (`--wide`, up to 3) and as many pixels as its short side needs (`--size`, up to 3), and
+  It is 1.6 times as wide as the film's frame (`--wide`, up to 3) and as many pixels as its short side needs (`--size`, up to 3; both together at most 21 megapixels, as 2.5 with 2), and
   keeps the side of its `light()` in the file, for the character's key light.
   Look at the picture before using it; if two tries don't make a place anyone would know, use a plain colour. Tested by `test_place.py`.
 - `photo.py`: the owner's own photo as a film's background. `photo.py <photo> --film <film> --location L01 [--name bakery]`
