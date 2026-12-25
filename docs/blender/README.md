@@ -17,6 +17,7 @@ Decisions made after these files were written (see #1):
 - The Workshop page (#38): `src/server/workshop/`, `src/components/workshop/`; the owner makes, reviews and approves library models there. Approving is the owner's click only: ARCHITECTURE.md, "An approval is your own click".
 - v1 films are whole-film Blender. Alma re-renders freely; the first takes still need "Go for the video?".
 - A character's default voice (#116): `src/server/workshop/voice.ts`, `setVoice` in `src/server/library/models.ts`; the shape, and what a film reads of it (#39, #117): `studio/tools/blender/README.md`, The default voice.
+- Alma's guide to a Blender film (#28, part 1): `recipes/blender-film.md`, named in her standing text on a Blender film only (`BLENDER_FILM_LINE` in `src/server/claude/process.ts`), in the chest's drawer `blender-film` and in the flow's task-page table; `scripts/recipes-test.ts` checks its tools, flags and kit calls against the code.
 - **M8 Model Workshop** (#35–#39): make and review models outside a film, then cast approved versions.
 - The fork follows this repo's conventions and merges `upstream/main` before each milestone.
 

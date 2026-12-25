@@ -87,6 +87,53 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   `pass from ${received.boxes.least} to ${received.boxes.most} m (blocky) and from ${received.rounded.least} to ${received.rounded.most} m (cute)`])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
+// a Blender film's recipe (#28): every tool it names is there and takes the command and the flags it is given, every file it points
+// to is there, and its scene script calls what the kit has
+{
+  const tools = path.resolve('studio', 'tools');
+  const py = (readdirSync(tools, { recursive: true }) as string[]).filter((f) => f.endsWith('.py'));
+  const source = (f: string): string => readFileSync(path.join(tools, f), 'utf8');
+  // what a branch that is not merged yet brings, by the file it comes in: checked like the rest once that file is there (take the entry out then)
+  const COMING: Record<string, string[]> = {
+    'previz/kit/talk.py': ['g_two.py', 'g_talk.py', 'talk', 'close_up', 'two_shot', 'stand_together'],
+    'previz/look_check.py': ['look_check.py'],
+    'voices/own_voice.py': ['own_voice.py', '--own', '--said'],
+    'blender/place.py': ['place.py', 'photo.py', 'bakery.py', 'village.py', 'backdrop', '--location', '--wide', '--size'],
+  };
+  const coming = new Set(Object.entries(COMING).flatMap(([file, names]) => (py.includes(file) ? [] : names)));
+  const recipe = readFileSync(RECIPES.blender, 'utf8');
+  const script = /```python\n([\s\S]*?)```/.exec(recipe)?.[1] ?? '';
+  const code = [...recipe.replace(/```(python|json)[\s\S]*?```/g, '').matchAll(/```sh\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]);
+  const kit = py.filter((f) => f.startsWith('previz/kit/')).map(source).join('\n');
+  // a tool is named by its path from the studio folder or by its name alone; the film's own voices/spec.py is no tool
+  const found = new Map<string, string>();
+  for (const [named] of code.join('\n').matchAll(/[\w/-]*\w\.py\b/g)) {
+    const base = path.basename(named);
+    if (coming.has(base) || base === 'spec.py') continue;
+    const file = py.find((f) => `tools/${f}` === named) ?? (named === base ? py.find((f) => path.basename(f) === base) : undefined);
+    if (file) found.set(named, source(file)); else fail(`blender-film.md names ${named}, which is not in studio/tools`);
+  }
+  let flags = 0;
+  for (const c of code) {
+    const here = [...found].filter(([named]) => c.includes(named));
+    for (const [named, text] of here) {
+      const command = c.split(named)[1].match(/^ ([a-z]+)\b/)?.[1];
+      if (command && !text.includes(`'${command}'`)) fail(`blender-film.md: ${named} has no command ${command}`);
+    }
+    // a scene script takes the kit's flags, and a flag written alone is one of a tool the recipe names
+    const text = [...(here.length ? here : [...found]).map(([, t]) => t), ...(!here.length || c.includes('blender_run.py') ? [kit] : [])].join('\n');
+    for (const [flag] of c.matchAll(/--[a-z][a-z-]+/g)) {
+      flags++;
+      if (!coming.has(flag) && !text.includes(flag)) fail(`blender-film.md: nothing takes ${flag} in "${c.slice(0, 80)}"`);
+    }
+  }
+  if (found.size < 10 || flags < 30) fail(`blender-film.md: only ${found.size} tools and ${flags} flags found (its commands moved?)`);
+  for (const [doc] of recipe.matchAll(/\btools\/[\w/-]+\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`blender-film.md points to ${doc}, which is not there`);
+  for (const [, fn] of script.matchAll(/(?<![\w.])([a-z_]+)\(/g)) {
+    if (fn !== 'dict' && !coming.has(fn) && !new RegExp(`^def ${fn}\\(`, 'm').test(kit)) fail(`blender-film.md's scene script calls ${fn}(), which the kit does not have`);
+  }
+}
+
 const show = readFileSync(RECIPES.show, 'utf8');
 const atLine = show.split('\n').find((l) => l.startsWith('- `"at"`')) ?? '';
 const said = [...atLine.split('One of')[1]?.split('. ')[0]?.matchAll(/`([a-z]+)`/g) ?? []].map((m) => m[1]);

@@ -65,11 +65,14 @@ export function almaShellEnv(reserveKey?: string, base: NodeJS.ProcessEnv = proc
   return { ...almaEnv(base, reserveKey), HARNESS_URL: harnessUrl(), HARNESS_APP: /*turbopackIgnore: true*/ process.cwd() };
 }
 
+/** The standing line of a film on Blender, and of no other thread: the recipe that takes the place of Higgsfield's steps. */
+export const BLENDER_FILM_LINE = `This film is made in Blender: its brief says so on a "Video:" line. Before you plan, cast, stage or render anything on it, read the recipe ${RECIPES.blender}. It has the whole way to the finished 1080p, with its commands, and it says which steps of the flow, the other recipes and the app's messages such a film does not have: never offer, quote or ask for one of those.`;
+
 /** Alma's standing text for a start: almaAppendPrompt(), the line of each switch that is on (the foreground cap, her
- *  sub-agents in the background), then the flow's card when the live flow folder has one (flow.ts; given again after
- *  each compaction by the hook). With all of them off it is almaAppendPrompt() itself. */
-export function almaStandingText(card: Card | undefined, cap: boolean, agents: boolean): string {
-  const t = [almaAppendPrompt(), ...(cap ? [CAP_LINE] : []), ...(agents ? [AGENTS_LINE] : [])].join('\n');
+ *  sub-agents in the background) and of a film on Blender, then the flow's card when the live flow folder has one
+ *  (flow.ts; given again after each compaction by the hook). With all of them off it is almaAppendPrompt() itself. */
+export function almaStandingText(card: Card | undefined, cap: boolean, agents: boolean, blenderFilm = false): string {
+  const t = [almaAppendPrompt(), ...(cap ? [CAP_LINE] : []), ...(agents ? [AGENTS_LINE] : []), ...(blenderFilm ? [BLENDER_FILM_LINE] : [])].join('\n');
   return card ? `${t}\n\n${cardBlock(card.file, card.text)}` : t;
 }
 
@@ -430,7 +433,7 @@ export class AlmaSession {
       ...(process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
         ? ['--permission-mode', 'acceptEdits', '--permission-prompts', 'none']
         : ['--dangerously-skip-permissions']),
-      '--append-system-prompt', almaStandingText(this.card, cap !== undefined, agents),
+      '--append-system-prompt', almaStandingText(this.card, cap !== undefined, agents, !!this.blender && this.film !== 'library'),
     ];
     // one --settings file with every hook of this start (almaSettings.ts; two files do not merge): the foreground cap
     // the hook way, her sub-agents in the background, the card again after each compaction, the Blender guard, and

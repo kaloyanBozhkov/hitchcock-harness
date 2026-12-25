@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     return;
   }
   const st = await import('../src/server/claude/almaSettings');
-  const { almaAppendPrompt, almaStandingText } = await import('../src/server/claude/process');
+  const { almaAppendPrompt, almaStandingText, BLENDER_FILM_LINE } = await import('../src/server/claude/process');
   const ALMA_APPEND_PROMPT = almaAppendPrompt();
   const { CAP_LINE } = await import('../src/server/claude/foreground');
   const { cardBlock } = await import('../src/server/flow');
@@ -296,6 +296,10 @@ async function main(): Promise<void> {
   const sl = await startWith('library', ALL_OFF);
   check('start, the library thread: the same two hooks, and the library\'s folders for the guard',
     matchers(hooksOf(sl)[0] ?? { hooks: {} }) === `["Agent|Task",${GB}]` && sl.env.HARNESS_BLENDER_ROOTS === JSON.stringify(shared), sl.env.HARNESS_BLENDER_ROOTS);
+  // …and the one line that names the Blender film's recipe, on a film on Blender alone
+  const saysOf = (s: Start) => s.argv[s.argv.indexOf('--append-system-prompt') + 1];
+  check('start, a Blender film: the standing text and one line more, the recipe a Blender film goes by', saysOf(sb) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}` && BLENDER_FILM_LINE.includes(path.join(REPO, 'recipes', 'blender-film.md')), BLENDER_FILM_LINE);
+  check('start, the library thread: the standing text as it was, as a Higgsfield film\'s is (above)', saysOf(sl) === ALMA_APPEND_PROMPT);
   const so = await startWith('alma-start-blender', { ...ALL_OFF, HARNESS_BLENDER_GUARD: 'off' });
   check('start, the same Blender film with HARNESS_BLENDER_GUARD=off: the hook on her Agent calls and the Workshop\'s, no folders', matchers(hooksOf(so)[0] ?? { hooks: {} }) === `["Agent|Task",${WB}]` && noRoots(so), { argv: so.argv.filter((x) => x.length < 200), roots: so.env.HARNESS_BLENDER_ROOTS });
   delete process.env.HARNESS_BLENDER_GUARD;
