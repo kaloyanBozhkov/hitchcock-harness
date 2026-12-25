@@ -68,6 +68,29 @@ class Case(unittest.TestCase):
 
 
 class Check(Case):
+    def test_whether_a_model_fits(self):
+        """A model fits every version of its style whose proportions, rig and face are those it was made to; another is the
+        owner's to decide, another style nobody's"""
+        now = style.load('cute')
+        look = json.loads(json.dumps(now)); look['version'] += 1; look['materials'].update(saturation=0.2); look['face']['min_hold_frames'] = 4
+        self.assertIsNone(style.fit({'id': 'cute', 'version': now['version']}, look))
+        self.assertIsNone(style.fit({'id': 'cute', 'version': 2}, look))
+        self.assertEqual(style.fit({'id': 'cute', 'version': 1}, now), {'why': 'version', 'words': f'made in cute v1; the film is cute v{now["version"]} (other proportions)', 'parts': ['proportions']})
+        look['rig']['default'] = 'rigid_parts'; look['face']['blink'] = False
+        self.assertEqual(style.fit({'id': 'cute', 'version': 2}, look)['parts'], ['rig', 'face'])
+        self.assertEqual(style.fit({'id': 'cute', 'version': 77}, now), {'why': 'version', 'words': f'made in cute v77; the film is cute v{now["version"]} (what changed cannot be told)', 'parts': []})
+        self.assertEqual(style.fit({'id': 'blocky', 'version': 2}, now)['why'], 'style')
+
+    def test_the_versions_before_are_kept(self):
+        """styles/<id>/models.json has what models depend on for every version before this one; a new version that forgot it is
+        named here: add the keys of the version before (git show <commit>:studio/styles/<id>/style.json, model_keys())"""
+        for name in sorted(os.listdir(style.SHIPPED)):
+            if not os.path.isdir(os.path.join(style.SHIPPED, name)): continue
+            now = style.load(name); kept = json.loads(read(os.path.join(style.SHIPPED, name, style.MODELS)))
+            self.assertLessEqual({str(v) for v in range(1, now['version'])}, set(kept), name)
+            for v, keys in kept.items(): self.assertEqual(set(keys), set(style.model_keys(now)), (name, v))
+            if str(now['version']) in kept: self.assertEqual(kept[str(now['version'])], style.model_keys(now), name)
+
     def test_shipped_and_template_pass(self):
         for ref, said in (('blocky', 'ok: blocky v3 (styles/blocky/style.json)\n'), ('cute', 'ok: cute v3 (styles/cute/style.json)\n'),
                           (TEMPLATE, 'ok: my-style v1 (templates/blender/style.json)\n')):

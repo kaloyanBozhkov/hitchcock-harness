@@ -21,7 +21,7 @@ import Link from 'next/link';
 import type { FilmState, TaskCard } from '@/server/types';
 import { useUI } from '@/components/data/ui';
 import { useFilm } from '@/components/data/film';
-import { clothingDone, faceDone, faceState, lastRound, locationState, roundProgress, scriptScenes, taskFor, type ScriptScene } from '@/components/lib/derive';
+import { clothingDone, faceDone, faceState, needs, lastRound, locationState, roundProgress, scriptScenes, taskFor, type ScriptScene } from '@/components/lib/derive';
 import { fmtClock, fmtDate } from '@/components/lib/format';
 import { FILM_TARGET, openOf, qcEntry } from '@/components/lib/qc';
 import { Btn, Card, Dot, type DotState } from '@/components/shell/atoms';
@@ -77,6 +77,7 @@ function chains(s: FilmState, tasks: TaskCard[]): { a: ChainRow[]; b: ChainRow[]
   const b: ChainRow[] = [];
   const speaking = s.characters.filter((c) => !c.extra);
   for (const c of speaking) {
+    if (!needs(c, 'face')) { b.push({ label: `3D character · ${c.id}`, status: 'cast', dot: 'done' }); continue; }
     const st = faceState(c, tasks);
     const p = roundProgress(lastRound(c.face?.rounds));
     b.push({ label: `faces · ${c.id}`, status: st === 'picked' ? `picked ${c.face?.pick?.candidateId}` : st === 'ready' ? `${p.landed} landed` : st === 'running' ? `${p.landed} of ${p.asked}` : st, dot: st === 'running' ? 'running' : st === 'queued' ? 'queued' : st === 'waiting' ? 'waiting' : 'done' });

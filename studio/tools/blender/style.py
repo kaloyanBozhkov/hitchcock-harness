@@ -8,13 +8,20 @@ preset never changes a film already started. The schema: tools/blender/README.md
     python tools/blender/style.py list [--json]
     python tools/blender/style.py check <id | path>
     python tools/blender/style.py copy [<id>] --film <film> [--replace]
+    python tools/blender/style.py fits --film <film> <id>@<version> ... [--json]
 
 list prints one line per style (its id, version, name and where it comes from; a broken one says so).
 check prints "ok: <id> v<n> (<file>)", or every problem, one "<file>: <key>: <problem>" line each.
 copy writes the film's frozen copy; the film's brief must say "- Video: Blender, style <id>" and the id defaults to its
 style. A film whose copy differs (another style, or the preset's later version) is refused; --replace changes it, keeps
 the one before as blender/style-v<n>.json (n = 1, 2, ...) and makes the brief's Video line name the new style.
+fits says whether models made in these styles go into the film: "fits", "older: made in cute v1; the film is cute v3 (other
+proportions)" (they may, on the owner's yes) or "another style". --json prints {"<id>@<version>": fit()}.
 Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
+
+A model depends on a few keys of its style only (MODEL_KEYS: its proportions, its rig, its face). A new version that changes
+others, the look say, leaves every model as good as it was. So that this can be told of a version that is gone,
+styles/<id>/models.json holds those keys for each version before this one: {"1": {"modelling.head_to_height": 0.45, ...}}.
 
     SHIPPED, library_dir(), library_root()     where the styles live; the library itself (model.py's models too)
     LETTERS, MOUTH_IMAGE(_RULE), GENERATOR     the mouth cues; a mouth image name (and its rule in words); a fal endpoint id
@@ -28,6 +35,10 @@ Exit 0 ok, 1 problems or refused, 2 no such style (or no brief).
     all_styles() -> [{id, version, name, about, source, path, shadows_shipped, problems}]
     load(ref, film=None) -> dict               the resolved style (an id, a path, or the film's frozen copy); StyleError
     copy(film, style_id=None, replace=False) -> (status, message)   written, same, replaced, refused or missing
+    of_film(film) -> dict                      the resolved style of a film: its frozen copy, else its brief's style as it is now
+    MODEL_KEYS, model_keys(style) -> dict      the keys a model depends on, by what they decide; a resolved style's
+    fit(made, film_style) -> None | {why, words, parts}   whether a model made in {id, version} fits a film's resolved style:
+                                               None yes; why "version" (the owner decides) or "style" (never)
 The schema is built with tools/blender/schema.py.
 Standard library only. Tested by tools/blender/test_style.py and the app's scripts/style-presets-test.ts."""
 import argparse, copy as copying, json, os, re, shutil, sys
@@ -52,6 +63,12 @@ DEFAULT_SHAPES = {                                      # face.shapes for mouth 
     'shapes': {c: 'closed' if c in 'AX' else 'open' if c in 'CD' else 'half' for c in LETTERS},
     'visemes': {c: c.lower() for c in LETTERS},
 }
+MODEL_KEYS = {                                          # what of a style a finished model depends on; fit()
+    'proportions': ('modelling.head_to_height',),
+    'rig': ('rig.default',),
+    'face': ('face.lipsync', 'face.mouth', 'face.shapes', 'face.blink'),
+}
+MODELS = 'models.json'                                  # beside style.json: MODEL_KEYS of the versions before it
 MOUTH_IMAGES = {'open_close': (2, 2), 'shapes': (3, 5), 'visemes': (9, 9)}   # distinct images, fewest and most
 
 
@@ -288,6 +305,58 @@ def usable(style_id):
     return found[0]
 
 
+def model_keys(data):
+    """The keys of a resolved style that its models depend on, as {"modelling.head_to_height": 0.3, ...}"""
+    return {k: data[k.split('.')[0]][k.split('.')[1]] for keys in MODEL_KEYS.values() for k in keys}
+
+
+def _made_in(style_id, version):
+    """model_keys() of a version of a style: the version there is now, or an earlier one from models.json; None when that
+    cannot be told"""
+    found = find(style_id)
+    if not found:
+        return None
+    data, probs = read(found[0])
+    if not probs and data['version'] == version:
+        return model_keys(resolve(data))
+    try:
+        with open(os.path.join(os.path.dirname(found[0]), MODELS), encoding='utf-8') as fh:
+            keys = json.load(fh)[str(_n(version))]
+        return keys if isinstance(keys, dict) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def of_film(film):
+    """The style a film is made in, resolved: its frozen copy, else the one its brief names, as that is now. NoStyle when there
+    is neither, StyleError when it has problems"""
+    try:
+        return load(None, film)
+    except NoStyle:
+        found = film_video.read_film(film)
+        video = film_video.brief_video(found[1])[0] if found else None
+        if not (video or {}).get('style'):
+            raise
+        return load(video['style'])
+
+
+def fit(made, film):
+    """Whether a model made in the style made ({id, version}) goes into a film whose resolved style is film. None: it does, the
+    versions are one, or nothing a model depends on differs. Else {why, words, parts}: "style", never; "version", the
+    owner decides, parts naming what differs (MODEL_KEYS; [] when it cannot be told)"""
+    said = f'made in {_label(made)}; the film is {_label(film)}'
+    if made['id'] != film['id']:
+        return {'why': 'style', 'words': said, 'parts': []}
+    if made['version'] == film['version']:
+        return None
+    was, now = _made_in(made['id'], made['version']), model_keys(film)
+    parts = [part for part, keys in MODEL_KEYS.items() if any(was.get(k) != now[k] for k in keys)] if was else []
+    if was and not parts:
+        return None
+    what = f'other {" and ".join(parts)}' if parts else 'what changed cannot be told'
+    return {'why': 'version', 'words': f'{said} ({what})', 'parts': parts}
+
+
 def all_styles():
     """Every style, the one that counts for each folder name (the library's over the shipped one), broken ones too."""
     out = []
@@ -475,6 +544,25 @@ def _check(ref):
     return 0
 
 
+def _fits(film, refs, as_json):
+    try:
+        style = of_film(film)
+        made = {r: {'id': r.rpartition('@')[0], 'version': int(r.rpartition('@')[2])} for r in refs}
+    except StyleError as e:
+        print(e, file=sys.stderr)
+        return 2 if isinstance(e, NoStyle) else 1
+    except ValueError:
+        print('fits takes <id>@<version>, cute@2', file=sys.stderr)
+        return 2
+    said = {r: fit(m, style) for r, m in made.items()}
+    if as_json:
+        print(json.dumps(said, ensure_ascii=False))
+    else:
+        for r, f in said.items():
+            print(f'{r}: ' + ('fits' if f is None else ('another style: ' if f['why'] == 'style' else 'older: ') + f['words']))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
@@ -487,12 +575,18 @@ def main():
     p.add_argument('id', nargs='?', help='the style id (default: the brief\'s style)')
     p.add_argument('--film', required=True, help='the film folder')
     p.add_argument('--replace', action='store_true', help='change a film\'s style, keeping the one before as blender/style-v<n>.json')
+    p = sub.add_parser('fits', help='whether models made in these styles go into a film')
+    p.add_argument('ref', nargs='+', help='a style and its version: cute@2')
+    p.add_argument('--film', required=True, help='the film folder')
+    p.add_argument('--json', action='store_true')
     A = ap.parse_args()
 
     if A.command == 'list':
         _list(A.json)
     elif A.command == 'check':
         sys.exit(_check(A.ref))
+    elif A.command == 'fits':
+        sys.exit(_fits(A.film, A.ref, A.json))
     else:
         status, message = copy(A.film, A.id, A.replace)
         print(message, file=sys.stdout if EXIT[status] == 0 else sys.stderr)

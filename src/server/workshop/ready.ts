@@ -11,7 +11,7 @@ import { voiceNow, type VoiceReady } from './voice';
 
 /** `why`: what stands in the way, in words that follow "Not ready: ". `noClick`: that the owner's last press is not
  *  behind it, which approving the version once more mends. */
-export interface Ready { ready: boolean; why?: string; noClick?: boolean }
+export interface Ready { ready: boolean; why?: string; noClick?: boolean; /** Its files are not what was handed in: approving them again is refused, a new version mends it. */ changed?: boolean }
 
 const NO_CLICK: Record<Exclude<Behind, 'yes'>, (v: number) => string> = {
   never: (v) => `the app has no click of yours for the approval of v${v}`,
@@ -27,7 +27,7 @@ export async function readyOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<R
   const behind = behindOf(m, pressed);
   if (m.approved === null || behind === undefined) return { ready: false, why: 'no version is approved' };
   const changed = await notAsHandedIn(m, m.approved);
-  if (changed) return { ready: false, why: `v${m.approved} is not what was approved: ${changed}` };
+  if (changed) return { ready: false, why: `v${m.approved} is not what was approved: ${changed}`, changed: true };
   if (behind !== 'yes') return { ready: false, why: NO_CLICK[behind](m.approved), noClick: true };
   if (isDiscarded(m.meta)) return { ready: false, why: 'the model is discarded' };
   return { ready: true };
