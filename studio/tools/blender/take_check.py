@@ -11,7 +11,8 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
 
     hand_depth      m, how deep a hand or its forearm goes into a body: one's own, its arms left out, or another's; limit 0.02 *. Under 0 it stays
                     outside, that far off at its nearest
-    hand_rests      the same while the hand lies still on that body for seven frames, on the hips, round somebody: 0.04, on a small body too
+    hand_rests      the same while the hand lies still on that body for seven frames, on the hips, round somebody: 0.04, on a small body too.
+                    Past hand_depth's limit (sure) it holds, but doesn't rule the fault out: a small hand can be sunk in a belly by then
     prop_depth      the same for a thing held in a hand
     arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
                     half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
@@ -124,7 +125,7 @@ def said(n):
     v = 'not measured' if n['value'] is None else f'{n["value"]:g}{" " + n["unit"] if n["unit"] else ""}'
     lim = n['limit'] if isinstance(n['limit'], str) else f'limit {n["limit"]:g}'
     spans = list(dict.fromkeys(map(tuple, n['frames']))); where = ', '.join(f'{a}' if a == b else f'{a} to {b}' for a, b in spans[:4]) + (' and more' if len(spans) > 4 else '')
-    return f'{n["name"]} · {n["who"]} · {v} at frame {n["frame"]} ({lim}): ' + ('holds' if n['ok'] else f'past it in frames {where}') + (f' · {n["note"]}' if n.get('note') else '')
+    return f'{n["name"]} · {n["who"]} · {v} at frame {n["frame"]} ({lim}): ' + (f'past it in frames {where}' if not n['ok'] else 'holds, but deep enough that your eye decides' if n['value'] > n.get('sure', n['value']) else 'holds') + (f' · {n["note"]}' if n.get('note') else '')
 
 
 # ---- in Blender
@@ -274,8 +275,9 @@ def main():
     # the numbers
     lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
     for (a, b), each in sorted(depths.items()):
-        for name, some, lim in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (round(measures.scaled(measures.INSIDE, who[a].height), 4), measures.RESTS)):
-            if some: numbers.append(number(name, a if a == b else f'{a} and {b}', 'hand-through-body', some, lim, 'm'))
+        strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
+        for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):
+            if some: numbers.append(number(name, a if a == b else f'{a} and {b}', 'hand-through-body', some, lim, 'm', **more))
     for (a, b), each in sorted(props.items()): lim = round(measures.scaled(measures.INSIDE, who[a].height), 4); numbers.append(number('prop_depth', a if a == b else f'{a} and {b}', 'hand-through-body', each, lim, 'm'))
     for t, w in who.items():
         up = lambda limit: round(measures.scaled(limit, w.height), 4)

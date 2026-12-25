@@ -464,7 +464,7 @@ def pack(T):
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
              clip=os.path.relpath(T['clip'], T['F']), clip_sha1=sha1, tries=1 + (was.get('tries', 1) if (was.get('clip_sha1'), was.get('faults')) == (sha1, T['faults']) else 0), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
-             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']] if counted is None else [], talks_still=[[a, b, plain(x['who'])] for x in (T['counted'] or {}).get('numbers') or [] if x['name'] == 'talks_still' for a, b in x['frames']], holds=holds(T['counted']), still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
+             left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']] if counted is None else [], talks_still=[[a, b, plain(x['who'])] for x in (T['counted'] or {}).get('numbers') or [] if x['name'] == 'talks_still' for a, b in x['frames']], holds=holds(T['counted']), past=sorted({x['fault'] for x in (T['counted'] or {}).get('numbers') or [] if not x['ok'] and x['fault']}), still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],
              tile=['frame', 'second', 'shot', 'line', 'cue', 'word'], extra=[],
              pictures=[dict(file=p['file'], kind=p['kind'], **{x: p[x] for x in ('who', 'why') if x in p}, size=list(p['size']), tokens=p['tokens'], tiles=[row(t) for t in p['tiles']]) for p in pictures])
@@ -486,9 +486,9 @@ def as_moved(T, s):
 
 def holds(counted):
     """the faults of depth and contact that the numbers rule out (a flat picture can't show them, judge_report.py): everything the entry speaks of was
-    measured, nothing is past a limit, and nothing was deep in a body where the scene file says that the picture can't show it"""
+    measured, nothing is past a limit (for a hand at rest: past the stricter one of a hand that moves, its sure), and nothing was deep in a body where the scene file says that the picture can't show it"""
     if not counted or any('its body is too open' in x or 'not measured' in x or 'no body' in x or 'scene file is' in x for x in counted['not_measured']): return []
-    of = lambda k: [x['ok'] for x in counted['numbers'] if x['fault'] == k]; who = lambda name: {x['who'] for x in counted['numbers'] if x['name'] == name}
+    of = lambda k: [x['ok'] and x['value'] <= x.get('sure', x['value']) for x in counted['numbers'] if x['fault'] == k]; who = lambda name: {x['who'] for x in counted['numbers'] if x['name'] == name}
     return [k for k in ('hand-through-body', 'feet-slide-or-float') if of(k) and all(of(k)) and k not in (counted.get('unseen') or []) and (k != 'feet-slide-or-float' or who('foot_slide') == who('foot_height'))]
 
 

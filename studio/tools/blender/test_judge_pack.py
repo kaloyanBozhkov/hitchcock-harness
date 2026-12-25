@@ -194,13 +194,14 @@ class Pack(unittest.TestCase):
         heads = {'ANNA': {str(f): [0.2 + 0.006 * f, 0.4, 0.2 + 0.006 * f, 0.42, 0.3, 0.2, 0.55] for f in range(1, 97) if f != 20}}
         self.json(self.take + '-numbers.json', N); self.json(self.take + '-heads.json', dict(clip_sha1=sha1, heads=heads)); J = self.pack()
         T = jp.read_take(self.film, 'S1', 2); boxes = jp.face_boxes(T, [('1', 1, 48), ('2', 49, 96)])[0]; mid = lambda f: (boxes[f, 'ANNA'][0] + boxes[f, 'ANNA'][2]) / 2 / 180; self.assertAlmostEqual(mid(10), 0.26); self.assertAlmostEqual(mid(60), 0.56); self.assertNotIn((20, 'ANNA'), boxes)
-        self.assertEqual((J['camera_moves'], J['still'], J['talks_still'], J['holds']), ([], [dict(first=50, last=90, moved={'ANNA': {'head': 3, 'hands': 0}}, still=[50, 90])], [[14, 40, 'ANNA']], ['hand-through-body'])); self.assertNotIn('own numbers', ' '.join(J['missing']))
+        self.assertEqual((J['camera_moves'], J['still'], J['talks_still'], J['holds']), ([], [dict(first=50, last=90, moved={'ANNA': {'head': 3, 'hands': 0}}, still=[50, 90])], [[14, 40, 'ANNA']], ['hand-through-body'])); self.assertEqual(J['past'], ['feet-slide-or-float', 'frozen']); self.assertNotIn('own numbers', ' '.join(J['missing']))
         strips = [(p['why'], [t[0] for t in p['tiles']]) for p in J['pictures'] if p['kind'] == 'movement']; self.assertTrue(any('a number asks about frame 37' in why and fs[0] <= 37 <= fs[-1] for why, fs in strips)); self.assertTrue(any('the still stretch from frame 50 to 90' in why for why, _ in strips))
         self.assertIn('ANNA speaks and does not move: frames 14 to 40', self.out); self.assertNotIn('foot_slide', self.out)                       # (what the numbers say is for after the pictures)
         with open(os.path.join(self.folder, 'numbers.txt'), encoding='utf-8') as fh: words = fh.read()
         self.assertIn('foot_slide · ANNA · 0.05 m at frame 37 (limit 0.02): past it in frames 30 to 37', words); self.assertIn("not measured: BEN's feet", words)
         feet = [number('foot_height', 'feet-slide-or-float', True, 1, [])]; ruled = lambda more, **k: jp.holds(dict(N, numbers=N['numbers'][:1] + more, **k))        # what nobody measured isn't ruled out
         self.assertEqual(ruled(feet), ['hand-through-body']); self.assertEqual(ruled(feet + [number('foot_slide', 'feet-slide-or-float', True, 1, [])]), ['hand-through-body', 'feet-slide-or-float']); self.assertEqual(ruled(feet, unseen=['hand-through-body']), [])
+        rests = lambda v: ruled([dict(number('hand_rests', 'hand-through-body', True, 1, [], value=v), limit=0.04, sure=0.0118)]); self.assertEqual((rests(0.035), rests(0.01)), ([], ['hand-through-body']))        # a small hand sunk in a belly: the eye decides
         self.json(self.take + '-numbers.json', dict(N, clip_sha1='another')); J = self.pack(); self.assertEqual((J['numbers'], J['holds'], J['camera_moves']), (None, [], ['1'])); self.assertFalse(os.path.exists(os.path.join(self.folder, 'numbers.txt')))      # another clip's numbers
 
     def test_letters_and_listeners_only_from_this_takes_own_run(self):

@@ -72,6 +72,7 @@ class Moving(unittest.TestCase):
         N = tc.number('x', 'A', 'k', [(0.2, 1, None), (0.05, 2, None)], 0.08, '', ok=lambda v, lim: v >= lim, worst=min); self.assertEqual((N['value'], N['frame'], N['ok']), (0.05, 2, False)); self.assertNotIn('note', N)
         self.assertEqual(tc.said(dict(name='hand_depth', who='ANNA', value=0.05, limit=0.0118, unit='m', ok=False, frame=81, frames=[[80, 83], [90, 90]], note='the left hand, in their own body')),
                          'hand_depth · ANNA · 0.05 m at frame 81 (limit 0.0118): past it in frames 80 to 83, 90 · the left hand, in their own body')
+        self.assertIn('holds, but deep enough that your eye decides', tc.said(dict(name='hand_rests', who='ANNA', value=0.035, limit=0.04, sure=0.0118, unit='m', ok=True, frame=81, frames=[])))
 
     def test_a_jump_and_a_cut(self):
         way = {f: np.array([0.01 * f + (0.2 if f >= 6 else 0) + (0.5 if f >= 11 else 0), 0, 0]) for f in range(1, 21) if f != 15}      # it jumps at 6; a cut at 11; out of the picture at 15

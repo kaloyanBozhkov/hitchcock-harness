@@ -144,6 +144,7 @@ def check(A, faults, pack):
             elif a['reason'] == REASONS[1] and not absent(k, faults, pack): wrong.append(f'{k}: this can always be looked for in a take: look, and answer it')
         if k == 'frozen' and g == 'fine' and not faults[k].get('own') and ASKED not in str(a.get('note')).lower():
             for s in statues(pack): wrong.append(f'{k}: {s[2]} in frames {s[0]} to {s[1]}, {s[1] - s[0] + 1} of them, and the entry says that is a fault (unless its note says "{ASKED}")')
+        if g == 'fine' and k in (pack.get('past') or []) and not str(a.get('note') or '').strip(): wrong.append(f'{k}: a number of it is past its limit (numbers.txt): look at its worst frame, and say in a note that nothing is seen there')
         if g not in ('small', 'really bad'): continue
         if faults[k][g.capitalize() + ' when'].lower().startswith('never'): wrong.append(f'{k}: the list says it is never {"a small thing" if g == "small" else g}')
         if g == 'really bad' and k in (pack.get('holds') or []) and not faults[k].get('own'): wrong.append(f'{k}: the take was measured (numbers.txt), and nothing goes in or slides: a flat picture can\'t show depth or contact, so it is small at most')

@@ -2382,7 +2382,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 | Number | Says | Past its limit when |
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
-| `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too |
+| `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
 | `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |
@@ -2518,6 +2518,7 @@ remembers:
   - `frozen` as `fine` when the pack measured 24 frames or more in which nobody moves, not only in the last second, unless its note says
     "the scene asks for it" (the user's own entry for it isn't held to that);
   - `hand-through-body` or `feet-slide-or-float` as `really bad` when everything the entry speaks of was measured and holds (the user's own entries aren't held to that);
+  - `fine` with no note on an entry with a number past its limit: the note says that nothing is seen at its worst frame;
   - a pack made from another clip, or with another fault list than now. The answers are set aside once their report is written
     (`answers-r<n>.json`), so none is handed in twice.
 - **The grade is the worst of this take's own answers,** never another take's, and the app's score follows from it: `fine` 9.5, `small things` 9.4 and a tenth less for each more, down to 8.5,
