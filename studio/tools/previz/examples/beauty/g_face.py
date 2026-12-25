@@ -43,7 +43,7 @@ for i, who in enumerate(cast): stand(who, 0.0, loc=(0.75 * (i - (len(cast) - 1) 
 sun('key', 240, 40, 2.0); world((0.5, 0.5, 0.55))
 eyes = [eyes_world(who, 0.0) for who in cast]; head = max(who[0].pose.bones['head'].bone.length * who[0].matrix_world.to_scale().z for who in cast); diag = 40
 mid = lambda k: (min(p[k] for p in eyes) + max(p[k] for p in eyes)) / 2; across = lambda k: max(p[k] for p in eyes) - min(p[k] for p in eyes)
-e = V((mid(0), min(p[1] for p in eyes), mid(2)))
+e = V(mid(0), min(p[1] for p in eyes), mid(2))
 far = max(float(_arg('--heads', 2.2)) * head + across(2), across(0) and (across(0) + 1.4 * head) * S.sc.render.resolution_y / S.sc.render.resolution_x) / 2 / math.tan(math.radians(vfov(diag)) / 2)
 shot('1', 0.0, t, diag, (e.x, e.y - far, e.z - 0.3 * head), (e.x, e.y, e.z - 0.3 * head), in_frame=TAGS)
 run(lines=lines)
