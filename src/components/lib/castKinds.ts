@@ -153,11 +153,11 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
 
   // a delivered film's character with no files at all needed none (derive.ts castOf): left out
   const chars = s.characters.filter((c) => !delivered || c.extra || c.model || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
-  const byBase = new Map<string, { base?: CharacterRef; looks: { letter: string; c: CharacterRef }[] }>();
+  const byBase = new Map<string, { base?: CharacterRef; looks: { letter: string; c: CharacterRef }[]; also?: string }>();
   for (const c of chars) {
     const k = castKey(c);
     const e = byBase.get(k.base) ?? { looks: [] };
-    if (k.look) e.looks.push({ letter: k.look, c }); else e.base = c;
+    if (k.look) e.looks.push({ letter: k.look, c }); else { if (e.base) e.also = e.base.id; e.base = c; }
     byBase.set(k.base, e);
   }
 
@@ -285,7 +285,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
       : tiles.map((t) => t.mark);
     const marks = counted.filter(isMark);
     const done = marks.filter((m) => m === 'done').length;
-    const ids = [baseId, ...(e.base ? [e.base.id] : []), ...lettered.flatMap(lookIds), ...namedLooks];
+    const ids = [baseId, ...(e.base ? [e.base.id] : []), ...(e.also ? [e.also] : []), ...lettered.flatMap(lookIds), ...namedLooks];
     const mine = (id: string) => ids.includes(id) || new RegExp(`^${baseId}[a-z]?$`).test(id);
     const waiting = items.filter((it) => (it.card?.ids ?? []).some(mine) || (it.gate?.id ? mine(it.gate.id) : false) || (it.voiceIds ?? []).some(mine));
     const all = worst(marks);
@@ -343,10 +343,13 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
   // came from) is not counted beside them, as their row and their page count only the looks' (else
   // Maren read "Clothing 11 of 11" beside 8 clothing tiles); it stays in "Every round"
   const inLooks = new Set(people.filter((m) => m.looks.length && m.ref && !castKey(m.ref).look).map((m) => m.id));
+  // a 3D character is one card at each step: a look of it, or the group's other folder, is not counted beside it
+  const doubled = new Set(people.filter((m) => m.ref?.model).flatMap((m) => m.ids.filter((id) => id !== m.id)));
   const stageOf = (k: FlowKey, label: string): CastStage => {
     const n = N[k];
-    const parts = k === 'elements' && n.parts.some((p) => p.newElement) ? n.parts.filter((p) => p.newElement)
-      : k === 'clothing' || k === 'sheet' ? n.parts.filter((p) => !inLooks.has(p.id)) : n.parts;
+    const own = n.parts.filter((p) => !doubled.has(p.id));
+    const parts = k === 'elements' && own.some((p) => p.newElement) ? own.filter((p) => p.newElement)
+      : k === 'clothing' || k === 'sheet' ? own.filter((p) => !inLooks.has(p.id)) : own;
     const more = k === 'clothing' || k === 'sheet' ? toMakeLooks.length : 0;
     const mark: CastMark = n.state === 'done' || n.state === 'locked' ? (more ? 'todo' : 'done') : n.state === 'pick' ? 'now' : n.state === 'running' ? 'run' : 'todo';
     return { key: k, label, done: parts.filter((p) => p.state === 'done').length, of: parts.length + more, mark: parts.length + more ? mark : 'todo' };

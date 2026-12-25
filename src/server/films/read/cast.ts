@@ -9,6 +9,9 @@ import {
   readText, type FilmCtx,
 } from '../util';
 
+/** The one person or group behind a group's id (C06-C06, C06a-C06b); not a pair of two people (C01-C02). */
+export const GROUP_OF = /^(C\d+)[a-z]?(?:-\1[a-z]?)+$/;
+
 type Kind = 'face' | 'wardrobe' | 'sheet' | 'other';
 
 export interface CharacterExtra {
@@ -323,7 +326,7 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       return pickFiles.filter((n) => re.test(n)).sort((a, b) => Number(re.exec(a)?.[1] ?? 1) - Number(re.exec(b)?.[1] ?? 1)).pop();
     };
     // a look's (C01b) and a group's (C06-C06) is its person's: one 3D character plays them in every scene
-    const person = /^(C\d+)[a-z]?(?:-\1[a-z]?)*$/.exec(cid)?.[1];
+    const person = /^(C\d+)[a-z]?$/.exec(cid)?.[1] ?? GROUP_OF.exec(cid)?.[1];
     const pin = pins.find((p) => p.cid === cid) ?? pins.find((p) => p.cid === person);
     const pinDir = castDirs.find((x) => CAST_DIR.exec(x.name)![1] === pin?.cid)?.name;
     const pinned = asNumber(pin?.version);
@@ -354,7 +357,9 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
           : undefined;
     if (byKind.sheet.length) applyTaste(byKind.sheet, sheetRows);
 
-    const isExtra = cid.includes('-');
+    // a group of extras cast as a 3D character has a folder of its own (cast/C06-crowd/) beside the group's (C06-C06-crowd): the
+    // same group, with no face, voice or lines of its own
+    const isExtra = cid.includes('-') || (blender && castDirs.some((x) => GROUP_OF.exec(CAST_DIR.exec(x.name)![1])?.[1] === cid));
     // "no lines": the script's ID table row or the brief's Cast entry of this character says so, as "no lines" or
     // "silent" (a sample film's ID row says "silent": its assistant counted as speaking), or the
     // script's cast note calls them silent

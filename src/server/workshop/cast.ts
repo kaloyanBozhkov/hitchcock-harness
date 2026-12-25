@@ -23,6 +23,7 @@ import { runTool } from '../actions/newFilm';
 import { blenderHere, findBlender } from '../blenderSettings';
 import { pythonBin, studioDir } from '../config';
 import { readScript } from '../films/read/script';
+import { GROUP_OF, idRowSilent } from '../films/read/cast';
 import { Warnings } from '../films/util';
 import { pokeFilm } from '../films/watcher';
 import { getModel, handedInAs, isDiscarded, listModels, ModelRefused, type ModelEntry } from '../library/models';
@@ -60,6 +61,10 @@ export interface CastPerson {
   now?: { version: number; id?: string; v?: number; name?: string };
   /** The voice they have now: the film's own choice, which stays, or the default of an earlier character, which gives way. */
   voice?: 'own' | 'default';
+  /** They have no lines, as the script says or as a group of extras has none: no voice is spoken of. */
+  silent?: true;
+  /** A group of extras: it takes no voice at all. */
+  group?: true;
 }
 export interface Castables {
   models: CastModel[];
@@ -168,12 +173,13 @@ async function peopleOf(film: FilmTarget): Promise<{ people: CastPerson[]; free:
   const pins = Object.values(obj(obj(cast).cast)).map(obj);
   const models = new Map<string, string>();
   for (const id of new Set(pins.map((p) => /^library:(.+)@v\d+$/.exec(str(p.from) ?? '')?.[1]))) if (id) models.set(id, (await getModel(id))?.meta.name ?? id);
+  const groups = new Set(folders.map((f) => GROUP_OF.exec(FOLDER.exec(f)?.[1] ?? '')?.[1]));
   const people = [...names].map(([cid, name]): CastPerson => {
     const pin = pins.find((p) => p.cid === cid);
     const from = /^library:(.+)@v(\d+)$/.exec(str(pin?.from) ?? '');
     const row = obj(obj(voices)[cid]);
     return {
-      cid, name,
+      cid, name, ...(groups.has(cid) ? { group: true as const } : {}), ...(groups.has(cid) || idRowSilent(script?.markdown ?? '', cid) ? { silent: true as const } : {}),
       ...(num(pin?.version) ? { now: { version: num(pin?.version)!, ...(from ? { id: from[1], v: Number(from[2]), name: models.get(from[1]) } : {}) } } : {}),
       // a pick by its recording alone (pick.py's face and variant options, --preview) is a voice too, without an id, and so are
       // the owner's own recordings (voice_type own, #156)
@@ -233,7 +239,7 @@ export interface CastInput { film: string; cid: string; added?: boolean; name?: 
 /** What was cast, for the page to say. `voice`: it came along, the one the person had stayed, or there is none to use. */
 export interface CastDone {
   cid: string; name: string; model: string; v: number; version: number; height: number; over?: number;
-  voice: 'came' | 'kept' | 'none'; voiceName?: string; untold?: string;
+  voice: 'came' | 'kept' | 'none'; voiceName?: string; /** Someone with no lines: no voice is needed. */ silent?: true; untold?: string;
 }
 /** Not cast yet: the film's plan has the character at another height, and the owner says whether it may change. */
 export interface CastAsk { ask: 'height'; was: number; is: number }
@@ -285,7 +291,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     if (!ready.ready || v === null) throw new ModelRefused(`Not cast. Not ready: ${ready.why}`);
     if (v !== input.v || !files || files !== input.files) throw new ModelRefused(`Not cast. v${v} is the approved version now, and the page showed you another. Look again`);
     if (no.older && num(input.madeIn) !== no.older.made) throw new ModelRefused(`Not cast. It is made in version ${no.older.made} of this film’s style, and the page did not say so. Look again`);
-    const comes = ready.voice.use && person?.voice !== 'own';
+    const comes = ready.voice.use && person?.voice !== 'own' && !person?.group;
     if (comes) staged = await stageVoice(film, m, { cid: input.cid, name }, v);
     const more = [...(num(input.over) ? ['--over', String(input.over)] : []), ...(no.older ? ['--made-in', String(no.older.made)] : []), ...(num(input.heightWas) ? ['--height-was', String(input.heightWas)] : []), ...(staged ? ['--voice', staged.dir] : [])];
     const r = await castTool([film.dir, input.cid, '--from', `library:${id}@v${v}`, `--name=${name}`, '--files', files, '--json', ...more], 900);
@@ -303,7 +309,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     const now = comes ? await voiceNow(m, await voiceClicks()) : undefined;
     const done: CastDone = {
       cid: input.cid, name, model: m.meta.name, v, version: num(got.version)!, height: num(got.height)!, ...(num(got.over) ? { over: num(got.over) } : {}),
-      voice: comes ? 'came' : person?.voice ? 'kept' : 'none', ...(now ? { voiceName: now.name } : {}),
+      voice: comes ? 'came' : person?.voice ? 'kept' : 'none', ...(now ? { voiceName: now.name } : {}), ...(person?.silent ? { silent: true as const } : {}),
     };
     const untold = await tell(film, id, done, String(got.folder), (Array.isArray(got.tags) ? got.tags : []).join(', '), !person);
     return { ...done, ...(untold ? { untold } : {}) };
@@ -316,7 +322,7 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
 /** The film's Alma hears of it: what is there now, and what is hers to do next. Why she did not, when she did not. */
 async function tell(film: FilmTarget, id: string, d: CastDone, folder: string, tags: string, added: boolean): Promise<string | undefined> {
   const attrs = Object.entries({ kind: 'cast-model', model: d.model, name: d.name, target: d.cid }).map(([k, v]) => `${k}="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join(' ');
-  const voice = d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it (fal_tts.py record quote), and any recorded in another voice again (record.py --changed).`
+  const voice = d.silent && d.voice === 'none' ? 'They have no lines, so no voice is needed.' : d.voice === 'came' ? `Its default voice, ${d.voiceName ?? 'as chosen in the Workshop'}, came along and is picked in voices/cast.json: no voice round; the lines are recorded in it (fal_tts.py record quote), and any recorded in another voice again (record.py --changed).`
     : d.voice === 'kept' ? 'They keep the voice they had in this film.' : 'It brought no voice: a speaking character gets the film’s normal voice round.';
   const message = `<harness-action ${attrs}/> ${defuse(
     `The user cast ${d.model} (library model ${id}, v${d.v}) as ${d.name} (${d.cid}) on the Characters page. The app has done all of it: the film's own copy is ${folder}/model/v${d.version}/, blender/cast.json shows it under the previz tag ${tags}, and previz/film.json has it ${d.height} m tall. Name figures by that tag. ` +

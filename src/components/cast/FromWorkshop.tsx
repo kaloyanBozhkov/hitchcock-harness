@@ -25,7 +25,7 @@ const PART: Record<string, string> = { proportions: 'proportions', rig: 'bones',
 const olderWords = (o: NonNullable<CastModel['older']>): string => `${o.parts.length ? `Its ${o.parts.map((p) => PART[p] ?? p).join(' and ')} ${o.parts.length === 1 && o.parts[0] === 'face' ? 'follows' : 'follow'}` : 'It follows'} ${o.newer ? 'a newer' : 'an older'} version of this film’s style`;
 /** Puts the keyboard on something that came in the place of what was pressed. */
 const here = (el: HTMLElement | null) => { bringIntoView(el, true); };
-/** Whether the film says this person has no lines: then no voice is spoken of. */
+/** Whether the film says elsewhere (its brief) that this person has no lines. */
 const silentIn = (s: FilmState, cid: string): boolean => !!s.characters.find((c) => c.id === cid)?.silent;
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** The person a character is most likely for: one with its name, else the first who has no 3D character yet; else someone new. */
@@ -116,7 +116,7 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
           <Who on={pick === NEW} disabled={busy || !!ask} onClick={() => setPick(NEW)}>Someone new{data.people.length ? '' : `, ${m.name}`}</Who>
         </span>
       </div>
-      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} who={who} name={name} takes={takes} silent={!!who && silentIn(s, who.cid)} />}
+      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} who={who} name={name} takes={takes} silent={!!who && (!!who.silent || silentIn(s, who.cid))} />}
       {error && <Problem p={error} />}
       {busy ? (
         <p ref={here} tabIndex={-1} role="status" data-casting="" className="m-0 flex items-center gap-2 text-[13px] leading-normal outline-none"><CastGlyph m="run" />Casting {m.name}. Blender makes the film’s own copy, usually in a few seconds. You can leave this page.</p>
@@ -163,6 +163,9 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
   const [failed, setFailed] = useState<Failed>();
   const [ask, setAsk] = useState<CastAsk>();
   const [done, setDone] = useState<CastDone>();
+  const latest = useRef(data);
+  useEffect(() => { latest.current = data; }, [data]);
+  const [before, setBefore] = useState<Castables>();
   const choose = (id?: string) => { setChosen(id); setFailed(undefined); setAsk(undefined); };
   // the choice closed: the keyboard goes back to the button that opened it
   const no = () => { const id = chosen; choose(); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ask="cast-${id}"]`)?.focus({ preventScroll: true })); };
@@ -181,13 +184,15 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
       setFailed({ words: 'The app’s server did not answer. Look at the characters below in a moment: the cast is done whole, or not at all.' });
     }
     setBusy(false);
+    // the last answer was read while this cast was at work, and says so: it is not read again as somebody else's
+    setBefore(latest.current);
     again();
   };
   const can = data?.models.filter((m) => !m.cannot) ?? [];
   const cannot = data?.models.filter((m) => m.cannot) ?? [];
-  const elsewhere = !busy && !lost && data?.busy;
+  const elsewhere = !busy && !lost && (data !== before ? data?.busy : undefined);
   // the character chosen may be out of the list by the time its refusal is read: then the words stand above it
-  const loose = failed && !can.some((m) => m.id === chosen);
+  const loose = failed && !can.some((m) => m.id === chosen) ? { ...failed, words: failed.words.replace(/^Not cast\./, `${data?.models.find((m) => m.id === chosen)?.name ?? 'The character'} was not cast.`) } : undefined;
   const line = !data ? error ?? 'Looking into the Workshop…'
     : elsewhere ? `${elsewhere.name} is being cast into this film right now.`
       : data.blocked ?? (can.length ? `${can.length === 1 ? '1 character of the Workshop is' : `${can.length} characters of the Workshop are`} ready for this film.` : data.models.length ? 'None is ready for this film yet. See why below.' : 'There are no characters in the Workshop yet.');
@@ -198,10 +203,10 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
   ));
   return (
     <section data-from-workshop="" aria-label="Cast from the Workshop" className="flex min-w-0 flex-col gap-2.5">
-      {done && <Done d={done} silent={silentIn(s, done.cid)} base={base} onClose={() => setDone(undefined)} />}
+      {done && <Done d={done} silent={!!done.silent || silentIn(s, done.cid)} base={base} onClose={() => setDone(undefined)} />}
       {data?.note && <p role="status" data-cast-note="" className="m-0 rounded-[10px] border border-warn/50 px-4 py-3 text-[13px] leading-normal">{data.note}</p>}
       <LostLine lost={lost} />
-      {loose && <div className="rounded-[10px] border border-bad/50 px-4 py-3"><Problem p={failed} /></div>}
+      {loose && <div className="rounded-[10px] border border-bad/50 px-4 py-3"><Problem p={loose} /></div>}
       <div className="flex min-w-0 flex-col rounded-[10px] border border-edge bg-panel">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3.5 py-3">
           <span className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">

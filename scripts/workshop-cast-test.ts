@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /no click of yours/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
   check('…one made in a version of the style with other proportions can be, and says what differs', !of('early').cannot && JSON.stringify(of('early').older) === JSON.stringify({ made: 1, parts: ['proportions'] }) && !of('baker').older, of('early'));
   check('…and one without a voice says so', 'why' in of('quiet').voice);
-  check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex' }]) && r.body.free === 'C03', r.body);
+  check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex', silent: true }]) && r.body.free === 'C03', r.body);
   const no = await list('old');
   check('a Higgsfield film: no list at all', no.status === 409 && /not made in Blender/.test(no.body.error ?? ''), no);
 
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
   put(path.join(reel, 'cast', 'C01b-bruno-apron', 'notes.md'));
   const looks = await page('reel');
   const withLook = looks.cast.all.find((m) => m.id === 'C01')!;
-  check('…a second look of him has nothing to make', withLook.state === 'done' && withLook.of === 2 && withLook.looks.length === 0 && !!looks.s.characters.find((c) => c.id === 'C01b')?.model && looks.cast.stages.find((x) => x.key === 'clothing')!.done === 2, [withLook, looks.cast.stages]);
+  check('…a second look of him has nothing to make', withLook.state === 'done' && withLook.of === 2 && withLook.looks.length === 0 && !!looks.s.characters.find((c) => c.id === 'C01b')?.model && looks.cast.stages.find((x) => x.key === 'clothing')!.of === looks.cast.all.length, [withLook, looks.cast.stages]);
   rmSync(path.join(reel, 'cast', 'C01b-bruno-apron'), { recursive: true });
   const asCast = (over: object) => { const s = { ...shown.s, ...over } as never; return castByKind(s, flowOf(s, [])); };
   const guests = { id: 'C06-C06', name: 'Guests', folder: 'cast/C06-C06-guests', extra: true, model: { version: 1 } };
@@ -262,6 +262,21 @@ async function main(): Promise<void> {
   x = await press('early', go('early', { film: 'duo', cid: 'C03', name: 'Older', madeIn: 1, added: true }));
   const said = py('check', '--film', duo);
   check('one with other proportions, on the owner\'s yes: cast, and the check says it without a problem', x.body.done?.cid === 'C03' && said.code === 0 && /made in cute v1; the film is cute v\d \(other proportions\); it was cast from the library so/.test(said.out), [x, said]);
+
+  // ---- a group of extras, through a real cast: it stays a group, with no lines
+  put(path.join(duo, 'script.md'), SCRIPT.replace('C02 Rex (no lines)', 'C02 Rex (no lines) · C06 Crowd'));
+  put(path.join(duo, 'cast', 'C06-C06-crowd', 'notes.md'));
+  const crowd = (await list('duo')).body.people.find((p) => p.cid === 'C06');
+  check('a group is offered as one with no lines', crowd?.silent === true && !(await list('duo')).body.people.find((p) => p.cid === 'C01')?.silent, crowd);
+  const before6 = told().length;
+  x = await press('baker', go('baker', { film: 'duo', cid: 'C06' }));
+  check('…cast, it is asked for no voice, and brings none', x.body.done?.silent === true && x.body.done.voice === 'none' && !('C06' in json<object>(path.join(duo, 'voices', 'cast.json'))) && /They have no lines/.test((await heard(before6 + 1)).at(-1)!.text), [x, told().at(-1)]);
+  const withCrowd = await page('duo');
+  const row = withCrowd.cast.all.filter((m) => m.name === 'Crowd');
+  const { qcTargets } = await import('../src/components/qc/targets');
+  check('…it is one row, not speaking, done with its 3D character alone', row.length === 1 && row[0].kind === 'silent' && row[0].state === 'done' && row[0].of === 1, row);
+  check('…every step counts it once', withCrowd.cast.stages.filter((x) => ['clothing', 'sheet', 'elements'].includes(x.key)).every((x) => x.of <= withCrowd.cast.all.length), [withCrowd.cast.stages, withCrowd.cast.all.map((m) => m.id)]);
+  check('…and no sheet of a cast character is on the check\'s list', qcTargets(withCrowd.s as never, 'sheet').every((t) => !withCrowd.s.characters.find((c) => c.id === t.target)?.model) && withCrowd.s.characters.some((c) => c.model), qcTargets(withCrowd.s as never, 'sheet'));
 
   // ---- two at once, and one cut off
   put(`${blender}.wait`);
