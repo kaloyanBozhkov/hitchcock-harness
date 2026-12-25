@@ -546,7 +546,7 @@ def _hand(S_, s, t):
     tip = _add(tip, _mul(sway, amp))
     if w < 1:                                                # at rest the arm still gives a little on the accents
         tip = _add(tip, _mul((0.0, -0.3, -1.0), 0.03 * A * (1 - w) * S_['energy'] * sum(b['s'] * _beat(t - 0.05, b['at']) for b in S_['beats'])))
-    k = 1.0 if S_['clear'][s] and home[0] == S_['rest'][s][0] else ease(w / 0.4)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
+    k = 1.0 if S_['clear'][s] and home[0] == S_['rest'][s][0] else ease(w / 0.8)      # clear all the way, its small draw back before a gesture too; where it cannot rest clear, or is tucked aside, only once it is up
     if k > 1e-4:
         out = settle(P, s, tip, pole, wrist, 6, 0.97); tip, pole = _mix(tip, out[0], k), _mix(pole, out[1], k)
     return reach(P, s, tip, STRAIGHT[bool(P.get('rigid'))]), pole, palm, wrist
