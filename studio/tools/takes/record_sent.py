@@ -62,7 +62,7 @@ The record (JSON; the app's view of it is built from this shape):
   differences                          plain-words list: where the arguments as sent differ from the files, a reference
                                        whose media id is not the registry's for its file, a missing spend row
 
-A Blender take (--backend blender), recorded by tools/blender/take.py when its render starts:
+A Blender take (--backend blender), recorded by tools/blender/take.py when its render is done:
 
     .venv/bin/python tools/takes/record_sent.py <film folder> --backend blender --kind take|pickup --id <G | FIX-name> --take N
         --job <uuid4> --settings <file> --prompt <file> [--submitted <ISO time>] [--holds FILE] [--dry-run]
@@ -88,7 +88,7 @@ line each, exit 2, nothing written.
   lipsync        {"mode": open_close|shapes|visemes|none, "cues": [<film-relative paths to cue files that exist>]}
   previz_take    the previz take the take was made from, previz/<G>/<G>-previz-take-<n>.json (<G> the take's own
                  --id), a file that exists
-  final          true for the 1080p re-render (take.py --final); false when left out
+  final          true for a 1080p render of a take first made smaller; false when left out (take.py's takes are 1080p at once)
             An absolute path inside the film is written film-relative; a path outside the film, a link or a missing file
             is refused.
 The record has the shape above, with: model "blender"; settings as given (paths film-relative, final always written);
@@ -348,7 +348,7 @@ def build_blender(A):
     if not sp['row']: diffs.append('no spend.md row with this job id yet (step 8 writes it at submission)')
     now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + 'Z'
     rec = {
-        'about': 'What was rendered for this take, written when the render started (Flow v3.5 - 7 Takes, step 8; a Blender take).',
+        'about': 'What was rendered for this take, written when its render was done (Flow v3.5 - 7 Takes, step 8; a Blender take).',
         'written_by': 'tools/takes/record_sent.py', 'written': now,
         'take': stem, 'kind': A.kind, 'id': gid, 'take_number': A.take,
         'job_id': A.job, 'submitted': A.submitted or now,
