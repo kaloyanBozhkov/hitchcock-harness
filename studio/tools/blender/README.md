@@ -1739,7 +1739,7 @@ casting asks first (Casting into a film, below):
 
 #### Casting into a film
 
-"Cast from the library" on a Blender film's Characters page copies a character's approved version into the film, as one of
+"Cast from the Workshop" on a Blender film's Characters page copies a character's approved version into the film, as one of
 its people. It is the owner's press and nobody else's: the app asks `castReady(id)` and then runs
 
 ```sh

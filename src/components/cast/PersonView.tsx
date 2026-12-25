@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { CastLook, CastMember, CastTile } from '@/components/lib/castKinds';
+import { needs } from '@/components/lib/derive';
 import { asksId, lookOfWait, scenesWords, standWords, voiceDoneLine } from '@/components/lib/castKinds';
 import type { WaitItem } from '@/components/flow/waitList';
 import { fmtDate, repoPath } from '@/components/lib/format';
@@ -237,13 +238,13 @@ export function PersonView({ s, m, base, toRepo, onChip, onPrefill, rounds }: {
         </section>
       )}
 
-      <details className="group rounded-[10px] border border-edge">
+      {!(c?.model && !needs(c, 'voice')) && <details className="group rounded-[10px] border border-edge">
         <summary className="flex h-11 cursor-pointer list-none items-center gap-2 px-4 text-[13px] [&::-webkit-details-marker]:hidden">
           <IconChevronRight size={13} className="text-sub transition-transform duration-200 group-open:rotate-90" />
           <span className="whitespace-nowrap font-medium">Every round</span><span className="truncate text-sub max-[760px]:hidden">the rounds and picks behind each part</span>
         </summary>
         <div className="border-t border-line px-4 py-4 duration-200 animate-in fade-in-0">{rounds}</div>
-      </details>
+      </details>}
     </div>
   );
 }

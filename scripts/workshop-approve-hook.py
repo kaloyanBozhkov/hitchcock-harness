@@ -89,7 +89,7 @@ SAYS = {
     'locked': 'this writes into a version that is handed in, which never changes again. Work in the folder model.py next <id> prints.',
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
-    'cast': 'this casts a character from the library into a film. That is the user\'s own press, "Cast from the library" on the film\'s Characters page, which does all of it.',
+    'cast': 'this casts a character from the library into a film. That is the user\'s own press, "Cast from the Workshop" on the film\'s Characters page, which does all of it.',
     'elsewhere': 'this sends a fal tool to another place for the app\'s settings and its log of the user\'s clicks (HARNESS_DIR, HARNESS_APP). Run it without them: they are set right already.',
     'own': 'this changes the approvals log, or the hooks that guard it.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',

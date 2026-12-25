@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import type { CharacterRef, FilmState } from '@/server/types';
 import type { Flow } from '@/components/lib/flow';
 import type { FlowKey } from '@/components/lib/derive';
-import { clothingDone, faceDone, needsNewElement, speaks, voiceDone, type Part } from '@/components/lib/derive';
+import { clothingDone, faceDone, needs, needsNewElement, speaks, voiceDone, type Part } from '@/components/lib/derive';
 import { castKey, worst, type CastByKind, type CastLook, type CastMark, type CastMember, type CastTile } from '@/components/lib/castKinds';
 import { CastGlyph, MARK_WORD as CAST_WORD } from '@/components/cast/parts';
 import { fmtDate, repoPath } from '@/components/lib/format';
@@ -33,11 +33,11 @@ export interface CastLine { key: CastPart; label: string; mark: Mark }
 export function castLines(c: CharacterRef): CastLine[] {
   const talks = speaks(c);
   return [
-    { key: 'faces', label: 'Face', mark: c.extra ? 'none' : faceDone(c) ? 'done' : 'todo' },
-    { key: 'clothing', label: 'Clothing', mark: clothingDone(c) || (c.extra && c.sheet?.approved) ? 'done' : 'todo' },
-    { key: 'sheet', label: 'Sheet', mark: c.sheet?.approved ? 'done' : 'todo' },
+    { key: 'faces', label: 'Face', mark: !needs(c, 'face') ? 'none' : faceDone(c) ? 'done' : 'todo' },
+    { key: 'clothing', label: 'Clothing', mark: !needs(c, 'clothing') ? 'none' : clothingDone(c) || (c.extra && c.sheet?.approved) ? 'done' : 'todo' },
+    { key: 'sheet', label: 'Sheet', mark: !needs(c, 'sheet') ? 'none' : c.sheet?.approved ? 'done' : 'todo' },
     { key: 'voices', label: 'Voice', mark: !talks ? 'none' : voiceDone(c) ? 'done' : 'todo' },
-    { key: 'elements', label: 'Video element', mark: !talks ? 'none' : c.element?.state === 'final' ? 'done' : c.element?.state === 'draft' ? 'draft' : 'todo' },
+    { key: 'elements', label: 'Video element', mark: !needs(c, 'element') ? 'none' : c.element?.state === 'final' ? 'done' : c.element?.state === 'draft' ? 'draft' : 'todo' },
   ];
 }
 
@@ -187,6 +187,14 @@ function Picture({ s, m, part, line }: { s: FilmState; m: CastMember; part: Cast
       <Caption>{caption}</Caption>
     </span>
   );
+  // a 3D character is the face, the clothing and what the scenes show: its picture, and what this step has to do with it
+  if (c?.model && part !== 'voices') {
+    return (
+      <WholePicture path={toRepo(c.model.picture)} alt={`${m.name}, the 3D character`}>
+        <Caption>{part === 'faces' ? faceCaption(c) : part === 'clothing' ? 'on the 3D character' : part === 'sheet' ? 'no sheet needed' : 'no video element needed'}</Caption>
+      </WholePicture>
+    );
+  }
   if (part === 'faces') {
     if (m.group) return groupPicture('a group picture · no face of its own');
     const f = tile('face');
@@ -255,12 +263,13 @@ export function stepWords(cast: CastByKind, part: CastPart): string {
   const head = st ? `${st.done} of ${st.of} ${part === 'sheet' || part === 'elements' ? 'done' : 'picked'}` : '';
   const groups = people.filter((m) => m.group).length;
   const quiet = people.filter((m) => m.kind === 'silent').length;
-  const lib = people.filter((m) => m.kind === 'speaking' && !countedIn(m, part)).length;
+  const lib = people.filter((m) => m.kind === 'speaking' && !m.ref?.model && !countedIn(m, part)).length;
+  const none = part === 'elements' ? people.filter((m) => m.kind === 'speaking' && m.ref?.model).length : 0;
   const more = part === 'faces' ? (groups ? many(groups, 'group shown by its group picture', 'groups shown by their group pictures') : '')
     : part === 'clothing' ? (groups ? many(groups, 'group dressed in its group picture', 'groups dressed in their group pictures') : '')
     : part === 'sheet' ? (groups ? many(groups, 'group picture', 'group pictures') : '')
     : part === 'voices' ? [quiet ? `${quiet} ${quiet === 1 ? 'has' : 'have'} no lines` : '', lib ? `${lib} from the library` : ''].filter(Boolean).join(', ')
-    : lib ? `${lib} from the library` : '';
+    : [lib ? `${lib} from the library` : '', none ? `${none} ${none === 1 ? 'needs' : 'need'} none` : ''].filter(Boolean).join(', ');
   return [head, more].filter(Boolean).join(', ');
 }
 

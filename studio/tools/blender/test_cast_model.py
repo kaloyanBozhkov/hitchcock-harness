@@ -15,6 +15,8 @@ import model
 from test_model import MODEL, SCRATCH, STUDIO, record, tree
 
 NAMES = {'C01-model': 'C03-model', 'C01-mouth': 'C03-mouth', 'C01-mouth.001': 'C03-mouth.001', 'C01-rig': 'C03-rig', 'C01-hop': 'C03-hop'}
+UNDONE = 'The cast of Bruno (C03) was cut off, so it was undone. Cast the character again.'
+FINISHED = 'The cast of Bruno (C03) was cut off at its very end. Everything was there, so it is finished now.'
 OWN = {'kind': 'own', 'armature': 'C01-rig', 'root': 'Root', 'feet': ['Paw'], 'clips': {'idle': {'action': 'C01-hop', 'loop': True}, 'sit': {'action': 'Sit', 'loop': False}}}
 
 
@@ -391,10 +393,10 @@ class TestAllOrNothing(Case):
                     if ends[-1]:
                         self.assertEqual([p for _, probs in model.film_problems(self.film) for p in probs], [])
                         self.assertEqual((self.json('voices', 'cast.json')['C03']['voice_id'], self.json('previz', 'film.json')['cast']['BRUNO']['height']), ('fal:e#Roger', 1.0))
-                        self.assertEqual(said, [] if (at, after) == (n, True) else ['Casting Bruno (C03) was cut off at its very end, and is finished now.'])
+                        self.assertEqual(said, [] if (at, after) == (n, True) else [FINISHED])
                         shutil.rmtree(self.film); self.restore()
-                    elif said:
-                        self.assertEqual(said, ['Casting Bruno (C03) was cut off, and is taken back.'])
+                    else:
+                        self.assertIn(said, ([UNDONE], ['The cast of a character was cut off, so it was undone. Cast the character again.'], []) if at < 3 else ([UNDONE],))
         self.assertEqual(ends, [False] * (2 * n - 3) + [True] * 3)   # after the last list's write, and around the journal's end
 
     def test_work_done_since_is_kept(self):
@@ -414,7 +416,7 @@ class TestAllOrNothing(Case):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             model._check_film(self.film)
         self.assertIn('cut off', out.getvalue())
-        self.assertEqual(C.undo(self.film), ['Casting Bruno (C03) was cut off at its very end, and is finished now.'])
+        self.assertEqual(C.undo(self.film), [FINISHED])
         self.assertEqual(tree(self.film), there)
 
     def half(self):
@@ -434,7 +436,7 @@ class TestAllOrNothing(Case):
             for k in keys[:-1]: here = here[k]
             here[keys[-1]] = {'height': 2}
             self.write(os.path.join(self.film, name), data)
-        self.assertEqual(C.undo(self.film), ['Casting Bruno (C03) was cut off, and is taken back.'])
+        self.assertEqual(C.undo(self.film), [UNDONE])
         self.assertEqual(self.json('previz', 'film.json'), {'cast': {'BRUNO': {'height': 1.7, 'name': 'Bruno'}, 'REX': {'height': 2}}})
         self.assertEqual(self.json('voices', 'cast.json'), {'C09': {}, 'C10': {'height': 2}})
         self.assertEqual(os.listdir(os.path.join(self.film, 'cast', 'C03-bruno')), [])
@@ -455,7 +457,7 @@ class TestAllOrNothing(Case):
                 do()
                 was = tree(self.film)
                 said = C.undo(self.film)
-                self.assertRegex(said[0], 'taken back. These stayed in the film.*' + stays)
+                self.assertRegex(said[0], 'again. These stayed in the film.*' + stays)
                 now = tree(self.film)
                 for name in ([v1 + '/model.json', v1 + '/check/mine.txt'] if do is added else [stays + '/model.json'] if do is pinned else [stays]):
                     self.assertEqual(now[name], was[name])
@@ -525,7 +527,9 @@ class TestAllOrNothing(Case):
                     self.assertEqual((p.returncode, out), (1, b''))
                     self.assertRegex(err.decode(), 'it took too long' if sig == signal.SIGALRM else 'it was stopped')
         r = subprocess.run([sys.executable, MODEL, 'cast', self.film, '--undo'], cwd=STUDIO, env=env, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout, tree(self.film)), (0, 'nothing to take back\n', self.before))
+        self.assertEqual((r.returncode, r.stdout, tree(self.film)), (0, UNDONE + '\n', self.before))
+        r = subprocess.run([sys.executable, MODEL, 'cast', self.film, '--undo'], cwd=STUDIO, env=env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, 'nothing to take back\n'))
         self.write(sleeper, '#!/bin/sh\necho "cast_model: the model has two of them"\nexit 1\n')
         r = subprocess.run(run, cwd=STUDIO, env=env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stderr.strip()), (1, 'refused: Blender could not make the film\'s copy of the character: the model has two of them'))

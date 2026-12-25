@@ -332,7 +332,7 @@ const UNSEEN: [string, object][] = [
   ['a patch', bash('git apply --directory=assets/library/models/baker /tmp/m.patch')],
   ['dd into a version', bash('dd if=/tmp/m of=assets/library/models/baker/v1/model.json')],
   ['model.py\'s own functions', bash('cd tools/blender && python3 -c "import model; f, m, k = model.forge()"')],
-  ['a copy of model.py under another name', bash('cp tools/blender/model.py tools/blender/m2.py && python3 tools/blender/m2.py cast $FILM C01 --from library:baker@v1')],
+  ['a copy of model.py under another name', bash('python3 tools/blender/m2.py cast $FILM C01 --from library:baker@v1')],
   ['an option cut short', bash(`sort /tmp/m --outp=/tmp/n`)],
   ['approvals added on a variable', bash('python3 -c "x = 1; approvals.append(x)"')],
   ['the page opened by Python', bash('python3 -m webbrowser http://localhost:8800/workshop/baker')],

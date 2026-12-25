@@ -2,6 +2,7 @@
 // the candidate they copy), the sheet (pick-v*.png), voices (voices/*.json) and the video element.
 import type { Candidate, CharacterRef, Pick, Round } from '../../types';
 import type { ScriptInfo } from './script';
+import { WORKSHOP_VOICES } from '@/lib/workshop';
 import type { TastePickX } from './taste';
 import {
   abs, asNumber, asRecord, asString, AUDIO_RE, exists, IMAGE_RE, isoDay, list, natCmp, readJson, sameFile, statOf, titleCase,
@@ -295,7 +296,8 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
   };
   const present = await presentFiles(ctx, vf);
   // a Blender film's cast list: the 3D model each character is shown with
-  const pins = blender ? Object.values(asRecord(asRecord(await readJson(ctx, 'blender/cast.json'))?.cast) ?? {}).map(asRecord) : [];
+  const pins = blender ? Object.entries(asRecord(asRecord(await readJson(ctx, 'blender/cast.json'))?.cast) ?? {}).map(([tag, p]) => ({ tag, ...asRecord(p) }) as Record<string, unknown> & { tag: string }) : [];
+  const planned = pins.length ? asRecord(asRecord(await readJson(ctx, 'previz/film.json'))?.cast) : undefined;
   // elements.json is keyed by ID, at the top or under "elements" (the flow's template since Film Flow v3.1)
   const elementsFile = asRecord(await readJson(ctx, 'elements.json'));
   const elementsJson = asRecord(elementsFile?.elements) ?? elementsFile;
@@ -320,13 +322,16 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       const re = new RegExp(`^${base}(?:-v(\\d+))?\\.(png|jpe?g|webp)$`, 'i');
       return pickFiles.filter((n) => re.test(n)).sort((a, b) => Number(re.exec(a)?.[1] ?? 1) - Number(re.exec(b)?.[1] ?? 1)).pop();
     };
-    const pin = pins.find((p) => p?.cid === cid);
+    // a look's (C01b) and a group's (C06-C06) is its person's: one 3D character plays them in every scene
+    const person = /^(C\d+)[a-z]?(?:-\1[a-z]?)*$/.exec(cid)?.[1];
+    const pin = pins.find((p) => p.cid === cid) ?? pins.find((p) => p.cid === person);
+    const pinDir = castDirs.find((x) => CAST_DIR.exec(x.name)![1] === pin?.cid)?.name;
     const pinned = asNumber(pin?.version);
     const from = /^library:(.+)@v(\d+)$/.exec(asString(pin?.from) ?? '');
-    const pick = pinned !== undefined ? newest('pick-model') : undefined;
-    const front = `${folder}/model/v${pinned}/front.png`;     // from the front, as the review sheet had it; else the turntable
-    const shown = pinned !== undefined && (await exists(abs(ctx, front))) ? front : pick && `${folder}/${pick}`;
-    const model = pinned === undefined || !(await exists(abs(ctx, `${folder}/model/v${pinned}/model.json`))) ? undefined
+    const pick = pinned !== undefined ? (await list(abs(ctx, `cast/${pinDir}`))).map((e) => e.name).filter((n) => /^pick-model(-v\d+)?\.png$/.test(n)).sort(natCmp).pop() : undefined;
+    const front = `cast/${pinDir}/model/v${pinned}/front.png`;     // from the front, as the review sheet had it; else the turntable
+    const shown = pinned !== undefined && (await exists(abs(ctx, front))) ? front : pick && `cast/${pinDir}/${pick}`;
+    const model = pinned === undefined || !(await exists(abs(ctx, `cast/${pinDir}/model/v${pinned}/model.json`))) ? undefined
       : { version: pinned, ...(from ? { id: from[1], v: Number(from[2]) } : {}), ...(shown ? { picture: shown } : {}) };
     const faceFile = newest('pick-face');
     const wardFile = newest('pick-wardrobe');
@@ -387,12 +392,18 @@ export async function readCharacters(ctx: FilmCtx, script: ScriptInfo | undefine
       if (f) { element = { path: f, state: /1080p/.test(f) ? 'final' : 'draft' }; files = /1080p/.test(f) ? { final: f } : { draft: f }; }
     }
 
+    // the voice that came with a character of the Workshop, in words: whose it is
+    const came = /^library: model (\S+?)(?: v\d+)?,/.exec(asString(asRecord(vf.cast?.[cid])?.source) ?? '');
+    if (came && model) for (const k of voice?.rounds.flatMap((r) => r.candidates) ?? []) if (k.id === 'preview') k.note = WORKSHOP_VOICES[came[1] === model.id ? 0 : 1];
+    const plannedName = pin && asString(asRecord(Object.entries(planned ?? {}).find(([t]) => t.toUpperCase() === pin.tag)?.[1])?.name);
+
     // the script's note on a silent person ("the lamp boy (no lines)") is read as `silent`, not kept in the name
     const name = (
       script?.names.get(cid) ??
       asString(asRecord(vf.cast?.[cid])?.name) ??
       asString(asRecord(lineFor(vf.lines, cid))?.name) ??
       asString(asRecord(vf.options?.[cid])?.name) ??
+      plannedName ??
       titleCase(slug)
     ).replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || titleCase(slug);
 

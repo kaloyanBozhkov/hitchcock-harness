@@ -33,13 +33,15 @@ import { StepBar } from '@/components/flow/StepBar';
 import { StepMenu } from '@/components/flow/StepMenu';
 import { glyphOf, type Glyph } from '@/components/flow/FlowBoard';
 import { StepIntro } from '@/components/intro/StepIntro';
+import { CHARACTER_BLENDER } from '@/components/intro/intros';
+import { filmVideo } from '@/lib/video';
 import { castByKind, memberOf } from '@/components/lib/castKinds';
 import { ObjectView, PersonView } from '@/components/cast/PersonView';
 import { repoPath } from '@/components/lib/format';
 
 export function castStatus(c: CharacterRef, tasks: TaskCard[]): { text: string; dot: DotState } {
-  if (c.extra) return { text: c.sheet?.approved ? 'group sheet · done' : 'group sheet · waiting', dot: c.sheet?.approved ? 'done' : 'waiting' };
   if (c.model) return { text: c.model.id ? '3D character from the Workshop' : '3D character', dot: 'done' };
+  if (c.extra) return { text: c.sheet?.approved ? 'group sheet · done' : 'group sheet · waiting', dot: c.sheet?.approved ? 'done' : 'waiting' };
   const st = faceState(c, tasks);
   const p = roundProgress(lastRound(c.face?.rounds));
   if (c.silent && c.sheet?.approved) return { text: c.imageElement ? 'done · no lines, image element' : 'sheet approved · no lines', dot: 'done' };
@@ -295,7 +297,7 @@ export function CharacterPage() {
         <StepBar waiting={flow.waiting} step={member?.name ?? c.name} deep back={backWords} backPhoneOnly onBack={() => router.push(back)} onWaiting={() => router.push(`${base}?open=gate`)}
           right={!c.model && <QCChip spec={qcSpec('sheet')} targets={{ target: c.id, label: `${c.id} sheet`, entry: qcEntry(state, 'sheet', c.id), ready: !!c.sheet?.path, waitsFor: c.sheet?.path ? `${c.id}'s sheet` : faceDone ? 'the sheet' : 'the face pick, then the sheet' }} />} />
 
-        <StepIntro step="character" />
+        <StepIntro step="character" say={c.model ? CHARACTER_BLENDER.cast : filmVideo(state).backend === 'blender' ? CHARACTER_BLENDER.none : undefined} />
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex min-w-0 flex-col gap-4">
             {/* the made things in the order the takes use them (ASKS 46): the video element, the sheet, the face, the voice */}

@@ -1,4 +1,4 @@
-// "Cast from the library" on a Blender film's Characters page (#39): which characters of the Workshop can go into the film
+// "Cast from the Workshop" on a Blender film's Characters page (#39): which characters of the Workshop can go into the film
 // and why another one can't, who in the film each could be, and the owner's press of Cast.
 // - What may be cast is ready.ts's word (castReady: the owner's own click behind the approved version, its files as they
 //   were), asked again at the press, and then model.py's own check of the library at that moment; never `castable` or
@@ -48,8 +48,9 @@ export interface CastModel {
   mend?: true;
   /** Made in a version of the film's style whose models are others: the version, and what differs ("proportions"; none when that
    *  can't be told). It may be cast, and the press sends the version back as the owner's yes. */
-  older?: { made: number; parts: string[] };
-  voice: { name: string; words?: string; play?: string } | { why: string };
+  older?: { made: number; parts: string[]; newer?: true };
+  /** `there`: it has a voice, which can't be used. */
+  voice: { name: string; words?: string; play?: string } | { why: string; there?: true };
 }
 /** Someone in the film a character can be cast as. */
 export interface CastPerson {
@@ -105,7 +106,12 @@ async function styleOf(film: FilmTarget): Promise<StyleNow | undefined> {
 }
 
 async function voiceOf(m: ModelEntry, ready: CastReady): Promise<CastModel['voice']> {
-  if (!ready.voice.use) return { why: ready.voice.value ? `Its voice is not used: ${ready.voice.why ?? 'it cannot speak now.'}` : 'It has no default voice yet.' };
+  if (!ready.voice.use) {
+    if (!ready.voice.value) return { why: 'It has no default voice yet.' };
+    const chosen = (await voiceClicks()).some((c) => c.model === m.meta.id);
+    return { there: true, why: !ready.voice.noClick ? `Its voice can’t be used: ${ready.voice.why ?? 'it can’t speak now.'}`
+      : chosen ? 'Its voice changed since you chose it, so it stays behind. Choose it again in the Workshop to bring it.' : 'You haven’t chosen its voice with your own click, so it stays behind. Choose it in the Workshop to bring it.' };
+  }
   const now = await voiceNow(m, await voiceClicks());
   return now ? { name: now.name, ...(now.words ? { words: now.words } : {}), ...(now.play ? { play: now.play } : {}) } : { why: 'It has no default voice yet.' };
 }
@@ -134,22 +140,29 @@ function against(m: ModelEntry, ready: CastReady, film: StyleNow | undefined, na
   const named = (id: unknown) => names.get(String(id)) ?? String(id);
   if (film && m.meta.style !== film.id) return { cannot: `It is made in the style ${named(m.meta.style)}, and this film is in ${film.name}.` };
   if (ready.v === null) return { cannot: 'No version of it is approved yet.', mend: true };
+  // approving changed files again is refused (approveModel), so what mends those is a new version
+  if (ready.changed) return { cannot: 'Its files changed after you approved it. Open it in the Workshop and ask for a new version.', mend: true };
+  if (ready.noClick) return { cannot: `The app has no click of yours for v${ready.v} as it is now. Open it in the Workshop and approve it once more.`, mend: true };
   if (!ready.ready) return { cannot: `Not ready: ${ready.why}.`, mend: true };
   const made = obj(m.versions.find((x) => x.v === ready.v)?.record?.style);
   if (!film) return { cannot: 'This film has no style yet, so nobody can tell whether it fits. Ask Alma to set the film’s style.' };
   const f = fits[`${String(made.id)}@${String(made.version)}`];
   if (f?.why === 'style') return { cannot: `It is made in the style ${named(made.id)}, and this film is in ${film.name}.` };
-  return f ? { older: { made: num(made.version) ?? 0, parts: f.parts } } : {};
+  return f ? { older: { made: num(made.version) ?? 0, parts: f.parts, ...((num(made.version) ?? 0) > (film.version ?? 0) ? { newer: true as const } : {}) } } : {};
 }
 
+const plannedAs = (plan: unknown, tag: string): unknown => Object.entries(obj(obj(plan).cast)).find(([t]) => t.toUpperCase() === tag)?.[1];
 /** The film's people: those of its script, and those with a folder. A look (C01b) is its person's. */
 async function peopleOf(film: FilmTarget): Promise<{ people: CastPerson[]; free: string }> {
-  const [script, folders, cast, voices] = await Promise.all([
+  const [script, folders, cast, voices, plan] = await Promise.all([
     readScript({ dir: film.dir, warn: new Warnings() }), fs.readdir(path.join(film.dir, 'cast')).catch(() => [] as string[]),
     readJson(path.join(film.dir, 'blender', 'cast.json')), readJson(path.join(film.dir, 'voices', 'cast.json')),
+    readJson(path.join(film.dir, 'previz', 'film.json')),
   ]);
   const names = new Map<string, string>();
   for (const f of folders) { const m = FOLDER.exec(f); if (m && CID.test(m[1])) names.set(m[1], m[2].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())); }
+  // a character cast as someone new is known by the plan's name until the script has them (their folder is in plain letters)
+  for (const [tag, p] of Object.entries(obj(obj(cast).cast))) { const cid = String(obj(p).cid); const name = str(obj(plannedAs(plan, tag)).name); if (names.has(cid) && name) names.set(cid, name); }
   for (const [cid, row] of Object.entries(obj(voices))) if (names.has(cid) && str(obj(row).name)) names.set(cid, str(obj(row).name)!);
   for (const [cid, name] of script?.names ?? []) if (CID.test(cid)) names.set(cid, name.replace(/\s*\((?:no lines|silent|non-speaking)\)\s*$/i, '').trim() || cid);
   const pins = Object.values(obj(obj(cast).cast)).map(obj);
@@ -182,7 +195,7 @@ async function settle(film: FilmTarget): Promise<string | undefined> {
   if (r.code !== 0) return r.stderr.trim().replace(/^refused: /, '') || 'A cast that was cut off could not be settled';
   await new Writer('cast', film.show).ran(`${model} cast --undo`, film.show(film.dir), r.stdout.trim().replace(/\n/g, ' '));
   // finished or taken back, Alma was told nothing: a look at a page starts no work of hers
-  if (/^Casting /m.test(r.stdout)) settled.set(film.slug, `${r.stdout.trim().replace(/\n/g, ' ')}${/is finished now/.test(r.stdout) ? ' Alma has not heard of it: tell her in the chat.' : ''}`);
+  if (/^The cast of /m.test(r.stdout)) settled.set(film.slug, `${r.stdout.trim().replace(/\n/g, ' ')}${/finished now/.test(r.stdout) ? ' Alma has not heard of it: tell her in the chat.' : ''}`);
   pokeFilm(film.slug);
   return undefined;
 }
@@ -214,7 +227,8 @@ export async function castables(slug: string): Promise<Castables> {
 
 // ---- The press
 
-export interface CastInput { film: string; cid: string; name?: string; v: unknown; files: unknown; over?: unknown; madeIn?: unknown; heightWas?: unknown }
+/** `added`: they are someone new, and `cid` is the id that was free when the page was read. */
+export interface CastInput { film: string; cid: string; added?: boolean; name?: string; v: unknown; files: unknown; over?: unknown; madeIn?: unknown; heightWas?: unknown }
 /** What was cast, for the page to say. `voice`: it came along, the one the person had stayed, or there is none to use. */
 export interface CastDone {
   cid: string; name: string; model: string; v: number; version: number; height: number; over?: number;
@@ -240,10 +254,15 @@ async function stageVoice(film: FilmTarget, m: ModelEntry, who: { cid: string; n
 const said = (r: { stdout: string; stderr: string; signal: NodeJS.Signals | null }): string =>
   (r.signal ? 'It took too long and was stopped; the film is as it was. Try again.' : r.stderr.trim().split('\n').map((l) => l.replace(/^refused: /, '')).join(' ').slice(0, 600) || 'The tool stopped without a word');
 
+/** Blender's own words on what went wrong, for who wants them (`details`). */
+export class CastFailed extends ModelRefused {
+  constructor(message: string, readonly details: string) { super(message); }
+}
+
 export async function castInto(id: string, input: CastInput): Promise<CastDone | CastAsk> {
   const film = await blenderFilm(input.film);
   const stuck = await settle(film);
-  if (stuck) throw new ModelRefused(`Not cast: ${stuck}`);
+  if (stuck) throw new ModelRefused(`Not cast. ${stuck}`);
   const m = await getModel(id);
   if (!m) { if (!(await libraryReachable())) throw new LibraryUnavailable(); throw new ModelRefused(`no such model: ${id}`, 404); }
   if (casting.has(film.slug)) throw new ModelRefused(`${casting.get(film.slug)!.name} is being cast into this film right now. Wait until that is done`);
@@ -252,17 +271,19 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
   try {
     const { people, free } = await peopleOf(film);
     const person = people.find((p) => p.cid === input.cid);
-    if (!person && input.cid !== free) throw new ModelRefused(`Not cast: ${CID.test(input.cid) ? `${input.cid} is not free in this film any more` : 'nobody in this film has that id'}. Look again`);
+    if (input.added && (person || input.cid !== free)) throw new ModelRefused(`Not cast. ${person ? `${person.name} joined this film meanwhile and has the id someone new would get` : 'This film’s people changed meanwhile'}. Press Cast again: the page has the next free one now`);
+    if (!input.added && !person) throw new ModelRefused('Not cast. That person is not in this film any more. Look again');
     const name = (person?.name ?? (str(input.name) ?? m.meta.name)).replace(/\s+/g, ' ').trim().slice(0, 40);
     const ready = await castReady(id);
-    if (!ready?.ready || ready.v === null) throw new ModelRefused(`Not cast: ${ready?.v === null || !ready ? 'no version of it is approved' : ready.why}. Open it in the Workshop`);
-    const { v } = ready;
-    const files = handedInAs(m, v);
-    if (v !== input.v || !files || files !== input.files) throw new ModelRefused(`Not cast: v${v} is the approved version now, and the page showed you another. Look again`);
+    if (!ready) throw new ModelRefused(`no such model: ${id}`, 404);
     const style = await styleOf(film);
     const no = against(m, ready, style, new Map((await modelStyles()).map((s) => [s.id, s.name])), await fitsOf(film, style, [m]));
-    if (no.cannot) throw new ModelRefused(`Not cast: ${no.cannot}`);
-    if (no.older && num(input.madeIn) !== no.older.made) throw new ModelRefused(`Not cast: it is made in version ${no.older.made} of this film’s style, and the page did not say so. Look again`);
+    if (no.cannot) throw new ModelRefused(`Not cast. ${no.cannot}`);
+    const { v } = ready;
+    const files = v === null ? undefined : handedInAs(m, v);
+    if (!ready.ready || v === null) throw new ModelRefused(`Not cast. Not ready: ${ready.why}`);
+    if (v !== input.v || !files || files !== input.files) throw new ModelRefused(`Not cast. v${v} is the approved version now, and the page showed you another. Look again`);
+    if (no.older && num(input.madeIn) !== no.older.made) throw new ModelRefused(`Not cast. It is made in version ${no.older.made} of this film’s style, and the page did not say so. Look again`);
     const comes = ready.voice.use && person?.voice !== 'own';
     if (comes) staged = await stageVoice(film, m, { cid: input.cid, name }, v);
     const more = [...(num(input.over) ? ['--over', String(input.over)] : []), ...(no.older ? ['--made-in', String(no.older.made)] : []), ...(num(input.heightWas) ? ['--height-was', String(input.heightWas)] : []), ...(staged ? ['--voice', staged.dir] : [])];
@@ -271,7 +292,10 @@ export async function castInto(id: string, input: CastInput): Promise<CastDone |
     if (got.ask === 'height') return { ask: 'height', was: num(got.was)!, is: num(got.is)! };
     const w = new Writer(`cast ${id} as ${input.cid}`, film.show);
     await w.ran(`${model} cast ${film.slug} ${input.cid} --from library:${id}@v${v}`, film.show(film.dir), r.code === 0 ? undefined : `not cast: ${said(r)}`);
-    if (r.code !== 0) throw new ModelRefused(`Not cast: ${said(r)}`);
+    if (r.code !== 0) {
+      const raw = /^Blender could not make the film's copy of the character: ([\s\S]+)$/.exec(said(r))?.[1];
+      throw raw ? new CastFailed('Not cast. Blender could not make the copy. The film is as it was. Try again, or tell Alma', raw) : new ModelRefused(`Not cast. ${said(r).replace(/^./, (c) => c.toUpperCase())}`);
+    }
     for (const x of staged?.w.records ?? []) if (x.op !== 'mkdir') await w.wrote(x.where, x.note);
     settled.delete(film.slug);
     pokeFilm(film.slug);

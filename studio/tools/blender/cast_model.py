@@ -52,6 +52,8 @@ from model import ModelError, NoModel
 
 OLD = models.BENCH_CID + '-'
 JOURNAL = 'journal.json'
+DONE = 'done.json'                                              # the journal's name once all of it is in the film
+WHO = 'who.txt'                                                 # the character in words, from the start
 LEFT_OUT = re.compile(r'^(?:review|preview)/|^check/bench\.json$')      # the Workshop's, not a film's
 FRONT = 'review/front.png'                                      # but the picture from the front, kept as front.png
 FROM_LIBRARY = os.path.join('check', 'library.json')
@@ -214,9 +216,12 @@ def _take_back(film, part):
     return sorted(stay)
 
 
+UNDONE = 'The cast of {} was cut off, so it was undone. Cast the character again.'
+
+
 def undo(film):
     """Every cast into the film that was cut off, settled: finished when only its tidying up was left (work done since then is
-    never lost), else taken back. A line for each that had moved something. Under only_cast(). ModelError"""
+    never lost), else taken back. A line for each in plain words, for the owner. Under only_cast(). ModelError"""
     said = []
     for part in left_over(film):
         path = os.path.join(part, JOURNAL)
@@ -227,20 +232,22 @@ def undo(film):
                 _clear_writer(os.path.join(film, name))
             try:
                 if _whole(film, part, j):
-                    os.remove(path)
-                    said.append(f'Casting {j["who"]} was cut off at its very end, and is finished now.')
+                    os.rename(path, os.path.join(part, DONE))
+                    said.append(f'The cast of {j["who"]} was cut off at its very end. Everything was there, so it is finished now.')
                 else:
                     stay = _take_back(film, part)
-                    said.append(f'Casting {j["who"]} was cut off, and is taken back.' + (f' These stayed in the film, since they were changed or used meanwhile: {", ".join(stay)}.' if stay else ''))
+                    said.append(UNDONE.format(j['who']) + (f' These stayed in the film, since they were changed or used meanwhile: {", ".join(stay)}.' if stay else ''))
             except models.Changed as e:
                 raise ModelError(f'refused: a cast that was cut off could not be settled yet: {e}') from None
+        elif not os.path.isfile(os.path.join(part, DONE)):        # it had moved nothing yet: Blender was at work, most likely
+            said.append(UNDONE.format(_text(os.path.join(part, WHO)) or 'a character'))
         shutil.rmtree(part, ignore_errors=True)
     return said
 
 
 def _commit(film, part, new, files, check, who, pin):
     """new (paths in part, as they are to be in the film) moved in, then files ({path: {before, after, keys}}) written, then
-    check(), whose problems refuse it. All of it or, on any failure, nothing. Done when the journal is gone. who: the character
+    check(), whose problems refuse it. All of it or, on any failure, nothing. Done when the journal is renamed DONE. who: the character
     in words, pin: [cid, version], for undo()"""
     made = []
     for name in [*new, *files]:
@@ -270,7 +277,7 @@ def _commit(film, part, new, files, check, who, pin):
         probs = check()
         if probs:
             raise ModelError('\n'.join(f'refused: the film would have a problem: {p}' for p in probs))
-        os.remove(journal)
+        os.rename(journal, os.path.join(part, DONE))
     except BaseException as e:
         _take_back(film, part)
         if isinstance(e, models.Changed):
@@ -538,6 +545,7 @@ def _cast(film, cid, ref, name, over, height_was, voice, renamer, folder, meta, 
     part = os.path.join(film, f'.cast-{secrets.token_hex(4)}.nosync')
     try:
         os.mkdir(part)
+        models.write_whole(os.path.join(part, WHO), f'{name} ({cid})')
         k = max(models.versions(os.path.join(film, here)), default=0) + 1
         version = os.path.join(here, f'v{k}')
         built = os.path.join(part, version)

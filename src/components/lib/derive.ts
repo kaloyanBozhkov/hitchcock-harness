@@ -2,6 +2,7 @@
 // Pure functions, no I/O; everything here is derived from the contract in src/server/types.ts.
 import type { CharacterRef, CutInfo, FeedCard, FilmRef, FilmState, LocationRef, Round, SceneRef, ScriptLine, Stage, TakeRef, TaskCard, ThreadEvent } from '@/server/types';
 import { cutTakeIds as timelineTakeIds } from './cut';
+import { needs, speaks } from './needs';
 import { fmtClock, fmtCredits, fmtDate, sumCredits, takeLabel } from './format';
 import { takesReady } from '@/components/edit/takesReady';
 import { videoOf } from '@/lib/video';
@@ -103,10 +104,9 @@ export function liveAims(tasks: TaskCard[], node: FlowKey, id?: string): TaskAim
 export function castOf(s: FilmState): CharacterRef[] {
   const speaking = s.characters.filter((c) => !c.extra);
   if (s.film.status !== 'delivered') return speaking;
-  return speaking.filter((c) => c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
+  return speaking.filter((c) => c.model || c.face?.rounds.length || c.sheet?.path || c.voice?.rounds.length || c.voice?.elementLine || (c.element && c.element.state !== 'none'));
 }
-/** Needs a voice and a video element: not an extra, and has lines. A silent character is done with the image element. */
-export const speaks = (c: CharacterRef) => !c.extra && !c.silent;
+export { needs, speaks };
 /** A face counts as picked when the record says so, or when what follows it exists (an approved sheet, a final element). A
  *  character shown with a 3D model (a Blender film's) has its face and clothing on it. */
 export const faceDone = (c: CharacterRef) => !!(c.model || c.face?.pick || c.reused || c.sheet?.approved || c.element?.state === 'final');
@@ -181,12 +181,12 @@ export function voiceParts(s: FilmState, tasks: TaskCard[]): Part[] {
  *  character not brought whole from the library needs a new video element, and only those count ("1 of 1" while
  *  Tobias's is made); a reused one with its final element is done "from the library"; a silent character or a group of
  *  extras has its image element only and is done at once (Flow v3.5, 3, step 19: extras get no video element). */
-export const needsNewElement = (c: CharacterRef) => speaks(c) && !c.model && !(c.reused && c.element?.state === 'final');
+export const needsNewElement = (c: CharacterRef) => needs(c, 'element') && !(c.reused && c.element?.state === 'final');
 export function elementPart(s: FilmState, tasks: TaskCard[], c: CharacterRef): Part {
   const base = { id: c.id, name: c.name, newElement: needsNewElement(c) || undefined };
+  if (c.model) return { ...base, state: 'done', aims: [], line: 'No video element needed: the 3D character is in the scenes itself' };
   if (!speaks(c))
     return { ...base, state: 'done', aims: [], line: c.extra ? 'Image element only · a group of extras, no video element needed' : 'Image element only · no lines, no video element needed' };
-  if (c.model) return { ...base, state: 'done', aims: [], line: 'Its 3D character is on screen itself, no video element needed' };
   const aims = liveAims(tasks, 'elements', c.id);
   const v = (line: string) => `Video element · ${line}`;
   if (c.element?.state === 'final') return { ...base, state: 'done', aims, line: v(c.reused ? 'from the library' : 'done') };

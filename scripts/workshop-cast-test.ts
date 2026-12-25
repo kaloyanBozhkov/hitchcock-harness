@@ -1,5 +1,5 @@
 // npx tsx scripts/workshop-cast-test.ts
-// "Cast from the library" on a Blender film's Characters page (src/server/workshop/cast.ts, its two routes, the film's
+// "Cast from the Workshop" on a Blender film's Characters page (src/server/workshop/cast.ts, its two routes, the film's
 // reader), on a temp library and films, with the studio's own model.py, a dry-run Alma and a stand-in for Blender: which
 // characters are offered and why another isn't; only the owner's click casts, only the approved version the page showed,
 // with the files and the style it must have, and nothing is written else; the default voice comes along when it may be
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   const inNext = <T,>(run: () => Promise<Response>) => (workAsyncStorage.run({ route: '/api', forceStatic: true } as never, run) as Promise<Response>).then(async (r) => ({ status: r.status, body: (await r.json()) as T }));
   const button = (id: string, name: string, body: object) => inNext<{ error?: string }>(() => act.POST(new Request(`http://localhost:8800/api/workshop/${id}/${name}`, { method: 'POST', body: JSON.stringify(body), headers: PAGE }), { params: Promise.resolve({ id, act: name }) } as never));
   const list = (film = 'reel') => inNext<Castables & { error?: string }>(() => listRoute.GET(new Request('http://localhost:8800/'), { params: Promise.resolve({ film }) } as never));
-  const press = (id: string, body: object, headers: Record<string, string> = PAGE) => inNext<{ done?: Done; ask?: { ask: string; was: number; is: number }; error?: string }>(() => castRoute.POST(new Request(`http://localhost:8800/api/workshop/${id}/cast`, { method: 'POST', body: JSON.stringify({ film: 'reel', ...body }), headers }), { params: Promise.resolve({ id }) } as never));
+  const press = (id: string, body: object, headers: Record<string, string> = PAGE) => inNext<{ done?: Done; ask?: { ask: string; was: number; is: number }; error?: string; details?: string }>(() => castRoute.POST(new Request(`http://localhost:8800/api/workshop/${id}/cast`, { method: 'POST', body: JSON.stringify({ film: 'reel', ...body }), headers }), { params: Promise.resolve({ id }) } as never));
   const told = () => (existsSync(process.env.HARNESS_ALMA_DRYRUN_FILE!) ? readFileSync(process.env.HARNESS_ALMA_DRYRUN_FILE!, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { film: string; text: string }) : []);
 
   /** Alma's messages, once there are `n`: she gets them a moment after the press. */
@@ -134,21 +134,24 @@ async function main(): Promise<void> {
   };
   await refused('a call that is no click', 'baker', go('baker'), /owner’s own button/, 403, { host: 'localhost:8800' });
   await refused('a click from another site', 'baker', go('baker'), /owner’s own button/, 403, { ...PAGE, 'sec-fetch-site': 'cross-site' });
-  await refused('not approved', 'waits', { cid: 'C01', v: 1, files: 'x' }, /no version of it is approved/);
+  await refused('not approved', 'waits', { cid: 'C01', v: 1, files: 'x' }, /^Not cast\. No version of it is approved yet\./);
   await refused('approved without a click', 'forged', go('forged'), /no click of yours/);
   await refused('another style', 'square', go('square'), /style Blocky/);
   await refused('other proportions, without the owner\'s yes to them', 'early', go('early'), /made in version 1 of this film’s style, and the page did not say so/);
   await refused('other files than the page showed', 'baker', go('baker', { files: 'sha256:x' }), /the page showed you another/);
-  await refused('a person who is not there', 'baker', go('baker', { cid: 'C09' }), /not free/);
+  await refused('a person who is not there', 'baker', go('baker', { cid: 'C09' }), /not in this film any more/);
+  await refused('someone new under an id that is somebody\'s by now', 'baker', go('baker', { cid: 'C02', added: true }), /^Not cast\. Rex joined this film meanwhile/);
+  await refused('…or that is no longer the next free one', 'baker', go('baker', { cid: 'C07', added: true }), /people changed meanwhile/);
   await refused('no such character', 'nobody', { cid: 'C01', v: 1 }, /no such model/, 404);
   await refused('a Higgsfield film', 'baker', go('baker', { film: 'old' }), /not made in Blender/);
   await refused('no such film', 'baker', go('baker', { film: 'none' }), /no such film/, 404);
   const blend = path.join(baker, 'v1', 'baker-model-v1.blend');
   put(blend, 'C01-model C01-rig!');
-  await refused('files changed since the approval', 'baker', go('baker'), /not what was approved: changed since it was handed in/);
+  await refused('files changed since the approval', 'baker', go('baker'), /^Not cast\. Its files changed after you approved it\. Open it in the Workshop and ask for a new version\./);
   put(blend, 'C01-model C01-rig');
   setBlender('#!/bin/sh\necho "cast_model: it ran out of memory"\nexit 1\n');
-  await refused('Blender fails', 'baker', go('baker', { cid: 'C02' }), /could not make the film's copy of the character: it ran out of memory/);
+  await refused('Blender fails', 'baker', go('baker', { cid: 'C02' }), /^Not cast\. Blender could not make the copy\. The film is as it was\./);
+  check('…with Blender\'s own words apart', (await press('baker', go('baker', { cid: 'C02' }))).body.details === 'it ran out of memory');
   setBlender(works);
 
   // ---- cast, with its voice
@@ -172,6 +175,30 @@ async function main(): Promise<void> {
   const shown = await page('reel');
   const bruno = shown.cast.all.find((m) => m.id === 'C01')!;
   check('the page has the 3D character and the voice, both done, and no face, clothing, sheet or element to make', bruno.state === 'done' && bruno.tiles.map((t) => `${t.label} ${t.mark}`).join() === '3D character done,Voice done' && bruno.avatar === 'cast/C01-bruno/pick-model.png', bruno.tiles);
+  // …and every other page says the same: one answer (components/lib/needs.ts)
+  const { castLines, stepWords } = await import('../src/components/characters/Cards');
+  const { elementPart, needsNewElement } = await import('../src/components/lib/derive');
+  const { blockOrder } = await import('../src/components/characters/CharacterView');
+  const { takesReady } = await import('../src/components/edit/takesReady');
+  const { castStatus } = await import('../src/components/pages/CharacterPage');
+  const him = shown.s.characters.find((c) => c.id === 'C01')!;
+  check('…the step pages, the elements page and every round ask him for nothing but his voice', castLines(him).map((l) => l.mark).join() === 'none,none,none,done,none' && blockOrder(him).join() === 'voice' && !needsNewElement(him) && elementPart(shown.s as never, [], him).state === 'done' && /1 needs none/.test(stepWords(shown.cast, 'elements')), [castLines(him), stepWords(shown.cast, 'elements')]);
+  check('…his voice is called his own on every page, not by its file', him.voice?.rounds[0].candidates[0].note === 'Its own voice, from the Workshop', him.voice);
+  put(path.join(reel, 'cast', 'C01b-bruno-apron', 'notes.md'));
+  const looks = await page('reel');
+  const withLook = looks.cast.all.find((m) => m.id === 'C01')!;
+  check('…a second look of him has nothing to make', withLook.state === 'done' && withLook.of === 2 && withLook.looks.length === 0 && !!looks.s.characters.find((c) => c.id === 'C01b')?.model && looks.cast.stages.find((x) => x.key === 'clothing')!.done === 2, [withLook, looks.cast.stages]);
+  rmSync(path.join(reel, 'cast', 'C01b-bruno-apron'), { recursive: true });
+  const asCast = (over: object) => { const s = { ...shown.s, ...over } as never; return castByKind(s, flowOf(s, [])); };
+  const guests = { id: 'C06-C06', name: 'Guests', folder: 'cast/C06-C06-guests', extra: true, model: { version: 1 } };
+  const group = asCast({ characters: [guests] }).all[0];
+  check('…a group shown with one is asked for no group picture', group.state === 'done' && group.tiles.every((t) => t.mark !== 'todo') && castStatus(guests as never, []).dot === 'done', [group, castStatus(guests as never, [])]);
+  const quiet = { ...him, voice: undefined };
+  check('…a delivered film keeps a cast character that has no voice', asCast({ film: { ...shown.s.film, status: 'delivered' }, characters: [quiet] }).all.length === 1);
+  const mixed = { ...shown.s, characters: [him, guests], video: { backend: 'blender', style: 'cute', scenes: { S2: { backend: 'higgsfield' } } }, scenes: [{ id: 'S1', takes: [], promptVersions: [] }, { id: 'S2', takes: [], promptVersions: [] }] };
+  const missing = JSON.stringify(takesReady(mixed as never, ['S1', 'S2']));
+  check('…a film with a Higgsfield scene in it asks for no sheet, element or group picture of theirs', !/sheet|video element|group picture/.test(missing), missing);
+  check('…and still for those of a character without one', /1 sheet not locked \(Bruno\)/.test(JSON.stringify(takesReady({ ...mixed, characters: [{ ...him, model: undefined }] } as never, ['S1', 'S2']))));
   const old = await page('old');
   check('…a Higgsfield film\'s characters are as they were', old.s.characters.every((c) => !('model' in c)) && old.cast.all.find((m) => m.id === 'C01')!.tiles.length === 5, old.cast.all.map((m) => m.tiles.length));
 
@@ -197,10 +224,12 @@ async function main(): Promise<void> {
   check('a voice the film chose stays; the names in the copy are the film\'s', x.body.done?.voice === 'kept' && json<Record<string, { voice_id: string }>>(path.join(reel, 'voices', 'cast.json')).C02.voice_id === 'fal:x#Aria' && readFileSync(path.join(reel, 'cast', 'C02-rex', 'model', 'v1', 'C02-model-v1.blend'), 'utf8').trim() === 'C02-model C02-rig', x);
   put(metaFile, good.replace(/"stability": 0\.5/, '"stability": 0.9'));
   r = await list();
-  check('a voice changed without the owner\'s click: the character is still ready, and the voice is said not to be used', !of('baker').cannot && /^Its voice is not used: /.test((of('baker').voice as { why?: string }).why ?? ''), of('baker'));
-  x = await press('baker', go('baker', { cid: 'C03', name: 'Twin' }));
+  check('a voice changed without the owner\'s click: the character is still ready, and the voice is said not to be used', !of('baker').cannot && /^Its voice changed since you chose it, so it stays behind\./.test((of('baker').voice as { why?: string }).why ?? ''), of('baker'));
+  x = await press('baker', go('baker', { cid: 'C03', name: 'Twin', added: true }));
   check('…cast as someone new without it', x.body.done?.name === 'Twin' && x.body.done.voice === 'none' && !json<object>(path.join(reel, 'voices', 'cast.json')).hasOwnProperty('C03') && /normal voice round/.test((await heard(5)).at(-1)!.text) && /C03 is new in this film/.test(told().at(-1)!.text), x);
   put(metaFile, good);
+  x = await press('quiet', go('quiet', { cid: 'C04', name: 'Baker of an older style', added: true }));
+  check('…and is called what the owner called them, on the list and in the film, whatever their folder is', (await list()).body.people.find((p) => p.cid === 'C04')?.name === 'Baker of an older style' && (await page('reel')).s.characters.find((c) => c.id === 'C04')?.name === 'Baker of an older style', (await list()).body.people);
 
   // ---- two characters in one film, each with its own voice
   for (const f of ['cast', 'voices', 'blender', 'previz']) rmSync(path.join(duo, f), { recursive: true, force: true });
@@ -225,38 +254,38 @@ async function main(): Promise<void> {
   put(lookFile, { ...look, version: look.version + 1, materials: { ...look.materials, saturation: 0.3 } });
   const newer = async () => (await list('duo')).body.models.find((m) => m.id === 'quiet')!;
   check('the film\'s style got a new look: a character made before it is offered as ever, and the film\'s check passes', !(await newer()).cannot && !(await newer()).older && py('check', '--film', duo).code === 0, await newer());
-  x = await press('early', go('early', { film: 'duo', cid: 'C03', name: 'Older', madeIn: 1 }));
+  x = await press('early', go('early', { film: 'duo', cid: 'C03', name: 'Older', madeIn: 1, added: true }));
   const said = py('check', '--film', duo);
   check('one with other proportions, on the owner\'s yes: cast, and the check says it without a problem', x.body.done?.cid === 'C03' && said.code === 0 && /made in cute v1; the film is cute v\d \(other proportions\); it was cast from the library so/.test(said.out), [x, said]);
 
   // ---- two at once, and one cut off
   put(`${blender}.wait`);
-  const first = press('quiet', go('quiet', { cid: 'C04', name: 'Slow' }));
+  const first = press('quiet', go('quiet', { cid: 'C05', name: 'Slow', added: true }));
   for (let i = 0; i < 400 && !existsSync(`${blender}.on`); i++) await new Promise((done) => setTimeout(done, 25));
-  x = await press('baker', go('baker', { cid: 'C04', name: 'Fast' }));
+  x = await press('baker', go('baker', { cid: 'C05', name: 'Fast', added: true }));
   check('a second cast while one is at work: refused, by the first one\'s name', x.status === 409 && /Quiet one is being cast into this film right now/.test(x.body.error ?? ''), x);
   check('…the page says who is being cast', (await list()).body.busy?.name === 'Quiet one');
   rmSync(`${blender}.wait`);
   x = await first;
-  check('…and the first one lands whole', x.body.done?.cid === 'C04' && py('check', '--film', reel).code === 0, x);
+  check('…and the first one lands whole', x.body.done?.cid === 'C05' && py('check', '--film', reel).code === 0, x);
   const stood = tree(reel);
   const part = path.join(reel, '.cast-0000.nosync');
   const pinsFile = path.join(reel, 'blender', 'cast.json');
   const pinsNow = readFileSync(pinsFile, 'utf8');
-  const withGone = `${JSON.stringify({ cast: { ...json<{ cast: object }>(pinsFile).cast, GONE: { cid: 'C05', version: 1 } } }, null, 1)}\n`;
+  const withGone = `${JSON.stringify({ cast: { ...json<{ cast: object }>(pinsFile).cast, GONE: { cid: 'C06', version: 1 } } }, null, 1)}\n`;
   const cutOff = () => {
-    const picture = put(path.join(reel, 'cast', 'C05-gone', 'pick-model.png'), 'a picture');
-    put(path.join(part, 'journal.json'), { who: 'Gone (C05)', pin: ['C05', 1], made: ['cast/C05-gone'], new: { 'cast/C05-gone/pick-model.png': { '': `sha256:${createHash('sha256').update(readFileSync(picture)).digest('hex')}` } }, files: { 'blender/cast.json': { before: pinsNow, after: withGone, keys: [['cast', 'GONE']] } } });
+    const picture = put(path.join(reel, 'cast', 'C06-gone', 'pick-model.png'), 'a picture');
+    put(path.join(part, 'journal.json'), { who: 'Gone (C06)', pin: ['C06', 1], made: ['cast/C06-gone'], new: { 'cast/C06-gone/pick-model.png': { '': `sha256:${createHash('sha256').update(readFileSync(picture)).digest('hex')}` } }, files: { 'blender/cast.json': { before: pinsNow, after: withGone, keys: [['cast', 'GONE']] } } });
   };
   cutOff();
   r = await list();
-  check('a cast that was cut off half way is taken back on the next look, and the page says so', r.status === 200 && !r.body.blocked && tree(reel) === stood && r.body.free === 'C05' && r.body.note === 'Casting Gone (C05) was cut off, and is taken back.', r.body);
+  check('a cast that was cut off half way is taken back on the next look, and the page says so', r.status === 200 && !r.body.blocked && tree(reel) === stood && r.body.free === 'C06' && r.body.note === 'The cast of Gone (C06) was cut off, so it was undone. Cast the character again.', r.body);
   cutOff();
   put(pinsFile, withGone);
-  put(path.join(reel, 'cast', 'C05-gone', 'mine.txt'), 'work done since');
+  put(path.join(reel, 'cast', 'C06-gone', 'mine.txt'), 'work done since');
   r = await list();
-  check('one that was cut off with only the tidying up left is finished: nothing done since is lost', /is finished now\. Alma has not heard of it/.test(r.body.note ?? '') && existsSync(path.join(reel, 'cast', 'C05-gone', 'mine.txt')) && readFileSync(pinsFile, 'utf8') === withGone && !existsSync(part), r.body);
-  rmSync(path.join(reel, 'cast', 'C05-gone'), { recursive: true });
+  check('one that was cut off with only the tidying up left is finished: nothing done since is lost', /finished now\. Alma has not heard of it/.test(r.body.note ?? '') && existsSync(path.join(reel, 'cast', 'C06-gone', 'mine.txt')) && readFileSync(pinsFile, 'utf8') === withGone && !existsSync(part), r.body);
+  rmSync(path.join(reel, 'cast', 'C06-gone'), { recursive: true });
   put(pinsFile, pinsNow);
 
   console.log(`\n${checks} checks passed`);
