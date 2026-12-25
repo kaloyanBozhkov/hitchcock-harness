@@ -186,7 +186,7 @@ async function main(): Promise<void> {
   check('with it, the new one takes its place: v2, the earlier one kept, the voice he had stays', x.body.done?.version === 2 && x.body.done.over === 1 && x.body.done.voice === 'kept' && existsSync(path.join(reel, 'cast', 'C01-bruno', 'model', 'v1', 'model.json')) && /show the earlier character/.test((await heard(2)).at(-1)!.text), x);
   put(path.join(reel, 'voices', 'cast.json'), { C02: { name: 'Rex', voice_id: 'fal:x#Aria', source: 'voice round r1, option 2' } });
   // pick.py's own rows for a face or a variant option, and for --preview: a recording, and no voice id
-  put(path.join(duo, 'voices', 'cast.json'), { ...json<object>(path.join(duo, 'voices', 'cast.json')), C01: { name: 'Bruno', source: 'voice round r1, option 3 (face)', preview: 'voices/options/C01-r1-3.mp3' } });
+  put(path.join(duo, 'voices', 'cast.json'), { C01: { name: 'Bruno', source: 'voice round r1, option 3 (face)', preview: 'voices/options/C01-r1-3.mp3' } });
   put(path.join(duo, 'cast', 'C01-bruno', 'notes.md'));
   check('a voice picked by its recording alone is the film\'s own too', (await list('duo')).body.people.find((p) => p.cid === 'C01')?.voice === 'own', (await list('duo')).body.people);
   x = await press('baker', go('baker', { film: 'duo' }));

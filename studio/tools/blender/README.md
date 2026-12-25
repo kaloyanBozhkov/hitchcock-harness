@@ -1562,7 +1562,7 @@ One of each:
 its problems), and also names: a CID with two cast folders; a pin that finds no `cast/<cid>-*/model/v<version>/model.json`,
 or one with problems; a pinned version made in another style than the film's frozen `blender/style.json` ("C01 v2 was
 made in cute v1; the film is blocky v1"), or in a version of it whose models differ (`style.py`'s `fit()`; for one cast from the
-library that is a line and no problem, since the owner said yes to it); a frozen style with problems (`style.py check` names them); and a tag
+library, which its `check/library.json` says too, that is a line and no problem, since the cast asks the owner); a frozen style with problems (`style.py check` names them); and a tag
 that `previz/film.json` does not list, when it has a cast. A film
 with neither prints `no models in <film> yet`.
 
@@ -1769,9 +1769,10 @@ takes made with it stay as they are), `--height-was <m>` when `previz/film.json`
 `{"ask": "height", "was": 1.7, "is": 1.0}`, or `"ask": "style"` with its `parts`).
 
 **All or nothing.** Everything is built in `<film>/.cast-<name>.nosync/` and moved in at the end, with a list of the moves
-written first. A failure or a stop signal takes them back at once. After a kill or a power cut the next cast does it, or
-`model.py cast <film> --undo`, which the app runs when its page finds such a folder; `check --film` names it. What others
-wrote into the same JSON files meanwhile stays. One cast at a time in a film. The library is only read.
+written first. A failure or a stop signal takes them back at once. After a kill or a power cut the next cast settles it, or
+`model.py cast <film> --undo`, which the app runs when its page finds such a folder; `check --film` names it. A cast that had
+moved and written everything is finished, so nothing done in the film since is lost; any other is taken back, and what somebody
+changed since, or a row they wrote still names, stays in the film. A line says which, and the page shows it. One cast at a time in a film. The library is only read.
 
 Checked with Blender 5.3 on every kind of rig (rigid parts, automatic weights, Mixamo, VRM, Meshy and Rigify rigs, shape-key
 faces, an own rig): `figure_check.py` on a copy gives the numbers of the library's file to the last digit, and the mouth and
