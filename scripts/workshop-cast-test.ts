@@ -251,6 +251,15 @@ async function main(): Promise<void> {
   check('…each has their own voice, recording, pin and height', JSON.stringify(rowOf('C01')) === his && rowOf('C02').voice_id.endsWith('#Aria') && readFileSync(path.join(duo, rowOf('C01').preview), 'utf8') === 'a recording' && readFileSync(path.join(duo, rowOf('C02').preview), 'utf8') === 'a recording of Aria'
     && JSON.stringify(json(path.join(duo, 'blender', 'cast.json'))) === JSON.stringify({ cast: { BRUNO: { cid: 'C01', version: 1, from: 'library:baker@v1' }, REX: { cid: 'C02', version: 1, from: 'library:singer@v1' } } })
     && JSON.stringify(json(path.join(duo, 'previz', 'film.json'))) === JSON.stringify({ cast: { BRUNO: { name: 'Bruno', height: 1 }, REX: { name: 'Rex', height: 1.4 } } }) && py('check', '--film', duo).code === 0, both);
+  // a person's own recordings (#156): another model for the same character, and the recording and what is built from it stay
+  const marked = spawnSync(python, [path.join(studio, 'tools', 'voices', 'pick.py'), 'C02', '--own'], { cwd: studio, env: { ...process.env, FILM: duo }, encoding: 'utf8' });
+  put(path.join(duo, 'audio', 'own', 'note.m4a'), 'a person');
+  put(path.join(duo, 'audio', 'lines.json'), [{ id: 'V01', character: 'C02', own: true, file: 'audio/lines/V01-rex.wav' }]);
+  const recorded = files(duo);
+  x = await press('baker', go('baker', { film: 'duo', cid: 'C02', over: 1, heightWas: 1.4 }));
+  check('cast over a character who speaks with own recordings: the recording stays, and the row as it was', marked.status === 0 && x.body.done?.version === 2 && x.body.done.voice === 'kept' && json<Record<string, { voice_type: string }>>(path.join(duo, 'voices', 'cast.json')).C02.voice_type === 'own'
+    && Object.entries(recorded).every(([f, was]) => !/^(voices|audio)\//.test(f) || files(duo)[f] === was), [marked.stderr, x]);
+  check('…and the page calls it an own recording', (await page('duo')).s.characters.find((c) => c.id === 'C02')?.voice?.own === true);
 
   // ---- a new look of the style alone, and one that changes the models
   const lookFile = path.join(duo, 'blender', 'style.json');

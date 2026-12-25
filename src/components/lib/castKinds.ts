@@ -274,7 +274,7 @@ export function castByKind(s: FilmState, flow: Pick<Flow, 'nodes' | 'asks' | 'ga
         { key: 'face', label: group ? 'No face' : 'Face', mark: faceMark, path: group ? undefined : face, media: group ? 'none' : 'image' },
         agg('clothing', 'Clothing', { key: 'clothing', label: 'Clothing', mark: clothMark(ref), path: clothShown(ref), media: clothShown(ref) ? 'image' : 'none', words: clothWords(ref) }),
         agg('sheet', 'Sheet', { key: 'sheet', label: 'Sheet', mark: sheetMark(ref), path: ref.sheet?.path, media: ref.sheet?.path ? 'image' : 'none', words: sheetWords(ref) }),
-        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path : undefined, media: talks ? 'audio' : 'none' },
+        { key: 'voice', label: talks ? 'Voice' : 'No voice', mark: voiceMark, path: talks ? ref.voice?.elementLine?.path ?? (ref.voice?.own ? pickedVoiceFile(ref) : undefined) : undefined, media: talks ? 'audio' : 'none' },
         el,
       ];
     }
@@ -422,8 +422,9 @@ export function memberOf(cast: CastByKind, id: string): CastMember | undefined {
 
 /** A made voice's line on the person page: a voice brought with a library character says where it came from ("Brought
  *  from The Tide Line"); one designed here says when it was picked. The candidate's note follows only when it
- *  is words, never a file path. */
+ *  is words, never a file path. A person's own recordings are nothing that was picked or made. */
 export function voiceDoneLine(c: CharacterRef | undefined, note?: string): string {
+  if (c?.voice?.own) return 'Own recording';
   if (note && WORKSHOP_VOICES.includes(note)) return note;
   const head = c?.reused ? `Brought from ${c.reusedFrom?.title ?? 'the library'}`
     : c?.voice?.pick ? `Picked${c.voice.pick.date ? ` ${fmtDate(c.voice.pick.date)}` : ''}` : 'Picked';

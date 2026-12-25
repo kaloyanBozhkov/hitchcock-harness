@@ -8,10 +8,12 @@
 - the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
   raw_take() (the newest raw take of a part in audio/raw/), todo() (the parts still to speak), shared by record.py and
   fal_tts.py
+- a person's own recordings (own_voice.py): own() says whether a character speaks with them, own_take() finds a line's,
+  take_note() reads what is written beside one
 - a voice on fal.ai: fal_id() makes "fal:<endpoint>#<voice>", the voice id a fal pick records; fal_voice() reads it
   back; fal_label() is the endpoint's name in tools/fal/endpoints.json
 - small ffmpeg helpers (trim to speech edges, silence, concat, atempo, dur)"""
-import importlib.util, json, os, re, shutil, subprocess, sys, time
+import importlib.util, json, os, re, shutil, subprocess, sys, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'lib'))
@@ -19,6 +21,9 @@ import stt as _stt                                   # tools/lib/stt.py: Whisper
 FFMPEG = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
 FFPROBE = os.environ.get('HARNESS_FFPROBE') or 'ffprobe'
 FAL_DIR = os.path.join(os.path.dirname(HERE), 'fal')
+OWN = 'own'                                          # the voice_type of a character who speaks with a person's recordings
+OWN_TAKE = re.compile(r'\.own\.wav$', re.I)
+OWN_NOTHING = 'speaks with own recordings: no voice is made for them, nothing is paid and nothing is sent anywhere'
 FAL_ID = re.compile(r'^fal:([a-z0-9][a-z0-9._-]*(?:/[a-z0-9._-]+)+)#(.+)$')
 
 
@@ -61,6 +66,11 @@ def path_of(F, rel):
 def lines_file(F): return os.path.join(F, 'audio', 'lines.json')
 
 
+def own(row):
+    """Whether a character's row in voices/cast.json says that a person's own recordings are its voice (pick.py --own)."""
+    return (row or {}).get('voice_type') == OWN
+
+
 def fal_id(endpoint, voice): return f'fal:{endpoint}#{voice}'
 
 
@@ -93,23 +103,43 @@ def clean(s):
 
 def raw_take(F, lid, k, nparts):
     """The newest raw take of part k (1-based) of a line: audio/raw/<VID>-<anything>-<k>.<ext>; a one-part line takes
-    any audio/raw/<VID>-* file."""
+    any audio/raw/<VID>-* file. Never a person's own recording: that is own_take()'s."""
     d = os.path.join(F, 'audio', 'raw')
     if not os.path.isdir(d): return None
     pat = re.compile(re.escape(lid) + r'-(?:.*-)?' + str(k) + r'\.(mp3|wav|m4a|flac)$', re.I)
     anyp = re.compile(re.escape(lid) + r'-.*\.(mp3|wav|m4a|flac)$', re.I)
-    fs = [f for f in os.listdir(d) if (pat.match(f) or (nparts == 1 and anyp.match(f))) and '.stt.' not in f]
+    fs = [f for f in os.listdir(d) if (pat.match(f) or (nparts == 1 and anyp.match(f))) and '.stt.' not in f and not OWN_TAKE.search(f)]
     fs = [os.path.join(d, f) for f in fs]
     return max(fs, key=os.path.getmtime) if fs else None
 
 
+def own_take(F, lid):
+    """The newest take of a line that own_voice.py cut from a person's recording: audio/raw/<VID>-<name>-<n>.own.wav, the
+    whole line with its own pauses."""
+    d = os.path.join(F, 'audio', 'raw')
+    fs = [os.path.join(d, f) for f in (os.listdir(d) if os.path.isdir(d) else []) if f.startswith(lid + '-') and OWN_TAKE.search(f)]
+    return max(fs, key=lambda p: (os.path.getmtime(p), len(p), p)) if fs else None
+
+
+def take_note(path):
+    """What own_voice.py wrote beside a take (<take>.stt.json): its words, and where they come from (recording, cut_from,
+    cut_to, clean, said). Nothing for a take that lost it."""
+    try:
+        with open(os.path.splitext(path)[0] + '.stt.json', encoding='utf-8') as fh: return json.load(fh)
+    except (OSError, ValueError):
+        return dict(words=[])
+
+
 def todo(F, LINES, beat):
-    """The parts still to speak, as record.py --todo lists them: each part with no raw take, of every line not built yet
-    (no line file): [{vid, cid, part (1-based), nparts, text (with its [directions]), tags}], in the script's order."""
+    """The parts still to speak in an AI voice, as record.py --todo lists them: each part with no raw take, of every line
+    not built yet (no line file) whose character has no own recordings: [{vid, cid, part (1-based), nparts, text (with its
+    [directions]), tags}], in the script's order."""
+    cp = os.path.join(F, 'voices', 'cast.json')
+    cast = json.load(open(cp)) if os.path.exists(cp) else {}
     built = {l['id'] for l in load_lines(F) if os.path.exists(path_of(F, l['file']))}
     out = []
     for lid, cid, tags, parts in LINES:
-        if lid in built: continue
+        if lid in built or own(cast.get(cid)): continue
         P = parts_of(tags, parts, beat)
         out += [dict(vid=lid, cid=cid, part=k + 1, nparts=len(P), text=P[k][0], tags=P[k][1])
                 for k in range(len(P)) if not raw_take(F, lid, k + 1, len(P))]
@@ -146,42 +176,80 @@ def keep_previous(F, path, tag='t'):
 
 
 # spellings and numbers the transcriber may choose for the same spoken words; a film adds its own numbers in
-# spec.EQUIV ('100': 'a hundred')
+# spec.EQUIV ('100': 'a hundred'); 0 to 99 are known (number())
 EQUIV = {'summarize': 'summarise', 'summarized': 'summarised', 'neighbor': 'neighbour', 'honor': 'honour', 'ok': 'okay'}
 
 
+ONES = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen '
+        'eighteen nineteen').split()
+TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split()
+
+
+def number(t):
+    """A plain number of 0 to 99 in words ("40": "forty"), as Whisper writes digits for them; anything else as it is."""
+    if not re.fullmatch(r'\d|[1-9]\d', t): return t
+    n = int(t)
+    return ONES[n] if n < 20 else ' '.join([TENS[n // 10 - 2]] + ([ONES[n % 10]] if n % 10 else []))
+
+
+MONEY = {'£': 'pound', '$': 'dollar', '€': 'euro'}
+
+
+def letters(c):
+    """A character as words() keeps it: a letter of any alphabet and its marks, a digit, an apostrophe; a Latin letter without
+    its accent (Whisper writes "café" both ways); a sign (£, °) as a word of its own; anything else is a space, and so is the
+    ♪ Whisper puts where it hears music."""
+    if c in '♩♪♫♬': return ' '
+    if unicodedata.category(c)[0] == 'S': return f' {c} '
+    if c != "'" and unicodedata.category(c)[0] not in 'LMN': return ' '
+    return unicodedata.normalize('NFD', c)[0] if unicodedata.name(c, '').startswith('LATIN') else c
+
+
 def words(t):
-    """Lower-case word tokens, with [tags] removed."""
-    t = re.sub(r'\[[^\]]*\]', ' ', t).lower().replace('’', "'").replace('-', ' ')
-    t = re.sub(r"[^a-z0-9' ]+", ' ', t); return t.split()
+    """Lower-case word tokens, with [tags] removed. Money, % and & as they are said: "$40" is forty dollars."""
+    t = unicodedata.normalize('NFC', re.sub(r'\[[^\]]*\]', ' ', t)).lower().replace('’', "'")
+    t = re.sub(r'([£$€])\s?(\d+)', lambda m: f' {m[2]} {MONEY[m[1]]}{"" if m[2] == "1" else "s"} ', t)
+    t = re.sub(r'(\d+)\s?([£$€])', lambda m: f' {m[1]} {MONEY[m[2]]}{"" if m[1] == "1" else "s"} ', t)
+    t = re.sub(r'\bper cent\b', 'percent', t.replace('%', ' percent ').replace('&', ' and '))
+    return ''.join(map(letters, t)).split()
 
 
 def canon(text, extra=None):
     eq = dict(EQUIV); eq.update(extra or {})
-    out = []
+    out, unit = [], None
     for t in words(text):
         t = t.strip("'")
-        if t: out.extend(eq.get(t, t).split())
+        if t == unit: unit = None; continue          # the film's own {'5': 'five dollars'} has said it already
+        unit = next((w for w in eq[t].split()[-1:] if w.rstrip('s') in MONEY.values()), None) if t in eq else None
+        for u in eq.get(t, t).split() if t else (): out.extend(number(u).split())
     return out
 
 
-def stt_words(path):
+def language_of(spec, cid):
+    """The language a character speaks, as Whisper names it: LANGUAGE in spec.py ('bg', or {'C01': 'bg', 'default': 'en'})."""
+    l = getattr(spec, 'LANGUAGE', 'en')
+    return l.get(cid, l.get('default', 'en')) if isinstance(l, dict) else l
+
+
+def stt_words(path, language='en'):
     """Word times of any audio file: [{text, start, end, type}, ...] (Whisper on this Mac, free)."""
-    return _stt.stt_words(path)
+    return _stt.stt_words(path, language=language)
 
 
-def stt_text(path):
-    return _stt.stt_text(path)
+def stt_text(path, language='en'):
+    return ' '.join(w['text'] for w in stt_words(path, language) if w.get('type', 'word') == 'word')
 
 
-def words_of(path, again=False):
-    """Word times of a file, cached as <file without extension>.stt.json beside it (a list, or {"words": [...]})."""
+def words_of(path, again=False, language='en'):
+    """Word times of a file, cached as <file without extension>.stt.json beside it (a list, or {"words": [...]}, with its
+    "language" when it is not English). The one beside a person's own take (.own.wav) is own_voice.py's note: never written here."""
+    if OWN_TAKE.search(path): return take_note(path)['words']
     sj = os.path.splitext(path)[0] + '.stt.json'
     if os.path.exists(sj) and not again and os.path.getmtime(sj) >= os.path.getmtime(path):
-        d = json.load(open(sj))
-        return d['words'] if isinstance(d, dict) else d
-    W = stt_words(path)
-    json.dump(W, open(sj, 'w'), indent=1, ensure_ascii=False)
+        with open(sj, encoding='utf-8') as fh: d = json.load(fh)
+        if (d.get('language') or language if isinstance(d, dict) else 'en') == language: return d['words'] if isinstance(d, dict) else d
+    W = stt_words(path, language)
+    with open(sj, 'w', encoding='utf-8') as fh: json.dump(W if language == 'en' else dict(language=language, words=W), fh, indent=1, ensure_ascii=False)
     return W
 
 
@@ -200,12 +268,11 @@ def ff(*a):
 
 
 def trim(src, dst, lead=0.10, tail=0.35, fade=0.04):
-    """Cut a take to its speech edges with room either side: lead s before the first word, tail s after the last, and a
-    short fade at both ends. The edges are where the level crosses a threshold, and a soft last sound (the "th" of
-    "death") decays under it before it ends, so a tighter room cuts line ends. Spacing between lines is set from the
-    speech edges (record.py's table read), so the room here does not lengthen the gaps."""
-    sys.path.insert(0, HERE); from measure import edges
-    a, b = edges(src); a = max(0, a - lead); b = min(b + tail, _dur(src)); d = b - a
+    """Cut a take to its speech with room either side: lead s before the first word, tail s after the last, and a short
+    fade at both ends. Where the speech is: measure.py's speech_edges(). Spacing between lines is set from the speech edges
+    (record.py's table read), so the room here does not lengthen the gaps."""
+    sys.path.insert(0, HERE); from measure import speech_edges
+    a, b = speech_edges(src, cut=True); a = max(0, a - lead); b = min(b + tail, _dur(src)); d = b - a
     ff('-ss', str(a), '-to', str(b), '-i', src, '-af', f'afade=t=in:d={fade},afade=t=out:st={max(0, d - fade):.3f}:d={fade}',
        '-ar', '44100', '-ac', '1', dst)
 
@@ -226,6 +293,11 @@ def concat(files, dst):
     # a quote in a path is written '\'' (ffmpeg's concat list)
     lst = dst + '.concat.txt'; open(lst, 'w').write(''.join("file '%s'\n" % os.path.abspath(f).replace("'", "'\\''") for f in files))
     ff('-f', 'concat', '-safe', '0', '-i', lst, '-ar', '44100', '-ac', '1', dst); os.remove(lst)
+
+
+def even(src, dst, gain):
+    """The same sound gain dB louder (or softer), its peaks held under -1.5 dBFS."""
+    ff('-i', src, '-af', f'volume={gain:.2f}dB,alimiter=limit=0.841:level=disabled:latency=1', '-ar', '44100', '-ac', '1', dst)
 
 
 def atempo(src, dst, factor):

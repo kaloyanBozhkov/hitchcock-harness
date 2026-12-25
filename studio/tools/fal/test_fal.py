@@ -435,6 +435,34 @@ class Picture(Fal):
         self.assertIn(f'| {rid} | 1 request | $0.012 a request | about $0.012 (€{say(0.012)}) |', self.fal_rows()[0])
         self.assertEqual(say(0.012), '0.0112')
 
+    def test_an_upright_background_shows_its_own_price_before_the_go(self):
+        words = {'prompt': 'a small bakery, nobody in it', 'image_size': {'width': 1056, 'height': 1888}}
+        code, _, err = self.quote('--at', 'loc', input=[words] * 3, endpoint=FLUX, env={'FAL_KEY': ''})
+        self.assertEqual((code, err), (0, ''))
+        q = self.quote_file()
+        self.assertEqual((q['price']['per_item_usd'], q['price']['source'], q['asks']), ([0.024] * 3, 'price table', True))
+        card = self.card('GO-FAL-C01-model-1')
+        self.assertEqual((card['ask'], card['at']), ('go', 'loc'))
+        self.assertIn("€0.0672 (about $0.072", card['cost'])
+        self.assertEqual(self.run_quote()[0], 3)                         # waits for the go
+        self.assertEqual(self.stand.submits, 0)
+        self.answer('GO-FAL-C01-model-1', True)
+        self.assertEqual(self.run_quote()[0], 0)
+        self.assertEqual([p['image_size'] for p in self.stand.payloads], [words['image_size']] * 3)
+        os.environ.pop('FAL_KEY', None)
+        ep = fallib.endpoint(FLUX)                                       # a square one and an upright one, each at its price
+        self.assertEqual(fallib.price(ep, [{'prompt': 'a'}, words])['per_item_usd'], [0.012, 0.024])
+        for k in ('num_images', 'seed'):                                 # a null is a key left out: never the cheaper price
+            q = fallib.quote(self.film, FLUX, [{**words, k: None}], 'L01', 'picture', 'A background', '4 Locations and props', at='loc', dry_run=True)['quote']
+            self.assertEqual((k, q['price']['usd'], q['price']['eur']), (k, 0.024, eur(0.024)))
+        code, _, err = self.quote('--at', 'loc', input={**words, 'image_size': 'portrait_16_9'}, endpoint=FLUX, env={'FAL_KEY': ''})
+        self.assertEqual(code, 1)
+        self.assertIn('is for image_size "square_hd" or {"width": 1056, "height": 1888}, and fal gave no estimate', err)
+        code, _, err = self.quote('--at', 'loc', input={**words, 'num_images': 4}, endpoint=FLUX, env={'FAL_KEY': ''})
+        self.assertEqual(code, 1)
+        self.assertIn('num_images is 4, but', err)                       # the count is what is wrong, not the size
+        self.assertNotIn('image_size', err)
+
     def test_ten_pictures_count_their_parts_of_a_cent_against_the_cap(self):
         os.environ.pop('FAL_KEY', None)
         for _ in range(10):

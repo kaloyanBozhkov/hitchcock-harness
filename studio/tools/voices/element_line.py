@@ -35,6 +35,7 @@ if not a: sys.exit(__doc__)
 cid = a[0]; H = os.path.join(F, 'voices'); B = os.path.abspath(out) if out else F
 load = lambda p: json.load(open(p)) if os.path.exists(p) else {}
 O, C = load(os.path.join(H, 'options.json')).get(cid, {}), load(os.path.join(H, 'cast.json')).get(cid, {})
+if film.own(C): sys.exit(f'{cid} {film.OWN_NOTHING}: no element line and no video element')
 
 # ---- the preview
 if pv:

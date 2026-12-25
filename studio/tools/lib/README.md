@@ -6,8 +6,12 @@ location.
 - `stt.py`: word times from Whisper on this Mac (faster-whisper through `uv`, free): `stt_words(path)` returns
   `[{text, start, end, type, probability}, …]`. `.venv/bin/python tools/lib/stt.py CLIP` prints the words. Used by
   `stt/transcribe.py`, `voices/`, `takes/verify_clip.py`, `release/make_srt.py`, `edit/probe_clip.py`.
+- `speech.py`: where the voice is in a recording, by its own loudness: its first and last sound, its silences, and what is
+  only a breath, a click or the room. Used by `voices/measure.py`, `voices/own_voice.py` and `blender/lipsync.py`; tested by
+  `voices/test_own_voice.py` and `blender/test_lipsync.py`. numpy.
 - `filmpath.py`: finds the film folder (`--film` path or a name under `assets/films/`, `$FILM`, or the working
-  directory). Used by the `release/` scripts and `blender/dialogue.py`.
+  directory), a location's folder in it (`location_dir`) and that folder's next round of pictures (`next_round`). Used by the `release/` scripts, `blender/dialogue.py`,
+  `blender/photo.py` and `blender/place.py`.
 - `script_md.py`: the spoken lines of `script.md` (`### S<n>` sections, `**NAME:** "words"` rows). Used by
   `release/make_script_json.py`, `takes/verify_clip.py` and `stt/transcribe.py --lines`.
 - `filehash.py`: `sha1(path)`, a file's SHA-1 hex digest, read a megabyte at a time. Used by `film/land.py`,

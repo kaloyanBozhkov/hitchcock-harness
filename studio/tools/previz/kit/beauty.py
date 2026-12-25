@@ -31,8 +31,9 @@ lipsync is {'mode': open_close | shapes | visemes | none, 'cues': [the cue files
 tools/takes/record_sent.py takes it; None is written as mode none.
 An exposure of a shot's own (shot(exposure=)) is keyed on the scene at every cut (cameras.shot_plan()), so it overrides one
 the look sets: the look adds to those keys, or refuses.
-One agreement between two of them: a background that should light the scene returns 'light': {'compass': degrees, 'rgb':
-[r, g, b]}, where its light comes FROM (0 east, 90 north, as sun()'s) and its colour (linear, 0 to 1); the look reads it.
+One agreement between two of them: a background that should light the scene returns 'light', which the look reads: {'compass':
+degrees, where its light comes FROM (0 east, 90 north, as sun()'s); 'rgb': [r, g, b], that light's colour; 'fill': [r, g, b],
+the colour of the light from all round; 'behind': how bright it is behind the head}, all linear, 0 to 1.
 
 After the three, nothing grey may be left: what would render with one of the kit's greys on its faces, or with faces of no
 material (an empty slot too), is refused by name (grey_left()), instanced or not. A slot no face uses doesn't count, nor

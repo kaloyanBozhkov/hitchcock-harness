@@ -9,10 +9,25 @@ from the studio folder with `.venv/bin/python`.
 - `style.py`: the styles (below). `style.py list [--json]`, `style.py check <id | path>`,
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
-- `prompt.py`: the modelling prompt for a model in a style.
-  `prompt.py <id | path> "<description>" [--kind character|creature|prop] [--film <film>] [--json]`. A creature (a
+- `prompt.py`: the prompt for a model in a style, or for the picture behind it.
+  `prompt.py <id | path> "<description>" [--kind character|creature|prop|backdrop] [--film <film>] [--json]`. A creature (a
   four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
-  in place of the style's character words, which describe a person in a T-pose.
+  in place of the style's character words, which describe a person in a T-pose. A backdrop (#16; the description is the place,
+  "a small bakery in the morning") gets words for an empty, upright place with light from one side and no text, and no avoid
+  words, and `--json` gives the `"input"` of its FLUX.2 quote (`tools/fal/README.md`, A background picture).
+- `place.py`: a place made of simple blocks in the film's own style, rendered once as the picture behind a talking character
+  (#16): free, and the default background (`tools/previz/README.md`, Backgrounds). A place is a script kept as
+  `$FILM/locations/<LID>-<name>/<name>.py`; start from `places/bakery.py` or `places/village.py` and run it with
+  `.venv/bin/python tools/previz/blender_run.py <script> -- --film <film> --location L01`. The same script gives round shapes in a
+  soft style and cubes in a style of crisp pixels. Each run writes a new round (`r1/L01-r1-1.png`) that the Locations page shows.
+  It is 1.6 times as wide as the film's frame (`--wide`, up to 3) and as many pixels as its short side needs (`--size`, up to 3; both together at most 21 megapixels, as 2.5 with 2), and
+  keeps the side of its `light()` in the file, for the character's key light.
+  Look at the picture before using it; if two tries don't make a place anyone would know, use a plain colour. Tested by `test_place.py`.
+- `photo.py`: the owner's own photo as a film's background. `photo.py <photo> --film <film> --location L01 [--name bakery]`
+  writes a clean copy as a new round of the location (`r1/L01-r1-1.jpg`), which the Locations page shows to be picked, and prints
+  the `backdrop()` line for the scene script; the photo itself is only read. The copy is upright, sRGB, at most 3840 px long and
+  says nothing of where it was taken; HEIC goes
+  through the Mac's `sips`. Tested by `test_photo.py` and the app's `scripts/blender-backdrop-test.ts`.
 - `model.py`: the model records and the film's cast list (Models, below). `model.py check <model.json | v<N> folder | cast.json>`,
   `model.py check --film <film>`, `model.py credits --film <film> [--json]`, `model.py clips <film> <CID> <N>
   [--set <verb>=<action>] [--drop <verb>] [--stride <verb>=<m>] [--loop <verb>=yes|no]` (an own rig's clip table, #76). Later tools read a record with
@@ -222,7 +237,7 @@ prompt: low-poly blocky voxel style, pixel-art textures, a grumpy baker in an ap
 avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 ```
 
-`--json` prints `{"style", "version", "kind", "prompt", "avoid", "generator"}`; `--film` uses the film's frozen copy.
+`--json` prints `{"style", "version", "kind", "prompt", "avoid", "generator"}` (a backdrop's: `"input"` in place of the last two); `--film` uses the film's frozen copy.
 
 ### `materials`
 
@@ -2205,8 +2220,9 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
   character's own lines overlap, the later one has the mouth.
 - **Rest:** a silence of 0.15 s or more is `X`, whatever Rhubarb says: it keeps the mouth open in a pause. A shorter one is
   the shut part of a p, t or k. Where Rhubarb rests in the middle of sound, the loudness fills in.
-- **Where a line's sound starts and ends:** `record.py`'s `speech` starts at -38 dBFS, which is after a soft first h, f or
-  th, so the mouth would open late. The sound that is there when the speech starts is followed back to where it began, and
+- **Where a line's sound starts and ends:** `record.py`'s `speech` follows the same rule as here (`tools/lib/speech.py`,
+  since #147). A line recorded before that starts at -38 dBFS, after a soft first h, f or th, and the mouth would open late.
+  So the sound that is there when the speech starts is followed back to where it began, and
   the last one on to where it stops, at most 0.1 s, never out of the line's own file or the scene, nor into another line of
   the same character.
 - **A breath, a click or the room's noise does not open the mouth:**
@@ -2239,21 +2255,22 @@ A real one, made through the Mac's Rhubarb, is `fixtures/mouth-cues/S1-mouth-C01
 
 Measured on 2026-12-25 on 102 lines whose every sound has a known time: 90 sentences by three speakers, and 12 lines of two
 with a written `(beat)` of 0.2 to 0.8 s. None of them was used to set the levels or the rules. In milliseconds, + is late; a
-frame at 24 fps is 42.
+frame at 24 fps is 42. Measured again the same day with the lines trimmed and measured by the shared rule (#147); Rhubarb's own
+numbers are from the first run.
 
 | | Error, median | 9 in 10 within | Within 1 frame | Within 2 frames |
 |---|---|---|---|---|
-| The mouth opens at the line's start | +15 | 55 | 85 % | 96 % |
-| It shuts at the line's end | +15 | 90 | 67 % | 86 % |
-| It rests when a pause starts (19) | +24 | 153 | 47 % | 74 % |
-| It opens when the pause ends (19) | +36 | 153 | 58 % | 84 % |
-| Shift that fits the whole line best, loudness | 0 | 20 | 98 % | 99 % |
+| The mouth opens at the line's start | +15 | 45 | 87 % | 95 % |
+| It shuts at the line's end | +10 | 83 | 67 % | 90 % |
+| It rests when a pause starts (19) | +20 | 104 | 53 % | 84 % |
+| It opens when the pause ends (19) | +20 | 58 | 68 % | 95 % |
+| Shift that fits the whole line best, loudness | 0 | 20 | 97 % | 98 % |
 | Shift that fits the whole line best, Rhubarb | -20 | 60 | 84 % | 98 % |
 
 | | Loudness | Rhubarb |
 |---|---|---|
 | Open vowels that show an open mouth (`C`, `D`) | 94 % | 76 % |
-| m, b and p that show a shut one (`A`, `X`), give or take a frame | 89 % | 99 % |
+| m, b and p that show a shut one (`A`, `X`), give or take a frame | 87 % | 99 % |
 | Vowels that show a shut mouth at their middle (wrong) | 4 % | 3 % |
 
 - The ends and the pauses are the same in both ways, as both follow the line's sound.
