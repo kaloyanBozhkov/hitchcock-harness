@@ -770,7 +770,8 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     turned = lambda b: Euler([curve(b, i).evaluate(f0) if curve(b, i) else 0.0 for i in range(3)])
     first = {b: turned(b) for b in ('spine', 'neck', 'head')}; join = 0.5 if t0 > 0 else 0.0              # after a move, the talk takes over from its pose
     whole = bool(P.get('rigid')); at_hips = arm.data.bones['hips'].head_local.copy()                      # rigid parts lean whole, about the hips: a waist bent 3 degrees opens a crack across them
-    paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R') + (('hips',) if whole else ())] + ['pose.bones["hips"].location']
+    x_, y_, low_ = head_box(P)[:3]; joint = Vector(P['bones']['head'][0]) if whole else None; under = [Vector((x, y, low_)) - joint for x in x_ for y in y_] if whole else []      # (the corners of its under side, from the joint it turns about)
+    paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R') + (('hips',) if whole else ())] + ['pose.bones["%s"].location' % b for b in ('hips',) + (('head',) if whole else ())]
     posed = set()
     for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
         for fc in fcurves(o):
@@ -804,25 +805,26 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
             yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
             want = q.slerp(I, STEADY) @ Quaternion(ez, r(yaw + X['turn'])) @ Quaternion(ex, r(pitch + X['nod'])) @ Quaternion(ey, r(X['tilt']))
-            rel = q.inverted() @ want; n = I.slerp(rel, NECK)
+            rel = q.inverted() @ want; n = I if whole else I.slerp(rel, NECK)
             for b, m in (('neck', n), ('head', n.inverted() @ rel)):
                 was[b] = (B[b].inverted() @ m.to_matrix() @ B[b]).to_euler('XYZ', was[b]); pb[b].rotation_euler = was[b]
+            sunk = Vector((0, 0, -1.1 * max(0.0, max((rel @ c - c).z for c in under)))) if whole else None      # a box tilted on a box opens at the edge that rises: it sinks as far, into the one below
             for s in 'LR':
                 tip, pole, palm, wrist = X['hands'][s]; c = 1.0 if S_['hang'] else ease(X['w'])       # hands on the lap stay there while the chest sways
                 T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
                 hand[s] = (Matrix.Rotation(r(-WRIST * wrist), 3, 'X') @ Matrix.Rotation(r(palm if s == 'L' else -palm), 3, 'Y')).to_euler('XYZ', hand[s]); pb['hand.' + s].rotation_euler = hand[s]
                 T['hand.' + s].keyframe_insert('location', frame=f); T['elbow.' + s].keyframe_insert('location', frame=f); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
             if t1 < S.dur - 1e-6 and t > t1 - 0.5:                # more to come: the hips over the feet again, the hands turned as they were
-                u = ease((t1 - t) / 0.5); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
+                u = ease((t1 - t) / 0.5); sunk = sunk and sunk * u; pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
                 for s in 'LR': pb['hand.' + s].rotation_euler = Euler([v * u for v in pb['hand.' + s].rotation_euler]); pb['hand.' + s].keyframe_insert('rotation_euler', frame=f)
             if t < t0 + join:
-                u = ease((t - t0) / join); pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
+                u = ease((t - t0) / join); sunk = sunk and sunk * u; pb['hips'].location *= u; H_ = Euler([v * u for v in H_])
                 for b, e in first.items(): pb[b].rotation_euler = Euler([a + (v - a) * u for a, v in zip(e, pb[b].rotation_euler)])
                 for s in 'LR':
                     for k, v in zip(('hand.', 'elbow.'), rest[s]): T[k + s].location = Vector(v).lerp(T[k + s].location, u); T[k + s].keyframe_insert('location', frame=f)
             for b in ('spine', 'neck', 'head'): pb[b].keyframe_insert('rotation_euler', frame=f)
             pb['hips'].keyframe_insert('location', frame=f)
-            if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f)
+            if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f); pb['head'].location = B['head'].inverted() @ sunk; pb['head'].keyframe_insert('location', frame=f)
         return far
     for again in range(9):                                    # a head that breaks the framing rule on its way: that shot steps back until it does not
         S_ = score(); far = key_all(S_); out = [s_ for s_ in SHOTS if key in s_.get('close_up', ()) and _broken(s_, framing(s_, key, 2, False))]
