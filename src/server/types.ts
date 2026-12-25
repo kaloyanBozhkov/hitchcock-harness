@@ -952,7 +952,8 @@ export interface GoScene {
 /** A Blender scene's render quote, blender/<G>/<G>-render-quote.json (studio/templates/blender/render-quote.json):
  *  about how long its take holds the Mac, and where that number came from. A render costs 0 credits. */
 export interface RenderQuote {
-  minutes: number;              // above 0, at most 1440
+  minutes: number;              // above 0, at most 1440: the most it is likely to take
+  low?: number;                 // the least, when the file says it (`minutes_low`): the quote is then a range
   basis: string;                // "S1 previz take 4: 1.8 min a run on the beauty lane (blender-runs.log, 3 runs) × 8 …"
   resolution: '480p' | '1080p'; // 480p when the file does not say
   path: string;                 // the file, relative to the film folder
