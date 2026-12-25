@@ -268,8 +268,8 @@ def concat(files, dst):
 
 
 def even(src, dst, gain):
-    """The same sound gain dB louder (or softer), its peaks held under -1 dBFS."""
-    ff('-i', src, '-af', f'volume={gain:.2f}dB,alimiter=limit=0.891:level=disabled:latency=1', '-ar', '44100', '-ac', '1', dst)
+    """The same sound gain dB louder (or softer), its peaks held under -1.5 dBFS."""
+    ff('-i', src, '-af', f'volume={gain:.2f}dB,alimiter=limit=0.841:level=disabled:latency=1', '-ar', '44100', '-ac', '1', dst)
 
 
 def atempo(src, dst, factor):

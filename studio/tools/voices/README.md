@@ -74,7 +74,7 @@ can have an AI voice.
   and in words; the film's other numbers go in `EQUIV`.
 - **What is done to the sound:** the ends are trimmed (0.1 s before the first word, 0.35 s after the last), and the line is
   made as loud as the film's AI lines are in the middle case (-20 dBFS over the voice when there are none), its peaks under
-  -1 dBFS. When AI lines come later at another loudness, `record.py` brings the recordings along. Speed, pitch and pauses
+  -1.5 dBFS. When AI lines come later at another loudness, `record.py` brings the recordings along. Speed, pitch and pauses
   are the person's: no `TEMPO`, no `BEAT` (a line with a written (beat) is recorded in one go), and `speed_up.py` leaves
   these lines alone.
 - **Noise clean-up is on, and light:** the rumble under 70 Hz goes and steady noise (a fridge, a fan, hiss) comes down
