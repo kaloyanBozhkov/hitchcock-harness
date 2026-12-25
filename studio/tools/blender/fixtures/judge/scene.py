@@ -42,13 +42,16 @@ if 'hand_cut' in plant:                                        # (after talk(), 
     for s_ in SHOTS: s_['fx'] -= 2 * plant['hand_cut']['by']
 
 
-def pull(who, side, tip, on, off, over=0.35):
-    """a hand taken from what it does to a place on its own body (the kit's units, 1.70 m tall) from on to off s, there and back over `over` s each way"""
-    o = fig[who][1]['hand.' + side]; cs = [fcurve(o, 'location', i) for i in range(3)]; was = {f: [c.evaluate(f) if c else o.location[i] for i, c in enumerate(cs)] for f in range(F(on - over), F(off + over) + 1)}
+def pull(who, key, place_, on, off, over=0.35):
+    """one of a figure's targets (a hand's tip, an elbow) taken from what it does to a place on its own body (the kit's units, 1.70 m tall) from on to off s,
+    there and back over `over` s each way"""
+    o = fig[who][1][key]; cs = [fcurve(o, 'location', i) for i in range(3)]; was = {f: [c.evaluate(f) if c else o.location[i] for i, c in enumerate(cs)] for f in range(F(on - over), F(off + over) + 1)}
     for f, p in was.items():
-        t = sec(f); u = max(0.0, min(1.0, (t - on + over) / over, (off + over - t) / over)); u = u * u * (3 - 2 * u); o.location = [a + (b - a) * u for a, b in zip(p, tip)]; o.keyframe_insert('location', frame=f)
-if 'hand_in_belly' in plant: q = plant['hand_in_belly']; P = _body(people[0]); pull(people[0], 'L', (0.05, -0.035, 0.5 * (P['hip_h'] + P['shoulder_h'])), q['on'], q['off'])
-if 'hand_before_other' in plant: P = _body(people[0]); pull(people[0], 'L', (0.42, -0.40, 0.55 * (P['hip_h'] + P['shoulder_h'])), 1.2, 1.9)
+        t = sec(f); u = max(0.0, min(1.0, (t - on + over) / over, (off + over - t) / over)); u = u * u * (3 - 2 * u); o.location = [a + (b - a) * u for a, b in zip(p, place_)]; o.keyframe_insert('location', frame=f)
+if 'hand_in_belly' in plant:                                   # (from in front: the elbow is brought forward with it)
+    q = plant['hand_in_belly']; P = _body(people[0]); z = 0.5 * (P['hip_h'] + P['shoulder_h'])
+    for key, (x, y, up) in (('hand.L', q['tip']), ('elbow.L', q['elbow'])): pull(people[0], key, (x, y, z + up), q['on'], q['off'])
+if 'hand_before_other' in plant: P = _body(people[0]); pull(people[0], 'hand.L', (0.42, -0.40, 0.55 * (P['hip_h'] + P['shoulder_h'])), 1.2, 1.9)
 if 'slides' in plant:
     arm = fig[people[0]][0]
     for t, x in ((0.0, -0.22), (dur, 0.22)): place(people[0], F(t), (x, 0.0, 0.0), (0, 0, 360))
