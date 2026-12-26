@@ -105,6 +105,27 @@ class Played(unittest.TestCase):
             S = V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0, until=until); self.assertLess(abs(S['t1'] - until), 0.26)
         self.assertEqual(V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0, until=1.1)['t1'], V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0)['t1'], 'never less than once')
 
+    def test_a_hand_gets_to_its_place_on_the_body(self):
+        """the point of it that touches is on the place, the head as the moment has it; and it is recorded for how long"""
+        for b, P in BODIES.items():
+            head = dict(nod=22, turn=0, tilt=0, own=True) if b == 'mannequin' else dict(nod=36, turn=28, tilt=12, own=True)
+            for on in ('brow', 'mouth', 'cheek', 'chest', 'belly'):
+                hold = {'on': on, 'elbow': [0.6, 0.2, -0.9]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold, 'head': head}, {'t': 1.6, 'hand': hold, 'head': head}])
+                if V.short_of(P, 'R', d['moments']) > 1e-3: self.assertNotEqual(b, 'mannequin'); continue                     # (short arms: play() says so)
+                S = V.plan(P, d, 'R', 5.0); R = V._turned('R', head); under = rest(P); tip, pole, wrist, _, w = V.hand(S, 'R', 6.1, under, {}, V.AS_IS, lambda t: R); wr = K.arm(P, 'R', tip, pole, wrist)[1]
+                p, out = V.place(P, 'R', on); p = tuple(u + v * V.deep(P) for u, v in zip(p, out)); p = V.on_head(P, R, p) if on in V.FACE else p
+                self.assertEqual(w, 1); self.assertLess(math.dist(K._mix(wr, tip, 0.5), p), V.NEAR, (b, on)); self.assertEqual(S['touches'], [dict(hand='R', on=on, t=[5.6, 6.6], **{'with': 'palm'})])
+
+    def test_what_arms_can_reach(self):
+        """an adult's hand gets to its brow; a big head on short arms has to come to the hand"""
+        at = lambda b, **head: V.short_of(BODIES[b], 'R', [{'t': 0, 'hand': {'on': 'brow', 'elbow': [0.6, 0.2, -0.9]}, 'head': head}])
+        self.assertLess(at('mannequin'), 1e-3)
+        for b in ('cute', 'blocky'): self.assertGreater(at(b), 0.1); self.assertGreater(at(b, nod=36), 0.05); self.assertLess(at(b, nod=36, turn=34, tilt=12), V.NEAR, b)
+
+    def test_a_touch_is_where_it_is_whatever_the_size(self):
+        hold = {'on': 'mouth'}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.2, 'hand': {'at': [0.4, 0.4, 0.2]}}]); P = body.MANNEQUIN
+        (a, b), (c, e) = (V.plan(P, d, 'R', 0.0, size)['parts']['R'][0][1][0][0] for size in (1.0, 0.6)); self.assertEqual(a, c); self.assertNotEqual(b, e)
+
     def test_what_it_cannot_do_yet_is_named(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'blender'))
         from test_movement import LATER

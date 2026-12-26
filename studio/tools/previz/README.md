@@ -372,7 +372,9 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
-- **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
+- **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly` or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
+  file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm are missing.
+- **Not yet:** a hand on something else (the other hand, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
 - The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,
   `speed` (as played), `touches`, `air` (when no foot is meant to be on the floor). A movement's file is in `built_from`, so `take.py` asks for a new previz once it changes.
 - The example is `examples/movements/g_wave.py`: a wave as someone stands, and one as they talk.

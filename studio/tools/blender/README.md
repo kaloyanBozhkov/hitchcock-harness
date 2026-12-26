@@ -380,7 +380,7 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 | `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up); `turn` (+ the toes outward); `knee`: where the knee points, leg lengths from the hip |
 
 A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
-`play()` does `at`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
+`play()` does `at`, `on` a place of one's own face or torso, `short`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
 
 ## Models
 

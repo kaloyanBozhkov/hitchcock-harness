@@ -172,8 +172,8 @@ def way(plan_, s, t, under, shift=AS_IS, turned=None):
 def tip_at(P, s, p, short, pole, wrist):
     """where hand s's fingertips are with the point of it that is short of them (a share of the hand) at p, as far as the arm goes"""
     tip = p; most = P['arm'] * (1.0 if P.get('rigid') else 0.97)
-    for _ in range(8):
-        tip = _add(p, _mul(_sub(tip, K.arm(P, s, tip, pole, wrist)[1]), short))
+    for _ in range(20):                                       # (half the way each time: folded close, the arm swings over)
+        tip = _mix(tip, _add(p, _mul(_sub(tip, K.arm(P, s, tip, pole, wrist)[1]), short)), 0.5)
         if _len(_sub(tip, body.shoulder(P, s))) > most: tip = _stretched(P, s, tip, most)
     return tip
 
