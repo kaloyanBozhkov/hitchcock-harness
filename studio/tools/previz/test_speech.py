@@ -92,7 +92,7 @@ class Asked(unittest.TestCase):
         shots = [dict(id='1', t0=0.0, t1=4.0, close_up=['ANNA'], obj=None), dict(id='2', t0=4.0, t1=8.0, obj=None)]; keep = sys.modules.get('kit.cameras'), C._follow; C._reset(); out = io.StringIO()
         sys.modules['kit.cameras'] = types.SimpleNamespace(SHOTS=shots); C._follow = lambda s, *_: s.update(follow=True)
         try:
-            C.camera_move('zoom', 1.0); C.camera_move('shake', 5.0)
+            C.WANTED += [dict(name=n, t=t, to=None, shot=None, s=C.MOVES[n]) for n, t in (('zoom', 1.0), ('shake', 5.0))]       # camera_move()'s
             with contextlib.redirect_stdout(out):
                 for _ in range(3): C.follow()
         finally: C._reset(); sys.modules.pop('kit.cameras'); C._follow = keep[1]; keep[0] and sys.modules.update({'kit.cameras': keep[0]})
