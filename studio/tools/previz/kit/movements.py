@@ -28,6 +28,7 @@ SHIFTS = {False: _shifts(0), True: _shifts(-5)}      # by whether the arm is a c
 FACE = {'brow': (0.1, 0.35), 'mouth': (0.1, -0.55), 'cheek': (0.55, -0.35)}      # places on a head: outward (in half heads), and up from the eyes (in the way from the eyes to the chin)
 TORSO = {'chest': (0.25, 0.75), 'belly': (0.2, 0.3)}      # and on a torso, up from the hips to the shoulders
 ALONG = {'palm': 0.5, 'fingers': 0.9}      # where along a hand it touches
+LIFT = 0.12                   # arms: how far off its place on the body a hand comes in and goes, before it is laid on it and after
 NEAR = 0.02                   # body units: a hand this near its place touches it
 LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
 JUMP = 0.05                   # body units a hand's speed changes by from one frame to the next, at most: a play that is quicker is slowed (take_check.py's limit is 0.055)
@@ -86,8 +87,8 @@ def place(P, side, name):
 
 
 def deep(P):
-    """how thick a hand is from its middle to its palm (body units)"""
-    e = (P.get('extents') or {}).get('hand.L'); return e['right'] if e and e['vertices'] else 0.02
+    """how far the middle of a hand is from a place it touches (body units): as thick as the hand is, a cube one to its edge, which way round it comes"""
+    e = (P.get('extents') or {}).get('hand.L'); return math.hypot(e['right'], e['front']) if P.get('rigid') and e and e['vertices'] else K.thick(P, 'hand')
 
 
 def _values(P, part, side, m, size):
@@ -162,6 +163,7 @@ def way(plan_, s, t, under, shift=AS_IS, turned=None):
         to, bend, faces, on = v[:3], v[3:6], v[7:10], v[13]; mid = (min(cols[0][0]) + max(cols[0][0])) / 2; by = _mul((-x * shift[0], -0.5 * max(0.0, shift[0]), -shift[1]) if not P.get('rigid') else (-x * shift[0], 0.0, 3 * shift[1]), (1 - on) * P['arm'])
         to = _add((mid + (to[0] - mid) * (shift[2] + (1 - shift[2]) * on), *to[1:]), by); bend = _add(bend, by)
         if v[11]: to = _mix(to, on_head(P, R, to), v[11]); faces = _mix(faces, _sub(on_head(P, R, faces), on_head(P, R, (0.0, 0.0, 0.0))), v[11])
+        if on: to = _add(to, _mul(_unit(faces), -LIFT * on * (1 - ease((w - 0.55) / 0.45)) * P['arm']))      # (it comes from the front, not through the face)
         if P.get('rigid') and on < 1:                         # its parts come apart at a bent elbow, and at a hand turned on its arm: the whole arm turns, about its length
             far = _stretched(P, s, to, P['arm']); d = _unit(_sub(far, sh)); bend = _mix(_add(sh, _mul(_cross(faces, d), -x * P['arm'])) if v[10] else bend, bend, on); to = _mix(far, to, on)
         if v[12] < 1: to = tip_at(P, s, to, 1 - v[12], bend, v[6])
