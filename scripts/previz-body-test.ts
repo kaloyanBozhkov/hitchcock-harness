@@ -5,6 +5,7 @@
 // the mannequin's own bones within 2 %, metres and body units round-trip, map() and every hand preset inside reach, and the
 // helpers' sums. test_cast: which body a figure gets (the script's, the pinned model's, the mannequin's), the pins it
 // cannot follow, the height WARN and an external rig refused, on tiny films under the studio's scratch.nosync/, removed after.
+// test_speech: the camera that follows the speech: when it moves, on which word, and what a closer view may show (#179).
 // test_talk: a line's stresses and pauses, the gestures on them, one seed one performance, the hands clear of the body.
 // test_beauty: a beauty run's command line, its numbers, what grey it refuses, its record and its mp4 (#17).
 // test_style_look: the look's rules: no style key passed over, what is refused, the light's levels, the whites (#17).
@@ -13,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_talk.py', 'test_style_look.py'];
+const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_talk.py', 'test_speech.py', 'test_style_look.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
