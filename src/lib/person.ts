@@ -1,6 +1,6 @@
 // One character's name in its many spellings, as the studio's tools compare them (studio/tools/lib/person.py, where the why is;
-// scripts/names-test.ts holds the two together): "lil bobby bob-bob" in the ID table, LIL BOBBY BOB-BOB in the script and the tag
-// LIL_BOBBY_BOB_BOB in a previz take are one person, and "Bob" is another.
+// scripts/names-test.ts holds the two together): "lil jimmy jim-jam" in the ID table, LIL JIMMY JIM-JAM in the script and the tag
+// LIL_JIMMY_JIM_JAM in a previz take are one person, and "Jim" is another.
 import { latin } from './latin';
 
 const alike = (s: string): string => s.normalize('NFKC').replace(/[‐‑‒–—−]/g, '-').replace(/[‘’ʼ′`´]/g, "'").replace(/_/g, ' ');

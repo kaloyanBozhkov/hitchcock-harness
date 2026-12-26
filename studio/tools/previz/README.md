@@ -338,8 +338,8 @@ talk(baker, LINES)                                              # the list run(l
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
   of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
-- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil bobby bob-bob`, `LIL BOBBY
-  BOB-BOB` and `LIL_BOBBY_BOB_BOB` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
+- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil jimmy jim-jam`, `LIL JIMMY
+  JIM-JAM` and `LIL_JIMMY_JIM_JAM` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
   When a word is one's tag and another's name ("Bobi" beside "Боби", whose tag is `BOBI`), `figure()` and a
   line stop the scene and name both: write the other one's name or tag, or give the line its `character` (`C02`). In `in_frame`, `focus` and `to` the tag of a
   figure in the scene (`BOBI`, just so) is that figure's.
@@ -702,7 +702,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   A mood's patch over an old brow works the same way, with the drawn brows on it (`tools/blender/README.md`, Faces, The moods).
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
-- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height (the style's `outline.fold`), not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
   The run names what goes without one and how much of it (the record's `unlined`, by character).
   **Drawn by hand** (the style's `outline.uneven`, `outline.redraw`): the width changes along the body, stays with it as it moves, and

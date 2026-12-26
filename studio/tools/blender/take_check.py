@@ -379,7 +379,7 @@ def main():
         got = talking_still(shots, tracks[t], [(round(l['t'][0] * fps) + 1, min(nf, round(l['t'][1] * fps)), f'as they say "{str(l.get("text"))[:30]}"') for l in lines if l['tag'] == t])
         if got: v, f, words = max(got); numbers.append(dict(name='talks_still', who=t, fault='frozen', value=v, limit=STATUE - 1, unit='frames', ok=v < STATUE, frame=f, frames=[[f, f + n - 1] for n, f, _ in got if n >= STATUE], values=[n for n, _, _ in got if n >= STATUE], note=words))
     numbers += mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing)
-    try: numbers += picture_numbers(clip, parts, {t: {f: h for f, h in hs.items() if framed(t, f)} for t, hs in heads.items()}, who, camera, sc)
+    try: numbers += picture_numbers(clip, parts, {t: {f: h for f, h in hs.items() if framed(t, f)} for t, hs in heads.items()}, who, camera, sc, missing)
     except subprocess.CalledProcessError: missing.append('the light on the faces: the clip can\'t be read')
     except Exception as e: missing.append(f'the light on the faces: {type(e).__name__}: {e}')
     base = out[:-len('-numbers.json')] if out.endswith('-numbers.json') else out[:-5]; about = 'measured on the scene file it was rendered from (tools/blender/take_check.py). Frames are counted from 1.'
@@ -432,11 +432,11 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     return out
 
 
-def picture_numbers(clip, shots, heads, who, camera, sc):
+def picture_numbers(clip, shots, heads, who, camera, sc, missing):
     """the light on the faces, on the middle frame of each shot of the clip, or of each view inside one, with what each part of it shows by the scene file"""
     import bpy, look_check
     from kit.stills import LIMITS, measure
-    at = [(a + b) // 2 for _, a, b in shots]; w, h = sc.render.resolution_x, sc.render.resolution_y; out = {}
+    at = [(a + b) // 2 for _, a, b in shots]; w, h = sc.render.resolution_x, sc.render.resolution_y; out = {}; pale = set()
     r = subprocess.run(['ffmpeg', '-v', 'error', '-i', clip, '-an', '-vf', 'select=' + '+'.join(f'eq(n\\,{f - 1})' for f in at) + f',scale={w}:{h},format=rgb24', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], stdin=subprocess.DEVNULL, capture_output=True, check=True)
     px = np.frombuffer(r.stdout, np.uint8).reshape(-1, h, w, 3)
     for f, im in zip(at, px):
@@ -446,9 +446,11 @@ def picture_numbers(clip, shots, heads, who, camera, sc):
         what = look_check.seen(cam, people); bpy.context.view_layer.update()
         for t, m in zip(people, what):
             n = measure(im[::-1] / 255.0, m)
+            if people[t]['white']: pale.add(t)          # (in any of the shots: in another a wide-open mouth may be most of the face)
             if n['blown'] is not None: out.setdefault((t, 'blown'), []).append((n['blown'], f, None))
             if n['edge'] is not None: out.setdefault((t, 'edge'), []).append((n['edge'], f, f'the {n["side"]} side'))
     for o in [o for o in bpy.data.objects if o.name.startswith('look-posed')]: bpy.data.objects.remove(o)
+    out = {k: v for k, v in out.items() if k[1] != 'blown' or k[0] not in pale}; missing += [f'whether {t}\'s face is burnt out: it is white by its own colour, so the picture decides' for t in sorted(pale)]
     got = [number('blown', t, 'face-blown-out', each, LIMITS['blown'], 'of the skin') if k == 'blown' else number('edge', t, 'melts-into-background', each, LIMITS['edge'], '', ok=lambda v, lim: v >= lim, worst=min) for (t, k), each in sorted(out.items())]
     of = lambda f: next([a, b] for _, a, b in shots if a <= f <= b); return [dict(n, frames=[of(f) for f, _ in n['frames']], values=[v[0] for v in n['values']]) for n in got]      # (one frame speaks for its shot)
 

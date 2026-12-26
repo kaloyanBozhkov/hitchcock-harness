@@ -125,6 +125,7 @@ def read(style, name):
     check(say('the backdrop is left alone'), T.behind_same and T.behind.material_slots[0].material == T.behind_was, 'its material was changed')
     key = bpy.data.objects.get('look-key'); check(say('the sun\'s size'), near([math.degrees(key.data.angle)], [look.RIGS[li['rig']][li['shadows']]], 0.01), math.degrees(key.data.angle)); check(say('the script\'s lamp is out'), bpy.data.objects['lamp'].hide_render and rec['lights_off'] == ['lamp'], rec['lights_off'])
     if not own: hair = figs['hair'].material_slots[0].material; end = nodes(hair, 'OUTPUT_MATERIAL')[0].inputs[0].links[0].from_node; ways = [end.inputs[i].links[0].from_node.type if end.type == 'MIX_SHADER' and end.inputs[i].links else None for i in (1, 2)]
+    if not own: got = look.base(hair); check(say('an unlit material\'s colour is its picture\'s, with the look on it too'), got is not None and look.colour_of(got[0])[0] is not None and look.colour_of(got[0])[0].name.startswith('hair'), 'it reads the look\'s own white')
     if not own: check(say('an unlit cut-out stays cut out, where its picture is clear'), end.type == 'MIX_SHADER' and end.inputs[0].links and end.inputs[0].links[0].from_socket.name == 'Alpha' and ways[0] == 'BSDF_TRANSPARENT' != ways[1], (end.type, ways))
     ink = {o.name[:-4]: o for o in S.sc.objects if o.get('hh_ink')}; check(say('an outline only when it is on'), bool(ink) == mt['outline']['on'], sorted(ink))
     if ink:
@@ -189,8 +190,8 @@ def drawn(even, name):
     ink = even['materials']['outline']; ways = copy.deepcopy(even), copy.deepcopy(even); ways[0]['materials']['outline'].update(uneven=0.8, redraw=3); ways[1]['materials']['outline'].update(uneven=0.8, of_height=0.0005)
     def points(o, f):
         S.sc.frame_set(f); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); return co.reshape(-1, 3) if len(co) else np.zeros((0, 3))
-    def widths(o, shell):       # (the shell also stands straight back from the lens, by FOLD)
-        way = shell - o; sight = o - np.array(SHOTS[0]['obj'].matrix_world.translation); return np.linalg.norm(way - sight / np.linalg.norm(sight, axis=1)[:, None] * look.FOLD * 1.6, axis=1)
+    def widths(o, shell):       # (the shell also stands straight back from the lens, by outline.fold)
+        way = shell - o; sight = o - np.array(SHOTS[0]['obj'].matrix_world.translation); return np.linalg.norm(way - sight / np.linalg.norm(sight, axis=1)[:, None] * even['materials']['outline']['fold'] * 1.6, axis=1)
     rec, _, figs = scene(even, sticks=True); shell = bpy.data.objects['ANNA-body-ink']; plain_, still = points(shell, 1), points(shell, 4); body = points(figs['ANNA'], 1); was = widths(body, plain_)
     check(name + ': an even line is one drawing', np.array_equal(plain_, still) and 'drawn' not in rec, np.abs(plain_ - still).max()); check(name + ': an even line leaves a part\'s name alone', len(points(bpy.data.objects['ANNA-ink-ink'], 1)) > 0, 'no line round it')
     rec, _, figs = scene(ways[0], sticks=True); shell = bpy.data.objects['ANNA-body-ink']; at = {f: points(shell, f) for f in (1, 3, 4, 7)}; lens = np.array(SHOTS[0]['obj'].matrix_world.translation)

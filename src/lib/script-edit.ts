@@ -125,7 +125,7 @@ export function scriptSpeakers(markdown: string): string[] {
         const cell = part.replace(/^C\d+[a-z]?\b[\s|,]*/, '');
         const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)*)\b/.exec(cell)?.[1];
         if (name && name.replace(/[^A-Z]/g, '').length >= 2) add(name);
-        // a name the table has in small letters, whole ("lil bobby bob-bob"), as the kit would write it
+        // a name the table has in small letters, whole ("lil jimmy jim-jam"), as the kit would write it
         else { const whole = /^[^,(·;|]+/.exec(cell)?.[0].trim() ?? ''; if (!/^(?:an?|the|some|several|two|three|\d+)\s/i.test(whole) && SPEAKER_RE.test(whole)) add(whole.toUpperCase()); }
       }
     }

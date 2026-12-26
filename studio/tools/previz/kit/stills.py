@@ -6,10 +6,15 @@ from .style import oklab
 LIMITS = dict(blown=0.01, edge=0.085, edge_light=0.04, detail=1.0, busy=0.01, chin=0.65, top=0.08)      # (under busy a background is calm, however smooth the face)
 
 
-def measure(px, what):
-    """a still's numbers from its pixels and seen()"""
+def white(rgb):
+    """whether a face's own colour (sRGB, None: not known) is white: then white in the picture is no burnt skin"""
+    return rgb is not None and min(rgb) >= 0.95
+
+
+def measure(px, what, white=False):
+    """a still's numbers from its pixels and seen(). white: the face's own colour is (white()), and blown says nothing of it: 0"""
     h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
-    skin = big == 3; blown = float((px[skin].max(1) >= 250 / 255).mean()) if skin.any() else None; pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
+    skin = big == 3; blown = None if not skin.any() else 0.0 if white else float((px[skin].max(1) >= 250 / 255).mean()); pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
     fine = np.maximum(0, np.abs(4 * pool[1:-1, 1:-1] - pool[:-2, 1:-1] - pool[2:, 1:-1] - pool[1:-1, :-2] - pool[1:-1, 2:]) - 0.004); inner = big[k // 2::k, k // 2::k][:h // k, :w // k][1:-1, 1:-1]
     def within(m, k=4):       # (well inside: the head's own edge is neither's detail)
         for _ in range(k): m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
