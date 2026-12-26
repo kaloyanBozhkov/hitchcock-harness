@@ -73,6 +73,7 @@ def cam_state(s_, t):
         pos = L_(pos, Vector(m.get('pos', pos))); pt = L_(pt, Vector(m.get('pt', pt))); fx = L_(fx, m.get('fx', fx)); fy = L_(fy, m.get('fy', fy))
         foc = L_(foc, Vector(m.get('focus', m.get('pt', foc)))); diag = L_(diag, m.get('diag', diag))
     yaw, pitch = frame_on(pos, pt, diag, fx, fy)
+    if s_.get('follow'): from .speech import seen; yaw, pitch, diag = seen(s_, t, yaw, pitch, diag, S.fps)      # camera_style()
     return pos, yaw, pitch, (foc - pos).length, diag
 def project(s_, t, p):
     """(x, y, depth) of world point p in shot s_'s frame at t, from the camera's numbers (x, y 0..1 from the top-left)"""
@@ -102,6 +103,8 @@ def _cam_data(name, diag):
     cd.clip_start = 0.02; cd.clip_end = 1000; cd.lens = lens_mm(diag); return cd
 def make_cameras():
     """create every declared shot's camera ('cam-<id>'), with its move and handheld keyed (run() calls it)"""
+    from .speech import follow
+    follow()
     for s_ in SHOTS:
         if s_['obj'] is not None: continue
         cd = _cam_data('cam-' + s_['id'], s_['diag']); cd.dof.use_dof = True; cd.dof.aperture_fstop = s_['fstop'] or (2.0 if s_['diag'] <= 47 else 2.8)
@@ -115,9 +118,9 @@ def make_cameras():
         pos, yaw, pitch, fd, diag = cam_state(s_, s_['t0'])
         c.location = pos; c.rotation_euler = (math.radians(90 + pitch), 0.0, math.radians(yaw - 90)); cd.lens = lens_mm(diag); cd.dof.focus_distance = fd
         s_['yaw'], s_['pitch'], s_['lens'] = yaw, pitch, cd.lens
-        if s_['move'] or s_['handheld']:
-            m = s_['move'] or {}; ta = min(s_['t0'], m.get('t0', s_['t0'])); tb = max(s_['t1'], m.get('t1', s_['t1'])); prev = yaw; i = s_['seed']
-            for f in range(F(ta), F(tb) + 1, 2):
+        if s_['move'] or s_['handheld'] or s_.get('follow'):
+            m = s_['move'] or {}; near = s_.get('follow') and cd.dof.aperture_fstop; ta = min(s_['t0'], m.get('t0', s_['t0'])); tb = max(s_['t1'], m.get('t1', s_['t1'])); prev = yaw; i = s_['seed']
+            for f in range(F(ta), F(tb) + 1, 1 if near else 2):
                 t = sec(f); pos, yaw, pitch, fd, diag = cam_state(s_, t); yaw += 360 * round((prev - yaw) / 360); prev = yaw
                 rx, rz = math.radians(90 + pitch), math.radians(yaw - 90); a = s_['handheld']
                 if a:
@@ -125,7 +128,8 @@ def make_cameras():
                     for bt in s_['jolts']:
                         if 0 <= t - bt < 0.2: rx += 0.008 * a
                 c.location = pos; c.keyframe_insert('location', frame=f); c.rotation_euler = (rx, 0, rz); c.keyframe_insert('rotation_euler', frame=f)
-                if s_['move']:
+                if near: cd.dof.aperture_fstop = near * math.tan(math.radians(s_['diag'] / 2)) / math.tan(math.radians(diag / 2)); cd.dof.keyframe_insert('aperture_fstop', frame=f)      # (as deep as the shot itself: a part of its picture)
+                if s_['move'] or near:
                     cd.lens = lens_mm(diag); cd.keyframe_insert('lens', frame=f)
                     if cd.dof.focus_object is None: cd.dof.focus_distance = fd; cd.dof.keyframe_insert('focus_distance', frame=f)
     if S.sc.camera is None and SHOTS: S.sc.camera = SHOTS[0]['obj']
@@ -184,8 +188,9 @@ def shot_record(lab, i, t0, t1):
                              diag_fov=s_['diag'], vfov=round(vfov(s_['diag']), 1), hfov=round(hfov(s_['diag']), 1), lens_mm=round(s_['lens'], 1),
                              lens_ff_mm=round(lens_ff(s_['diag']), 1), cam=[round(v, 2) for v in s_['pos']], yaw=round(s_['yaw'] % 360, 1), pitch=round(s_['pitch'], 1),
                              handheld=s_['handheld'], board=camera_line(s_))
-    if s_['move']:
-        m = s_['move']; p2, y2, pi2, _, dg2 = cam_state(s_, m.get('t1', s_['t1']))
+    if s_.get('follow'): d_['follow'] = {k: s_['follow'][k] for k in ('style', 'cuts', 'views', 'moves')}       # camera_style(): cuts and moves inside this one shot
+    if s_['move'] or s_.get('follow'):
+        m = s_['move'] or {}; p2, y2, pi2, _, dg2 = cam_state(s_, m.get('t1', s_['t1']))
         d_['move'] = dict(t0=m.get('t0', s_['t0']), t1=m.get('t1', s_['t1']), to_cam=[round(v, 2) for v in p2], to_yaw=round(y2 % 360, 1), to_pitch=round(pi2, 1), to_diag_fov=round(dg2, 1))
     if s_['exposure'] is not None: d_['exposure'] = s_['exposure']
     return d_
