@@ -60,7 +60,7 @@ what came out.
 - **The judge was right, and our answer was wrong** (the director looked at both clips): the kit swings the arms out to keep the hands out of a close shot, and on blocks that looks like a
   scarecrow. The fault has an entry of its own now, `arms-held-out`, and a number, `arm_out`. S11 and S25 are examples of it, among the `others`.
 - **What that does to the halves:** the list has learned from S11 and S25, so both count as `tuning` from now on. S27 and S28 take their place as good clips in the kept half. The kit
-  is mended since (#184): their arms hang at 21 degrees, and S11 and S25 hold them out on purpose, 36 to 47 (`arms_out`). No judge has looked at these four as they are now, so of the good clips it has seen
+  is mended since (#184): their arms hang at 21 degrees, and S11 and S25 hold them out on purpose, 43 and 47 at the most (`arms_out`). No judge has looked at these four as they are now, so of the good clips it has seen
   six, and only one of them, S19, is blocky.
 - **By the corrected answers** it caught 8 of 8 bad clips of `must` and called none of the six good ones really bad, one look each. Of the two with the arms out it missed one: S11, where it said
   `small`. All of this with a list that has changed since, so `judge_score.py` counts none of it. Six good looks can't say how often it raises a false alarm. It reports, and starts no redo.
