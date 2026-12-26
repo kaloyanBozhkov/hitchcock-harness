@@ -12,6 +12,17 @@ import judge_score, judge_word as jw
 KNOWN = ('frozen', 'jerky', 'arm-twisted')
 
 
+def agreed_on(root, *said):
+    """root/harness's list of what the user said, one take after the other: 'yes' and 'bad' (agreed; the judge called it good, really bad), 'false', 'missed',
+    'small'. For the tests of what is only done once the judge has earned it"""
+    p = os.path.join(root, 'harness', 'judge-words.jsonl'); os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as fh:
+        for i, x in enumerate(said, 1):
+            judge, user = {'yes': ('fine', 'fine'), 'bad': (jw.BAD,) * 2, 'false': (jw.BAD, 'fine'), 'missed': ('fine', jw.BAD), 'small': ('small', 'fine')}[x]
+            fh.write(json.dumps(dict(film='spoken-of', scene=f'S{i}', take=1, clip_sha1=f'clip {i}', judge=jw.TAKE[judge][0], user='neither' if x == 'small' else 'agreed' if judge == user else 'disagreed', faults=[dict(fault='frozen', judge=judge, user=user)], words=[dict(at='', words=x)])) + '\n')
+EARNED = ('yes',) * 5 + ('bad',) * 5
+
+
 class Word(unittest.TestCase):
     def setUp(self): self.root = tempfile.mkdtemp(prefix='judge-word-'); self.addCleanup(shutil.rmtree, self.root, True); p = mock.patch.dict(os.environ, HARNESS_DIR=os.path.join(self.root, 'harness')); p.start(); self.addCleanup(p.stop); self.film = self.new('one')
     def new(self, name, more=''): F = os.path.join(self.root, name); self.write(os.path.join(F, 'brief.md'), '# A film\n- Video: Blender, style cute\n' + more); return F
@@ -47,7 +58,8 @@ class Word(unittest.TestCase):
         two, tests = self.new('two'), self.new('tests', '- ' + jw.TESTS); self.look(frozen='really bad'); self.put(agreed=True); self.look(2, frozen='really bad'); self.put(2, frozen='fine', words='he is meant to be still'); self.look(3)
         self.look(film=two, G='S4', jerky='really bad'); self.look(film=tests); self.put(film=tests, agreed=True); T = jw.real(self.root); self.assertEqual([(x['film'], x['scene'], x['take'], (x['word'] or {}).get('user')) for x in T if x['word'] is None], [('one', 'S1', 3, None), ('two', 'S4', 1, None)])
         self.assertEqual(jw.counted(T, jw.trouble(self.root)), ['4 real takes looked at: 1 agreed, 1 disagreed, 0 counted neither way, 2 without a word from the user', '  really bad by the judge, 3 of them: 1 agreed, 1 disagreed, 0 counted neither way, 1 without a word from the user',
-                                                                '  one S1 take 1 · the judge: really bad · agreed · "their words"', '  one S1 take 2 · the judge: really bad · disagreed · false alarm: frozen (the judge: really bad, the user: fine) · "he is meant to be still"'])
+                                                                '  one S1 take 1 · the judge: really bad · agreed · "their words"', '  one S1 take 2 · the judge: really bad · disagreed · false alarm: frozen (the judge: really bad, the user: fine) · "he is meant to be still"',
+                                                                '  its own redos: the judge has not earned it yet: 2 of 10 takes with the user\'s word, 1 agreed (9 needed); 2 of 5 that it called really bad; 1 false alarm (none allowed)'])
         with contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(judge_score.main(['--real', '--films', self.root]), 0)
         self.assertIn('4 real takes looked at', o.getvalue())
 
@@ -84,6 +96,15 @@ class Word(unittest.TestCase):
     def test_the_list_is_never_in_the_repo(self):
         with mock.patch.dict(os.environ): [os.environ.pop(k, None) for k in ('HARNESS_DIR', 'HARNESS_APP')]; self.assertEqual(os.path.relpath(jw.list_of(), jw.REPO), 'harness/judge-words.jsonl')
         with open(os.path.join(jw.REPO, '.gitignore'), encoding='utf-8') as fh: self.assertIn('/harness/', fh.read().splitlines())
+
+    def test_what_earns_the_judge_its_own_redos_and_what_takes_them_away(self):
+        def on(*said): agreed_on(self.root, *said); return jw.trust(jw.real(self.root))[0]
+        self.assertFalse(on()); self.assertTrue(on(*EARNED)); self.assertFalse(on(*EARNED[1:])); self.assertFalse(on(*('yes',) * 8, *('bad',) * 4)); self.assertTrue(on(*('bad',) * 5, *('yes',) * 10))      # ten of them, and five really bad, however far back
+        self.assertTrue(on(*EARNED[1:], 'missed')); self.assertFalse(on(*EARNED[2:], 'missed', 'missed')); self.assertFalse(on('false', *EARNED[1:])); self.assertTrue(on('false', *EARNED)); self.assertFalse(on('false', 'bad', 'bad', *('yes',) * 10))      # a false alarm: only once it lies ten back, and five really bad ones
+        self.assertTrue(on(*EARNED, 'false')); self.assertFalse(on(*EARNED, 'false', 'yes', 'false')); self.assertTrue(on(*EARNED, 'false', *('yes',) * 9, 'false'))                              # two in ten
+        self.assertFalse(on(*EARNED, 'false', 'false', *EARNED[1:])); self.assertTrue(on(*EARNED, 'false', 'false', *EARNED))                                                           # …and counted anew
+        self.assertFalse(on(*EARNED[1:], *('small',) * 5)); self.assertTrue(on(*EARNED, 'false', *('small',) * 9)); self.assertFalse(on(*EARNED, 'false', *('small',) * 9, 'false'))         # small things count neither way, and make no room
+        self.assertTrue(on(*EARNED, 'missed', 'missed')); self.assertEqual(jw.missed(jw.real(self.root)), 2)
 
     def test_the_command(self):
         self.look(frozen='really bad')

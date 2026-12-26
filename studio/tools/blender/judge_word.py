@@ -28,6 +28,10 @@ from judge_report import GRADES, TAKE, fault_list, older, same_clip, seen_clip
 from take import REPO, clip_of, film_and_scene, load, now, write
 
 BAD = 'really bad'
+TEN = 10                 # the last takes with a yes or a no of the user's that count
+NINE = 9                 # of them agreed, at least, and none a false alarm
+FIVE = 5                 # and the last takes the judge called really bad, with the user's word on them: none a false alarm. Then its own redos may be switched on
+TWO = 2                  # false alarms among them switch the redos off again, and the ten are counted anew; as many missed faults, and the user is asked whether to go on
 TESTS = 'made for the judge\'s test clips'       # in a film's brief.md: it is no real one
 ABOUT = 'What the user said about a take the judge has looked at (tools/blender/judge_word.py).'
 WORDS = ('agreed', 'disagreed', 'neither')
@@ -155,12 +159,38 @@ def real(root):
     return out
 
 
+def trust(takes):
+    """(whether the judge has earned its own redos, [the takes with a yes or a no since it was last switched off]): worked out from the takes alone, in the
+    order in which the user first spoke of them"""
+    on, since = False, []; false = lambda x: any(apart(f) == 'false alarm' for f in x['word']['faults'])
+    for x in takes:
+        if not x['word'] or x['word']['user'] == 'neither': continue
+        since.append(x); last = since[-TEN:]; bad = [y for y in since if y['judge'] == TAKE[BAD][0]][-FIVE:]
+        if on and sum(map(false, last)) >= TWO: on, since = False, []
+        elif not on: on = len(last) == TEN and len(bad) == FIVE and not any(map(false, last + bad)) and sum(y['word']['user'] == 'agreed' for y in last) >= NINE
+    return on, since
+
+
+def missed(takes):
+    """how many of the last TEN takes had a fault that the judge missed"""
+    return sum(any(apart(f) == 'missed' for f in x['word']['faults']) for x in trust(takes)[1][-TEN:])
+
+
+def trusted(takes):
+    """trust() in words: where it stands, and what it takes"""
+    on, since = trust(takes); last = since[-TEN:]; bad = [y for y in since if y['judge'] == TAKE[BAD][0]][-FIVE:]; yes = sum(y['word']['user'] == 'agreed' for y in last)
+    false = sum(any(apart(f) == 'false alarm' for f in y['word']['faults']) for y in since if y in last or (y in bad and not on))
+    if on: return f'the judge has earned it: of the last {TEN} takes with the user\'s word, {false} were false alarms. {TWO} take it away again'
+    return f'the judge has not earned it yet: {len(last)} of {TEN} takes with the user\'s word, {yes} agreed ({NINE} needed); {len(bad)} of {FIVE} that it called really bad; {false} false alarm{"s" * (false != 1)} (none allowed)'
+
+
 def counted(takes, lost=()):
     """real()'s takes in words: how many, how often the two agreed, and what the user said of each, so that they can check it; lost: trouble()'s"""
     of = lambda xs, u: sum((x['word'] or {}).get('user') == u for x in xs)
     line = lambda xs: f'{of(xs, "agreed")} agreed, {of(xs, "disagreed")} disagreed, {of(xs, "neither")} counted neither way, {sum(not x["word"] for x in xs)} without a word from the user'; bad = [x for x in takes if x['judge'] == TAKE[BAD][0]]
     return [f'{len(takes)} real takes looked at: {line(takes)}'] + ([f'  really bad by the judge, {len(bad)} of them: {line(bad)}'] if bad else []) + \
-        [f'  {x["film"]} {x["scene"]} take {x["take"]} · the judge: {x["judge"]} · {x["word"]["user"]} · {told(x["word"])}' for x in takes if x['word']] + [f'  not whole: {x}' for x in lost]
+        [f'  {x["film"]} {x["scene"]} take {x["take"]} · the judge: {x["judge"]} · {x["word"]["user"]} · {told(x["word"])}' for x in takes if x['word']] + [f'  not whole: {x}' for x in lost] + \
+        [f'  its own redos: {"off until that is put right" if lost else trusted(takes)}']
 
 
 def main(argv=None):

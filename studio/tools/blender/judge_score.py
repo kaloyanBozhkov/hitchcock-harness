@@ -6,7 +6,8 @@
 The clips and the truth about each are tools/blender/fixtures/judge/ (answers.json; make.py makes them); the reports are the test films' own,
 qc/take-<G>-r<n>.json, as judge_report.py writes them. Every report on a clip as it is now, made with the fault list as it is now, is one look (the hashes in
 it say both; a copy of a report is no second look). Looks made with an older list are told apart and count for nothing: a change of the list can turn a right
-answer wrong, and a wrong one right. Four things are counted, and redos may only start by themselves when all four hold (HOLDS):
+answer wrong, and a wrong one right. Four things are counted, and the list is good enough when all four hold (HOLDS). What switches the judge's own redos on is the user's word on
+real takes, not this (judge_redo.py switch):
     must      a hand in a body, the wrong mouth, a dark face, a cut-off head: really bad in every look for the clip's own fault (or one of its `also`), a look each at least
     good      never really bad, two looks each at least
     others    really bad for their own fault, in 5 of 6: only those that were looked at
@@ -90,7 +91,7 @@ def said(S, half=None):
         mine = [w for w in S['wrong'] if w['half'] == part_]
         if mine: out += [f'{words}:'] + [f'  {w["clip"]} · {"missed" if w["group"] in ("must", "others") else "false alarm"} in {w["wrong"]} of {w["looks"]} looks · {w["what"]} · the judge: {w["said"]}' for w in mine]
     if S['unseen']: out.append('not looked at: ' + ', '.join(S['unseen']))
-    return out + ['on one half alone nothing is decided' if half else 'what has to hold holds: redos may start by themselves' if S['ready'] else 'redos stay off']
+    return out + ['on one half alone nothing is decided' if half else 'what has to hold holds' if S['ready'] else 'not good enough yet']
 
 
 def main(argv=None):

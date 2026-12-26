@@ -91,7 +91,7 @@ A finished take made in Blender has its own part, "A Blender take", at the end: 
 
 The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the list that comes with the app, and `take-faults-mine.md`, the user's own entries. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
 
-**When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
+**When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17; their standing word for one film is "Redos by the judge alone", below), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
 
 **A take the user asks for** is made with `take.py --user-asked`, every time: without it the take counts as one of the judge's two redos in a row (`tools/blender/README.md`, "Made again after the judge").
 
@@ -108,7 +108,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > - what the scene should show: `<the scene's part of script.md, or its scene file>`;
 > - the list of your pictures, as the tool printed it, with the shots, the lines and what was missing: `<the printed list>`.
 >
-> Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet.
+> Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet, and open nothing in `qc/` but the report named in step 4, when one is.
 >
 > **2. Look.** Your pictures are in `scratch.nosync/judge/<G>-take<N>/`. **Read every one on the list.** A frame has a number, counted from 1: frame f is on screen from second (f - 1) / fps. The number over each tile is its frame; tiles go from left to right, then down.
 > - `overview-…`: the whole take, two frames a second. It shows where to look. Never grade from it.
@@ -142,7 +142,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > ```json
 > {
 >   "answers": [
->     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "note": "depth not measured" },
+>     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "who": ["ANNA"], "note": "depth not measured" },
 >     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "reason": "not in the picture", "note": "no foot in frame" },
 >     { "fault": "frozen", "grade": "fine", "frames": [] }
 >   ],
@@ -158,7 +158,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > }
 > ```
 >
-> - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
+> - **`answers`**: every entry of the list, by its id, each once, with the frames that show it. `who`: whose it is, for every `small` and `really bad` one when the list of pictures has a line `who:`, by the names there: the one whose hand, face or feet it is, not the one it touches; an empty list for a thing, the light or the set.
 > - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide, said to them ("You decide: keep the model as it is, or ask for a new version in the Workshop"). `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
 > - **`frozen`**: the tool refuses `fine` when the list says that nobody moves for 24 frames or more, unless its note says "the scene asks for it".
 > - **`next`**: one sentence for the panel, of 160 characters at most (the tool refuses a longer one): the worst fault and what Alma proposes. She changes nothing by herself.
@@ -177,9 +177,42 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
 4. Say it in one or two lines, with the change you propose, and wait for the user's word. **Small things alone aren't pushed:** the take is good to use, they stand on its card, and you propose no change for them (the user's marks on twelve clips, 25 Dec 2026: none of the small ones bothered them). **A flaw of the model** (`broken-body`) is said once for each character and version, with "ask for a new version in the Workshop"; when an earlier `qc/take-*.json` of the film has it for that character, it stands on the card and you don't say it again.
 
+### Redos by the judge alone: off, and what switches them on
+
+Off is how it comes. Then the part above is all there is: she says what she would change and waits for the user's word. It is on for a film only while both hold; `.venv/bin/python tools/blender/judge_redo.py switch --film <film>` says where it stands:
+
+1. **The user's standing word.** The film's `brief.md` has the line `- Judge redos: on · <the film's folder> · "<their words>" · <the date>`, exactly so: `judge_redo.py switch` prints it with the name and the date filled in. She writes it when they say so for this film, never on her own and never for a copy of the film, and changes it to `- Judge redos: off` when they say stop. Any other line about judge redos counts as off.
+2. **The judge has earned it** on real takes, counted from their words (next part), over all films: of the last ten takes they said something about, nine agreed and none was a false alarm, nor any of the last five it called really bad. **Two false alarms among the last ten switch it off again,** and the ten are counted anew. When `next` or `switch` says that it missed a fault in two of the last ten, she tells the user once, in one sentence, and asks whether to go on; it stays on until they say stop.
+
+When the count is reached and a film has no such line, she may say so once, in one sentence. She never asks for it again, and never asks for words to reach it.
+
+**One look never starts a redo.** Two have to agree on the same fault: the judge and a number of the take's own, or the judge and a second one. She does what `judge_redo.py next --film <film> --id <G>` says, a step at a time, and nothing it doesn't say. It reads the files, so it is the same after a restart:
+
+| `next` says | She |
+|---|---|
+| `judge` | has the take judged, as above |
+| `propose` | the switch is off: says the fault and the change, and waits |
+| `second look` | starts another judge, never the same one: the pictures with `judge_pack.py … --pack b`; the same brief, with `scratch.nosync/look/S1-take2/` for the pictures' folder (twice), `--pack b` at the end of both commands in it, and "none" for the last report. **Not a word of the first look, what it found or that there was one.** The report holds both looks: what only one of them calls really bad is a small thing, and nothing is made again |
+| `redo` | does what it prints: `judge_redo.py start --change "…"`, the change in the scene script, `judge_redo.py changed`, the previz again (no new previz card), `take.py --redo-of <N>`; then `next` again. In one line she tells the user that it is under way and why |
+| `ask` | tells the user what is wrong and what was tried, shows both takes, and says which one she would keep. After two redos in a row it always ends here |
+| `nothing` | nothing. When the user has written about this scene since the take landed, it is `nothing` whatever the tool says |
+
+**One part at a time.** `next` names it. What to change in the scene script, and what stays as it is:
+
+| Part | For example | Stays |
+|---|---|---|
+| set | `backdrop(..., across=0.7)`: another stretch of the picture, away from the lamp behind her head | the place, and a picture the user chose |
+| placing | `stand_together(..., turn=10)`: they turn less towards each other, so her face is free | who is there, and heights |
+| framing | `close_up(..., push=0)`: no push in, so the head stays under the top | the shots, their times and their size word |
+| movement | `talk(..., seed=5)`, or another gesture on that word | what the scene says they do |
+| talking | the line's `who` in the script; or `take.py --redo-of <N> --method loudness` | the words and the recording |
+| look | `backdrop(..., flip=True)`: the light from the other side | `blender/style.json` |
+
+Anything that would spend, and a fault of the model, never gets this far: `next` says `ask`. A redo is not put on the timeline by itself.
+
 ### The user's word on a judged take
 
-Redos by the judge alone stay off until it is known how often the user agrees with it. So what they say about a judged take is written beside its report, in one line, from the studio folder: `.venv/bin/python tools/blender/judge_word.py --film <film> --id <G> --take <N> … --words "<their words>"`. **Never ask for it,** not even "do you agree?", and don't tell them that it is counted unless they ask. Write it in the turn in which they say it.
+The switch above counts how often the user agrees with the judge. So what they say about a judged take is written beside its report, in one line, from the studio folder: `.venv/bin/python tools/blender/judge_word.py --film <film> --id <G> --take <N> … --words "<their words>"`. **Never ask for it,** not even "do you agree?", and don't tell them that it is counted unless they ask. Write it in the turn in which they say it.
 
 | The user | Then |
 |---|---|
