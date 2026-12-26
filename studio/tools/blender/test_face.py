@@ -895,7 +895,7 @@ class TestRules(unittest.TestCase):
             self.assertAlmostEqual(face.tear_card(S(), dict(e, w=0.004, h=0.004), 1.0, -1, 'smooth', 0.01, 0.03)[1][0], 0.03)
             _, (w, h) = card(S(), 'pixel', 0.0095); self.assertEqual(round(w / 0.0095, 6) % 2, 1.0); self.assertAlmostEqual(h / 0.0095, round(h / 0.0095))
             for eyes, why in (([], 'eyes are not found'), ([e, dict(e, x=9)], 'too little cheek')):
-                with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1), {}, 0.001, [0, 0, 0], 0.01)
+                with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1, w=0.2), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
     def test_the_tears_of_a_shape_key_face(self):
