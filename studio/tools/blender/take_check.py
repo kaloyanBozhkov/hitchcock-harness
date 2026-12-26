@@ -372,9 +372,10 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     for t, m in M.items():
         face = m['data'].get('face') or {}
         if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED or len(mouths[t]) != nf: continue
-        asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in moods.frames_of(T.get('feels') or [], t, fps, nf)])[1]
+        felt = moods.frames_of(T.get('feels') or [], t, fps, nf); asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in felt])[1]
         if face['mouth'] == 'shape_keys':
-            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; shown = [at(d) for d in mouths[t]]; asked = [at(kf.mix(s)) for s in asked]
+            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; shown = [at(d) for d in mouths[t]]
+            tracks = kf.key_tracks(face, asked, felt, cues.get(t), fps); asked = [at({k: v[f] for k, v in tracks.items()}) for f in range(nf)]
         else: shown = mouths[t]
         bad = differs(shown, asked); v, f = max(bad, default=(0, 1))
         out.append(dict(name='mouth_cues', who=t, fault=None, value=v, limit=DIFFERS, unit='frames', ok=v <= DIFFERS, frame=f, frames=[[f, f + n - 1] for n, f in bad if n > DIFFERS], note='' if v <= DIFFERS else 'a fault of the tools, not of the scene: a redo would repeat it, tell the user'))

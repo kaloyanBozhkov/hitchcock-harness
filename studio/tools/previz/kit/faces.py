@@ -29,6 +29,8 @@ EDGE = (0.5, 0.25)       # s with no blink at the scene's start (its first frame
 LEAST = 3.0              # s: a scene this long has a blink, whatever the spacing drew
 APART = 0.25             # s between two characters' blinks, at least, and between a blink and a laugh's shut eyes
 WIDE = 'CD'              # the wide-open vowels' cues: where a word is stressed
+PARTS = ('brows', 'lids', 'mouth', 'talk')     # a shape-key face's mood: its mixes (key_tracks())
+TURN = 2                 # frames on each side of a line's sound its mouth goes from the pause's to the talking one's
 OPEN = 'CDH'             # the letters a mood says with its open mouth on a face made before its moods had shapes of their own
 STRAIN = {'X': 0.0, 'wide': 4.0, 'speech': 1.0, 'cut': 4.0}     # what a frame of a blink costs there (blinks())
 PRESSED = 0.5            # held(): a heard m, b or p is the first a viewer misses, so a frame of it weighs the hold and this much more
@@ -114,6 +116,11 @@ def mix(shape):
     return {shape: 1.0} if isinstance(shape, str) else dict(shape)
 
 
+def over(*mixes):
+    """mixes lying over each other as one: a key's weights added, 1 at most"""
+    return {k: min(1.0, sum(m.get(k, 0.0) for m in mixes)) for k in dict.fromkeys(k for m in mixes for k in m)}
+
+
 def names_of(blink_key):
     """a face's blink_key, one name or a list of them, as a list"""
     return [blink_key] if isinstance(blink_key, str) else list(blink_key)
@@ -189,7 +196,7 @@ def spoken(B, film):
 def play(face, cues, fps, frames, hold, feels=None):
     """(the letter each frame asks for, the shape it shows: an image's name or a mix) for a face and its cue file's data (None:
     it does not speak). feels: the mood that has the mouth on each frame (moods.shows()), None for none: its mouth where the face
-    is at rest, and as it talks its own shapes"""
+    is at rest, and as it talks its own shapes. (A shape-key face's moods lie over its letters: key_tracks())"""
     lines = cues['lines'] if cues else []; may = sounding([l['sound'] for l in lines], fps, frames)
     heard = sounding([l['sound'] for l in lines if l['method'] != 'loudness'], fps, frames)           # (a loudness A is any quiet moment)
     said = [c if m else 'X' for c, m in zip(letters(cues['cues'], fps), may)] if cues else ['X'] * frames
@@ -198,15 +205,36 @@ def play(face, cues, fps, frames, hold, feels=None):
         m = (face.get('moods') or {}).get(mood)
         if not m: return key(face['shapes'][c])
         return key(m['mouth'] if c == 'X' else m['shapes'][c] if 'shapes' in m else m['open'] if c in OPEN else face['shapes'][c])
-    feels = feels or [None] * frames
+    feels = feels if feels and face['mouth'] == 'texture' else [None] * frames
     return said, [json.loads(k) for k in held([shape(*w) for w in zip(said, feels)], [shape('X', m) for m in feels], may, hold, [hold + PRESSED if h and c == 'A' else 1.0 for c, h in zip(said, heard)])]
+
+
+def key_tracks(face, shown, felt, cues=None, fps=24, closed=None):
+    """{shape key: its value on each frame} of a shape-key face: the letters shown (play()'s) and what it feels (moods.frames_of()'s)
+    over them, each mood's mixes as strong as the mood is: its brows, its lids but in a blink (closed), and its mouth in the pauses,
+    which goes over into the smaller one that lies under the letters (talk) TURN frames around a line's sound"""
+    n = len(shown); closed = closed or [0] * n; feels = face.get('moods') or {}; loud = sounding([l['sound'] for l in cues['lines']], fps, n) if cues else [False] * n
+    near = [loud[max(0, f - TURN):f + TURN + 1] for f in range(n)]; talks = [sum(w) / len(w) for w in near]
+    part = lambda m, k, w: {key: v * w for key, v in feels[m][k].items()}
+    frames = [over(mix(s), *(x for m, w in ws.items() if m in feels for x in (part(m, 'brows', w), part(m, 'lids', 0 if shut else w), part(m, 'mouth', w * (1 - t)), part(m, 'talk', w * t))),
+                   dict.fromkeys(names_of(face.get('blink_key') or []) if shut else (), 1.0)) for s, ws, shut, t in zip(shown, felt, closed, talks)]
+    names = {k for s in face['shapes'].values() for k in mix(s)} | set(names_of(face.get('blink_key') or [])) | {k for m in {m for w in felt for m in w} & set(feels) for p in PARTS for k in feels[m][p]}
+    return {k: [round(f.get(k, 0.0), 3) for f in frames] for k in sorted(names)}
 
 
 # ---------------------------------------------------------------- the scene
 def wear(face, meshes, mood=None, open_=False, shut=False):
-    """a texture face set as it stands, for a still: in a mood (one of its face.moods; None: at rest), its mouth open or not, its eyes shut
+    """a face set as it stands, for a still: in a mood (one of its face.moods; None: at rest), its mouth open or not, its eyes shut
     or not. meshes: its hh_face ones, others are passed over. At rest nothing of a mood is seen, but for the drawn brows in a blink that would
-    hide the painted ones (under_lids())"""
+    hide the painted ones (under_lids()). A shape-key face: its keys, on whichever of the meshes has them"""
+    if face.get('mouth') == 'shape_keys':
+        at = key_tracks(dict(face, moods={mood: dict(face['moods'][mood], mouth=face['moods'][mood]['talk' if open_ else 'mouth'])} if mood else {}), [face['shapes']['D' if open_ else 'X']], [{mood: 1.0} if mood else {}], closed=[int(shut)])
+        for ks in [o.data.shape_keys for o in meshes if o.data.shape_keys]:
+            for kb in ks.key_blocks:
+                if kb.name in at or kb.name in {k for m in (face.get('moods') or {}).values() for p in PARTS for k in m[p]}: kb.value = at.get(kb.name, [0.0])[0]
+            ks.update_tag()
+        for o in meshes: o.update_tag()
+        return
     part = {o['hh_face']: o for o in meshes if o.get('hh_face')}; m = (face.get('moods') or {})[mood] if mood else None
     if 'mouth' in part: part['mouth']['hh_mouth'] = list(part['mouth']['hh_images']).index(m['open' if open_ else 'mouth']) if m else 0
     laughs = bool(m) and m['eyes'] == 'up' and 'smile' in part; own = not m and shut and under_lids(part)
@@ -229,15 +257,11 @@ def key_values(idb, set_, path, values, owner=None):
     set_interp(owner or idb, 'CONSTANT')
 
 
-def key_mouth(face, meshes, shown):
-    """the shapes shown, on the mouth card or on the body's shape keys"""
-    if face['mouth'] == 'texture':
-        for o in meshes:
-            if o.get('hh_face') == 'mouth':
-                images = list(o['hh_images']); key_values(o, lambda v, o=o: o.__setitem__('hh_mouth', v), '["hh_mouth"]', [images.index(s) for s in shown])
-    else:
-        mixes = [mix(s) for s in shown]
-        for name in sorted({k for s in face['shapes'].values() for k in mix(s)}): key_shape(meshes, name, [float(m.get(name, 0.0)) for m in mixes])
+def key_mouth(meshes, shown):
+    """the images shown, on the mouth card"""
+    for o in meshes:
+        if o.get('hh_face') == 'mouth':
+            images = list(o['hh_images']); key_values(o, lambda v, o=o: o.__setitem__('hh_mouth', v), '["hh_mouth"]', [images.index(s) for s in shown])
 
 
 def key_shape(meshes, name, values):
@@ -247,13 +271,10 @@ def key_shape(meshes, name, values):
         if kb is not None: key_values(kb, lambda v, kb=kb: setattr(kb, 'value', v), 'value', values, owner=ks)
 
 
-def key_blinks(face, meshes, shut):
-    """the eyes shut (1) or open (0) on each frame: the lids, or the model's blink keys"""
-    if face['blink'] == 'texture':
-        for o in meshes:
-            if o.get('hh_face') == 'lids': key_values(o, lambda v, o=o: o.__setitem__('hh_blink', v), '["hh_blink"]', shut)
-    else:
-        for name in names_of(face['blink_key']): key_shape(meshes, name, [float(v) for v in shut])
+def key_blinks(meshes, shut):
+    """the eyes shut (1) or open (0) on each frame: the lids"""
+    for o in meshes:
+        if o.get('hh_face') == 'lids': key_values(o, lambda v, o=o: o.__setitem__('hh_blink', v), '["hh_blink"]', shut)
 
 
 def under_lids(part):
@@ -295,13 +316,17 @@ def apply(B):
         felt = moods.frames_of(calls, tag, B.fps, B.frames)
         up = [int(((face.get('moods') or {}).get(moods.shows(w)) or {}).get('eyes') == 'up') for w in felt]; closed = [0] * B.frames; gap = int(round(APART * B.fps))
         if face.get('mouth') in PLAYED:
-            said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames'], [moods.shows(w) for w in felt]); key_mouth(face, m['meshes'], shown); n = len(changes(shown)) - 1
+            said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames'], [moods.shows(w) for w in felt]); n = len(changes(shown)) - 1
             if C: modes.append(C['mode'])
         if st['blink'] and face.get('blink') not in (None, 'none'):
             at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {g for f, u in enumerate(up, 1) if u for g in range(f - gap, f + gap + 1)}); shut = blink_frames(B.fps)
-            closed = [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)]; key_blinks(face, m['meshes'], closed)
+            closed = [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)]
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
-        if face.get('moods'): key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
+        if face.get('mouth') == 'shape_keys':
+            for name, values in key_tracks(face, shown, felt, C, B.fps, closed).items(): key_shape(m['meshes'], name, values)
+        elif face.get('mouth') == 'texture': key_mouth(m['meshes'], shown)
+        if face.get('blink') == 'texture' and st['blink']: key_blinks(m['meshes'], closed)
+        if face.get('moods') and face['mouth'] == 'texture': key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
         most = list(dict.fromkeys(x for x in map(moods.shows, felt) if x))
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1), ', it feels ' + ', '.join(most) if most else ''))
     paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted({C['character'] for C in cues.values()})]

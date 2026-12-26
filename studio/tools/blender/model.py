@@ -271,7 +271,7 @@ FACE = {
     'jaw': text(None, NAME),
     'blink': one_of('none', 'none', 'texture', 'shape_keys'),
     'brows': one_of('none', 'none', 'texture'),
-    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}'),
+    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}, or with mouth shape_keys the mixes {brows, lids, mouth, talk} and eyes'),
     'blink_key': Leaf(None, f'a shape-key name, or a list of them, each a string of 1 to {NAME} characters',
                       lambda v: _KEY(v) or (isinstance(v, list) and bool(v) and all(_KEY(k) for k in v)), None),
 }
@@ -426,12 +426,16 @@ def _moods(face, mouth, out):
     moods = face.get('moods')
     if not isinstance(moods, dict):
         return
-    if mouth != 'texture':
-        out.append(f'face.moods: not with mouth {mouth} (only a texture face has them)')
+    if mouth not in ('texture', 'shape_keys'):
+        out.append(f'face.moods: not with mouth {mouth} (only a texture or a shape-key face has them)')
         return
     for mood, m in moods.items():
         if mood not in styles.MOODS:
             out.append(f'face.moods.{mood}: not a mood ({", ".join(styles.MOODS)})')
+        elif mouth == 'shape_keys':
+            parts = ('brows', 'lids', 'mouth', 'talk')
+            if not isinstance(m, dict) or set(m) != {*parts, 'eyes'} or m['eyes'] not in ('open', 'up') or not all(_mix(m[p]) for p in parts):
+                out.append(f'face.moods.{mood}: {{{", ".join(parts)}: each a mix {{key: weight 0 to 1}}, eyes: open or up}} (got {got(m)})')
         elif not isinstance(m, dict) or set(m) - {'shapes'} != {'mouth', 'open', 'eyes'} or m['eyes'] not in ('open', 'up') \
                 or 'shapes' in m and (not isinstance(m['shapes'], dict) or set(m['shapes']) != set(styles.LETTERS) - {'X'}):
             out.append(f'face.moods.{mood}: {{mouth, open: two of face.images, eyes: open or up, shapes: an image for each letter but X}} (got {got(m)})')
