@@ -8,7 +8,8 @@ CASES = [('stands', ()), ('a hand 6 cm in her chest', ('hand_rests',)), ('a hand
          ('a forearm through her, the hand out at the back', ('hand_rests',)), ('a hand that goes through her side', ('hand_depth',)),
          ('a hand 5 cm in her side', ('hand_rests',)), ('a hand 6 cm in his chest', ('hand_rests',)), ('a hand 2 cm in front of his', ()), ('one leg glides, the other stands', ('foot_slide',)), ('kneels, her toes in the floor', ()),
          ('stands 5 cm in the floor', ('foot_height',)), ('floats', ('foot_height',)), ('her arm twisted', ('arm_twist',)), ('a hand jumps', ('jump',)), ('she bounces along, hands and all', ()),
-         ('a rod through her, in her hand', ('prop_depth',)), ('a rod before her', ()), ('a hand in her chest, behind BEN', ())]
+         ('a rod through her, in her hand', ('prop_depth',)), ('a rod before her', ()), ('a hand in her chest, behind BEN', ()),
+         ('a hand before her face', ('face_covered',)), ('a hand beside her head', ()), ('a hand on her brow, as a movement asks', ())]
 
 
 def main():
@@ -70,9 +71,10 @@ def main():
         attach(p, anna, 'hand.R', float(at[c]), offset=hand.inverted() @ kit.Matrix.LocRotScale((-0.06, -0.3, 1.2), kit.Euler((kit.math.radians(turn), 0, 0)), None)); detach(p, at[c] + 0.97)
     c = 'a hand in her chest, behind BEN'; hold(c, 'hand.L', chest(0.06)); hold(c, 'elbow.L', before)
     for t in (0, 0.95): stand(ben, at[c] + t, loc=(0.0, -0.7), facing=270)
+    for c, way in (('a hand before her face', (0.02, -0.3, 1.65)), ('a hand beside her head', (0.24, -0.2, 1.65)), ('a hand on her brow, as a movement asks', (0.02, -0.3, 1.65))): hold(c, 'hand.L', way); hold(c, 'elbow.L', (0.7, 0.0, 0.9))
     for i in range(len(CASES)): shot(str(i + 1), float(i), i + 1.0, 60, (0.3, -3.6, 0.95), (0.3, 0, 0.9), in_frame=['ANNA', 'BEN'])
     make_cameras(); shot_plan(); FG.clear_probes(); S.sc.frame_start, S.sc.frame_end = 1, S.nf; S.sc.render.fps = S.fps; bpy.ops.wm.save_as_mainfile(filepath=out)
-    with open(out[:-6] + '.json', 'w') as fh: json.dump(dict(fps=S.fps, frames=S.nf, lines=[], shot_plan=[dict(label=l, t0=a, t1=b) for l, _, a, b in PLAN], beauty=dict(cast={}, lipsync=None, blend=os.path.basename(out))), fh)
+    with open(out[:-6] + '.json', 'w') as fh: json.dump(dict(fps=S.fps, frames=S.nf, lines=[], movements=[dict(who='ANNA', t=[i, i + 1.0], touches=[dict(hand='L', on='brow', t=[i, i + 1.0])]) for i in [at['a hand on her brow, as a movement asks']]], shot_plan=[dict(label=l, t0=a, t1=b) for l, _, a, b in PLAN], beauty=dict(cast={}, lipsync=None, blend=os.path.basename(out))), fh)
     print('SAVED')
 
 

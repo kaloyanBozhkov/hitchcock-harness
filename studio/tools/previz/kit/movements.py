@@ -22,8 +22,9 @@ from .talk import _add, _sub, _mul, _len, _mix, _unit, ease
 SIZES, SPEEDS = (0.5, 1.5), (0.5, 2.0)
 POLE = (0.8, 0.2, -0.9)       # where the elbow points when the file doesn't say (arms from the shoulder: outward, forward, up)
 UP = 0.9                      # a hand this much on is the movement's: the shot has to hold it whole
-AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it: arms inward (and half of it forward), arms down (a straight arm: up, nearer to upright), and how much of its way from side to side is left
-SHIFTS = sorted(((i * 0.06, d * 0.08, n) for i in range(7) for d in range(6) for n in (1.0, 0.75, 0.55)), key=lambda v: (v[0] + v[1] + 0.4 * (1 - v[2]), v))
+AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it clear of the head: arms inward (and half of it forward; under 0 outward), arms down (a straight arm: up, nearer to upright; under 0 down), and how much of its way from side to side is left
+_shifts = lambda low: sorted(((i * 0.06, d * 0.08, n) for i in range(-3, 7) for d in range(low, 6) for n in (1.0, 0.75, 0.55)), key=lambda v: (abs(v[0]) + abs(v[1]) + 0.4 * (1 - v[2]), v))
+SHIFTS = {False: _shifts(0), True: _shifts(-5)}      # by whether the arm is a cube body's
 LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
 JUMP = 0.05                   # body units a hand's speed changes by from one frame to the next, at most: a play that is quicker is slowed (take_check.py's limit is 0.055)
 RAISED = 0.3                  # of a play's size goes into how high the hand is held, all of it into its way from side to side
@@ -127,7 +128,7 @@ def way(plan_, s, t, under, shift=AS_IS):
     stretches = plan_['parts'].get(s, ())
     for (w, v), (_, cols, *_) in zip(part_at(stretches, t), stretches):
         if w <= 0: continue
-        mid = (min(cols[0][0]) + max(cols[0][0])) / 2; by = _mul((-x * shift[0], -0.5 * shift[0], -shift[1]) if not P.get('rigid') else (-x * shift[0], 0.0, 3 * shift[1]), P['arm']); to = _add((mid + (v[0] - mid) * shift[2], *v[1:3]), by)
+        mid = (min(cols[0][0]) + max(cols[0][0])) / 2; by = _mul((-x * shift[0], -0.5 * max(0.0, shift[0]), -shift[1]) if not P.get('rigid') else (-x * shift[0], 0.0, 3 * shift[1]), P['arm']); to = _add((mid + (v[0] - mid) * shift[2], *v[1:3]), by)
         bend = _add(v[3:6], by)
         if P.get('rigid'):                                    # its parts come apart at a bent elbow, and at a hand turned on its arm: the whole arm turns, about its length
             to = _stretched(P, s, to, P['arm']); d = _unit(_sub(to, sh)); bend = _add(sh, _mul(_cross(v[7:10], d), -x * P['arm'])) if v[10] else bend
@@ -244,7 +245,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     make = lambda s, speed: plan(P, data, s, t, size, speed, until, cuts, leave); best = None
     for s in ([side] if side else sorted('RL', key=free)):
         plan_ = make(s, speed)
-        for shift in SHIFTS:
+        for shift in SHIFTS[B.whole]:
             moved = {}; cut = _cut(B, plan_, shots, moved, shift)
             if best is None or len(cut) < len(best[0]): best = cut, plan_, shift, moved
             if not cut or shift == AS_IS and not side and free(s)[0]: break                    # (a hand that is busy is taken only as it is)
@@ -286,7 +287,7 @@ def _spread(ps): return max((math.dist(p, q) for p in ps for q in ps), default=0
 
 
 def _cut(B, plan_, shots, moved, shift):
-    """[(shot, hand, t)]: where a hand the movement has up isn't whole in the shot that is on, or is before the face; all of it when the way
+    """[(shot, hand, t)]: where a hand the movement has up isn't whole in the shot that is on, or lies over the head in it; all of it when the way
     it has left is too short to read (LEFT)"""
     from .core import F, sec
     out = []
@@ -302,30 +303,37 @@ def _cut(B, plan_, shots, moved, shift):
 
 
 def _hides(q, t, B, f, s, X):
-    """whether hand s lies before the face in the shot q (as wide as its eyes and mouth: 0.6 of the head)"""
-    from .cameras import project
+    """whether hand s and the head lie over each other in the shot q: the line from the lens through the hand, as thick as it is, meets the head"""
+    from .cameras import cam_state
     from mathutils import Vector
-    P = B.P; M = B.world(f); (x0, x1), (y0, _), lo, hi = K.head_box(P); r_ = K.thick(P, 'hand'); at = lambda p: project(q, t, M @ Vector(p)); tip, pole = X['targets'][s]
-    a, b = (at(B.carry(X['torso'], on_head(P, X['head'], p))) for p in ((0.6 * x0, y0, lo), (0.6 * x1, y0, lo + 0.75 * (hi - lo)))); hand_ = [at(tip.lerp(Vector(K.arm(P, s, tuple(tip), tuple(pole))[1]), u)) for u in (0.0, 0.5, 1.0)]
-    w = abs(at(tip + Vector((r_, 0, 0)))[0] - hand_[0][0]); return any(h[2] < a[2] and min(a[0], b[0]) - w < h[0] < max(a[0], b[0]) + w and b[1] < h[1] < a[1] for h in hand_)
+    P = B.P; tip, pole = X['targets'][s]; wr = Vector(K.arm(P, s, tuple(tip), tuple(pole))[1]); R = K.regions(P)[2]; r_ = K.thick(P, 'hand') + 0.01
+    to = lambda p: Vector(on_head(P, X['head'], tuple(B.back(X['torso'], p)), True)) - Vector(R['c']); eye = to(B.world(f).inverted() @ cam_state(q, t)[0])
+    size = (R['half'][0] + r_, max(R['half'][1], R['back']) + r_, R['half'][2] + r_); n = R['n']
+    for p in (to(tip), to(tip.lerp(wr, 0.5)), to(wr)):
+        d = (p - eye).normalized(); near = -eye.dot(d)
+        if any(sum(abs(c / h) ** n for c, h in zip(eye + d * (near + i * 0.05), size)) < 1 for i in range(-10, 11)): return True
+    return False
 
 
 def _holds(who, q, B, plan_):
     """in words, the close_up() size that holds the movement in the shot q, else how much farther off a shot() does"""
+    from .backdrop import _there
     from .cameras import SHOTS
     from .core import compass
     from .figures import facing_now
-    if q.get('close_up'):
+    if q.get('close_size'):
         aside = (compass(q['pos'] - q['pt']) - facing_now(who, q['t0']) + 180) % 360 - 180
-        for size in ('medium close-up', 'medium'):
-            n = len(SHOTS)
+        for size in list(K.CLOSE)[list(K.CLOSE).index(q['close_size']) + 1:]:
+            plane = _there(); words = plane and plane['hh_backdrop']
+            if plane: plane['hh_backdrop'] = True                     # (a shot() after the backdrop() stops the scene: this one is only tried)
             with contextlib.redirect_stdout(io.StringIO()): K.close_up(who, size, q['t0'], q['t1'], id='trial', side=aside, alone=False)
-            trial = SHOTS.pop(); del SHOTS[n:]
-            if any(not _cut(B, plan_, [trial], {}, v) for v in SHIFTS): return 'close_up(..., %r) holds it' % size
+            trial = SHOTS.pop()
+            if plane: plane['hh_backdrop'] = words
+            if any(not _cut(B, plan_, [trial], {}, v) for v in SHIFTS[B.whole]): return 'close_up(..., %r) holds it' % size
     for k in range(11, 31):
         far = lambda p: q['pt'] + (p - q['pt']) * k / 10
         there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(q['move']['pos'])} if 'pos' in q['move'] else {})))
-        if any(not _cut(B, plan_, [there], {}, v) for v in SHIFTS[:40]): return 'a shot() from %.1f times as far holds it' % (k / 10)
+        if any(not _cut(B, plan_, [there], {}, v) for v in SHIFTS[B.whole][:60]): return 'a shot() from %.1f times as far holds it' % (k / 10)
     return 'no shot from there holds it: play it with the other hand, or smaller'
 
 

@@ -367,9 +367,9 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   `play()` on the same hand takes over; two at once need different hands.
 - **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes (its way from side to side, and a little of how high the hand is held); past 1 it also takes longer.
   **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much. **`until`:** for a movement with a loop.
-- **In the picture.** Where the shot would cut the hand, the hand is drawn in a little, in front of the body and never before the face. When that is not enough, the movement plays as it
-  is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does. An upright frame is narrow: a cube body's wave needs about 1.3 times a `medium`'s distance.
-- **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm, since its parts come apart at a bent elbow.
+- **In the picture.** Where the shot would cut the hand, or lay it over the head, its place is moved a little: drawn in, out or down, never before the face. When that is not enough, the movement plays as it
+  is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
+- **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
 - **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which.
 - The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,

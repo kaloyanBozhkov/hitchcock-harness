@@ -985,7 +985,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     q = got['q']; D = dist(got['high'])
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(name, t0, t1, diag, q['pos'], c, in_frame=more.pop('in_frame', [arm.name]), fy=q['fy'], focus=arm.name, fstop=stop, move=q['move'], **more)
-    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
+    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['close_size'] = size; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
     return sid
 
 

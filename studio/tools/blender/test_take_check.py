@@ -41,6 +41,10 @@ class Bodies(unittest.TestCase):
         lim = m.scaled(m.INSIDE, 1.0); self.assertAlmostEqual(lim, 0.02 / 1.7)
         N = tc.number('hand_depth', 'ANNA', 'hand-through-body', [(deep(y), f, None) for f, y in enumerate((-0.14, -0.12, -0.06, -0.05, -0.12), 1)], lim, 'm'); self.assertEqual((N['ok'], N['frame'], N['frames'], N['value']), (False, 4, [[3, 4]], 0.05))
 
+    def test_what_covers_a_head(self):
+        round_ = lambda x, y, r: m.outline(np.array([[x + r * math.cos(a), y + r * math.sin(a)] for a in np.linspace(0, math.tau, 40)] + [[x, y]])); head = round_(0.5, 0.5, 0.2)
+        self.assertEqual(m.covered(head, round_(0.85, 0.5, 0.1)), 0); self.assertAlmostEqual(m.covered(head, round_(0.5, 0.45, 0.1)), 0.25, 1); self.assertEqual(m.covered(head, None), 0)
+
     def test_a_rod_through_a_body(self):
         """its corners are outside on both sides: what lies between them counts"""
         rod = box((-0.01, -0.4, 1.2), (0.01, 0.4, 1.22)); v, tris = rod.reshape(-1, 3), np.arange(36).reshape(-1, 3)
