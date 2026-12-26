@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **A name that floats over a character,** as in an online game, with a smaller second line for its group. On a Blender film, tell Alma the name: it follows the head, always faces the camera, and is never cut off or under the subtitles. Where a shot has no room for it, it is left out.
 - **A line drawn by hand.** A Blender style of your own can ask for an uneven outline that is drawn anew every few frames, so a character looks like a doodle that came alive. It keeps its width in a close-up, and the judge of a finished take knows that it's on purpose.
 - **A real close-up.** On a Blender film, a close-up is now the face, about half of the picture's height, for a punchline or a sad moment. Before, a cute character looked nearly the same in all three sizes. A medium close-up goes in to the chest too, and its arms hang naturally even where the picture's edge cuts a hand. Takes that are made keep their picture; a scene that is rendered again gets the nearer sizes.
 - **A character waves when the script says so.** On a Blender film, Alma plays a movement by name, over a character who stands, sits, walks or talks, with either hand, small or large. Wave is the first; more follow.
