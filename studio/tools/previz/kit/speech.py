@@ -338,13 +338,16 @@ def camera_move(name, t, to=None, shot=None, s=None):
     WANTED.append(dict(name=name, t=float(t), to=fig_key(to) if to else None, shot=str(shot) if shot is not None else None, s=MOVES[name] if s is None else float(s)))
 
 
+def say(words):
+    """a WARN, once: run() and cam() ask for the cameras again"""
+    if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)
+
+
 def follow():
     """make_cameras()'s first step: `follow` on each shot that is asked for: {style, first, rects: the picture on each frame, cuts: the
     frames a view starts on without a move, views: who is meant to be in it when, moves}"""
     from .cameras import SHOTS
     if not ASKED and not WANTED: return
-    def say(words):
-        if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)            # (once: cam() asks for the cameras too)
     spoken = {n: [w for S_ in scores for l in S_['lines'] for w in l['words']] for n, scores in sys.modules['kit.talk'].SCORES.items()}
     for s_ in SHOTS:
         style = next((st for st, ids in reversed(ASKED) if not ids or s_['id'] in ids), None); wanted = [m for m in WANTED if (m['shot'] or s_['id']) == s_['id'] and s_['t0'] <= m['t'] < s_['t1']]
@@ -361,7 +364,9 @@ def follow():
 def _follow(s_, style, spoken, wanted):
     from .core import S, F, sec
     who = list(s_['close_up']); first = F(s_['t0']); n = max(1, F(s_['t1']) - first)
-    if style and not any(spoken.values()): print('previz kit: WARN shot %s: camera_style() found nobody who talk()s: it stands' % s_['id']); return
+    if style and not any(spoken.values()):
+        say('shot %s: camera_style() found nobody who talk()s: %s' % (s_['id'], 'only its camera_move()s are made' if wanted else 'it keeps its own camera')); style = None
+        if not wanted: return
     for m in wanted:
         if m['to'] and m['to'] not in who or m['name'] == 'pan' and len(who) < 2: sys.exit('previz kit: camera_move(%r) at %.2fs: %s' % (m['name'], m['t'], 'shot %s shows %s, not %s' % (s_['id'], ' and '.join(who), m['to']) if m['to'] and m['to'] not in who else 'a pan goes from one to another, and shot %s shows one' % s_['id']))
     push = s_['move']

@@ -98,6 +98,21 @@ class Asked(unittest.TestCase):
         finally: C._reset(); sys.modules.pop('kit.cameras'); C._follow = keep[1]; keep[0] and sys.modules.update({'kit.cameras': keep[0]})
         self.assertNotIn('zoom', out.getvalue()); self.assertEqual(out.getvalue().count("camera_move('shake') at 5.00s: no close_up()"), 1)
 
+    def test_a_move_is_made_when_a_style_finds_nobody_who_speaks(self):
+        """the style has nothing to go by, the move asked for by name has; and the shot's own slow push is off only where the camera moves"""
+        import contextlib, io, types
+        shots = [dict(id=str(i + 1), t0=4.0 * i, t1=4.0 * i + 4.0, close_up=['ANNA'], obj=None, move=dict(pos=(0, 0, 0))) for i in range(2)]; keep = {k: sys.modules.get(k) for k in ('kit.cameras', 'kit.core')}, C.poses; C._reset(); out = io.StringIO()
+        sys.modules.update({'kit.cameras': types.SimpleNamespace(SHOTS=shots), 'kit.core': types.SimpleNamespace(S=types.SimpleNamespace(fps=FPS), F=lambda t: int(round(t * FPS)) + 1, sec=lambda f: (f - 1) / FPS)}); C.poses = lambda s, who: shot(4 * FPS)
+        try:
+            C.ASKED.append(('lively', ())); C.WANTED.append(dict(name='zoom', t=1.0, to=None, shot=None, s=1.2))
+            with contextlib.redirect_stdout(out):
+                for _ in range(3): C.follow()
+        finally:
+            C._reset(); C.poses = keep[1]
+            for k, m in keep[0].items(): sys.modules.pop(k); m and sys.modules.update({k: m})
+        self.assertEqual([m['first'] for m in shots[0]['follow']['moves']], [FPS + 1]); self.assertGreater(shots[0]['follow']['rects'][-1][2], 1.05); self.assertIsNone(shots[0]['move'])
+        self.assertNotIn('follow', shots[1]); self.assertIsNotNone(shots[1]['move']); self.assertEqual(out.getvalue().count('nobody who talk()s'), 2, 'each shot says so once'); self.assertIn("only its camera_move()s are made", out.getvalue())
+
 
 class What(unittest.TestCase):
     def check(self, rects, P, who, others, shown):
