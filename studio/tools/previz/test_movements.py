@@ -13,7 +13,7 @@ from test_talk import BODIES
 FPS = 24
 BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
 FILES = V.files(); SHIPPED = {n: FILES.read(os.path.join(FILES.SHIPPED, n, n + '.json'))[0] for n in sorted(os.listdir(FILES.SHIPPED))}
-PLAYS = {n: d for n, d in SHIPPED.items() if not V.missing(d)}
+PLAYS = {n: d for n, d in SHIPPED.items() if not V.missing(d) and not any((m.get(h) or {}).get('on') for m in d['moments'] for h in ('hand', 'other'))}      # (those that touch the body: test_a_hand_gets_to_its_place_on_the_body, and movement_check.py on real ones)
 
 
 def rest(P):
@@ -105,12 +105,77 @@ class Played(unittest.TestCase):
             S = V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0, until=until); self.assertLess(abs(S['t1'] - until), 0.26)
         self.assertEqual(V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0, until=1.1)['t1'], V.plan(body.MANNEQUIN, SHIPPED['wave'], 'R', 1.0)['t1'], 'never less than once')
 
+    def test_a_hand_gets_to_its_place_on_the_body(self):
+        """the point of it that touches is on the place, the head as the moment has it; and it is recorded for how long"""
+        for b, P in BODIES.items():
+            head = dict(nod=22, turn=0, tilt=0, own=True) if b == 'mannequin' else dict(nod=36, turn=28, tilt=12, own=True)
+            for on, s in ((o, s) for o in ('brow', 'mouth', 'cheek', 'chest', 'belly', 'hip') for s in 'RL'):
+                hold = {'on': on, 'elbow': [0.6, 0.2, -0.9]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold, 'head': head}, {'t': 1.6, 'hand': hold, 'head': head}])
+                if V.short_of(P, s, d['moments'])[0] > 1e-3: self.assertNotEqual(b, 'mannequin'); continue                     # (short arms: play() says so)
+                S = V.plan(P, d, s, 5.0); R = V._turned(s, head); under = rest(P); tip, pole, wrist, _, w = V.hand(S, s, 6.1, under, {}, V.AS_IS, lambda t: R); wr = K.arm(P, s, tip, pole, wrist)[1]
+                p, out = V.place(P, s, on); p = tuple(u + v * V.deep(P) for u, v in zip(p, out)); p = V.on_head(P, R, p) if on in V.FACE else p
+                self.assertEqual(w, 1); self.assertLess(math.dist(K._mix(wr, tip, 0.5), p), V.NEAR, (b, on, s)); self.assertEqual(S['touches'], [dict(hand=s, on=on, t=[5.6, 6.6], **{'with': 'palm'})])
+
+    def test_where_the_places_are(self):
+        """on the hand's own side of the body, each at its height"""
+        for b, P in BODIES.items():
+            torso, _, head = K.regions(P); eye = body.bones(P)['head'][0][2] + P['eyes'][0]
+            for s, x in (('L', 1), ('R', -1)):
+                at = {on: V.place(P, s, on)[0] for on in (*V.FACE, *V.TORSO, 'hip')}; self.assertTrue(all((p[0] - (head if on in V.FACE else torso)['c'][0]) * x > 0 for on, p in at.items()), (b, s, at))
+                self.assertGreater(at['brow'][2], eye); self.assertGreater(eye, at['cheek'][2]); self.assertGreater(at['cheek'][2], at['mouth'][2]); self.assertGreater(at['chest'][2], at['belly'][2]); self.assertGreater(P['shoulder_h'], at['chest'][2])
+                self.assertAlmostEqual(abs(at['hip'][0]), torso['half'][0]); self.assertEqual(V.place(P, s, 'hip')[1], (x, 0.0, 0.0), 'a hip is at the side'); self.assertTrue(all(V.place(P, s, on)[1][1] < 0 for on in at if on != 'hip'), 'the others in front')
+
+    def test_the_short_way_is_for_arms_that_are_too_short(self):
+        d = SHIPPED['facepalm']; hold = {'on': 'brow', 'elbow': [0.6, 0.2, -0.9]}
+        for b, P in BODIES.items():
+            for s in 'LR':
+                got, far, _ = V.suited(P, s, d); self.assertIs(got['moments'], d['moments'] if b == 'mannequin' else d['short'], (b, s)); self.assertLess(far, V.NEAR); self.assertIs(V.plan(P, got, s, 0.0)['short'], b != 'mannequin')
+        got, far, on = V.suited(BODIES['cute'], 'R', dict(d, short=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.0, 'hand': {'on': 'cheek'}}])); self.assertEqual(on, 'brow', 'the one it misses most'); self.assertGreater(far, 0.1)
+
+    def test_a_hand_that_cannot_get_there_stays_out_of_the_body(self):
+        """a place it doesn't reach is no reason to be let into the head"""
+        hold = {'on': 'brow', 'elbow': [0.6, 0.2, -0.9]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.6, 'hand': hold}])
+        for b in ('cute', 'blocky'):
+            P = BODIES[b]; S = V.plan(P, d, 'R', 0.0); self.assertFalse(S['reaches']); under = rest(P); moved = {}; torso, _, head = K.regions(P); r = 0.6 * K.thick(P, 'hand')
+            for i in range(int(S['t1'] * FPS)):
+                tip, pole, wrist, _, w = V.hand(S, 'R', i / FPS, under, moved)
+                if w > 0.8:
+                    for q in (tip, K.arm(P, 'R', tip, pole, wrist)[1]):
+                        for R in (torso, head): self.assertLess(math.hypot(*K.push(R, q, r, R is torso)), 0.02, (b, i / FPS))
+
+    def test_a_facepalm_comes_from_the_front(self):
+        """the adult plays it as written, short arms the short way; no hand on its way through the head"""
+        d = SHIPPED['facepalm']
+        for b, P in BODIES.items():
+            S = V.plan(P, V.suited(P, 'R', d)[0], 'R', 0.0); under = rest(P); moved = {}; R = lambda t: V._turned('R', dict(zip(('nod', 'turn', 'tilt'), (lambda a: (a[0], -a[1], a[2]))(V.angles(S, 'head', t)))))
+            head = K.regions(P)[2]; r = 0.5 * K.thick(P, 'hand')
+            for i in range(int(S['t1'] * FPS)):
+                tip, pole, wrist, _, w = V.hand(S, 'R', i / FPS, under, moved, V.AS_IS, R)
+                if 0.2 < w < 0.9: self.assertLess(math.hypot(*K.push(head, V.on_head(P, R(i / FPS), tip, True), r)), 0.03, (b, i / FPS))
+            def before(t, lift, was=V.LIFT):
+                """how far before the head the hand is then, laid on with this much of a lift"""
+                V.LIFT = lift
+                try: return -V.on_head(P, R(t), V.way(S, 'R', t, under('R', t), V.AS_IS, R)[0], True)[1]
+                finally: V.LIFT = was
+            t = S['t0'] + 0.45                                    # (well on its way in)
+            self.assertGreater(before(t, V.LIFT) - before(t, 0.0), 0.2 * V.LIFT * P['arm'], (b, 'it comes from before the face')); self.assertAlmostEqual(before(1.2, V.LIFT), before(1.2, 0.0), msg='and lies where it is to lie')
+
+    def test_what_arms_can_reach(self):
+        """an adult's hand gets to its brow; a big head on short arms has to come to the hand"""
+        at = lambda b, **head: V.short_of(BODIES[b], 'R', [{'t': 0, 'hand': {'on': 'brow', 'elbow': [0.6, 0.2, -0.9]}, 'head': head}])[0]
+        self.assertLess(at('mannequin'), 1e-3)
+        for b in ('cute', 'blocky'): self.assertGreater(at(b), 0.1); self.assertGreater(at(b, nod=36), 0.05); self.assertLess(at(b, nod=36, turn=34, tilt=12), V.NEAR, b)
+
+    def test_a_touch_is_where_it_is_whatever_the_size(self):
+        hold = {'on': 'mouth'}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.2, 'hand': {'at': [0.4, 0.4, 0.2]}}]); P = body.MANNEQUIN
+        (a, b), (c, e) = (V.plan(P, d, 'R', 0.0, size)['parts']['R'][0][1][0][0] for size in (1.0, 0.6)); self.assertEqual(a, c); self.assertNotEqual(b, e)
+
     def test_what_it_cannot_do_yet_is_named(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'blender'))
         from test_movement import LATER
-        self.assertEqual({n: V.missing(d) for n, d in LATER.items()}, {'facepalm': 'a hand on something (brow)', 'drink': 'a prop in the hand', 'high-five': 'a partner'} | dict.fromkeys(('jump', 'dance'), "the legs (part='upper' plays its upper half)"))
+        self.assertEqual({n: V.missing(d) for n, d in LATER.items()}, {'facepalm': None, 'drink': 'a prop in the hand', 'high-five': 'a partner'} | dict.fromkeys(('jump', 'dance'), "the legs (part='upper' plays its upper half)"))
         self.assertIsNone(V.missing(LATER['jump'], upper=True)); self.assertEqual(V.missing(dict(LATER['jump'], body='whole'), upper=True), 'the legs'); w = SHIPPED['wave']
-        for more, words in ((dict(needs=['chair']), 'a chair'), (dict(short=w['moments']), 'short'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'tip': 20}}]), 'a prop'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'with': 'prop'}}]), 'a prop')): self.assertIn(words, V.missing(dict(w, **more)))
+        for more, words in ((dict(needs=['chair']), 'a chair'), (dict(moments=[{'t': 1, 'hand': {'on': 'other hand'}}]), 'a hand on something else'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'tip': 20}}]), 'a prop'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'with': 'prop'}}]), 'a prop')): self.assertIn(words, V.missing(dict(w, **more)))
 
 
 SCENE = """import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
@@ -141,6 +206,13 @@ class InBlender(unittest.TestCase):
         """so take.py asks for a new previz once it changes"""
         ok, said, facts = self.scene("play(b, 0.5, 'wave')"); self.assertTrue(ok, said[-900:]); self.assertIn('plays wave 0.50-2.70 s', said); self.assertIn('app:wave@v1', said)
         self.assertIn('wave.json', [os.path.basename(p) for p in facts['built_from']])
+
+    def test_a_touch_is_in_the_take_and_one_too_far_is_said(self):
+        far = dict(SHIPPED['wave'], name='far', loop=None, moments=[{'t': 0.6, 'hand': {'on': 'chest'}}, {'t': 1.6, 'hand': {'on': 'hip', 'off': [1.0, 0, 0]}}]); os.makedirs(os.path.join(self.film, 'previz', 'movements'), exist_ok=True)
+        self.put(json.dumps(far), 'movements/far.json'); FILES.use(self.film, 'facepalm'); ok, said, _ = self.scene("play(b, 0.2, 'facepalm', side='L')", "import bpy; print('TOUCHES', bpy.context.scene['movements'])", "from kit import movements as V; V._reset(); play(b, 0.5, 'far', side='R')")
+        self.assertTrue(ok, said[-900:]); p = json.loads(next(l for l in said.splitlines() if l.startswith('TOUCHES')).split(' ', 1)[1])[0]; [h] = p['touches']; self.assertEqual((p['short'], h['hand'], h['on']), (False, 'L', 'brow'))
+        for t, at in zip(h['t'], (0.75, 2.35)): self.assertAlmostEqual(t, 0.2 + at / p['speed'], delta=0.01)
+        self.assertRegex(said, r'WARN far does not suit BAKER: its arm is \d+ cm too short for its hip'); self.assertNotIn('facepalm does not suit', said)
 
     def test_what_is_written_in_the_wrong_order_or_place(self):
         for lines, words, stops in ((("play(b, 0.5, 'wave')", 'talk(b, LINES)'), 'swap them', True), (("play(b, 9.0, 'wave')",), 'outside the scene', True), (("play(b, 1.0, 'wave', size='big')",), 'size is a number', True),
