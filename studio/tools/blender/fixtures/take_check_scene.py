@@ -9,7 +9,7 @@ CASES = [('stands', ()), ('a hand 6 cm in her chest', ('hand_rests',)), ('a hand
          ('a hand 5 cm in her side', ('hand_rests',)), ('a hand 6 cm in his chest', ('hand_rests',)), ('a hand 2 cm in front of his', ()), ('one leg glides, the other stands', ('foot_slide',)), ('kneels, her toes in the floor', ()),
          ('stands 5 cm in the floor', ('foot_height',)), ('floats', ('foot_height',)), ('her arm twisted', ('arm_twist',)), ('her arm held out', ('arm_out',)), ('a hand jumps', ('jump',)), ('she bounces along, hands and all', ()),
          ('a rod through her, in her hand', ('prop_depth',)), ('a rod before her', ()), ('a hand in her chest, behind BEN', ()),
-         ('a hand before her face', ('face_covered',)), ('a hand beside her head', ()), ('a hand that passes before her face', ()), ('a hand on her brow, as a movement asks', ()), ('a hand that stops 5 cm before her brow', ('touch_gap',)), ('a hand 5 cm in her brow', ('hand_rests',)), ('her arm out for 14 frames', ())]
+         ('a hand before her face', ('face_covered',)), ('a hand beside her head', ()), ('a hand that passes before her face', ()), ('a hand on her brow, as a movement asks', ()), ('a hand that stops 5 cm before her brow', ('touch_gap',)), ('a hand 5 cm in her brow', ('hand_rests',)), ('a hand on her ear, which should be on her brow', ('touch_gap',)), ('a hand on her hip, which should be on her brow', ('touch_gap',)), ('her arm out for 14 frames', ())]
 
 
 def main():
@@ -75,7 +75,7 @@ def main():
         attach(p, anna, 'hand.R', float(at[c]), offset=hand.inverted() @ kit.Matrix.LocRotScale((-0.06, -0.3, 1.2), kit.Euler((kit.math.radians(turn), 0, 0)), None)); detach(p, at[c] + 0.97)
     c = 'a hand in her chest, behind BEN'; hold(c, 'hand.L', chest(0.06)); hold(c, 'elbow.L', before)
     for t in (0, 0.95): stand(ben, at[c] + t, loc=(0.0, -0.7), facing=270)
-    for c, way in (('a hand before her face', (0.02, -0.3, 1.65)), ('a hand beside her head', (0.24, -0.2, 1.65)), ('a hand on her brow, as a movement asks', (0.0, -0.13, 1.6)), ('a hand that stops 5 cm before her brow', (0.0, -0.18, 1.6)), ('a hand 5 cm in her brow', (0.0, -0.05, 1.6))): hold(c, 'hand.L', way); hold(c, 'elbow.L', (0.9, -0.5, 1.0) if 'brow' in c else (0.7, 0.0, 0.9))
+    for c, way in (('a hand before her face', (0.02, -0.3, 1.65)), ('a hand beside her head', (0.24, -0.2, 1.65)), ('a hand on her brow, as a movement asks', (0.0, -0.13, 1.6)), ('a hand that stops 5 cm before her brow', (0.0, -0.18, 1.6)), ('a hand 5 cm in her brow', (0.0, -0.05, 1.6)), ('a hand on her ear, which should be on her brow', (0.115, 0.05, 1.62)), ('a hand on her hip, which should be on her brow', (0.2, 0.0, 0.95))): hold(c, 'hand.L', way); hold(c, 'elbow.L', (0.9, -0.5, 1.0) if 'brow' in c else (0.7, 0.0, 0.9))
     c = 'a hand that passes before her face'; hold(c, 'elbow.L', (0.7, 0.0, 0.9)); hold(c, 'hand.L', (0.3, -0.3, 1.2)); FG.tgt(anna[1], 'hand.L', F(at[c]) + 12, (0.02, -0.3, 1.62)); FG.tgt(anna[1], 'hand.L', F(at[c]) + 23, (0.3, -0.3, 1.2))
     for i in range(len(CASES)): shot(str(i + 1), float(i), i + 1.0, 60, (0.3, -3.6, 0.95), (0.3, 0, 0.9), in_frame=['ANNA', 'BEN'])
     make_cameras(); shot_plan(); FG.clear_probes(); S.sc.frame_start, S.sc.frame_end = 1, S.nf; S.sc.render.fps = S.fps; bpy.ops.wm.save_as_mainfile(filepath=out)
