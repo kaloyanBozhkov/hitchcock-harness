@@ -2,3 +2,5 @@ assets/
 .venv/
 __pycache__/
 *.nosync
+# the user's own faults for the judge, in their words (made from take-faults-owner.md, which stays empty)
+/take-faults-mine.md

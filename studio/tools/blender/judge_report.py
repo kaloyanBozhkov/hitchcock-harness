@@ -18,13 +18,14 @@ Answers that are not whole are refused with every reason, and nothing is written
 A second look (judge_redo.py next asks for it) is another judge's, on its own pictures, who isn't told of the first. Its report holds both: really bad
 is only what both call so, by the same entry; what one of them alone calls really bad is a small thing, and says so.
 
-The faults are studio/take-faults.md (the app's) with studio/take-faults-owner.md (the user's own) on top: an entry there with an
-id of the first takes its place. Which look it is: a take that the judge had made again has <G>-take<N>-redo.json in its folder,
+The faults are studio/take-faults.md (the app's) with studio/take-faults-mine.md (the user's own) on top: an entry there with an
+id of the first takes its place. The user's holds their words, so git ignores it: it is made, the first time it is asked for, from
+studio/take-faults-owner.md, the empty one that comes with the app. Which look it is: a take that the judge had made again has <G>-take<N>-redo.json in its folder,
 {"replaces": <the take it was made for>, "number": <which redo in a row>}; the looks are counted back along these (a take that failed isn't one, one whose
 clip was deleted since is), and a take the user asked for starts again.
 Exit codes: 0 written (or the list is whole), 1 refused, 2 no film, no such scene id, take or pack. Standard library only.
 Tested by tools/blender/test_judge_report.py."""
-import argparse, datetime, hashlib, json, os, re, sys
+import argparse, contextlib, datetime, hashlib, json, os, re, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +36,8 @@ from dialogue import Refused
 from kit.film import Film
 from take import clip_of, landed, load, stem, takes, write
 
-LISTS = ('take-faults.md', 'take-faults-owner.md')
+LISTS = ('take-faults.md', 'take-faults-mine.md')
+EMPTY = 'take-faults-owner.md'                 # what the user's own starts as. Its text never changes again: git leaves a file alone on every machine only while an update doesn't touch it (README, The judge's report)
 START = 'The entries, from here on:'          # in the user's own file: what stands under it is entries and nothing else
 LINES = ('Looks like', 'Spot it', 'Really bad when', 'Small when', 'Settled by', 'Redo', 'Not a fault when', 'From')
 # the part of a take a redo changes, and the panel's colour group (src/server/types.ts QC_CATEGORIES)
@@ -82,9 +84,26 @@ def entries(text, name):
     return out, wrong
 
 
+def own_list(folder=STUDIO):
+    """makes the user's own list when there is none: the empty one as it lies here, with the entries somebody wrote into it before the two were apart.
+    One that is there is never touched"""
+    p, first = os.path.join(folder, LISTS[1]), os.path.join(folder, EMPTY)
+    if os.path.lexists(p) or not os.path.isfile(first): return
+    with open(first, encoding='utf-8') as fh: text = fh.read()
+    with contextlib.suppress(FileExistsError), open(p, 'x', encoding='utf-8') as fh: fh.write(text)
+
+
+def left_behind(folder=STUDIO):
+    """a line for whoever has entries in the empty list, which git tracks: they count in the user's own by now, and would go out with the next push"""
+    try:
+        with open(os.path.join(folder, EMPTY), encoding='utf-8') as fh: found = entries(fh.read(), EMPTY)[0]
+    except OSError: return []
+    return [f'{EMPTY} has entries of the user\'s ({", ".join(found)}). Only {LISTS[1]} is read, and has them if they were there when it was made. Git tracks {EMPTY}, so a push would publish them: when {LISTS[1]} has them all, put it back with git checkout -- studio/{EMPTY}'] if found else []
+
+
 def fault_list(folder=STUDIO):
     """(the faults that count, {id: entry}; the two files' sum; the list in words); Refused with everything that is wrong"""
-    texts = []
+    own_list(folder); texts = []
     for n in LISTS:
         try:
             with open(os.path.join(folder, n), encoding='utf-8') as fh: texts.append(fh.read())
@@ -352,7 +371,7 @@ def main(argv=None):
     ap.add_argument('--pack', choices=('a', 'b'), default='a', help='b: a second look, by another judge')
     a = ap.parse_args(argv)
     try:
-        if a.faults: print(f'{fault_list()[2]}, all whole'); return 0
+        if a.faults: print('\n'.join([f'{fault_list()[2]}, all whole', *left_behind()])); return 0
         if not a.id or a.take is None: ap.error('--id and --take say which take (or --faults)')
         print('\n'.join(said(*report(a.film, a.id, a.take, b=a.pack == 'b'))))
     except Refused as e:

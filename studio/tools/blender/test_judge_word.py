@@ -2,7 +2,7 @@
 remark; that silence is never a yes; the list that only grows, and what no copy, no deletion and no broken file can change in it; and the count over several films,
 without the judge's test films.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_word.py [-v]"""
-import contextlib, hashlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, hashlib, io, json, os, shutil, sys, tempfile, threading, time, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -81,6 +81,17 @@ class Word(unittest.TestCase):
         self.assertIn('line 2 of the list', jw.trouble(self.root)[0])
         with self.assertRaises(jw.Refused) as e: self.put(agreed=True)
         self.assertIn('line 2 of the list', str(e.exception)); os.remove(L); self.assertIn('has words that are not in the list', jw.trouble(self.root)[0])
+        with self.assertRaises(jw.Refused) as e: self.put(agreed=True)
+        self.assertIn('is gone or empty', str(e.exception)); self.assertFalse(os.path.exists(L))                    # no fresh list beside words that were said
+
+    def test_two_at_once_and_a_line_without_its_end(self):
+        self.look(frozen='really bad', jerky='really bad'); reads = jw.listed
+        def slow(): got = reads(); time.sleep(0.05); return got
+        with mock.patch.object(jw, 'listed', slow):
+            ts = [threading.Thread(target=self.put, kwargs=dict(words=f'remark {i}', **f)) for i, f in enumerate((dict(frozen='fine'), dict(jerky='fine'), dict(agreed=True)))]; [t.start() for t in ts]; [t.join() for t in ts]
+        W, = jw.listed()[0].values(); self.assertEqual((sorted(x['words'] for x in W['words']), len(W['faults'])), ([f'remark {i}' for i in range(3)], 2))
+        with open(jw.list_of(), 'rb+') as fh: fh.seek(-1, os.SEEK_END); fh.truncate()
+        self.put(agreed=True, words='one more'); self.assertEqual((len(jw.listed()[0]), jw.listed()[1], jw.trouble(self.root)), (1, [], [])); self.assertEqual(len(next(iter(jw.listed()[0].values()))['words']), 4)
 
     def test_the_list_is_never_in_the_repo(self):
         with mock.patch.dict(os.environ): [os.environ.pop(k, None) for k in ('HARNESS_DIR', 'HARNESS_APP')]; self.assertEqual(os.path.relpath(jw.list_of(), jw.REPO), 'harness/judge-words.jsonl')

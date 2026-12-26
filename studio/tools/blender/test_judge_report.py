@@ -4,7 +4,7 @@ a part that isn't the list's, really bad on one frame), the three grades, which 
 take, and the two reports the app's test reads (fixtures/judge-report/).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_report.py [-v]
 Standard library only. The films lie under the studio's scratch.nosync/ and are removed after."""
-import contextlib, copy, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, copy, hashlib, io, json, os, shutil, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -20,6 +20,7 @@ def entry(k, name, redo='movement', bad='it is seen', small='it is a little', se
     return f'## {k} · {name}\n' + ''.join(f'- {l}: {said.get(l, "words")}\n' for l in jr.LINES) + '\n'
 
 
+EMPTY_SHA1 = '75c07edf76b573f46e14fa17c84b97b9794d4710'
 APP = '# Take faults\n\n' + entry('frozen', 'Nobody moves') + entry('cut-off', 'Something is cut off', 'framing; a word more') + entry('stand-in-left', 'A stand-in is left', 'set', 'always; one frame is enough', 'never') \
     + entry('words-wrong', 'A line is missing', 'talking', settled='number (the transcript)') + entry('broken-body', 'A broken body', 'the owner')
 
@@ -36,7 +37,7 @@ class Report(unittest.TestCase):
         with open(p, 'w', encoding='utf-8') as fh: fh.write(body if isinstance(body, str) else json.dumps(body))
 
     def lists(self, app, own='', pack=True):
-        self.put('take-faults.md', app, self.dir); self.put('take-faults-owner.md', f'# The user\'s own\n\nWhat it is.\n\n{jr.START}\n\n{own}', self.dir)
+        self.put('take-faults.md', app, self.dir); self.put('take-faults-mine.md', f'# The user\'s own\n\nWhat it is.\n\n{jr.START}\n\n{own}', self.dir)
         for n in (1, 2, 3) if pack and os.path.isdir(self.film) else (): self.take(n)      # (their packs know the list)
 
     def redo(self, n, of): self.put(f'generations/S1/takes/take{n}/S1-take{n}-redo.json', dict(replaces=of))
@@ -82,8 +83,8 @@ class Report(unittest.TestCase):
                             (one.replace('## new-fault · A new one', '**new-fault · A new one**'), '"**new-fault · A new one**" belongs to no entry'), (one.replace('## ', ' ## '), '"## new-fault · A new one" belongs to no entry')):
             self.lists(APP, own)
             with self.assertRaises(jr.Refused) as e: jr.fault_list(self.dir)
-            self.assertIn(reason, str(e.exception)); self.assertIn('take-faults-owner.md: ', str(e.exception))
-        self.put('take-faults-owner.md', one, self.dir)                        # (its first lines are gone)
+            self.assertIn(reason, str(e.exception)); self.assertIn('take-faults-mine.md: ', str(e.exception))
+        self.put('take-faults-mine.md', one, self.dir)                        # (its first lines are gone)
         with self.assertRaises(jr.Refused): jr.fault_list(self.dir)
         self.lists(APP, one + entry('frozen', 'My own frozen', 'look')); faults, _, words = jr.fault_list(self.dir)
         self.assertEqual((faults['frozen']['title'], faults['frozen']['part'], len(faults)), ('My own frozen', 'look', 6)); self.assertEqual(words, "6 faults, 2 of them the user's own (in place of the app's: frozen)")
@@ -297,6 +298,17 @@ class Report(unittest.TestCase):
         self.take(1, people=['ANNA', 'BEN']); A = self.answers(frozen=('really bad', [1, 7])); self.refused(A, 'frozen: "who" says whose it is, a list of ANNA, BEN'); A['answers'][0]['who'] = ['CARL']; self.refused(A, 'whose it is')
         for who in (['BEN'], []): A['answers'][0]['who'] = who; self.assertEqual(self.judge(A)['answers'][0].get('who'), who or None)
         self.take(1, people=['ANNA']); self.judge(self.answers(frozen=('really bad', [1, 7])))
+
+    def test_the_users_own_list_is_made_once_and_never_published(self):
+        """from the empty one, with what somebody had written into it; one that is there stays as it is; and git ignores it"""
+        mine, empty = (os.path.join(self.dir, x) for x in ('take-faults-mine.md', 'take-faults-owner.md')); text = f'# Own\n\n{jr.START}\n\n'; os.remove(mine)
+        def read(p):
+            with open(p, encoding='utf-8') as fh: return fh.read()
+        self.put('take-faults-owner.md', text, self.dir); self.assertEqual(len(jr.fault_list(self.dir)[0]), 5); self.assertEqual(read(mine), text); self.assertEqual(jr.left_behind(self.dir), [])
+        os.remove(mine); self.put('take-faults-owner.md', text + entry('no-thumb', 'A thumb is missing', 'the owner'), self.dir); self.assertIn('no-thumb', jr.fault_list(self.dir)[0]); self.assertIn('no-thumb', jr.left_behind(self.dir)[0])
+        self.put('take-faults-owner.md', text, self.dir); self.assertIn('no-thumb', jr.fault_list(self.dir)[0]); self.assertIn('no-thumb', read(mine))                      # an update, or git checkout, of the empty one takes nothing away
+        with open(os.path.join(jr.STUDIO, '.gitignore'), encoding='utf-8') as fh: self.assertIn('/take-faults-mine.md', fh.read().splitlines())
+        with open(os.path.join(jr.STUDIO, jr.EMPTY), 'rb') as fh: self.assertEqual(hashlib.sha1(fh.read()).hexdigest(), EMPTY_SHA1, 'an update that changes this file is refused by git on every machine where somebody wrote into it')
 
 
 if __name__ == '__main__': unittest.main()
