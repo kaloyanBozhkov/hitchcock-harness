@@ -225,7 +225,7 @@ def main():
     held_out, arms_seen, hand_was = {}, {}, {}
     was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
     turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
-    parts, own, on = views(shots, T.get('shots')); meant = lambda t, f: f not in on or t in on[f]; middle = {}
+    parts, own, on = views(shots, T.get('shots')); framed = lambda t, f: f not in on or t in on[f]; middle = {}
     for l, a, b in shots:                                       # a camera that stands: the shot's own, at its middle; of one that cuts closer, at the middle of its widest view
         wide = []
         for p, x, y in parts:
@@ -309,7 +309,7 @@ def main():
                     if touch.any(): steps.setdefault(w.tag, {}).setdefault(z, {})[f] = float(np.linalg.norm((now_[z][0] - before[z][0])[touch, :2], axis=1).min())
             was[w.tag] = now_
             # the eyes
-            if w.tag in heads and f in heads[w.tag] and meant(w.tag, f):
+            if w.tag in heads and f in heads[w.tag] and framed(w.tag, f):
                 face = eyes - mid; face /= np.linalg.norm(face); others = [(np.array(o.arm.matrix_world) @ np.array(o.arm.pose.bones['head'].matrix) @ np.array([0, *o.P['eyes'], 1.0]))[:3] for o in who.values() if o is not w]
                 gaze.setdefault(w.tag, {})[f] = measures.off(face, np.array(cam.matrix_world.translation) - eyes, [p - eyes for p in others])      # (one who isn't in the shot can still be looked at)
             if w.mouth: mouths.setdefault(w.tag, []).append(list(w.mouth['hh_images'])[int(w.mouth['hh_mouth'])])
@@ -345,7 +345,7 @@ def main():
         for l in [l for l in lines if l['tag'] == t]:
             got = [gaze[t][f] for f in range(round((l['t'][0] + 0.3) * fps) + 1, min(nf, round(l['t'][1] * fps)) + 1) if f in gaze.get(t, {})]
             if got: lim = measures.LOOKS[len(who) > 1]; v = float(np.median(got)); f = round((l['t'][0] + l['t'][1]) / 2 * fps) + 1; numbers.append(dict(name='looks', who=t, fault='eyes-at-nothing', value=round(v), limit=lim, unit='degrees', ok=v <= lim, frame=f, frames=[] if v <= lim else [[round(l['t'][0] * fps) + 1, min(nf, round(l['t'][1] * fps))]], note=f'as they say "{str(l.get("text"))[:30]}"'))
-        close = [(h, f) for f, h in heads.get(t, {}).items() if h[4] >= CLOSE and meant(t, f)]
+        close = [(h, f) for f, h in heads.get(t, {}).items() if h[4] >= CLOSE and framed(t, f)]
         if close:
             numbers.append(number('framing', t, 'cut-off', [(h[6], f, 'the chin') for h, f in close], 0.65, 'of the height'))
             numbers.append(number('framing', t, 'cut-off', [(h[5], f, 'the head\'s top') for h, f in close], 0.08, 'of the height', ok=lambda v, lim: v >= lim, worst=min))
@@ -358,7 +358,7 @@ def main():
         got = talking_still(shots, tracks[t], [(round(l['t'][0] * fps) + 1, min(nf, round(l['t'][1] * fps)), f'as they say "{str(l.get("text"))[:30]}"') for l in lines if l['tag'] == t])
         if got: v, f, words = max(got); numbers.append(dict(name='talks_still', who=t, fault='frozen', value=v, limit=STATUE - 1, unit='frames', ok=v < STATUE, frame=f, frames=[[f, f + n - 1] for n, f, _ in got if n >= STATUE], values=[n for n, _, _ in got if n >= STATUE], note=words))
     numbers += mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing)
-    try: numbers += picture_numbers(clip, parts, {t: {f: h for f, h in hs.items() if meant(t, f)} for t, hs in heads.items()}, who, camera, sc)
+    try: numbers += picture_numbers(clip, parts, {t: {f: h for f, h in hs.items() if framed(t, f)} for t, hs in heads.items()}, who, camera, sc)
     except subprocess.CalledProcessError: missing.append('the light on the faces: the clip can\'t be read')
     except Exception as e: missing.append(f'the light on the faces: {type(e).__name__}: {e}')
     base = out[:-len('-numbers.json')] if out.endswith('-numbers.json') else out[:-5]; about = 'measured on the scene file it was rendered from (tools/blender/take_check.py). Frames are counted from 1.'
