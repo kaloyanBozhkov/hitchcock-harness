@@ -198,8 +198,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         try: B = _beauty.prepare(lines)
         except (_beauty.Refused, _cast.CastError) as e: sys.exit('previz kit: %s: %s' % (G, e))
     if has('--grey'): grey_world()
-    from . import nametag as _nametag
-    tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametag.build()      # (last: it takes the colours the view shows then)
+    from .nametag import build as _nametags       # (kit.nametag is the script's function)
+    tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametags()      # (last: it takes the colours the view shows then)
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
         from bpy_extras.object_utils import world_to_camera_view as w2c

@@ -16,7 +16,7 @@ its sides), beside another one's head and not over it, above the subtitles; it g
 nothing fits it is left out of the whole cut, never cut off, and run() says so. The take JSON has it as `nametags`.
 
 lay() and room() are plain Python: tools/previz/test_nametag.py."""
-import json, math, os, sys
+import functools, json, math, os, sys
 
 __all__ = ['nametag']  # what a scene script gets from here (from kit import *)
 KEY = 'hh_nametags'
@@ -94,6 +94,7 @@ def nametag(fig, name, second=None, font=None, colour=None, edge=None):
     if late: print('previz kit: WARN nametag(%s) comes after shot %s: they left no room for it (say it after figure(), before the shots)' % (who, ', '.join(late)))
 
 
+@functools.lru_cache(None)
 def _font(name):
     """(the font, what it is called): a font file, a font of this Mac by name, else Blender's own"""
     import bpy
