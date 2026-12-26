@@ -2444,7 +2444,7 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 |---|---|
 | `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
 | `full-<frame>.jpg` | each shot's first and last frame at 720 x 1280, the two sides of every cut; the middles too while there are 12 at most |
-| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and without the take's own numbers as many on top as there are tokens for, each where no strip is yet |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top three across the longest stretches that are on none, or without the take's own numbers as many as there are tokens for |
 | `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
 | `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
 | `numbers.txt` | no picture: the take's own numbers in words, a line each, for after the pictures |
@@ -2479,21 +2479,22 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 
 | Clip, 1080 x 1920 | Picture tokens with the take's own numbers | Without them |
 |---|---|---|
-| 4 s, 1 shot, one character | 15,366 | 26,286 |
-| 6 s, 2 shots, one character in each | 21,668 | 40,700 |
-| 15 s, 5 shots, two who never stop talking (worked out, not rendered) | 58,148 | 98,396 |
+| 4 s, 1 shot, one character | 22,854 | 26,286 |
+| 6 s, 2 shots, one character in each | 29,156 | 40,700 |
+| 15 s, 5 shots, two who never stop talking (worked out, not rendered) | 65,636 | 98,396 |
 | 30 s, 10 shots, the same | 93,896 | 93,896 |
 | 30 s, 15 shots, the same | 98,836, and ten shots without a movement strip | the same |
 
-- **A take that was measured gets the small pack:** a strip a shot (six for 15 s), one across a still stretch and one at each number past its limit. Every frame was measured, so
-  no fault with a number can hide between two strips; the frames that blink and the next largest changes are still named.
+- **A take that was measured gets the small pack:** a strip a shot (six for 15 s), one across a still stretch, one at each number past its limit, and three across the longest
+  stretches that are on none. No fault with a number can hide between two strips. One without a number can (a torn body, a covered face): on the 26 test clips, 4 to 7 s long, a fault of half
+  a second lies on two neighbouring tiles in 91 % of the places it could be; without those three it was 44 %. The frames that blink and the next largest changes are still named.
 - **Without the numbers what is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
   the places it could be (31 to 36 % with six strips), one of a second in 99 %.
 - **Two real looks** (a judge on Opus 5.6), before those strips were added: the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
   added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
   about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
   thinking and writing. Each look took two to three minutes. With the pack as it was on 25 Dec 2026 (34,000 picture tokens for a 4 s clip) a look comes to
-  about 100,000 tokens in all, with the small pack to about 80,000: most of a look isn't pictures.
+  about 100,000 tokens in all; with the small pack, before its three strips on top (7,500), eight looks took 62,000 to 86,000: most of a look isn't pictures.
 - **A look stops at 100,000 picture tokens.** Over that the listening mouths are shown every
   eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
   change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.

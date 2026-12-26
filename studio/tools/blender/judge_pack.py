@@ -43,6 +43,7 @@ EXTRA = 4                # frames the judge may ask for on top
 LONGEST = 2000           # px: a longer side is made smaller when a picture is read
 GAP, BAND = 4, 18        # px between two tiles; the strip over a tile that says its frame, so no word lies on the picture
 FULL, MOVES = 12, 10     # full frames up to which the middles of the shots are shown too; the most movement strips, unless there are more shots
+GAPS = 3                 # strips on top for a take with its own numbers, on the longest stretches no strip shows: a torn body or a covered face has no number
 OTHERS = 5               # largest changes named that are on no tile
 STRIP, STEP = 8, 2       # a movement strip's tiles, and the frames from one to the next
 STILL = 12               # frames: a shorter stretch without a change is no still one
@@ -243,7 +244,7 @@ def still_stretches(shots, share):
     return out
 
 
-def movement(T, shots, mean, share, most=MOVES, more=0, still=None):
+def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0):
     """[(frames, why, how much changes there)] of the movement strips: one a shot at least, and more on top while there are frames on none"""
     out = []; n = shots[-1][2]; most = max(most, len(shots)); fps = T['fps']
     want = min(most, max(len(shots), round(6 * n / fps / 15)))
@@ -267,13 +268,17 @@ def movement(T, shots, mean, share, most=MOVES, more=0, still=None):
     for m in T['moves']:
         a, b = (min(n, max(1, round(t * fps) + 1)) for t in m['t'])
         add(peak(range(a, b + 1)), f'{m.get("who", "")} {m.get("what", "")}'.strip())
+    gap = lambda f: (max([shot(f)[1]] + [s[0][-1] + 1 for s in out if s[0][-1] < f]), min([shot(f)[2]] + [s[0][0] - 1 for s in out if s[0][0] > f]))
     for _ in range(max(0, want - len(out)) + more):          # the largest change on no strip, and as many frames round it as are on none
-        gap = lambda f: (max([shot(f)[1]] + [s[0][-1] + 1 for s in out if s[0][-1] < f]), min([shot(f)[2]] + [s[0][0] - 1 for s in out if s[0][0] > f]))
         free = {f: gap(f) for f in range(1, n + 1) if not seen(f)}
         f = peak([f for f, (a, b) in free.items() if b - a >= 2 * STEP - 1])          # (one or two frames between two strips are no strip)
         if not f: break
         a, b = free[f]
         out.append([strip_at(f, a, b), f'the next largest change, at frame {f}', mean[f - 1]])
+    for _ in range(gaps):                                    # the middle of the longest stretch on no strip
+        free = {gap(f) for f in range(1, n + 1) if not seen(f)}; a, b = max(free, key=lambda g: (g[1] - g[0], -g[0]), default=(0, 0))
+        if b - a < 2 * STEP - 1: break
+        out.append([strip_at((a + b) // 2, a, b), f'frames {a} to {b} are on no other strip', 0.0])
     return sorted(out, key=lambda s: s[0])
 
 
@@ -352,8 +357,8 @@ def spoken_frames(T, n):
     return out
 
 
-def plan(T, n, mean, share, save=(), more=0):
-    """every picture of the pack: {file, kind, size, cell, tiles: [{frame, shot, ...}], ...}; save: the SAVINGS made; more: movement strips on top"""
+def plan(T, n, mean, share, save=(), more=0, gaps=0):
+    """every picture of the pack: {file, kind, size, cell, tiles: [{frame, shot, ...}], ...}; save: the SAVINGS made; more, gaps: movement strips on top"""
     S = {k: v for s in save for k, v in s.items()}
     W, H = T['size']; shots = shots_of(T, n); shot = lambda f: next(l for l, a, b in shots if a <= f <= b); tall = W < H; out = []
     def sheets(name, kind, tiles, cols, rows, box, aspect, **more):
@@ -367,7 +372,7 @@ def plan(T, n, mean, share, save=(), more=0):
     for f in full_frames(shots):
         size = smaller(*smaller(W, H, LONGEST), SHOWN * max(smaller(W, H, LONGEST)))
         out.append(dict(file=f'full-{f:04d}.jpg', kind='full frame', size=size, tiles=[tile(f)]))
-    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T))):
+    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T), gaps)):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
     boxes, tags = face_boxes(T, shots); off = []
     said = {plain(T['who'][c]): fs for c, fs in spoken_frames(T, n).items()} if boxes else {}
@@ -434,9 +439,9 @@ def folder_of(T): return os.path.join(T['F'], 'scratch.nosync', 'judge', T['name
 
 
 def fit(T, n, mean, share):
-    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. What is to spare goes into more movement strips when
-    the take's own numbers aren't there (with them every frame was measured, and a strip shows each that is past its limit), until
-    every frame lies in one, or between two. When all the savings are not enough, movement strips go, the smallest change first; the two sides of every
+    """(pictures, shots, off, their tokens, the SAVINGS made): the pack as it fits under LIMIT. What is to spare goes into more movement strips: GAPS of
+    them for a take with its own numbers (every frame was measured, and a strip shows each that is past its limit), and else until every frame lies
+    in one, or between two. When all the savings are not enough, movement strips go, the smallest change first; the two sides of every
     cut stay"""
     for k in range(len(SAVINGS) + 1):
         pictures, shots, off = plan(T, n, mean, share, SAVINGS[:k]); cost = sum(p['tokens'] for p in pictures)
@@ -445,6 +450,9 @@ def fit(T, n, mean, share):
         fuller = plan(T, n, mean, share, (), more)[0]; dearer = sum(p['tokens'] for p in fuller)
         if dearer > LIMIT or len(fuller) == len(pictures): break
         pictures, cost = fuller, dearer
+    for gaps in range(GAPS, 0, -1) if not k and T.get('counted') else ():
+        fuller = plan(T, n, mean, share, (), 0, gaps)[0]; dearer = sum(p['tokens'] for p in fuller)
+        if dearer <= LIMIT: pictures, cost = fuller, dearer; break
     while cost > LIMIT and (strips := [p for p in pictures if p['kind'] == 'movement']):
         gone = min(strips, key=lambda p: p['much']); pictures.remove(gone); cost -= gone['tokens']
     if cost > LIMIT: raise Refused(1, f'{T["name"]} takes {cost:,} picture tokens at its smallest, and a look has {LIMIT:,}: the take is too long for one look')
