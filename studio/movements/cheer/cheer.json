@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "name": "cheer",
+ "version": 1,
+ "words": ["cheer", "hooray", "yes", "we won", "celebrates"],
+ "length": 3.0,
+ "loop": [0.8, 1.52],
+ "in": 0.8,
+ "out": 0.75,
+ "body": "upper",
+ "feel": {"mood": "happy"},
+ "moments": [
+  {"t": 0.8, "hand": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "other": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "spine": {"lean": -7}, "head": {"nod": -10}},
+  {"t": 1.16, "hand": {"at": [0.5, 0.25, 0.42], "elbow": [0.9, 0.0, -0.6]}, "other": {"at": [0.5, 0.25, 0.42], "elbow": [0.9, 0.0, -0.6]}, "spine": {"lean": 2}, "head": {"nod": 2}},
+  {"t": 1.52, "hand": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "other": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "spine": {"lean": -7}, "head": {"nod": -10}},
+  {"t": 1.88, "hand": {"at": [0.5, 0.25, 0.42], "elbow": [0.9, 0.0, -0.6]}, "other": {"at": [0.5, 0.25, 0.42], "elbow": [0.9, 0.0, -0.6]}, "spine": {"lean": 2}, "head": {"nod": 2}},
+  {"t": 2.24, "hand": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "other": {"at": [0.32, 0.12, 0.88], "elbow": [0.9, 0.1, -0.2]}, "spine": {"lean": -7}, "head": {"nod": -10}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}

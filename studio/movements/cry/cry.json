@@ -1,0 +1,25 @@
+{
+ "format": 1,
+ "name": "cry",
+ "version": 1,
+ "words": ["cry", "cries", "sobs", "weeps", "in tears", "heartbroken"],
+ "length": 3.4,
+ "loop": [0.5, 2.3],
+ "in": 0.5,
+ "out": 0.6,
+ "body": "upper",
+ "feel": {"mood": "cry"},
+ "moments": [
+  {"t": 0.5, "hand": {"on": "cheek", "with": "fingers", "off": [0.05, 0, 0.05], "elbow": [1.0, 0.3, -0.8]}, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20, "tilt": 12, "turn": 15}},
+  {"t": 0.62, "other": {"at": [0.08, 0.3, -0.87]}, "spine": {"lean": 5}, "head": {"nod": 11}},
+  {"t": 0.92, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20}},
+  {"t": 1.04, "other": {"at": [0.08, 0.3, -0.87]}, "spine": {"lean": 5}, "head": {"nod": 11}},
+  {"t": 1.34, "hand": {"on": "cheek", "with": "fingers", "off": [0.05, 0, -0.06], "elbow": [1.0, 0.3, -0.8]}, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20}},
+  {"t": 1.46, "other": {"at": [0.08, 0.3, -0.87]}, "spine": {"lean": 5}, "head": {"nod": 11}},
+  {"t": 1.76, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20}},
+  {"t": 2.3, "hand": {"on": "cheek", "with": "fingers", "off": [0.05, 0, 0.05], "elbow": [1.0, 0.3, -0.8]}, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20, "tilt": 12, "turn": 15}},
+  {"t": 2.42, "other": {"at": [0.08, 0.3, -0.87]}, "spine": {"lean": 5}, "head": {"nod": 11}},
+  {"t": 2.72, "other": {"at": [0.08, 0.26, -0.92]}, "spine": {"lean": 14}, "head": {"nod": 20}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}

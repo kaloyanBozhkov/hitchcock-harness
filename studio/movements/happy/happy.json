@@ -1,0 +1,26 @@
+{
+ "format": 1,
+ "name": "happy",
+ "version": 1,
+ "words": ["happy", "glad", "joy", "delighted", "dances with joy"],
+ "length": 2.9,
+ "loop": [0.4, 1.2],
+ "in": 0.4,
+ "out": 0.45,
+ "body": "upper",
+ "feel": {"mood": "happy"},
+ "moments": [
+  {"t": 0.4, "hand": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": -7}, "head": {"nod": -4, "tilt": 10}},
+  {"t": 0.6, "spine": {"lean": 3}, "head": {"nod": 4}},
+  {"t": 0.8, "hand": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": 7}, "head": {"nod": -4, "tilt": -10}},
+  {"t": 1.0, "spine": {"lean": 3}, "head": {"nod": 4}},
+  {"t": 1.2, "hand": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": -7}, "head": {"nod": -4, "tilt": 10}},
+  {"t": 1.4, "spine": {"lean": 3}, "head": {"nod": 4}},
+  {"t": 1.6, "hand": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": 7}, "head": {"nod": -4, "tilt": -10}},
+  {"t": 1.8, "spine": {"lean": 3}, "head": {"nod": 4}},
+  {"t": 2.0, "hand": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": -7}, "head": {"nod": -4, "tilt": 10}},
+  {"t": 2.2, "spine": {"lean": 3}, "head": {"nod": 4}},
+  {"t": 2.4, "hand": {"at": [0.42, 0.25, -0.72], "elbow": [0.9, -0.1, -0.8]}, "other": {"at": [0.5, 0.3, -0.25], "elbow": [0.9, -0.1, -0.8]}, "spine": {"lean": -3, "tilt": 7}, "head": {"nod": -4, "tilt": -10}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}

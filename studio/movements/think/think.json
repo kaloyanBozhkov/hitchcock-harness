@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "name": "think",
+ "version": 1,
+ "words": ["think", "thinks", "hmm", "wonders", "an idea", "not sure"],
+ "length": 3.2,
+ "in": 0.5,
+ "out": 0.5,
+ "body": "upper",
+ "moments": [
+  {"t": 0.5, "hand": {"on": "mouth", "with": "fingers", "off": [0.1, 0, -0.14], "elbow": [0.5, 0.3, -1.0]}, "spine": {"lean": -2, "tilt": 3}, "head": {"nod": 4, "turn": 10, "tilt": 10}},
+  {"t": 1.0, "head": {"nod": -6, "turn": 16}},
+  {"t": 1.7, "head": {"nod": -7, "turn": 12}},
+  {"t": 2.2, "hand": {"on": "mouth", "with": "fingers", "off": [0.1, 0, -0.14], "elbow": [0.5, 0.3, -1.0]}, "head": {"nod": 5, "turn": 4}},
+  {"t": 2.6, "head": {"nod": 3, "turn": 8}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}
