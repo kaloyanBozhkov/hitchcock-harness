@@ -2,7 +2,7 @@
  "clips": {
   "S1": {"group": "must", "grade": "really bad", "fault": "face-dark", "what": "The light comes from behind him: his face lies in shadow.", "half": "tuning"},
   "S2": {"group": "good", "grade": "fine", "what": "He says his line in a medium close-up, the bakery behind him.", "half": "tuning", "owner": "fine"},
-  "S3": {"group": "must", "grade": "really bad", "fault": "wrong-mouth", "what": "The line is his, and she says it: her mouth moves.", "half": "kept", "owner": "really bad", "said": "I confirm", "seen": "only when it was named", "asked": "BRUNO says \"You have flour on your nose.\", and MIA listens to him."},
+  "S3": {"group": "must", "grade": "really bad", "fault": "wrong-mouth", "what": "The line is his, and she says it: her mouth moves.", "half": "kept", "asked": "BRUNO says \"You have flour on your nose.\", and MIA listens to him."},
   "S4": {"group": "others", "grade": "really bad", "fault": "feet-slide-or-float", "what": "He glides over the path while he stands and talks.", "half": "kept"},
   "S5": {"group": "small", "grade": "small", "fault": "cut-off", "what": "Her chin is low in the frame, with a lot of room over her hat. Nothing is cut.", "half": "kept", "owner": "fine"},
   "S6": {"group": "must", "grade": "really bad", "fault": "hand-through-body", "what": "His hand sinks into his belly for a second and a half.", "half": "kept"},

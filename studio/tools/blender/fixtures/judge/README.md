@@ -20,7 +20,7 @@ take"). They cost nothing to make, and none is kept here.
 |---|---|---|
 | `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad for the clip's own fault, in a look each at least |
 | `good` | 8, three of them with two characters | none really bad, in two looks each at least |
-| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | no more than one missed of those looked at: a look costs tokens, and the numbers alone flag four |
+| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | no more than one missed of those looked at: a look costs tokens, and the numbers alone flag three |
 | `small` | 4: a resting hand cut by the frame, a still last second, a hand before the other one, a low chin | none really bad of those looked at |
 
 **The folder** has two test films, `cute/` and `blocky/`, each with what the repo doesn't hold: `brief.md` (9:16, `Video: Blender, style <id>`), `blender/cast.json` and
@@ -38,6 +38,7 @@ into its line as `"owner": "fine"`, `"small"` or `"really bad"`, and comes befor
 - The hand that sinks into the belly: bad at first sight, "hand was entering body".
 - The wrong one's mouth, the dark blocky face and the statue: **not noticed at first** ("rest looks fine"), and confirmed as issues once they were named. They stay really bad. But a viewer
   can miss them, so a judge that misses one of these isn't worse than a first look, and one that names it is worth having.
+- The clip with the wrong mouth was another one then (he moved as the speaker, and her mouth went): S3 is made another way since, and has no mark of theirs.
 
 **Step 1,** 25 Dec 2026: one look each, by a fresh judge that wasn't told it was a test, at the eight tuning clips of `must` and `good`. All four faults were caught, for the right fault, and none
 of the good clips was called really bad; 594,743 tokens, about 74,000 a look. The fault list was changed after it (a short still stretch, a flaw found only enlarged, one fault for the
@@ -47,3 +48,13 @@ wrong mouth, a dark face by its skin), so these looks count as made with the old
 - **S14** was easier then: the wrong mouth was put on after the cues, and the numbers said so ("35 frames past"). That judge looked at all the pictures first and then wrote that it had gone
   through the list, but it wrote its answers down only after it had read the numbers. So the number may have helped. S3 and S14 are made another way since.
 - The notes that every agent of that chat can see spoke of a "judge test". Nothing the judges wrote shows that they took a clip for one.
+
+**Step 2,** 26 Dec 2026: one look each at the eight clips kept aside, the same way, with the fault list as step 1 left it; 606,203 tokens, about 76,000 a look. The list isn't changed for
+what came out.
+
+- **All four faults were caught,** for the right fault: the hand in the belly, the line said by the wrong one, the dark face, the cut head. For the wrong mouth and the dark face no number
+  failed, so those two rest on the judge alone.
+- **One false alarm in four good clips: S25,** `arm-twisted`: "Both of Otto's arms look broken at the shoulder". His arms stand out from the body with the blocks' corners up beside the head.
+  The same pose is in S6 and S11, where the judges called it small after reading that the number for a twisted arm holds. In S25 that number is missing, since no arm hangs, and the list of what
+  wasn't measured doesn't say so.
+- So by the rule above the judge isn't ready to start a redo alone. No blocky clip we call good has been marked by the user.
