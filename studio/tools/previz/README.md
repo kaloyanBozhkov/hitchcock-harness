@@ -696,7 +696,15 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
-  The run names what goes without one and how much of it (the record's `unlined`, by character). Through a hole in a hollow
+  The run names what goes without one and how much of it (the record's `unlined`, by character).
+  **Drawn by hand** (the style's `outline.uneven`, `outline.redraw`): the width changes along the body, stays with it as it moves, and
+  is drawn anew every so many frames, on the outline alone: the body's own mesh never trembles, so what is measured on it stays
+  true. The record says it (`look.drawn`), and the judge is told. A character that is a drawing itself names its black materials:
+  **`line`** (`line`, `line-arm`) for a stick arm, a leg or a mouth's line, modelled as a tube as thin as you like, which is made as wide as the
+  outline and trembles with it; **`ink`** (`ink`, `ink-eye`) for what is black already and gets no line round it: a dot of an eye, the
+  inside of a mouth. Only the word
+  itself counts (not "Line green shirt"), the run names the parts it took, and in a style with an even line the two names mean nothing.
+  Through a hole in a hollow
   body the ink of its far side shows, dark.
 - **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
   its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
