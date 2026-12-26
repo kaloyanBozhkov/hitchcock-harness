@@ -90,7 +90,7 @@ def probe(clip):
     a, b = s['r_frame_rate'].split('/'); return s['width'], s['height'], float(a) / float(b)
 
 
-def plain(tag): return str(tag or '').replace('_', ' ').upper()
+def plain(tag): return ' '.join(str(tag or '').replace('_', ' ').upper().split())
 
 
 def read_take(film, gid, n):
@@ -137,9 +137,12 @@ def read_take(film, gid, n):
     heard = load(os.path.join(folder, 'stt.json'))
     if lines and heard is None:
         lacks.add('transcript'); missing.append('the transcript (Whisper): the words are spread over their lines, so they may be a few frames off')
-    tag_of = {c['cid']: t for t, c in (((plan or {}).get('beauty') or {}).get('cast') or {}).items()}
+    cast = ((plan or {}).get('beauty') or {}).get('cast') or {}; tag_of = {c['cid']: t for t, c in cast.items()}; film = Film(F)
+    def tag(l):
+        named = film.fits(l['who'], l['character']); shown = [t for t in named if t in cast]
+        return next((t for t in shown if cast[t]['cid'] == l['character']), None) or tag_of.get(l['character']) or (shown or named or [l['who']])[0]
     return dict(record=(plan or {}).get('shots'), F=F, G=G, take=n, clip=clip, name=stem(folder), size=(w, h), fps=fps, starts=starts, lines=lines, mouths=mouths, heard=heard,
-                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if isinstance(s, dict) and (s.get('move') or s.get('handheld'))], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
+                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if isinstance(s, dict) and (s.get('move') or s.get('handheld'))], who={l['character']: tag(l) for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
                 redraw=((((plan or {}).get('beauty') or {}).get('look') or {}).get('drawn') or {}).get('redraw') or 0, planned=(plan or {}).get('frames'), missing=missing, feels=(plan or {}).get('feels') or [])
 
 

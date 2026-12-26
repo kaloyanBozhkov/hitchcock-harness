@@ -31,7 +31,7 @@ from mathutils import Vector
 from .core import S, MATS, RESET, scene_settings, F
 from . import saved
 from .cast import beauty as _beauty
-from .figures import FIGS, figure, stand, clear_probes
+from .figures import FIGS, figure, fig_key, stand, clear_probes
 from .lights import LIGHTS
 from .props import PROPS, prop_box, prop_cyl, rod, blade
 from .rooms import ROOMS, Room, room
@@ -110,7 +110,7 @@ def _build(lid, path, st):
         elif kind == 'blade': o = blade(n, **{k: float(p[k]) for k in ('length', 'width', 'grip', 'guard') if k in p}, at=at)
         else: sys.exit('previz kit: %s: unknown prop kind %r (box, cyl, rod, blade)' % (pp, kind))
         if p.get('rot'): o.rotation_euler = [math.radians(a) for a in p['rot']]
-        if p.get('owner'): o['fig'] = str(p['owner']).upper()
+        if p.get('owner'): o['fig'] = fig_key(p['owner'])
     marks = {k: list(v) for k, v in (P.get('marks') or {}).items()}
     bpy.context.view_layer.update(); t_people = time.time()
     meta = dict(stamp=st['stamp'], location=lid, room=_enc_room(R), figs=saved.enc(dict(FIGS)), lights=saved.enc(dict(LIGHTS)),

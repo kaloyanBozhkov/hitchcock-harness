@@ -340,7 +340,7 @@ def main():
         for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
 
     # the numbers
-    lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
+    lines = tagged(T.get('lines'), film)
     for (a, b), each in sorted(depths.items()):
         strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
         for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):
@@ -391,6 +391,11 @@ def main():
     for n in numbers: print('TAKE CHECK ' + said(n))
     for m in missing: print('TAKE CHECK not measured: ' + m)
     print(f'TAKE CHECK DONE {out} · {sum(n["ok"] for n in numbers)} hold, {sum(not n["ok"] for n in numbers)} past their limit · {A["seconds"]} s')
+
+
+def tagged(lines, film):
+    """a take's lines, each with the previz tag of who says it"""
+    return [dict(l, tag=(film.fits(l.get('who', ''), l.get('character')) or ['_'.join(str(l.get('who', '')).upper().split())])[0]) for l in lines or []]
 
 
 def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):

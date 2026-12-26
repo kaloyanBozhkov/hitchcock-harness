@@ -14,6 +14,10 @@ location.
   `blender/photo.py` and `blender/place.py`.
 - `script_md.py`: the spoken lines of `script.md` (`### S<n>` sections, `**NAME:** "words"` rows). Used by
   `release/make_script_json.py`, `takes/verify_clip.py` and `stt/transcribe.py --lines`.
+- `person.py`: a character's name in its many spellings, and the previz tag made from it: whom a name means (`find`), whom a word
+  of a scene means, a tag or a name (`whose`), whether two are one (`same`), the tag (`tag`). "Bob" is never "Lil Bobby Bob-Bob". Every tool that compares names asks here: `blender/dialogue.py`,
+  `blender/cast_model.py`, `blender/judge_pack.py`, `blender/take_check.py`, `previz/kit/film.py` (`Film.tag()`), `script_md.py`. The app's own is
+  `src/lib/person.ts`. Tested by `blender/test_names.py`.
 - `filehash.py`: `sha1(path)`, a file's SHA-1 hex digest, read a megabyte at a time. Used by `film/land.py`,
   `higgsfield/upload.py`, `fal/fallib.py` and `blender/dialogue.py`.
 - `scene_id.py`: scene ids as the Hitchcock Harness reads them (`S2`, `S2b`, and a part `S2.1`: a scene split off S2):

@@ -9,7 +9,11 @@ assemble_film.py all use it.
 Fallbacks without film.json (or for a key it leaves out): the ratio from brief.md ("aspect ratio ... 9:16"), the title from
 brief.md's first heading, the prefix from the folder name's initials (my-new-film -> MNF), fps 24, res 540, no cast, no
 locations. `res` is the SHORT side of the draft frame in pixels (540 -> 540x960 at 9:16, 960x540 at 16:9)."""
-import json, os, re
+import json, os, re, sys
+
+_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'lib')
+if _LIB not in sys.path: sys.path.insert(0, _LIB)
+import person
 
 RATIOS = {'9:16': (9, 16), '16:9': (16, 9)}
 
@@ -35,6 +39,10 @@ class Film(object):
         self.prefix = d.get('prefix') or ''.join(w[0] for w in re.split(r'[-_ ]+', os.path.basename(self.folder)) if w).upper() or 'FILM'
         self.cast = {k.upper(): dict(v) for k, v in (d.get('cast') or {}).items()}
         self.locations = dict(d.get('locations') or {})
+        self.pins = {}                                                # {tag: its character's id}, a Blender film's
+        try:
+            with open(os.path.join(self.folder, 'blender', 'cast.json'), encoding='utf-8') as fh: self.pins = {t: p['cid'] for t, p in json.load(fh)['cast'].items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
 
     @property
     def portrait(self): return self.aspect[0] < self.aspect[1]
@@ -46,7 +54,20 @@ class Film(object):
         return (s, long_) if self.portrait else (long_, s)
 
     def character(self, key):
-        return self.cast.get(str(key).upper(), {})
+        got = self.fits(key); return self.cast.get(got[0] if got else str(key).upper(), {})
+
+    def fits(self, who, character=None):
+        """the previz tags a word of a scene can mean (lib/person.py whose()): a tag, or a character's name however it is spelt ("lil bobby
+        bob-bob", LIL BOBBY BOB-BOB). One; [] for someone the film's cast has not; two when it is one's tag and another's name, unless
+        character, the id the line gives, says which"""
+        got = person.whose(who, {t: self.cast.get(t, {}).get('name') for t in [*self.cast, *(t for t in self.pins if t not in self.cast)]})
+        return [t for t in got if len(got) > 1 and character and self.pins.get(t) == character][:1] or got
+
+    def tag(self, who, character=None):
+        """fits()'s one tag, else the word as a tag is written; ValueError, in words, when it can be two people"""
+        got = self.fits(who, character)
+        if len(got) > 1: raise ValueError(person.two(who, got, {t: self.cast.get(t, {}).get('name') for t in got}, self.pins))
+        return got[0] if got else '_'.join(str(who).strip().upper().split())
 
     def room_plan(self, key):
         """the plan dict of location `key` (inline in film.json, or a json path relative to the film folder)"""
