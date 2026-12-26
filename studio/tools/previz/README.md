@@ -338,6 +338,8 @@ talk(baker, LINES)                                              # the list run(l
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
   of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
+- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil bobby bob-bob`, `LIL BOBBY
+  BOB-BOB` and `LIL_BOBBY_BOB_BOB` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
   stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front

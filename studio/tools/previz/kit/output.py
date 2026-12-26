@@ -26,7 +26,7 @@ kept; shots this previz no longer has move to "retired_shots")."""
 import bpy, json, math, os, subprocess, sys, time
 from mathutils import Vector
 from .core import S, F, sec, ARGV, arg, has, grey_world
-from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
+from .figures import FIGS, fig_key, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
 from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state, frame_on, lens_mm, vfov, camera_line, shot_record, _cam_data
 from .core import fcurve
 from . import beauty as _beauty

@@ -7,7 +7,7 @@ whose line, tag or model it is asks here, so "Bob" is never "Lil Bobby Bob-Bob" 
     find(who, people) -> key|None  whose name `who` is among people ({key: its name, or a list of its names}): the one written so, else the
                                    only one with the same letters; None for nobody, or when two fit alike
     latin(s) -> str                a name's letters in the Latin alphabet, as the app writes them (src/lib/latin.ts, where the why is)
-Standard library only. The app's own is src/lib/person.ts. Tested by tools/lib/test_person.py."""
+Standard library only. The app's own is src/lib/person.ts. Tested by tools/blender/test_names.py."""
 import re, unicodedata
 
 _LATIN = ('а a б b в v г g д d е e ж zh з z и i й y к k л l м m н n о o п p р r с s т t у u ф f х h ц ts ч ch ш sh щ sht ъ a ю yu я ya '
