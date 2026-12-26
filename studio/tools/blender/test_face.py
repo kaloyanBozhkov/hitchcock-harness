@@ -864,13 +864,13 @@ class TestRules(unittest.TestCase):
     def test_what_the_owner_is_told_of_a_shape_key_face_s_moods(self):
         """every line key_moods() has, a mood that doesn't hold, and no moods at all; those that hold are shown, the crying one with its tears"""
         mix = lambda k: dict(brows={k: 1.0}, lids={}, mouth={}, talk={}, eyes='open'); shapes = dict.fromkeys('ABCDEFGHX', {}); weep = {'tear-l': 1, 'tear-r': 2}
-        def told(moods, far, said=(), weeps=lambda: (weep, {'mode': 'texture'})):
+        def told(moods, far, said=(), weeps=lambda looks: (weep, {'mode': 'texture'})):
             info = {'warnings': []}
             with mock.patch.object(face, 'key_moves', lambda *a: (far, [])), mock.patch.object(face, 'key_zone', lambda *a: None), mock.patch.object(face, 'key_tiles') as tiles: held = face.show_moods([], set(), moods, 'own', list(said), shapes, {}, {}, set(), 'x.png', info, weeps)
             return held, info['warnings'], tiles.call_args and tiles.call_args.args[-1]
         held, words, cries = told({'happy': mix('a'), 'angry': mix('b'), 'cry': mix('c')}, [0.01, 0.0, 0.01], ['a word of the map'])
         self.assertEqual((list(held[0]), held[0]['cry']['tears'], 'tears' in held[0]['happy'], held[1], cries), (['happy', 'cry'], True, False, weep, [False] * 3 + [True] * 2)); self.assertEqual((words[0], len(words)), ('a word of the map', 2)); self.assertIn('no mood "angry": its keys move the face less', words[1])
-        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
+        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda looks: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
         held, words, tiles = told({}, []); self.assertEqual((held, tiles, len(words)), (({}, {}), None, 1)); self.assertIn('no moods', words[0])
 
     def test_the_tears_pictures(self):
@@ -892,18 +892,19 @@ class TestRules(unittest.TestCase):
             for same in (S(steep=(1.08, 1.086)), S(way=1.0)): self.assertEqual(card(same), ((x, z), (w, h)))
             for less in (S(low=1.09), S(steep=(-9, 1.09))): (_, z), (w, h) = card(less); self.assertTrue(1.089 < z - h / 2 < 1.094); self.assertTrue(e['z0'] < z + h / 2 - 1 <= top); self.assertTrue(0.7 < w / h < 0.85)
             self.assertIsNone(card(S(low=1.12))); self.assertIsNone(card(S(low=1.105), 'pixel'))
+            self.assertAlmostEqual(face.tear_card(S(), dict(e, w=0.004, h=0.004), 1.0, -1, 'smooth', 0.01, 0.03)[1][0], 0.03)
             _, (w, h) = card(S(), 'pixel', 0.0095); self.assertEqual(round(w / 0.0095, 6) % 2, 1.0); self.assertAlmostEqual(h / 0.0095, round(h / 0.0095))
             for eyes, why in (([], 'eyes are not found'), ([e, dict(e, x=9)], 'too little cheek')):
                 with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
-    def test_the_eyes_of_a_shape_key_face(self):
-        """where its blink moves it most, an eye on each side; the skin that goes along a little is not the eye, and a blink of one eye is none"""
-        r = np.random.default_rng(1)
-        def pts(*eyes): at = np.vstack([np.c_[r.uniform(x - w, x + w, 400), np.zeros(400), r.uniform(1.2 - 0.05 * (far < 0.01), 1.25, 400)] for x, w, far in eyes]); return np.vstack([at, at + np.repeat([[0, far, 0] for _, _, far in eyes], 400, 0)])
-        l, right = face.eyes_from(pts((0.05, 0.02, 0.02), (-0.05, 0.02, 0.02), (0.05, 0.04, 0.002), (-0.05, 0.04, 0.002)))
-        for e, x in ((l, 0.05), (right, -0.05)): self.assertTrue(abs(e['x'] - x) < 0.003 and abs(e['w'] - 0.04) < 0.005 and abs(e['z0'] - 1.194) < 0.004, e)
-        self.assertEqual((face.eyes_from(pts((0.05, 0.02, 0.02))), face.eyes_from(np.empty((0, 3)))), ([], []))
+    def test_the_tears_of_a_shape_key_face(self):
+        """under the lid that comes down, or a dot that shuts to a line; before the face as far out as it comes, in whichever pose"""
+        e = {'x': 0.05, 'z': 0.2, 'w': 0.03, 'h': 0.01}
+        for far, low, h in ((0.03, 0.185, 0.03), (0.004, 0.195, 0.01)): got, = face.lids_of([e], np.array([0.001, far])); self.assertAlmostEqual(got['z0'], low); self.assertAlmostEqual(got['h'], h); self.assertEqual(got['x'], 0.05)
+        self.assertEqual(face.lids_of(None, np.array([])), [])
+        hit = lambda d: NS(ray_cast=lambda at, way: (d, 'n', 7, d) if d else (None,) * 4)
+        self.assertEqual([face.Front([hit(d) for d in ds]).ray_cast(0, 0)[0] for ds in ((0.3, 0.2, None), (None, 0.4), (None, None))], [0.2, 0.4, None])
 
     def test_how_far_a_lid_is_from_its_eye(self):
         """out of the face an eye that stands proud is allowed for, no other way"""

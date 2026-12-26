@@ -831,9 +831,13 @@ def outline(style, meshes, height):
 
 
 def settle(m, card):
-    """a face mesh's own material, kept (principled), with sit()'s normals"""
+    """a face mesh's own material, kept (principled), with sit()'s normals; one that glows by its own picture, on a face without light, by that alone"""
     nt = m.node_tree; p = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-    if p is not None: nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
+    if p is None: return
+    nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
+    if p.inputs['Emission Color'].links and p.inputs['Emission Strength'].default_value > 0:
+        for l in list(p.inputs['Base Color'].links): nt.links.remove(l)
+        p.inputs['Base Color'].default_value = (0, 0, 0, 1)
 
 
 def dress(style, L, tag, meshes, height):
