@@ -316,6 +316,7 @@ class Pack(unittest.TestCase):
         self.assertEqual(jp.still_stretches(shots, share), []); got = [jp.without_redraws(shots, x, 3) for x in (mean, share)]
         self.assertEqual(jp.still_stretches(shots, got[1]), [(1, 40)]); self.assertEqual(max(range(42, 81), key=lambda f: got[0][f - 1]), 60)
         self.assertEqual([jp.without_redraws(shots, x, 0) for x in (mean, share)], [mean, share])
+        self.assertEqual(jp.without_redraws([('1', 3, 4)], [0.0, 0.0, 9.0, 5.0], 3), [0.0, 0.0, 9.0, 5.0])      # (two frames, the second a redraw: as it was measured)
 
     def test_the_extra_frames(self):
         self.assertEqual(self.run_it('--frames', '3')[0], 2)

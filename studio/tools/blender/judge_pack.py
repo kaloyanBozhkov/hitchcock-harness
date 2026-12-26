@@ -161,7 +161,8 @@ def without_redraws(shots, each, redraw):
     out = list(each)
     for _, a, b in shots if redraw else ():
         new = {f for f in range(a + 1, b + 1) if (f - 1) % redraw == 0}; rest = [each[f - 1] for f in range(a + 1, b + 1) if f not in new]
-        extra = max(0.0, min((each[f - 1] for f in new), default=0.0) - min(rest, default=0.0))
+        if not new or not rest and redraw > 1: continue          # (a shot too short to tell the two apart stays as it was measured)
+        extra = max(0.0, min(each[f - 1] for f in new) - min(rest, default=0.0))
         for f in new: out[f - 1] = each[f - 1] - extra
     return out
 

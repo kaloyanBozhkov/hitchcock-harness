@@ -2702,18 +2702,20 @@ So nothing that somebody wrote is lost or moved by an update: their entries are 
   3. a 480p look shows take N again on the fault's own frames: before the 1080p render. The look is then `blender/<G>/<G>-look-missed.mp4`, and
      `start` with other words says what is tried instead. After the second such look the user decides.
 - **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
-  judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
+  judge named and six on either side in the same shot, has to be 10 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
   with the cute baker and with the blocky one, plain background:
 
   | Against the 1080p take | Largest cell, any frame |
   |---|---|
   | the same scene again at 1080p | 0.0, the same picture (an older pair of takes) |
   | its 480p look | 3.4 (cute), 3.3 (blocky) |
+  | its 480p look, thick black lines on white, the head filling the frame (26 Dec) | 6.5 with an even line, 8.3 with one drawn by hand |
+  | the same scene, that line drawn otherwise | 23.5 |
   | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
 
   Measured in the sandbox's Blender, not on the Mac, with a very detailed, sharp background and the camera pushing in: the 480p look against the
   1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
-  small character in a wide shot, where a change of the mouth alone may stay under 8.
+  small character in a wide shot, where a change of the mouth alone may stay under 10.
   A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
 - **When a number settles the fault** and was past its limit in take N (The take's own numbers, above), it is measured on the look's scene file too. Still past it on the judge's
   frames and six on either side, or worse elsewhere than in take N by more than a tenth: refused, and counted like a look that shows nothing new. A number that is past
