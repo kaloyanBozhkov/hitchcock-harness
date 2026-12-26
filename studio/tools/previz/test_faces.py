@@ -348,13 +348,17 @@ class Scene(Case):
         self.assertNotIn('other.value', a.data.shape_keys.keys_on)
         self.assertEqual((card.keys_on, lids.keys_on), ({}, {}))
 
+    def with_brows(self, lid=1.0):
+        """a figure with moods; lid: how high its closed lids reach, its brows from 1.1 to 1.3"""
+        m = self.figure(MOODY); m['meshes'][2]['hh_images'] = ['x', 'a', 'd', 'laugh', 'sad']; ks, shut = Keyed(), Keyed()
+        ks.key_blocks = Blocks({n: Keyed(owner=ks, path=n + '.', name=n) for n in ('Basis', 'own', *moods.MOODS)}); shut.key_blocks = Blocks(closed=Keyed())
+        brows = Keyed(hh_face='brows'); brows.data = NS(shape_keys=ks); m['meshes'][3].data = NS(shape_keys=shut)
+        shut.key_blocks['closed'].data = [NS(co=(0, 0, lid))]; ks.key_blocks['own'].data = [NS(co=(0, 0, z)) for z in (1.1, 1.3)]
+        m['meshes'] += [Keyed(hh_face='smile', hh_blink=0), Keyed(hh_face='cover', hh_blink=0), brows]; return m
+
     def test_a_mood(self):
         """the brows part of the way, the cover while any of it shows, the laughing eyes and no blink on them; who feels nothing is as ever"""
-        def with_brows():
-            m = self.figure(MOODY); m['meshes'][2]['hh_images'] = ['x', 'a', 'd', 'laugh', 'sad']; ks = Keyed()
-            ks.key_blocks = Blocks({n: Keyed(owner=ks, path=n + '.', name=n) for n in ('Basis', 'own', *moods.MOODS)})
-            brows = Keyed(hh_face='brows'); brows.data = NS(shape_keys=ks); m['meshes'] += [Keyed(hh_face='smile', hh_blink=0), Keyed(hh_face='cover', hh_blink=0), brows]; return m
-        self.long(); self.B.models = {'BAKER': with_brows(), 'ANNA': with_brows()}
+        self.long(); self.B.models = {'BAKER': self.with_brows(), 'ANNA': self.with_brows()}
         self.play(feels=[moods.call('BAKER', 'sad', 1, 3, 0.4, 0), moods.call('BAKER', 'laugh', 5, 15)])
         _, _, card, lids, smile, cover, brows = self.B.models['BAKER']['meshes']; k = brows.data.shape_keys.key_blocks
         on = lambda a, b: [int(24 * a <= f < 24 * b) for f in range(480)]
@@ -365,6 +369,14 @@ class Scene(Case):
         self.assertEqual([i == 3 for i in self.shown(card, '["hh_mouth"]')], [bool(u) for u in up])        # (at 0.4 the mouth is not sad yet)
         self.assertFalse([f for f, v in enumerate(self.shown(lids, '["hh_blink"]')) if v and up[f]])
         anna = self.B.models['ANNA']['meshes']; self.assertEqual([bool(o.keys_on) for o in anna[4:6]] + [bool(anna[6].data.shape_keys.keys_on)], [False] * 3)
+
+    def test_the_brows_in_a_blink(self):
+        """lids that come over the painted brows have the drawn ones on, for as long as they are shut; others change nothing"""
+        self.long(); self.B.models = {'HIGH': self.with_brows(1.35), 'LOW': self.with_brows()}; self.play()
+        _, _, _, lids, smile, cover, brows = self.B.models['HIGH']['meshes']; shut = self.shown(lids, '["hh_blink"]'); k = brows.data.shape_keys.key_blocks
+        self.assertGreater(sum(shut), 0); self.assertEqual((self.shown(k['own'], 'value'), self.shown(cover, '["hh_blink"]')), (shut, shut))
+        self.assertEqual({v for n in moods.MOODS for v in self.shown(k[n], 'value')} | set(self.shown(smile, '["hh_blink"]')), {0})
+        low = self.B.models['LOW']['meshes']; self.assertFalse(low[4].keys_on or low[5].keys_on or low[6].data.shape_keys.keys_on)
 
     def test_the_blinks(self):
         """three frames shut, open between, both blink keys as one; two characters apart; at rest without a line"""

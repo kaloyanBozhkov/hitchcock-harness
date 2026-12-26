@@ -1408,7 +1408,8 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
     where the face was. Smooth brows are strokes; pixel ones are columns that move by whole cells of the mouth card. The look sinks a
     moulded brow under the patch as it sinks an eye under a lid, and lays both on the skin, under a brim or hair (`lay_brows()`).
   - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`.
-  - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them.
+  - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them. One thing apart: where the closed lids
+    come over the painted brows, as blocky's do, the drawn ones stand in for them in a blink.
   - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
     `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only.
   - `check/moods-sheet.png` shows them in the model's own materials, where a moulded brow still stands under its patch;

@@ -695,6 +695,8 @@ and its mouth cues first, made from its previz take:
   scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
   scene's first half second, and two characters never blink within a quarter of a second of each other. A scene of 3 s or
   more has one at least. `face.blink: false` in the style turns them off, and a model with `blink: none` has none.
+  Lids that come over the painted brows (a pixel face's brow stands on its eye) have the drawn ones on while they are shut, on a
+  face that has them (`face.brows`, `tools/blender/README.md`): else the brows would go with the eyes.
 - **What a figure feels** (`feel()`, `kit/moods.py`) shows on its own face, which got its moods from `face.py`
   (`tools/blender/README.md`, Faces):
   ```python
