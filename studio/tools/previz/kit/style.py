@@ -23,10 +23,12 @@ no skin at all where nothing painted has to be covered (open_up()). No outline i
 of its own gets a small one on the key's side (glint(), toon only, and none in pixel art); it is painted on the eye, so a closed lid covers it.
 A material whose base colour cannot be read stays as it is, and the run names it.
 The outline is the body's shell, pushed out along its normals and seen from inside, as wide as width_px of a 1080 frame at any
-distance and lens (outline()).
+distance and lens (outline()). With outline.uneven it is a line drawn by hand (DRAWN): wider here and thinner there, by where it is on
+the body, so it stays there as the body moves; with outline.redraw drawn anew every so many frames, the same in every render. A
+character's own black parts are then drawn along with it, by their material's name (drawn_parts()).
 Left alone: what stands behind (hh_backdrop), glows, volumes; the view's exposure; the lens.
 The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/previz/test_style_look.py."""
-import itertools, math, shlex
+import itertools, math, re, shlex, zlib
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
@@ -44,6 +46,7 @@ LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times 
 FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
 FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
+DRAWN = dict(size=8.0, detail=2.0, swing=6.0, most=0.6, stray=0.45)     # a line by hand: how many unevennesses over the character's height, the finer ones in them, the noise's own swing made -1 to 1; at uneven 1, the most its width changes, and how far a line part strays, in half widths
 CLEAR = 0.9             # clear_faces(): a face covered less than this is see-through, and has no ink line
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
 SKIN = 0.05             # and at least this far, in OKLab, from the face's own skin
@@ -131,7 +134,8 @@ def unused(style):
     m, li = style['materials'], style['lighting']; out = []
     if m['shader'] != 'toon': out.append('materials.toon')
     if m['shader'] == 'principled': out += ['materials.saturation', 'materials.white_balance']
-    if not m['outline']['on']: out += ['materials.outline.width_px', 'materials.outline.color']
+    if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if m['outline'][k]]
+    elif m['outline']['redraw'] and not m['outline']['uneven']: out.append('materials.outline.redraw')
     return out
 
 
@@ -733,44 +737,88 @@ def light(style, given, tags=()):
     back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off], far=far, turns=turns); return L
 
 
+def part_of(name):
+    """line, ink or '' for a material's name"""
+    m = re.fullmatch(r'(line|ink)(?:[-_.]\S*)?', name); return m[1] if m else ''
+
+
+def drawn_parts(o):
+    """for a line drawn by hand, which faces of a mesh are the drawing's own: those of a material named line (line, line-arm, line.001; the
+    word alone counts, not "Line green shirt") are lines themselves, a thin tube that is made as wide as the outline and strays as it does
+    (look_line); those of one named ink are black already and get no line round them (look_ink: an eye's dot, the inside of a mouth).
+    Returns {line, ink: the materials that are}"""
+    import numpy as np
+    me = o.data; at = np.empty(len(me.polygons), int); me.polygons.foreach_get('material_index', at); full = [s.material.name if s.material else '' for s in o.material_slots] or ['']; names = [part_of(n) for n in full]; used = set(np.minimum(at, len(names) - 1).tolist())
+    for kind in ('line', 'ink'):
+        if 'look_' + kind in me.attributes: me.attributes.remove(me.attributes['look_' + kind])
+        me.attributes.new('look_' + kind, 'BOOLEAN', 'FACE').data.foreach_set('value', np.array([n == kind for n in names])[np.minimum(at, len(names) - 1)])
+    return {kind: {re.sub(r'\.\d+$', '', full[i]) for i in used if names[i] == kind} for kind in ('line', 'ink')}       # (without the .001 of its own copy)
+
+
 def outline(style, meshes, height):
     """an ink line round each mesh: its shell as posed, pushed out by the line's width at its distance from the lens, its faces
     turned in, so only the far side shows, past the body's edge. The shell also stands FOLD of the character's height further back, so a crease shallower than that draws
     no line. The see-through faces (clear_faces()) have none, or the shell would show through them as a dark pane.
-    An object of its own: it casts no shadow on the body"""
+    An object of its own: it casts no shadow on the body. outline.of_height: never wider than that share of the character's height, so a small figure far
+    away is not all line. outline.uneven: drawn by hand (the module doc)"""
     import bpy
     from .core import S, F, fcurve, set_interp
     from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
-    ink = style['materials']['outline']; m = bpy.data.materials.new('look-ink'); nt = m.node_tree; nt.nodes.clear(); m.use_backface_culling = True
+    ink = style['materials']['outline']; hand, redraw, most = ink['uneven'], ink['redraw'], ink['of_height']; m = bpy.data.materials.new('look-ink'); nt = m.node_tree; nt.nodes.clear(); m.use_backface_culling = True
     em, out = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial'); em.inputs['Color'].default_value = (*ink['color'], 1); nt.links.new(em.outputs[0], out.inputs[0])
     g = bpy.data.node_groups.new('look-outline', 'GeometryNodeTree'); new, link = g.nodes.new, g.links.new
-    g.interface.new_socket('Shell', in_out='OUTPUT', socket_type='NodeSocketGeometry'); body = g.interface.new_socket('Body', in_out='INPUT', socket_type='NodeSocketObject').identifier
+    g.interface.new_socket('Shell', in_out='OUTPUT', socket_type='NodeSocketGeometry'); body = g.interface.new_socket('Body', in_out='INPUT', socket_type='NodeSocketObject').identifier; grain, own = (g.interface.new_socket(n, in_out='INPUT', socket_type='NodeSocketFloat').identifier for n in ('Grain', 'Own')) if hand else (None, None)
     def node(kind, op=None, **inputs):
         n = new(kind)
         if op: n.operation = op
         for k, v in inputs.items(): link(v, n.inputs[int(k[1:]) if k[1:].isdigit() else k])
         return n
-    shape = node('GeometryNodeObjectInfo', Object=new('NodeGroupInput').outputs['Body']); lens = node('GeometryNodeObjectInfo', Object=new('GeometryNodeInputActiveCamera').outputs[0])
+    def sum_(op, a, b, clamp=False):
+        n = new('ShaderNodeMath'); n.operation = op; n.use_clamp = clamp
+        for i, v in enumerate((a, b)):
+            if hasattr(v, 'node'): link(v, n.inputs[i])
+            else: n.inputs[i].default_value = v
+        return n.outputs[0]
+    def named(name, kind='BOOLEAN'): n = new('GeometryNodeInputNamedAttribute'); n.data_type = kind; n.inputs['Name'].default_value = name; return n.outputs['Attribute']
+    given = new('NodeGroupInput'); shape = node('GeometryNodeObjectInfo', Object=given.outputs['Body']); lens = node('GeometryNodeObjectInfo', Object=new('GeometryNodeInputActiveCamera').outputs[0])
     shape.transform_space = lens.transform_space = 'RELATIVE'; solid = shape.outputs['Geometry']; wide = new('ShaderNodeValue')
-    pick = new('GeometryNodeInputNamedAttribute'); pick.data_type = 'BOOLEAN'; pick.inputs['Name'].default_value = 'look_clear'; cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=pick.outputs['Attribute']); cut.domain = 'FACE'; solid = cut.outputs[0]
+    for name in ('look_clear', 'look_ink')[:2 if hand else 1]: cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=named(name)); cut.domain = 'FACE'; solid = cut.outputs[0]
     far = node('ShaderNodeVectorMath', 'DISTANCE', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location'])
-    push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0])
+    width = node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0]
+    if most: width = sum_('MINIMUM', width, most * height / (1 + DRAWN['most'] * hand))        # (its widest places are at the limit)
+    if hand:            # noise by the place on the body at rest, and by the number of the drawing
+        noise = new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = DRAWN['size']; noise.inputs['Detail'].default_value = DRAWN['detail']
+        spot = node('ShaderNodeVectorMath', 'SCALE', _0=named('rest_position', 'FLOAT_VECTOR'), Scale=given.outputs['Grain']); link(spot.outputs[0], noise.inputs['Vector'])
+        time = sum_('FLOOR', sum_('DIVIDE', sum_('SUBTRACT', new('GeometryNodeInputSceneTime').outputs['Frame'], 1.0), float(redraw)), 0.0) if redraw else 0.0
+        link(sum_('ADD', sum_('MULTIPLY', time, 7.31), given.outputs['Own']), noise.inputs['W']); stray = node('ShaderNodeVectorMath', 'SUBTRACT', _0=noise.outputs['Color']); stray.inputs[1].default_value = (0.5, 0.5, 0.5)
+        off = new('ShaderNodeClamp'); off.inputs['Min'].default_value = -1.0; link(sum_('MULTIPLY', sum_('SUBTRACT', noise.outputs[0], 0.5), DRAWN['swing']), off.inputs['Value']); width = sum_('MULTIPLY', width, sum_('ADD', sum_('MULTIPLY', off.outputs[0], DRAWN['most'] * hand), 1.0))
+        apart = node('GeometryNodeSeparateGeometry', Geometry=solid, Selection=named('look_line')); apart.domain = 'FACE'; solid = apart.outputs['Inverted']; half = sum_('MULTIPLY', width, 0.5)
+        way = node('ShaderNodeVectorMath', 'SCALE', _0=stray.outputs[0], Scale=sum_('MULTIPLY', half, DRAWN['swing'] * DRAWN['stray'] * hand)); fat = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=half)
+        lines = node('GeometryNodeSetPosition', Geometry=apart.outputs['Selection'], Offset=node('ShaderNodeVectorMath', 'ADD', _0=way.outputs[0], _1=fat.outputs[0]).outputs[0]).outputs[0]
+    push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=width)
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
     away.inputs['Scale'].default_value = FOLD * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
     bare = node('GeometryNodeRemoveAttribute', Geometry=node('GeometryNodeSetPosition', Geometry=solid, Offset=push.outputs[0]).outputs[0]); bare.inputs['Pattern Mode'].default_value = 'Wildcard'; bare.inputs['Name'].default_value = '*'      # (the body's normals and UVs, a second time a frame, for nothing)
-    shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0])
+    shell = node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0]
+    if hand: both = new('GeometryNodeJoinGeometry'); link(lines, both.inputs[0]); link(shell, both.inputs[0]); shell = both.outputs[0]        # (the last one linked comes first)
+    shell = node('GeometryNodeSetMaterial', Geometry=shell)
     shell.inputs['Material'].default_value = m; link(shell.outputs[0], new('NodeGroupOutput').inputs[0])
     for _, i, t0, t1 in PLAN:       # the line's width a metre from the lens, for the lens of each shot (every frame of a zoom)
         zoom = 'diag' in (SHOTS[i]['move'] or {}) or SHOTS[i].get('follow')
         for f in range(F(t0), F(t1) if zoom else F(t0) + 1):
             d = cam_state(SHOTS[i], (f - 1) / S.fps)[4]; wide.outputs[0].default_value = ink['width_px'] / 1080 * 2 * math.tan(math.radians(min(hfov(d), vfov(d)) / 2)); wide.outputs[0].keyframe_insert('default_value', frame=f)
-    set_interp(g, 'CONSTANT')
+    set_interp(g, 'CONSTANT'); parts = dict(line=set(), ink=set())
     for o in meshes:
         h = bpy.data.objects.new(o.name + '-ink', bpy.data.meshes.new(o.name + '-ink')); h.data.materials.append(m); S.sc.collection.objects.link(h); h.visible_shadow = False; h['hh_ink'] = True
         if o.get('character'): h['fig'] = o['character']        # (a figure's, for the sight check)
-        md = h.modifiers.new('look-ink', 'NODES'); md.node_group = g; getattr(md.properties.inputs, body).value = o; h.hide_render = o.hide_render; fc = fcurve(o, 'hide_render')
+        md = h.modifiers.new('look-ink', 'NODES'); md.node_group = g; getattr(md.properties.inputs, body).value = o
+        if hand:
+            for k, v in drawn_parts(o).items(): parts[k] |= v
+            o.add_rest_position_attribute = True; getattr(md.properties.inputs, grain).value = o.matrix_world.median_scale / height; getattr(md.properties.inputs, own).value = zlib.crc32(str(o.get('character') or o.name).encode()) % 997 / 10
+        h.hide_render = o.hide_render; fc = fcurve(o, 'hide_render')
         for kp in (fc.keyframe_points if fc else ()): h.hide_render = kp.co.y > 0.5; h.keyframe_insert('hide_render', frame=int(kp.co.x))
         set_interp(h, 'CONSTANT', 'hide_render')
+    return parts
 
 
 def settle(m, card):
@@ -819,9 +867,10 @@ def dress(style, L, tag, meshes, height):
             elif not own and base(m): shade(m, style, L, gains, uv, eyes if o is home else ())
             elif not own: left.append(m.name)
     bare = [dict(part=n, share=round(k, 3)) for g in glass.values() for n, k in g] if mt['outline']['on'] else []
-    if mt['outline']['on']: outline(style, body, height)
+    parts = outline(style, body, height) if mt['outline']['on'] else {}; own_parts = {k: sorted(v) for k, v in parts.items() if v}
+    if own_parts: print('previz kit: %s: by their material\'s name, %s' % (tag, '; '.join(dict(line='drawn as lines themselves: %s', ink='black already, no line round them: %s')[k] % ', '.join(v) for k, v in own_parts.items())))
     if bare: print('previz kit: NOTE %s: no outline round what is see-through: %s' % (tag, ', '.join('%s (%s)' % (b['part'], 'all of it' if b['share'] > 0.995 else '%.2g %% of it' % (100 * b['share'])) for b in bare)))
-    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare)
+    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare, **(dict(drawn_parts=own_parts) if own_parts else {}))
 
 
 def _off(body, card):
@@ -862,4 +911,4 @@ def apply(B):
     idle = unused(style); newer = newer_style(style, S.film_dir)
     if newer: print('previz kit: NOTE the film\'s style is %s v%d, frozen; v%d is there and renders otherwise: %s. To take it: %s' % (style['id'], style['version'], newer['version'], '; '.join(newer['changed']), newer['command']))
     print('previz kit: look %s: %s, the key from %d°%s%s' % (style['id'], mt['shader'], round(L['compass']), '; the script\'s own lights are out: ' + ', '.join(L['off']) if L['off'] else '', '; no effect here: ' + ', '.join(idle) if idle else ''))
-    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far'], turns=L['turns']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(newer_style=newer) if newer else {}))
+    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far'], turns=L['turns']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(drawn=dict(uneven=mt['outline']['uneven'], redraw=mt['outline']['redraw'])) if mt['outline']['on'] and mt['outline']['uneven'] else {}), **(dict(newer_style=newer) if newer else {}))
