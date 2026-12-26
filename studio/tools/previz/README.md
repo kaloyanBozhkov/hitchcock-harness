@@ -338,8 +338,8 @@ talk(baker, LINES)                                              # the list run(l
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
   of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
-- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil bobby bob-bob`, `LIL BOBBY
-  BOB-BOB` and `LIL_BOBBY_BOB_BOB` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
+- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil jimmy jim-jam`, `LIL JIMMY
+  JIM-JAM` and `LIL_JIMMY_JIM_JAM` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
   When a word is one's tag and another's name ("Bobi" beside "Боби", whose tag is `BOBI`), `figure()` and a
   line stop the scene and name both: write the other one's name or tag, or give the line its `character` (`C02`). In `in_frame`, `focus` and `to` the tag of a
   figure in the scene (`BOBI`, just so) is that figure's.
@@ -350,7 +350,7 @@ talk(baker, LINES)                                              # the list run(l
   close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the guest alone: the baker is left out of this shot
   for who in (baker, guest): talk(who, LINES)
   ```
-  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot), so the faces stay
+  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot, 14 there with a long head), so the faces stay
   readable and who looks left goes on looking left across a cut. The listener leans in, nods as the phrases end, draws back
   a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the other's body.
   `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
@@ -360,6 +360,9 @@ talk(baker, LINES)                                              # the list run(l
   stay above the subtitles. The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
+- **A long head** (a snout or a beak: deeper, nose to nape, than one and a half times its height, `long_head()`) is measured nose to nape, so it
+  stays whole when it looks aside: its sizes are a little farther off than a round head's. Two of them make a wide picture; they stand low in it, under
+  much sky, or their feet would show, and look less far aside. The chin is under the snout, not at the throat. Nothing about it needs asking for.
 - **A camera that follows the speech (#179: `kit/speech.py`).** One line after the last `talk()`; without it a shot pushes in slowly, as
   its `push=` says:
   ```python
@@ -538,7 +541,7 @@ shows the one asked for; the previz has the same tag in its place, a little pale
   `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
-  place and a `NOTE` says so; letters a font lacks are named in a `WARN`. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
+  place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
 
 ## Backgrounds
@@ -705,7 +708,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   A mood's patch over an old brow works the same way, with the drawn brows on it (`tools/blender/README.md`, Faces, The moods).
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
-- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height (the style's `outline.fold`), not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
   The run names what goes without one and how much of it (the record's `unlined`, by character).
   **Drawn by hand** (the style's `outline.uneven`, `outline.redraw`): the width changes along the body, stays with it as it moves, and

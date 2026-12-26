@@ -519,7 +519,7 @@ def _gaze(arm, f):
     return ey, ey - c_
 def look_at(fig, t, point, neck=None, max_yaw=None, max_pitch=None, hold=None):
     """turn neck + head at t so the eyes look at a world point (the spine's lean/twist is respected): aimed from the top of
-    the neck, then corrected on the posed figure until the gaze is within 0.5 deg (at most 6 passes). A point past the
+    the neck, then corrected on the posed figure until the gaze is within 0.5 deg (at most 6 passes, 12 for a point near a long snout). A point past the
     neck's turn (max_yaw, max_pitch; default 80 and 50) is looked at as far as it goes, with a WARN line (one too if 6
     passes leave it off by more). neck: its share of the turn (default 0.4). hold = key the same then. An own rig or a
     stand-in: kit/clips.py's look_at (neck, max_yaw and max_pitch, when given, over its record's)"""
@@ -533,14 +533,15 @@ def look_at(fig, t, point, neck=None, max_yaw=None, max_pitch=None, hold=None):
     clamp = lambda y, p: (max(-max_yaw, min(max_yaw, y)), max(-max_pitch, min(max_pitch, p)))
     key = lambda ff, y, p: (pose_bone(arm, 'neck', ff, p * neck, y * neck, 0), pose_bone(arm, 'head', ff, p * (1 - neck), y * (1 - neck), 0))
     want = ang(Ri @ (tg - piv)); yaw, pitch = clamp(*want)
-    for i in range(6):
-        key(f, yaw, pitch); ey, g = _gaze(arm, f); off = math.degrees(g.angle(tg - ey, 0.0))
-        if off < 0.5 or i == 5: break
-        (wy, wp), (gy, gp) = ang(Ri @ (tg - ey)), ang(Ri @ g); want = (yaw + wy - gy, pitch + wp - gp)
+    for i in range(12):
+        key(f, yaw, pitch); ey, g = _gaze(arm, f); off = math.degrees(g.angle(tg - ey, 0.0)); swing = (ey - piv).length / max(1e-6, (tg - ey).length)
+        if off < 0.5 or i == (11 if swing > 0.8 else 5): break
+        # (eyes far out on a long snout swing past a near point: a degree of turn is worth more there, and the whole step would overshoot, for ever)
+        k = 1 / (1 + swing) if swing > 0.8 else 1.0; (wy, wp), (gy, gp) = ang(Ri @ (tg - ey)), ang(Ri @ g); want = (yaw + k * (wy - gy), pitch + k * (wp - gp))
         if clamp(*want) == (yaw, pitch): break
         yaw, pitch = clamp(*want)
     if off >= 0.5:
-        print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (arm.name, t, off, 'past its neck\'s turn' if clamp(*want) != want else 'off after 6 passes'))
+        print('previz kit: WARN %s look at %.2fs is %.1f deg %s' % (arm.name, t, off, 'past its neck\'s turn' if clamp(*want) != want else 'off after %d passes' % (i + 1)))
     if hold is not None: key(F(hold), yaw, pitch)
     return yaw, pitch
 def reach(fig, t, side, point, elbow=None):

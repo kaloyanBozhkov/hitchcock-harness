@@ -268,11 +268,12 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
 | `outline.on` | boolean | `false` | Draw an ink outline |
-| `outline.width_px` | number 0.5–24 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down |
+| `outline.width_px` | number 0.5–40 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down. With `of_height` it is the most a close-up gets: a wide one there and a small share here make a line that grows with the character, as if drawn on it |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
 | `outline.uneven` | number 0–1 | `0` | A line drawn by hand: wider here, thinner there. `0` is even; at `1` it goes from about half its width to one and a half |
 | `outline.redraw` | integer 0–24 | `0` | The hand-drawn line drawn anew every so many frames (`3` at 24 fps trembles like a cartoon on paper); `0` keeps one drawing. The same frame has the same line in every render. No effect without `uneven` |
 | `outline.of_height` | number 0–0.1 | `0` | Never wider than this share of the character's height, its widest places too, so a small figure far away isn't all line; `0` for no such limit. A modelled face wants one of about `0.005`: a wider line scratches it at the nose and the lids. A flat doodle can bear `0.018` |
+| `outline.fold` | number 0.001–0.5 | `0.012` | A fold of the body shallower than this share of its height draws no line. At `0.15` only its silhouette is drawn, which a flat doodle wants: an open jaw or a turned neck then leaves no scratches |
 | `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
 | `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
@@ -1381,6 +1382,9 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
   (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
   none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
+  **The eyes** are read off its own blink: where the blink moves the face most, on each side, and `proportions.eyes` goes to the
+  face between them, as after a painted face (`face.json`'s `eyes.found_by` `blink`; `none`, with the reason, without a blink on both
+  sides: they stay at the head's ratio). So a head with its eyes far out on a snout looks, and is looked at, from there.
   The `.blend` is saved with every key at 0. A clip of the file's own on those keys (a GLB that comes talking) is off
   while they are measured and keyed for the sheet, and saved as it was; the keys themselves are put to 0, on the texture
   route too, since what they hold may be a frame of the clip's (a card would be measured on an open mouth). A key the file drives itself (a driver) fails

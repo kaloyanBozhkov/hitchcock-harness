@@ -19,7 +19,7 @@
   "materials": {
     "shader": "principled",
     "toon": { "bands": 2, "shadow_tint": [0.6, 0.6, 0.75], "rim": 0 },
-    "outline": { "on": false, "width_px": 2, "color": [0.05, 0.05, 0.05], "uneven": 0, "redraw": 0, "of_height": 0 },
+    "outline": { "on": false, "width_px": 2, "color": [0.05, 0.05, 0.05], "uneven": 0, "redraw": 0, "of_height": 0, "fold": 0.012 },
     "texture_filter": "Linear",
     "saturation": 1.0,
     "white_balance": 0
