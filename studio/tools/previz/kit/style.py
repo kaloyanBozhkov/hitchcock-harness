@@ -215,12 +215,14 @@ def _dot(nt, a, v):
 def base(m):
     """(its base colour's socket, its alphas, its output node) of a material the look can shade; None for the rest. The alphas
     multiply: [(a socket, whether it says how much is clear instead)], the shader's own and those of the mixes with a transparent
-    shader on the way out (how Blender brings in a glTF's unlit cutouts)"""
+    shader on the way out (how Blender brings in a glTF's unlit cutouts). An unlit material that has the look on it holds the look's own
+    plain white diffuse too: its colour is still the picture its emission shows"""
     nt = m.node_tree
     if nt is None: return None
     out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)
     for kind, colour, alpha in (('BSDF_PRINCIPLED', 'Base Color', 'Alpha'), ('BSDF_DIFFUSE', 'Color', None), ('EMISSION', 'Color', None)):
         n = next((n for n in nt.nodes if n.type == kind), None)
+        if n is not None and kind == 'BSDF_DIFFUSE' and not n.inputs[colour].links and any(e.type == 'EMISSION' and colour_of(e.inputs['Color'])[0] is not None for e in nt.nodes): continue
         if n is not None and out is not None: return n.inputs[colour], ([(n.inputs[alpha], False)] if alpha else []) + (_mixed(out.inputs['Surface'], n) or []), out
     return None
 

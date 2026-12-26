@@ -125,6 +125,7 @@ def read(style, name):
     check(say('the backdrop is left alone'), T.behind_same and T.behind.material_slots[0].material == T.behind_was, 'its material was changed')
     key = bpy.data.objects.get('look-key'); check(say('the sun\'s size'), near([math.degrees(key.data.angle)], [look.RIGS[li['rig']][li['shadows']]], 0.01), math.degrees(key.data.angle)); check(say('the script\'s lamp is out'), bpy.data.objects['lamp'].hide_render and rec['lights_off'] == ['lamp'], rec['lights_off'])
     if not own: hair = figs['hair'].material_slots[0].material; end = nodes(hair, 'OUTPUT_MATERIAL')[0].inputs[0].links[0].from_node; ways = [end.inputs[i].links[0].from_node.type if end.type == 'MIX_SHADER' and end.inputs[i].links else None for i in (1, 2)]
+    if not own: got = look.base(hair); check(say('an unlit material\'s colour is its picture\'s, with the look on it too'), got is not None and look.colour_of(got[0])[0] is not None and look.colour_of(got[0])[0].name.startswith('hair'), 'it reads the look\'s own white')
     if not own: check(say('an unlit cut-out stays cut out, where its picture is clear'), end.type == 'MIX_SHADER' and end.inputs[0].links and end.inputs[0].links[0].from_socket.name == 'Alpha' and ways[0] == 'BSDF_TRANSPARENT' != ways[1], (end.type, ways))
     ink = {o.name[:-4]: o for o in S.sc.objects if o.get('hh_ink')}; check(say('an outline only when it is on'), bool(ink) == mt['outline']['on'], sorted(ink))
     if ink:

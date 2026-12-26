@@ -551,14 +551,15 @@ def set_eyes(eyes, by, rule, S, head, height, rec, old, info, folder, film, ext)
 
 def blink_boxes(points, moves, base):
     """The eyes of a face that blinks with its own keys: where the blink moves it most, a box on each side of its middle (head-local, the
-    figure's left first); None when it moves one side only. points (n, 3), world, at rest; moves: how far each goes"""
-    most = points[moves >= 0.3 * moves.max()] if len(moves) and moves.max() > 0 else points[:0]; out = []
+    figure's left first); None when it moves one side only. points (n, 3), world, halfway between open and shut; moves: how far each goes. The height
+    is the points' own, each by the square of its way: the brows and cheeks that go along a little don't pull the eyes to them"""
+    far = moves >= 0.3 * moves.max() if len(moves) and moves.max() > 0 else np.zeros(len(points), bool); out = []
     for side in (1, -1):
-        p = most[most[:, 0] * side > 0]
+        on = far & (points[:, 0] * side > 0); p = points[on]
         if not len(p):
             return None
         lo, hi = p.min(0), p.max(0)
-        out.append({'x': round(float(lo[0] + hi[0]) / 2, 5), 'z': round(float(lo[2] + hi[2]) / 2 - base, 5), 'w': round(float(hi[0] - lo[0]), 5), 'h': round(float(hi[2] - lo[2]), 5)})
+        out.append({'x': round(float(lo[0] + hi[0]) / 2, 5), 'z': round(float(np.average(p[:, 2], weights=moves[on] ** 2)) - base, 5), 'w': round(float(hi[0] - lo[0]), 5), 'h': round(float(hi[2] - lo[2]), 5)})
     return out
 
 
@@ -1566,14 +1567,14 @@ def key_moves(meshes, mapped, poses, zones):
 
 
 def key_way(meshes, mapped, pose, zone):
-    """(the world points at rest, how far each goes) of the vertices in zone under a pose; the keys left at 0"""
+    """(the world points halfway between rest and pose, how far each goes) of the vertices in zone; the keys left at 0"""
     set_keys(meshes, mapped, {})
     rest = np.vstack([evaluated(o) for o in meshes])
     set_keys(meshes, mapped, pose)
-    d = np.linalg.norm(np.vstack([evaluated(o) for o in meshes]) - rest, axis=1)
+    way = np.vstack([evaluated(o) for o in meshes]) - rest
     set_keys(meshes, mapped, {})
     on = np.all((rest >= zone[0]) & (rest <= zone[1]), axis=1)
-    return rest[on], d[on]
+    return (rest + way / 2)[on], np.linalg.norm(way, axis=1)[on]
 
 
 def key_zone(head, rec, part):
