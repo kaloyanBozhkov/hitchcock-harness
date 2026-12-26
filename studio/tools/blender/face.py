@@ -1063,15 +1063,13 @@ def skin_depth(fm, mask, b):
     return lambda x, z: form(np.asarray(x, float), np.asarray(z, float)) @ k
 
 
-def lay_brow(points, b, S, fm, mask, eyes, surface_y, cover, base, y0, lift, flat):
-    """A brow's points (head-local x, z) laid on the face, world: on the skin and on the patch, in front of a moulded eye under it, and
+def lay_brow(points, b, S, fm, mask, eyes, surface_y, covers, base, y0, lift, flat):
+    """A brow's points (head-local x, z) laid on the face, world: on the skin and on the patches (over the old brows, and a laugh's over the eyes), in front of a moulded eye under it, and
     behind what is no skin over it, a brim or hair. flat: a pixel brow, one plate as far out as its farthest point"""
     ys, xs, zs = surface_y(points[:, 0], points[:, 1]), fm['xs'], fm['zs']
     for i, (x, z) in enumerate(points):
         at = Vector((x, y0, base + z))
-        on = cover.ray_cast(at, Vector(FWD))[0]
-        if on is not None:
-            ys[i] = min(ys[i], on.y)
+        ys[i] = min([ys[i]] + [on.y for on in (c.ray_cast(at, Vector(FWD))[0] for c in covers) if on is not None])
         r, c = int(np.argmin(np.abs(zs - z))), int(np.argmin(np.abs(xs - x)))
         eye = any(abs(x - e['x']) < 0.62 * e['w'] and e['z0'] < z < e['z1'] + 0.12 * e['h'] for e in eyes)
         if eye or not mask[r, c]:
@@ -1090,11 +1088,11 @@ def build_brows(name, S, fm, mask, found, eyes, style, art, cell, covers, base, 
     depth = [skin_depth(fm, mask, b) for b in found]
     if None in depth:
         return None, 'too little bare skin round a brow to lay another on'
-    tree = BVHTree.FromPolygons([Vector(p.co) for p in covers.data.shape_keys.key_blocks['closed'].data], [p.vertices[:] for p in covers.data.polygons])
+    trees = [BVHTree.FromPolygons([Vector(p.co) for p in c.data.shape_keys.key_blocks['closed'].data], [p.vertices[:] for p in c.data.polygons]) for c in covers]
     keys = {}
     for key in ('own', *models.styles.MOODS):
         flat = [strips.own(b, fm['xs'], fm['zs'], art, cell) if key == 'own' else strips.posed(b, style['face']['moods'][key], art, cell) for b in found]
-        keys[key] = np.vstack([lay_brow(p, b, S, fm, mask, eyes, y, tree, base, y0, lift, art == 'pixel') for p, b, y in zip(flat, found, depth)])
+        keys[key] = np.vstack([lay_brow(p, b, S, fm, mask, eyes, y, trees, base, y0, lift, art == 'pixel') for p, b, y in zip(flat, found, depth)])
     grids, at = [], 0
     for k, t in enumerate(tops):                                # each brow its half of a picture two pixels wide: its own colour
         grids.append({'co': [tuple(p) for p in keys['own'][at:at + t['n']]], 'quads': t['quads'], 'uv': [v for x, z in t['uv'] for v in ((k + 0.02 + 0.96 * x) / 2, z)]})
@@ -1157,7 +1155,7 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
     why = (f'the patch over them is {max(g[p] for p, _ in POSES) * 1000:.1f} mm from the face (limit {g["limit"] * 1000:.1f} mm)' if art == 'pixel' and too_far(g) else
            f'{left} cells of them show past the patch' if left else f'{built["misses"]} of the patch\'s vertices have no face behind them' if built['misses'] else None)
     if not why:
-        out['brows'], why = build_brows(f'{A.cid}-brows', S, fm, mask, old, eyes, style, art, cell, cover, base, y0, lift, hide_at)
+        out['brows'], why = build_brows(f'{A.cid}-brows', S, fm, mask, old, eyes, style, art, cell, [cover] + [out[k] for k in ('smile',) if k in out], base, y0, lift, hide_at)
     if why:
         out.pop('brows', None)
         info['brows']['why'] = why

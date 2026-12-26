@@ -174,8 +174,8 @@ def find(rgb, hit, xs, zs, head_w, head_h):
         return found
     mask, (X, Z) = again['mask'].copy(), np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
 
-    def whole(b, w, h):                                     # a feature with its paler rim: what is no skin right round it, by the first look
-        pieces = components((found['mask'] | mask) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h))
+    def whole(b, w, h, under=np.inf):                                     # a feature with its paler rim: what is no skin right round it, by the first look
+        pieces = components((found['mask'] | mask) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) & (Z < under))
         cells = [c for p in pieces if len(p) >= MIN_CELLS or len(p) == len(pieces[0]) for c in p]
         rim = (np.abs(X - b['x']) >= w - 1.5 * _step(xs)) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) | (np.abs(Z - b['z']) >= h - 1.5 * _step(zs)) & (np.abs(Z - b['z']) < h) & (np.abs(X - b['x']) < w)
         if sum(rim[c] for c in cells) > 0.2 * rim.sum():
@@ -183,7 +183,7 @@ def find(rgb, hit, xs, zs, head_w, head_h):
         mask[tuple(np.array(cells).T)] = True
         return dict(b, **box(cells, xs, zs))
     eyes = [whole(e, 0.65 * e['w'], 0.65 * e['h']) for e in again['eyes']]
-    mouth = again['mouth'] and whole(again['mouth'], again['mouth']['w'] + 0.03 * head_w, again['mouth']['h'] / 2 + 0.03 * head_h)
+    mouth = again['mouth'] and whole(again['mouth'], again['mouth']['w'] + 0.03 * head_w, again['mouth']['h'] / 2 + 0.03 * head_h, min(e['z0'] for e in eyes))
     return dict(again, eyes=eyes, mouth=mouth, mask=mask, eyes_rule='low ' + again['eyes_rule'])
 
 
