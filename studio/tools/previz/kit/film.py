@@ -57,8 +57,8 @@ class Film(object):
         got = self.fits(key); return self.cast.get(got[0] if got else str(key).upper(), {})
 
     def fits(self, who, character=None):
-        """the previz tags a word of a scene can mean (lib/person.py whose()): a tag, or a character's name however it is spelt ("lil bobby
-        bob-bob", LIL BOBBY BOB-BOB). One; [] for someone the film's cast has not; two when it is one's tag and another's name, unless
+        """the previz tags a word of a scene can mean (lib/person.py whose()): a tag, or a character's name however it is spelt ("lil jimmy
+        jim-jam", LIL JIMMY JIM-JAM). One; [] for someone the film's cast has not; two when it is one's tag and another's name, unless
         character, the id the line gives, says which"""
         got = person.whose(who, {t: self.cast.get(t, {}).get('name') for t in [*self.cast, *(t for t in self.pins if t not in self.cast)]})
         return [t for t in got if len(got) > 1 and character and self.pins.get(t) == character][:1] or got

@@ -338,8 +338,8 @@ talk(baker, LINES)                                              # the list run(l
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
   of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
-- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil bobby bob-bob`, `LIL BOBBY
-  BOB-BOB` and `LIL_BOBBY_BOB_BOB` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
+- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil jimmy jim-jam`, `LIL JIMMY
+  JIM-JAM` and `LIL_JIMMY_JIM_JAM` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
   When a word is one's tag and another's name ("Bobi" beside "Боби", whose tag is `BOBI`), `figure()` and a
   line stop the scene and name both: write the other one's name or tag, or give the line its `character` (`C02`). In `in_frame`, `focus` and `to` the tag of a
   figure in the scene (`BOBI`, just so) is that figure's.

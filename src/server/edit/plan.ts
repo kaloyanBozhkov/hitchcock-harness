@@ -72,7 +72,7 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
   }
   // the names of the ID table, for "in frame": "MAREN" → "Maren", "the BOY" → "the boy"
   const names = new Map<string, string>();
-  // a character's whole, as the table spells it: "LIL_BOBBY_BOB_BOB" → "lil bobby bob-bob" (inFrameWords)
+  // a character's whole, as the table spells it: "LIL_JIMMY_JIM_JAM" → "lil jimmy jim-jam" (inFrameWords)
   const cast = characterNames(md);
   for (const name of cast) names.set(name, inSmallLetters(name));
   for (const s of scenes) s.cast = cast;
