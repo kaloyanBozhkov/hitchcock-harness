@@ -153,7 +153,7 @@ POSES = (('rest', {}), ('look', {'neck': (0, 24), 'head': (0, 36)}), ('nod', {'n
 TEARS = ('tear-l', 'tear-r')     # what a crying eye weeps, a mesh each (tears.py)
 TEAR_GRID = (4, 14)             # its quads, across and down
 TEAR_LIFT = 2.2                 # over the lids and the mouth's card: this many of its lifts off the face
-TEAR_DOWN = 0.24                # down the cheek to this share of the height the eye's lower lid has over the head's base
+TEAR_DOWN = 0.14                # down the cheek to this share of the height the eye's lower lid has over the head's base
 TEAR_STEEP = 0.35               # where the face turns away more (its normal's share to the front), the way ends
 TEAR_STILL = (54, 45)           # the pictures a sheet shows, the left eye's and the right one's
 OBJECTS = ('{cid}-mouth', '{cid}-lids', '{cid}-smile', '{cid}-cover', '{cid}-brows', '{cid}-tear-l', '{cid}-tear-r')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
@@ -1316,7 +1316,7 @@ def eyes_from(pts):
 
 def tear_card(S, e, base, y0, art, cell):
     """where eye e's tears run: (the card's middle (x, z world), its size), from the lower lid down the cheek, as far as there is a
-    face to run on; None when that is no way at all. Pixel art: whole pixels of the face's own, cell"""
+    face to run on, as wide as the eye or, for a short way, narrower; None when that is no way at all. Pixel art: whole pixels of the face's own, cell"""
     w = lid_box(e)['w']
     top = e['z0'] + (cell / 2 if art == 'pixel' else 0.13 * w)
     if art == 'pixel':
@@ -1327,8 +1327,11 @@ def tear_card(S, e, base, y0, art, cell):
         if any(p is None or -n.y < TEAR_STEEP for p, n, _, _ in hits):
             break
         low = float(z)
-    h = top - low if art != 'pixel' else cell * int((top - low) / cell)
-    return ((e['x'], base + top - h / 2), (w, h)) if h > 1.2 * w else None
+    if art == 'pixel':
+        h = cell * int((top - low) / cell)
+        return ((e['x'], base + top - h / 2), (w, h)) if h > 3.5 * cell else None
+    h = top - low
+    return ((e['x'], base + top - h / 2), (min(w, h / 1.5), h)) if h > 0.4 * w else None
 
 
 def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
