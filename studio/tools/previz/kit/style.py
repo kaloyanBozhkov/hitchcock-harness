@@ -761,7 +761,7 @@ def outline(style, meshes, height):
     shell = node('GeometryNodeSetMaterial', Geometry=node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0])
     shell.inputs['Material'].default_value = m; link(shell.outputs[0], new('NodeGroupOutput').inputs[0])
     for _, i, t0, t1 in PLAN:       # the line's width a metre from the lens, for the lens of each shot (every frame of a zoom)
-        zoom = 'diag' in (SHOTS[i]['move'] or {})
+        zoom = 'diag' in (SHOTS[i]['move'] or {}) or SHOTS[i].get('follow')
         for f in range(F(t0), F(t1) if zoom else F(t0) + 1):
             d = cam_state(SHOTS[i], (f - 1) / S.fps)[4]; wide.outputs[0].default_value = ink['width_px'] / 1080 * 2 * math.tan(math.radians(min(hfov(d), vfov(d)) / 2)); wide.outputs[0].keyframe_insert('default_value', frame=f)
     set_interp(g, 'CONSTANT')
