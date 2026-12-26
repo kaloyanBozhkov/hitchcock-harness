@@ -266,7 +266,7 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
 | `outline.on` | boolean | `false` | Draw an ink outline |
-| `outline.width_px` | number 0.5–24 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down |
+| `outline.width_px` | number 0.5–40 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down. With `of_height` it is the most a close-up gets: a wide one there and a small share here make a line that grows with the character, as if drawn on it |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
 | `outline.uneven` | number 0–1 | `0` | A line drawn by hand: wider here, thinner there. `0` is even; at `1` it goes from about half its width to one and a half |
 | `outline.redraw` | integer 0–24 | `0` | The hand-drawn line drawn anew every so many frames (`3` at 24 fps trembles like a cartoon on paper); `0` keeps one drawing. The same frame has the same line in every render. No effect without `uneven` |

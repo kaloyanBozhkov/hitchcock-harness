@@ -115,7 +115,7 @@ SCHEMA = {
         },
         'outline': {
             'on': flag(False),
-            'width_px': number(2, 0.5, 24),
+            'width_px': number(2, 0.5, 40),
             'color': colour([0.05, 0.05, 0.05]),
             'uneven': number(0, 0, 1),
             'redraw': integer(0, 0, 24),
