@@ -123,6 +123,7 @@ def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=(), leave=()):
     loop = data.get('loop'); length = data['length']; times = 1; speed /= math.sqrt(max(1.0, size))      # (a longer way takes longer: the hand is as quick)
     if until is not None: times = max(1, round(1 + ((until - t0) * speed - length) / (loop[1] - loop[0])))
     moments, late = unrolled(data['moments'], loop, times); clock = lambda t: t0 + t / speed; t1 = clock(length + late)
+    laid = any(h and h.get('on') for m in moments for h in (m.get('hand'), m.get('other')))      # (the head comes to the hand as far as it has to, whatever the size)
     fade_in, fade_out = data.get('in', 0.25) / speed, data.get('out', 0.35) / speed; parts = {}
     defaults = {'hand': dict(elbow=POLE, palm=None, wrist=0.0, off=None, **{'with': 'palm'}), 'spine': dict(lean=0, turn=0, tilt=0), 'head': dict(nod=0, turn=0, tilt=0, own=False)}
     for name, key in (('hand', side), ('other', OTHER[side]), ('spine', 'spine'), ('head', 'head')):
@@ -136,10 +137,10 @@ def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=(), leave=()):
         for m in moments:
             if name not in m: continue
             if m[name] is None: close(clock(m['t'])); said = dict(defaults[part]); continue
-            said = {**{k: v for k, v in said.items() if k not in ('at', 'on') or name not in ('hand', 'other')}, **m[name]}; run.append((clock(m['t']), _values(P, part, key if part == 'hand' else side, said, size)))
+            said = {**{k: v for k, v in said.items() if k not in ('at', 'on') or name not in ('hand', 'other')}, **m[name]}; run.append((clock(m['t']), _values(P, part, key if part == 'hand' else side, said, 1.0 if laid else size)))
         close()
         if out: parts[key] = out
-    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, cuts=tuple(cuts), parts=parts, touches=touches(side, moments, clock))
+    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, cuts=tuple(cuts), parts=parts, short=data['moments'] is data.get('short'), touches=touches(side, moments, clock))
 
 
 def part_at(stretches, t):
@@ -359,7 +360,7 @@ def record(before, key, data, plan_, size):
     """the take JSON's movements with this one: who played what, where it came from, when, what a hand touches, and when no foot is meant to be on the floor"""
     M = files()
     return before + [{'who': key, 'name': data['name'], 'version': data['version'], 'from': M.origin(data), 'sha1': M.digest(data), 't': [round(plan_['t0'], 3), round(plan_['t1'], 3)],
-                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'touches': [dict(h, t=[round(v, 3) for v in h['t']]) for h in plan_['touches']], 'air': []}]             # (air: once play() moves the legs)
+                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'short': plan_['short'], 'touches': [dict(h, t=[round(v, 3) for v in h['t']]) for h in plan_['touches']], 'air': []}]             # (air: once play() moves the legs)
 
 
 def _holding(arm, s, f):
