@@ -1,6 +1,6 @@
-"""One character's name in its many spellings. The user writes "lil bobby bob-bob", "Zoë", "D'Arcy", "Мая" or "小明"; script.md may have it in
-capitals, a previz tag holds only A-Z, 0-9 and _ (LIL_BOBBY_BOB_BOB, schema.TAG), and a line says any of them. Every tool that asks
-whose line, tag or model it is asks here, so "Bob" is never "Lil Bobby Bob-Bob" and "Bob Bob" beside "Bob-Bob" stays two.
+"""One character's name in its many spellings. The user writes "lil jimmy jim-jam", "Zoë", "D'Arcy", "Мая" or "小明"; script.md may have it in
+capitals, a previz tag holds only A-Z, 0-9 and _ (LIL_JIMMY_JIM_JAM, schema.TAG), and a line says any of them. Every tool that asks
+whose line, tag or model it is asks here, so "Jim" is never "Lil Jimmy Jim-Jam" and "Jim Jam" beside "Jim-Jam" stays two.
     tag(name) -> str               the previz tag made from a name; '' when none can be (小明: film.json's cast says which tag is its)
     same(a, b) -> bool             whether two spellings are one name: as written but for capitals, spaces and the shape of a hyphen or an
                                    apostrophe, or by their Latin letters and digits

@@ -373,6 +373,13 @@ class TestMouths(unittest.TestCase):
 
 
 class TestRules(unittest.TestCase):
+    def test_the_eyes_are_where_the_blink_moves_the_face(self):
+        """a lid a side goes down 10 mm, the cheeks under them give 2 mm, a nose doesn't move"""
+        lid = [(x + dx, -0.1, 0.9 + dz) for x in (0.05, -0.05) for dx in (-0.01, 0.01) for dz in (-0.005, 0.005)]; cheek = [(0.05, -0.1, 0.8), (-0.05, -0.1, 0.8)]; P = np.array(lid + cheek + [(0.0, -0.12, 0.85)]); d = np.array([0.010] * 8 + [0.002] * 2 + [0.0])
+        self.assertEqual([(e['x'], e['z'], e['w'], e['h']) for e in face.blink_boxes(P, d, 0.7)], [(0.05, 0.2, 0.02, 0.01), (-0.05, 0.2, 0.02, 0.01)])      # the figure's left first
+        brow = np.array([(0.05 * s, -0.1, 0.94) for s in (1, -1)]); up = [e['z'] for e in face.blink_boxes(np.vstack([P, brow]), np.r_[d, [0.004] * 2], 0.7)]; self.assertTrue(all(0.2 < z < 0.2017 for z in up), up)      # brows 40 mm over the eyes that go along by 40 %
+        self.assertIsNone(face.blink_boxes(P, np.where(P[:, 0] > 0, d, 0.0), 0.7)); self.assertIsNone(face.blink_boxes(P, 0 * d, 0.7)); self.assertIsNone(face.blink_boxes(P[:0], d[:0], 0.7))      # a wink says nothing of the other eye
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.folder = os.path.join(self.tmp, 'models', 'anna', 'v3')
@@ -610,6 +617,8 @@ class TestRules(unittest.TestCase):
 
     def test_shapes_in_effect(self):
         self.assertEqual(face.shapes_of(record(), CUTE), (CUTE['face']['shapes'], None))
+        keyed = model.styles.resolve({'id': 'mine', 'version': 1, 'name': 'Mine', 'face': {'mouth': 'shape_keys', 'lipsync': 'visemes'}}); self.assertNotIn('shapes', keyed['face'])
+        self.assertEqual(face.shapes_of(record(), keyed), (model.styles.DEFAULT_SHAPES["visemes"], None))                    # a style whose mouth is no texture
         own = {c: 'open' if c in 'CD' else 'closed' for c in 'ABCDEFGHX'}
         self.assertEqual(face.shapes_of(record(face={'mouth': 'texture', 'shapes': own}), CUTE), (own, None))
         three = model.styles.DEFAULT_SHAPES['shapes']                       # what blocky v1 to v3 gave: --again brings v4's five

@@ -127,7 +127,7 @@ class Check(Case):
         self.assertIn(f'{p}: lighting.key_power: a number from 0.1 to 10 (got "3")', lines)
         self.assertIn(f'{p}: materials.saturation: a number from 0 to 2 (got true)', lines)
         self.assertIn(f'{p}: face.shapes: visemes needs 9 different mouth images (got 4)', lines)
-        self.assertIn(f'{p}: materials.outline.width: not a style key (outline has on, width_px, color, uneven, redraw, of_height)', lines)
+        self.assertIn(f'{p}: materials.outline.width: not a style key (outline has on, width_px, color, uneven, redraw, of_height, fold)', lines)
         self.assertEqual(len(style.problems({'version': 1, 'name': 'X'})), 1)
         self.assertEqual(style.problems({'id': 'Blocky', 'version': 1, 'name': 'X'}),
                          ['id: a style id (lower case, digits and hyphens) (got "Blocky")'])
