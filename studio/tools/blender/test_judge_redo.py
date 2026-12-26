@@ -294,8 +294,8 @@ class Redo(unittest.TestCase):
             next(a for a in R['answers'] if a['fault'] == 'frozen')['frames'] = frames; self.put('qc/take-S1-r1.json', R); asked.clear(); self.put('look.mp4', 'a look')
             with mock.patch.object(jr, 'difference', lambda old, new, frames=None: asked.append((os.path.basename(old), frames)) or d): return jr.look_shows_it(self.film, 'S1', 1, dict(faults=['frozen'], report='qc/take-S1-r1.json'), self.at('look.mp4'))
         self.assertIn('differs from take 1 by 40 of 255', look([10, 14], 40)); self.assertEqual(asked, [('S1-take1-480p.mp4', list(range(4, 21)))])
-        look([2, 23, 30], 40); self.assertEqual(asked[0][1], list(range(1, 37))); look([], 40); self.assertIsNone(asked[0][1]); look([10], 8.1)            # shot 2 starts at frame 25; a fault with no frame: the whole take
-        with self.assertRaises(jr.Refused) as e: look([10, 14], 7.9)
+        look([2, 23, 30], 40); self.assertEqual(asked[0][1], list(range(1, 37))); look([], 40); self.assertIsNone(asked[0][1]); look([10], 10.1)            # shot 2 starts at frame 25; a fault with no frame: the whole take
+        with self.assertRaises(jr.Refused) as e: look([10, 14], 9.9)
         self.assertIn('17 from 4 to 20', str(e.exception)); self.assertIn('the change missed the fault', str(e.exception))
 
     def test_what_a_redo_has_to_mend(self):
