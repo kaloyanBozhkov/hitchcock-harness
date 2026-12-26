@@ -83,7 +83,7 @@ def shows(felt):
 
 
 def feel(who, mood, t0, t1, much=1.0, ease=0.25):
-    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry', 'laugh' or 'cry' (its tears are to come), at rest outside.
+    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry', 'laugh' or 'cry' (with tears), at rest outside.
     much: 0 to 1, or a list of (second, 0 to 1) it goes through. ease: the seconds it takes to come and to go, or a pair of them.
     Where two overlap the later call wins. The brows follow every strength; the mouth and the eyes change at half. Shown in a beauty run,
     on a face with moods; any other figure keeps the face it has"""

@@ -793,7 +793,9 @@ and its mouth cues first, made from its previz take:
   later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too
   (on a shape-key face its own expressions follow every strength, all of them):
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
-  `'cry'` has no tears yet; a face made before there was one looks sad for it. It keys no body: that is `talk()`'s and the poses'.
+  `'cry'` weeps: the water gathers on the lower lids, then drop after drop runs down, one eye half a second behind the other. When it ends, the drop
+  under way runs down and dries, up to two seconds into what comes next; who cries on the first frame already has tears. A face made before
+  there were any cries without them, one from before there was a cry looks sad for it, and `face.py --again` gives it both. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
   would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
   A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the

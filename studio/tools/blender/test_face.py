@@ -902,7 +902,7 @@ class TestRules(unittest.TestCase):
         r = np.random.default_rng(1)
         def pts(*eyes): at = np.vstack([np.c_[r.uniform(x - w, x + w, 400), np.zeros(400), r.uniform(1.2 - 0.05 * (far < 0.01), 1.25, 400)] for x, w, far in eyes]); return np.vstack([at, at + np.repeat([[0, far, 0] for _, _, far in eyes], 400, 0)])
         l, right = face.eyes_from(pts((0.05, 0.02, 0.02), (-0.05, 0.02, 0.02), (0.05, 0.04, 0.002), (-0.05, 0.04, 0.002)))
-        for e, x in ((l, 0.05), (right, -0.05)): self.assertTrue(abs(e['x'] - x) < 0.003 and abs(e['w'] - 0.04) < 0.005 and abs(e['z0'] - 1.2) < 0.004, e)
+        for e, x in ((l, 0.05), (right, -0.05)): self.assertTrue(abs(e['x'] - x) < 0.003 and abs(e['w'] - 0.04) < 0.005 and abs(e['z0'] - 1.194) < 0.004, e)
         self.assertEqual((face.eyes_from(pts((0.05, 0.02, 0.02))), face.eyes_from(np.empty((0, 3)))), ([], []))
 
     def test_how_far_a_lid_is_from_its_eye(self):

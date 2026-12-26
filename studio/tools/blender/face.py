@@ -64,7 +64,8 @@ The texture route, in this order:
   7. the moods (#158; put_moods(), moods_of()): the mood's two mouths are images of the card, after the cues'. Beside it
      <CID>-smile, a laugh's eyes, built as the lids; <CID>-cover, a patch of plain skin over each old brow, built as a lid with nothing
      drawn (cover_box()); and <CID>-brows, both brows drawn in their old colours, a shape key a pose: 'own', where the old ones were
-     and as they were, then happy, sad, angry and laugh (brows.py, the style's face.moods). All hidden inside the head at rest, as the
+     and as they were, then happy, sad, angry and laugh (brows.py, the style's face.moods). <CID>-tear-l and -tear-r (put_tears(), tears.py):
+     a crying eye's tears, a card down each cheek that shows picture hh_tear, on a shape-key face too. All hidden inside the head at rest, as the
      lids are. Brows that are not found, or a patch that leaves some of them to see: the character keeps its own (face.brows none, a
      WARN, face.json's moods.brows.why), and a mood shows in its mouth and eyes. moods-sheet.png shows each, at rest and open;
   8. sheet(): mouth-sheet.png, a column per image (its letters, "C D -> open"), then the blink (hh_blink keyed to 1)
@@ -1349,6 +1350,7 @@ def eyes_from(pts):
         if len(p) < 8:
             return []
         (x0, _, z0), (x1, _, z1) = np.quantile(p, 0.03, 0), np.quantile(p, 0.97, 0)
+        z0 -= 0.12 * (z1 - z0)                                  # (the lashes come down onto the lower lid: its rim is under them)
         out.append({'x': (x0 + x1) / 2, 'z': (z0 + z1) / 2, 'w': x1 - x0, 'h': z1 - z0, 'x0': x0, 'x1': x1, 'z0': z0, 'z1': z1})
     return out
 

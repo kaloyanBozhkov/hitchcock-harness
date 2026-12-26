@@ -68,6 +68,7 @@ def smooth(k, size):
         half = (4.5 - 1.5 * s) * u
         ends = np.maximum(down(a) - y, y - down(b))
         d = np.maximum(np.abs(x - way(s)) - half, ends)
+        _lay(px, EDGE, 0.35 * np.clip(1.5 * u + 0.5 - d, 0, 1))                  # (or it would be lost on pale skin)
         _lay(px, WATER, WET * np.clip(0.5 - d, 0, 1))
         _lay(px, GLINT, 0.55 * np.clip(0.5 - np.maximum(np.abs(x - way(s) + 1.5 * u) - 1.0 * u, ends), 0, 1))
     if pool:                                                          # a crescent on the lid, thick in the middle
