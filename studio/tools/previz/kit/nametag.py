@@ -5,7 +5,7 @@
         size      'small', 'normal' (left out), 'large' or 'huge' (SIZES), or a number: that many times the normal one
         font      the name of a font of this Mac ('Comic Sans MS', FONT), or a font file. The file stays where it is: only the
                   letters' shapes come into the scene. Not there: Blender's own font, free, and a line says so. Letters it
-                  lacks are named in a WARN, and drawn in another
+                  lacks come out as empty boxes, and a WARN names them
         colour    '#rrggbb' of the letters (COLOUR)
         edge      '#rrggbb' of the line round them (left out: dark round light letters, light round dark ones)
 
@@ -19,7 +19,7 @@ smaller for that, down to LEAST. A shot whose camera follows the speech (camera_
 fits it is left out of the whole shot, never cut off, and run() says so. The take JSON has it as `nametags`.
 
 fits(), lay() and room() are plain Python: tools/previz/test_nametag.py."""
-import functools, json, math, os, struct, sys
+import functools, json, math, os, sys
 
 __all__ = ['nametag']  # what a scene script gets from here (from kit import *)
 KEY = 'hh_nametags'
@@ -80,25 +80,6 @@ def lay(head, others, wide, high, gap, k, ink=0.0):
     top, x, lo, hi = _way(head, others); half = k * wide / 2; return [(min(hi - half, max(lo + half, v)), t - ink - k * gap) for v, t in zip(x, top)]
 
 
-def lacks(data, text):
-    """the letters of the text a font file (its bytes) has no shape for, in order; none when the file can't be read so"""
-    try:
-        at = struct.unpack('>I', data[12:16])[0] if data[:4] == b'ttcf' else 0; n = struct.unpack('>H', data[at + 4:at + 6])[0]
-        cmap = next(struct.unpack('>I', data[i + 8:i + 12])[0] for i in range(at + 12, at + 12 + 16 * n, 16) if data[i:i + 4] == b'cmap'); has = set()
-        for i in range(struct.unpack('>H', data[cmap + 2:cmap + 4])[0]):
-            t = cmap + struct.unpack('>I', data[cmap + 8 + 8 * i:cmap + 12 + 8 * i])[0]; kind = struct.unpack('>H', data[t:t + 2])[0]
-            if kind == 4:
-                m = struct.unpack('>H', data[t + 6:t + 8])[0] // 2; col = lambda j: struct.unpack('>%dH' % m, data[t + 14 + j * 2 * m + (2 if j else 0):t + 14 + (j + 1) * 2 * m + (2 if j else 0)]); ends, starts, add, far = (col(j) for j in range(4))
-                for j, (e, b, d, f) in enumerate(zip(ends, starts, add, far)):
-                    for c in {ord(c) for c in text if b <= ord(c) <= e}:
-                        g = t + 16 + 6 * m + 2 * j + f + 2 * (c - b); glyph = struct.unpack('>H', data[g:g + 2])[0] if f else c
-                        if glyph and (glyph + d) % 65536: has.add(c)
-            elif kind == 12:
-                for j in range(struct.unpack('>I', data[t + 12:t + 16])[0]): b, e, _ = struct.unpack('>3I', data[t + 16 + 12 * j:t + 28 + 12 * j]); has |= {ord(c) for c in text if b <= ord(c) <= e}
-        return [c for c in dict.fromkeys(text) if ord(c) not in has and not c.isspace()]
-    except (struct.error, StopIteration, IndexError): return []
-
-
 def before(at, wide, high, arms, far):
     """how far from the lens the tag stands on each frame: far, where it is sharp, but in a cut in which an arm comes across it, just before the
     nearest one that does. at: its (middle, foot) on every frame, wide and high its size, arms: every frame's [(left, right, top, foot,
@@ -152,32 +133,42 @@ def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=
 
 @functools.lru_cache(None)
 def _font(name):
-    """(the font, what it is called, its file): a font file, a font of this Mac by name, else Blender's own"""
+    """(the font, what it is called): a font file, a font of this Mac by name, else Blender's own (None)"""
     import bpy
     paths = [os.path.expanduser(name)] + [os.path.join(os.path.expanduser(d), name + e) for d in FOLDERS for e in ('.ttf', '.otf', '.ttc')]; path = next((p for p in paths if os.path.isfile(p)), None)
     why = 'this machine has no font "%s"' % name
     if path:
-        try: return bpy.data.fonts.load(path, check_existing=True), os.path.splitext(os.path.basename(path))[0], path
+        try: return bpy.data.fonts.load(path, check_existing=True), os.path.splitext(os.path.basename(path))[0]
         except RuntimeError: why = '%s is no font' % path
-    own = os.path.join(bpy.utils.system_resource('DATAFILES', path='fonts') or '', 'Inter.woff2')
     print('previz kit: NOTE name tags: %s: Blender\'s own takes its place' % why)
-    return (bpy.data.fonts.load(own, check_existing=True), 'Inter', None) if os.path.isfile(own) else (None, 'Blender\'s own', None)
+    return None, 'Blender\'s own font'
+
+
+def _flat(font, text, grow=0.0):
+    """(points, triangles) of a line of text at size 1, centred, its foot at 0; grown by so much all round"""
+    import bpy
+    import numpy as np
+    c = bpy.data.curves.new('nametag', 'FONT'); c.body = text; c.align_x = 'CENTER'; c.offset = grow; c.resolution_u = 6
+    if font: c.font = font
+    o = bpy.data.objects.new('nametag', c); bpy.context.scene.collection.objects.link(o); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); me.calc_loop_triangles()
+    out = np.array([q.co[:2] for q in me.vertices], float).reshape(-1, 2), [list(q.vertices) for q in me.loop_triangles]; bpy.data.objects.remove(o); bpy.data.curves.remove(c); return out
+
+
+def _lacks(font, text):
+    """the letters the font has no shape for: they look as one that no font has (an empty box, as a rule)"""
+    import numpy as np
+    box = _flat(font, '\uffff')[0]; return [c for c in dict.fromkeys(text) if not c.isspace() and np.array_equal(_flat(font, c)[0], box)]
 
 
 def _letters(tag):
     """(the tag as one flat mesh, at size 1, its middle and its foot at 0; its width; its height; the font's name)"""
     import bpy
     import numpy as np
-    font, called, path = _font(tag['font']); lost = lacks(open(path, 'rb').read(), tag['name'] + tag['second']) if path else []
-    if lost: print('previz kit: WARN name tag "%s": the font %s has no %s: another font draws %s' % (tag['name'], called, ' '.join(lost), 'it' if len(lost) == 1 else 'them'))
-    pts, tris, mats = [], [], []; n = 0
+    font, called = _font(tag['font']); lost = _lacks(font, tag['name'] + tag['second']); pts, tris, mats = [], [], []; n = 0
+    if lost: print('previz kit: WARN name tag "%s": %s has no %s: %s shown as %s. Take another font=, or other letters' % (tag['name'], called, ' '.join(lost), 'it is' if len(lost) == 1 else 'they are', 'an empty box' if len(lost) == 1 else 'empty boxes'))
     for text, size, y in [(tag['name'], 1.0, 0.0)] + ([('<%s>' % tag['second'], SECOND, -LINE)] if tag['second'] else []):
         for k, grow, back in ((1, RIM / size, -0.03), (0, 0.0, 0.0)):                     # (the edge behind the letters; as wide on both lines)
-            c = bpy.data.curves.new('nametag', 'FONT'); c.body = text; c.align_x = 'CENTER'; c.offset = grow; c.resolution_u = 6
-            if font: c.font = font
-            o = bpy.data.objects.new('nametag', c); bpy.context.scene.collection.objects.link(o); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); me.calc_loop_triangles()
-            v = np.array([q.co[:2] for q in me.vertices], float).reshape(-1, 2) * size + (0, y); t = [[i + n for i in q.vertices] for q in me.loop_triangles]
-            pts += [(a, b, back) for a, b in v]; tris += t; mats += [k] * len(t); n += len(v); bpy.data.objects.remove(o); bpy.data.curves.remove(c)
+            v, t = _flat(font, text, grow); v = v * size + (0, y); pts += [(a, b, back) for a, b in v]; tris += [[i + n for i in q] for q in t]; mats += [k] * len(t); n += len(v)
     if not pts: sys.exit('previz kit: nametag(%s): the font "%s" has no letters for "%s"' % (tag['who'], called, tag['name']))
     p = np.array(pts); lo, hi = p[:, :2].min(0), p[:, :2].max(0); p[:, :2] -= (lo[0] + hi[0]) / 2, lo[1]
     me = bpy.data.meshes.new('nametag-%s' % tag['who']); me.from_pydata(p.tolist(), [], tris); me.polygons.foreach_set('material_index', mats); me.update()
@@ -208,7 +199,6 @@ def _heads(s_, name, frames):
         return out
     arm = FIGS[name]['arm']; P = _body(arm); hi = K.head_box(P)[3]; pts = [(w, (p[0], p[1], hi) if w == 'top' else p) for w, p in K._head_points(P)]; mid = body_.bones(P)['head'][0][1]; x, y, lo, _ = K.head_box(P)
     pts += [('top', ((x[0] + x[1]) / 2 + (x[1] - x[0]) / 2 * a, mid + (y[1] - mid if b > 0 else mid - y[0]) * b, lo + 0.9 * (hi - lo))) for a, b in ((0, -0.95), (0, 0.95), (-0.95, 0), (0.95, 0), (-0.7, -0.7), (0.7, -0.7))]        # (its brow and its sides, which a lens from below sees higher)
-    if y[1] - y[0] > 1.5 * (hi - lo): pts += [('top', ((x[0] + x[1]) / 2 + (x[1] - x[0]) / 2 * a, y[0] * 0.8 + mid * 0.2, hi)) for a in (-0.4, 0.4)]            # (a long head is as high out on its snout)
     inv = arm.data.bones['head'].matrix_local.inverted()
     for f in frames:
         e = _rig(arm, f); M = e.matrix_world @ e.pose.bones['head'].matrix @ inv; at = [(w, project(s_, sec(f), M @ Vector(p))) for w, p in pts]; x = [v[0] for w, v in at if w == 'side']
@@ -236,6 +226,14 @@ def _arms(s_, name, frames):
     return out
 
 
+def _seen(s_, name, a, b):
+    """whether a figure's head is in the shot's picture at its start, its middle or its end, and not hidden"""
+    from .figures import FIGS
+    parts = [o for o in FIGS[name]['arm'].children_recursive if o.type == 'MESH' and not o.get('beauty_hidden')]; from .core import fcurve
+    shows = lambda f: any((lambda c: c.evaluate(f) < 0.5 if c else not o.hide_render)(fcurve(o, 'hide_render')) for o in parts)
+    return any(z > 0.05 and r > 0 and l < 1 and 0 < top < 1 and shows(f) for f in (a, (a + b) // 2, max(a, b - 1)) for l, r, top, z in _heads(s_, name, [f]))
+
+
 def _sharp(s_, t):
     """how far from the lens the shot is in focus at t (make_cameras()' focus: a figure's eyes, else its point)"""
     from .cameras import cam_state, project
@@ -258,7 +256,9 @@ def build():
         me, wide, high, font = _letters(t); [me.materials.append(_paint('nametag-%s-%s' % (t['who'], k), t[k])) for k in ('colour', 'edge')]; done, no = [], []
         for lab, i, t0, t1 in PLAN:
             s_ = SHOTS[i]; tagged = {q['who'] for q in tags}
-            if t['who'] not in s_['in_frame']: continue
+            if t['who'] not in s_['in_frame']:
+                if _seen(s_, t['who'], F(t0), F(t1)): no.append(dict(shot=lab, first=F(t0), last=max(F(t0), F(t1) - 1), why='the shot\'s in_frame does not name %s' % t['who']))
+                continue
             a, b = F(t0), max(F(t0) + 1, F(t1)); follow = s_.get('follow') or {}; cuts = [a] + [c for c in follow.get('cuts', ()) if a < c < b] + [b]; places = []        # (camera_style(): from one of its cuts to the next, one size for all of them)
             for c, d in zip(cuts, cuts[1:]):
                 on = [n for n in s_['in_frame'] if n in FIGS and (not follow or any(n in v['on'] and v['first'] < d and v['last'] >= c for v in follow['views']))]

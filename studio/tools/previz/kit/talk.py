@@ -29,6 +29,7 @@ PREP, BACK = 0.48, 0.66       # s a hand takes to its gesture, and back to rest
 HOLD = (0.55, 2.0)            # s a gesture is held: at least, at most
 LONG = 3.0                    # a line past 6 s gets one more gesture for every LONG s
 CHEAT = (26, 30)              # deg: the farthest off the lens a figure looks at the one it talks to, alone in the shot and with others
+ASIDE = 14                    # deg: with others in the shot, one with a long head: farther round, its snout would take the width of the picture
 GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in a pause goes
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
@@ -38,6 +39,7 @@ SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is sm
 BESIDE = 0.96                 # of how far the one beside it reaches, its hanging hands with it: how near a gesture comes to it (at 0.9 a forearm passed its upper arm by 1 cm)
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
 HAIR = 1.0                    # a head is at most this wide for its height; what goes past that where hair hangs below the chin is hair (two long tails: 1.34)
+CORNER = 4                    # how square a long head is seen from above (2 an ellipse)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
@@ -226,6 +228,23 @@ def head_box(P):
         r = 0.09 * L / 0.23; return (h[0] - r, h[0] + r), (h[1] - 1.25 * r, h[1] + 1.15 * r), h[2] - 0.02 * L / 0.23, max(P['head_top'], t[2])
     lo, hi = h[2] - min(e['past_head'], 0.15 * L), t[2] + e['past_tail']; most = HAIR / 2 * (hi - lo) if e['past_head'] > 0.15 * L else math.inf
     return (h[0] - min(e['right'], most), h[0] + min(e['left'], most)), (h[1] - e['front'], h[1] + e['back']), lo, hi
+
+
+def long_head(P):
+    """whether the head has a snout or a beak: deeper, nose to nape, than it is high by half (a round one, a cube and a person's: 1.0 to 1.2)"""
+    _, y, lo, hi = head_box(P); return y[1] - y[0] > 1.5 * (hi - lo)
+
+
+def chin(P):
+    """how high the chin is (body units): the head's lowest, or under a snout, for a long head's throat goes down behind it"""
+    _, _, lo, hi = head_box(P); return lo + 0.3 * (hi - lo) if long_head(P) else lo
+
+
+def snout(P, a):
+    """how far a long head turned a deg off the lens goes from its joint to the side it looks to, and to the other. From above it is a
+    box with round corners"""
+    x, y = head_box(P)[:2]; my = body.bones(P)['head'][0][1]; h, a, q = (x[1] - x[0]) / 2, math.radians(a), CORNER / (CORNER - 1)
+    return tuple(((h * abs(math.cos(a))) ** q + (d * abs(math.sin(a))) ** q) ** (1 / q) for d in (my - y[0], y[1] - my))
 
 
 def thick(P, bone):
@@ -807,7 +826,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             elif turns:
                 yaw, pitch = toward(eyes_of[turns[0][1]])
                 for at_, n in turns[1:]: yaw, pitch = _mix((yaw, pitch), toward(eyes_of[n]), ease((t - at_ - 0.1) / 0.45))
-                if lens: c = CHEAT[sum(n in FIGS for n in s_['in_frame']) > 1]; yaw, pitch = lens[0] + _clip(yaw - lens[0], -c, c), lens[1] + _clip(pitch - lens[1], -c / 3, c / 3)
+                if lens: both = sum(n in FIGS for n in s_['in_frame']) > 1; c = ASIDE if both and long_head(P) else CHEAT[both]; yaw, pitch = lens[0] + _clip(yaw - lens[0], -c, c), lens[1] + _clip(pitch - lens[1], -c / 3, c / 3)
             else: yaw, pitch = lens or (0.0, 0.0)                                                                # no shot: straight ahead
             far = max(far, abs(yaw) - MAX_YAW, abs(pitch) - MAX_PITCH)
             yaw, pitch = _clip(yaw, -MAX_YAW, MAX_YAW), _clip(pitch, -MAX_PITCH, MAX_PITCH); q = D.to_quaternion()
@@ -919,7 +938,9 @@ def _head_points(P):
     x, y, lo, hi = head_box(P); mx, my = (x[0] + x[1]) / 2, body.bones(P)['head'][0][1]; box = P.get('rigid')
     out = [('chin', (mx, y[0] + (0.0 if box else 0.3 * (my - y[0])), lo))]
     if box: return out + [('top', (a, b, hi)) for a in x for b in y] + [('side', (a, b, c)) for a in x for b in y for c in (lo, hi)]        # (its back corners swing out as it turns)
-    turn = lambda a, u=1.0: (mx + (x[1] - mx) * u * math.cos(math.radians(a)), my + (y[1] - my if a < 180 else my - y[0]) * u * math.sin(math.radians(a)))
+    long = long_head(P); bow = lambda v: math.copysign(abs(v) ** (2 / CORNER), v) if long else v
+    turn = lambda a, u=1.0: (mx + (x[1] - mx) * u * bow(math.cos(math.radians(a))), my + (y[1] - my if a < 180 else my - y[0]) * u * bow(math.sin(math.radians(a))))
+    if long: out = [('chin', (mx, y[0] + 0.35 * (my - y[0]), chin(P)))] + [('top', (*turn(a, 0.9), hi)) for a in range(180, 361, 30)]        # (the snout's own top comes up as it lifts)
     for u in (0.0, 0.35, 0.6): out += [('top', (*turn(a, u), lo + (hi - lo) * (0.5 + 0.5 * math.sqrt(1 - u * u)))) for a in range(0, 360, 45)]
     return out + [('side', (*turn(a), lo + (hi - lo) * h)) for a in range(0, 360, 30) for h in (0.25, 0.5, 0.75)]        # all round: ears low, a hat or hair high, turned or tilted
 
@@ -974,6 +995,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     tall, wide = hi - lo, x[1] - x[0]; ratio = S.aspect[0] / S.aspect[1]; hip = P['hip_h']; top = 0.12
     rest_ = [(n, _stands(n, t0)) for n in FIGS if n != arm.name] if alone else []
     if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.32 * tall + (0.12 * (y[1] - y[0]) if rest_ else 0.0)   # a cube's corners swing out as it tilts, and as it looks at another
+    if long_head(P): wide = sum(snout(P, CHEAT[0] if rest_ else TURNED))                  # nose to nape, as it looks aside
     # (body units) high: the frame's height at the head, when the shot ends; it shows the body down to hi - (1 - top) * high
     down = lambda z: (hi - z) / (1 - top); h_, w_ = FACE if size == 'close-up' else (HEAD, WIDE); tight = want = max(tall / h_, wide / (w_ * ratio))
     home, hang = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'}); r_ = 1.15 * thick(P, 'hand')
@@ -1036,8 +1058,10 @@ def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=18, front=None,
         stand(n, t, loc=(at.x, at.y, loc[2] if len(loc) > 2 else 0.0), facing=facing - x * turn, hands=hands)
 
 
+TURNED = 22                   # deg: how far a long head is turned in a shot of two at the most: ASIDE, and what its posture adds
 def _head_half(P):
-    """half a head's width as an upright frame of two sees it, half turned (a cube shows its side too)"""
+    """half a head's width as an upright frame of two sees it, half turned (a cube shows its side too; of a long head the half toward the other)"""
+    if long_head(P): return snout(P, TURNED)[0]
     x, y = head_box(P)[:2]; half = (x[1] - x[0]) / 2; a = math.radians(CHEAT[1]); return half * math.cos(a) + (y[1] - y[0]) / 2 * math.sin(a) if P.get('rigid') else half
 
 
@@ -1060,18 +1084,20 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     t1 = S.dur if t1 is None else t1; who = [_fig(f)[0] for f in (a, b)]; ratio = S.aspect[0] / S.aspect[1]
     ang = compass(sum((heading(facing_now(f, t0)) for f in who), Vector())) + side; ahead, right = heading(ang), heading(ang + 90); tan = math.tan(math.radians(vfov(lens) / 2)); H = []
     for f in who:                                             # each head: its middle, how far it goes to a side, its top, chin and eyes, where the picture may end
-        P = _body(f); k = f.scale[0]; M = _world_at(f, F(t0)); x, y, lo, hi = head_box(P); z = M.translation.z; half = _head_half(P)
-        H.append(dict(at=M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], 0)), half=half * k, top=z + hi * k, chin=z + lo * k, eye=z + (body.bones(P)['head'][0][2] + P['eyes'][0]) * k,
+        P = _body(f); k = f.scale[0]; M = _world_at(f, F(t0)); x, y, lo, hi = head_box(P); z = M.translation.z; half = _head_half(P); out_ = snout(P, TURNED)[1] if long_head(P) else half
+        H.append(dict(at=M @ Vector(((x[0] + x[1]) / 2, body.bones(P)['head'][0][1], 0)), half=half * k, out=out_ * k, long=long_head(P), top=z + hi * k, chin=z + chin(P) * k, eye=z + (body.bones(P)['head'][0][2] + P['eyes'][0]) * k,
                       shoe=z + 1.1 * P['ankle_h'] * k))
-    mid = sum((h['at'] for h in H), Vector()) / 2; eye = sum(h['eye'] for h in H) / 2 - LOW * min(h['top'] - who[0].location.z for h in H); D = 3.0      # (the lens under their eyes: the feet of the one behind stay lower)
+    mid = sum((h['at'] for h in H), Vector()) / 2; left = min(H, key=lambda h: h['at'].dot(right)); eye = sum(h['eye'] for h in H) / 2 - LOW * min(h['top'] - who[0].location.z for h in H); D = 3.0      # (the lens under their eyes: the feet of the one behind stay lower)
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
-        z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half'] * q) for h, q in zip(H, z) for e in (-1, 1)]
+        z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half' if (e > 0) == (h is left) else 'out'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
-        high = max((max(xs) - min(xs)) / (0.98 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
-    up_ = max(HIGH_UP, room_for(*(f.name for f in who)) + 0.01)      # (with room for their name tags)
+        high = max((max(xs) - min(xs)) / ((1.03 if any(h['long'] for h in H) else 0.98) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     low = max(eye + (h['shoe'] - eye) * q for h, q in zip(H, z))      # the picture ends on both's shins, just above the shoes: cut through them it reads as a mistake, and feet seen whole before a picture float
-    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, up_, max(up_, min(0.36, 0.62 - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
-    small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
+    up_ = max(HIGH_UP, room_for(*(f.name for f in who)) + 0.01)      # (with room for their name tags)
+    most, down_ = (0.5, 0.63) if any(h['long'] for h in H) else (0.36, 0.62)        # (long heads make the picture wide, and so high: they stand lower in it, or their feet would show)
+    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, up_, max(up_, min(most, down_ - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
+    small = min(math.sqrt((t_ - c_) * max(t_ - c_, h['long'] and (h['half'] + h['out']) * q)) / high for t_, c_, h, q in zip(tops, chins, H, z))      # (a long head is low and wide: as large as a square one of its area)
+    c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:
         print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.1f %% of its height (at least %.0f). Give each a close_up()%s' % (
             name, who[0].name, who[1].name, math.floor(1000 * small) / 10, 100 * SHARE, '' if max(h['eye'] for h in H) - min(h['eye'] for h in H) > 0.35 else ', or stand them closer (stand_together())'))
