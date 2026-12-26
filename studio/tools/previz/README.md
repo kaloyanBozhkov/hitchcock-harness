@@ -521,7 +521,7 @@ shows the one asked for; the previz has the same tag in its place, a little pale
 
 - **Room.** Say it before the shots: `close_up()` and `two_shot()` then leave some over the head. A `'close-up'` is the face alone and has no
   tag. In every other cut it is over the head from the first frame to the last, whole in the picture, on its own side of another
-  one's head, above the subtitles, down to 62 % of its size when it has to be. Where that does not fit it is left out of the whole cut, and a
+  one's head, above the subtitles, before a hand that is raised across it, down to 62 % of its size when it has to be. Where that does not fit it is left out of the whole cut, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
   place and a `NOTE` says so. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.

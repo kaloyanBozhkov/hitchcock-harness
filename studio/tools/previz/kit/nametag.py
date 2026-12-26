@@ -8,7 +8,7 @@
         edge      '#rrggbb' of the line round them (left out: dark round light letters, light round dark ones)
 
 It is as large in every picture (SIZE), so it reads on a phone whatever the shot; it turns with the lens, goes softly with the head,
-stands where the lens is sharp, and gives off its own colour: no light, no look and no exposure changes it, in the previz or the finished shot.
+stands where the lens is sharp, or before a hand that is raised across it, and gives off its own colour: no light, no look and no exposure changes it, in the previz or the finished shot.
 
 Room. close_up() and two_shot() leave some above the head (room()), when the tag is made before them; a 'close-up' is the face
 alone and has none. In each cut lay() finds the place: over the head from the cut's first frame to its last, whole in the picture (EDGE from
@@ -62,6 +62,14 @@ def lay(head, others, wide, high):
     k = min(1.0, (hi - lo) / wide, (min(foot) - EDGE) / high)
     if k < LEAST: return None, 'no room over its head' if (min(foot) - EDGE) / high < LEAST else 'the name is too long for its side of the picture'
     half = k * wide / 2; return (k, [(min(hi - half, max(lo + half, v)), f) for v, f in zip(x, foot)]), None
+
+
+def before(at, wide, high, arms, far):
+    """how far from the lens the tag stands on each frame: far, where it is sharp, but in a cut in which an arm comes across it, just before the
+    nearest one that does. at: its (middle, foot) on every frame, wide and high its size, arms: every frame's [(left, right, top, foot,
+    how far from the lens)]"""
+    hit = [z for (x, y), boxes in zip(at, arms) for l, r, t, b, z in boxes if l < x + wide / 2 and r > x - wide / 2 and t < y and b > y - high]
+    return [min(d, 0.97 * min(hit)) if hit else d for d in far]
 
 
 # ---------------------------------------------------------------- in the scene
@@ -151,6 +159,26 @@ def _heads(s_, name, frames):
     return out
 
 
+def _arms(s_, name, frames):
+    """every frame's [(left, right, top, foot, how far from the lens)] of a figure's forearms and hands in the shot's picture (an own rig: none)"""
+    from mathutils import Vector
+    from .cameras import project
+    from .core import S, sec
+    from .figures import FIGS, _body, _rig
+    if FIGS[name].get('kind') == 'own': return [[] for _ in frames]
+    arm = FIGS[name]['arm']; r = 1.5 * sys.modules['kit.talk'].thick(_body(arm), 'hand') * arm.scale[0]; a = S.aspect[1] / S.aspect[0]; out = []           # (spread fingers reach past the hand's middle)
+    for f in frames:
+        e = _rig(arm, f); t = sec(f); boxes = []
+        for b in ('farm.L', 'hand.L', 'farm.R', 'hand.R'):
+            ps = [e.matrix_world @ p for p in (e.pose.bones[b].head, e.pose.bones[b].tail)]
+            if b[0] == 'h': ps.append(ps[1] + (ps[1] - ps[0]) * 0.5)
+            q = [project(s_, t, p) for p in ps]; z = min(v[2] for v in q)
+            if z <= 0.05: continue
+            h = abs(project(s_, t, ps[0] + Vector((0, 0, r)))[1] - q[0][1]); boxes.append((min(v[0] for v in q) - h * a, max(v[0] for v in q) + h * a, min(v[1] for v in q) - h, max(v[1] for v in q) + h, z - r))
+        out.append(boxes)
+    return out
+
+
 def _sharp(s_, t):
     """how far from the lens the shot is in focus at t (make_cameras()' focus: a figure's eyes, else its point)"""
     from .cameras import cam_state, project
@@ -165,10 +193,10 @@ def build():
     from .core import S, F, sec, set_interp
     from .figures import FIGS, clear_probes
     out = []; tags = [t for t in _tags() if t['who'] in FIGS]
-    seen = {}
-    def heads(i, n, frames):
-        if (i, n, frames) not in seen: seen[i, n, frames] = _heads(SHOTS[i], n, frames)
-        return seen[i, n, frames]
+    @functools.lru_cache(None)
+    def heads(i, n, frames): return _heads(SHOTS[i], n, frames)
+    @functools.lru_cache(None)
+    def limbs(i, n, frames): return _arms(SHOTS[i], n, frames)
     for t in tags:
         me, wide, high, font = _letters(t); [me.materials.append(_paint('nametag-%s-%s' % (t['who'], k), t[k])) for k in ('colour', 'edge')]; done, no = [], []
         for lab, i, t0, t1 in PLAN:
@@ -181,9 +209,10 @@ def build():
                 others = [[h[:3] for h in heads(i, n, frames)] for n in (on if on is not None else s_['in_frame']) if n != t['who'] and n in FIGS]
                 got, why = lay([h[:3] for h in H], others, SIZE * wide / ratio, SIZE * high) if near > 0.05 else (None, 'its head is behind the lens')
                 if not got: no.append(dict(shot=lab, first=a, last=b - 1, why=why)); continue
-                k, at = got; o = bpy.data.objects.new('nametag-%s-%s' % (t['who'], lab), me); S.sc.collection.objects.link(o); o.parent = s_['obj']; o['hh_tag'] = t['who']; o.visible_shadow = False
-                for f, (x, y) in zip(frames, at):
-                    diag = cam_state(s_, sec(f))[4]; d = _sharp(s_, sec(f)); h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); o.scale = (k * SIZE * h_,) * 3
+                k, at = got; near_ = [n for n in (on if on is not None else s_['in_frame']) if n in FIGS]; arms = [sum(q, []) for q in zip(*(limbs(i, n, frames) for n in near_))]
+                far = before(at, k * SIZE * wide / ratio, k * SIZE * high, arms, [_sharp(s_, sec(f)) for f in frames]); o = bpy.data.objects.new('nametag-%s-%s' % (t['who'], lab), me); S.sc.collection.objects.link(o); o.parent = s_['obj']; o['hh_tag'] = t['who']; o.visible_shadow = False
+                for f, (x, y), d in zip(frames, at, far):
+                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); o.scale = (k * SIZE * h_,) * 3
                     o.keyframe_insert('location', frame=f); o.keyframe_insert('scale', frame=f)
                 for f, hidden in ((0, True), (a, False), (b, True)): o.hide_render = hidden; o.hide_viewport = False; o.keyframe_insert('hide_render', frame=f)
                 set_interp(o, 'CONSTANT'); done.append(dict(shot=lab, first=a, last=b - 1, size=round(k, 2)))

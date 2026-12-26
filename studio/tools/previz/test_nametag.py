@@ -43,6 +43,11 @@ class Place(unittest.TestCase):
         long = 0.7; A, B = N.lay(a, [b], long, H)[0], N.lay(b, [a], long, H)[0]; self.assertLess(A[0], 1.0); self.assertLess(B[0], 1.0)
         self.assertLessEqual(max(x + A[0] * long / 2 for x, _ in A[1]), 0.6); self.assertGreaterEqual(min(x - B[0] * long / 2 for x, _ in B[1]), 0.4, 'not over the other head')
 
+    def test_a_raised_hand_passes_behind_it(self):
+        at = [(0.5, 0.2)] * 48; far = [2.0] * 48; under, over, beside = (0.4, 0.5, 0.25, 0.4, 1.4), (0.4, 0.5, 0.12, 0.3, 1.5), (0.0, 0.2, 0.05, 0.3, 1.2)
+        self.assertEqual(N.before(at, W, H, [[under, beside]] * 48, far), far, 'nothing comes across it: where the lens is sharp')
+        arms = [[under]] * 48; arms[20] = [under, over]; arms[30] = [(0.45, 0.5, 0.15, 0.3, 3.0)]; got = N.before(at, W, H, arms, far); self.assertTrue(all(0 < d < 1.5 for d in got)); self.assertEqual(len(set(got)), 1, 'all through the cut, not only then')
+
     def test_a_shot_leaves_room_for_it(self):
         for second in ('', 'group'):
             r = N.room(dict(second=second)); high = N.SIZE * (0.85 + 2 * N.RIM + (N.LINE + 0.2 if second else 0.25)); got, _ = N.lay(head(0.5, r), [], W, high); self.assertGreaterEqual(got[0], N.ROOMY - 1e-6)
