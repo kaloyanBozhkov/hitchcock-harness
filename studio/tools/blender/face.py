@@ -1398,14 +1398,14 @@ def tear_look(style, height, e, w, dot):
     by hand (materials.outline.uneven) the outline's colour and some of its weight"""
     o = style['materials']['outline']
     pen = {'ink': list(o['color']), 'line': float(np.clip(TEAR_PEN * o['of_height'] * height / w * tears.WIDE / 2.8, 1.5, 2.2))} if o['on'] and o['uneven'] else {}
-    return {**({'pool_w': min(tears.POOL, 1.3 * e['w'] / w), 'end': 0.2} if dot else {}), **pen}
+    return {**({'pool_w': min(tears.POOL, 1.1 * e['w'] / w), 'top': 0.12, 'end': 0.2, 'under': True} if dot else {}), **pen}
 
 
 def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
     """The tears of a face that cries: ({hh_face: mesh}, info). For each eye a card down the cheek (tear_card()), hidden inside the head
     as the lids are, that shows picture hh_tear of tears.py's, 0 none. Both or neither: without, info says why"""
     dot = art != 'pixel' and any(e['w'] < TEAR_DOT * head['w'] for e in eyes or ())
-    ways = [tear_card(S, e, head['base'], head['y0'], art, cell, *((e['w'] / 0.45, 0.8) if dot else (TEAR_WIDE * head['w'],))) for e in eyes or ()]
+    ways = [tear_card(S, e, head['base'], head['y0'], art, cell, *((e['w'] / 0.45, 0.7) if dot else (TEAR_WIDE * head['w'],))) for e in eyes or ()]
     if len(ways) != 2 or None in ways:
         return {}, {'mode': 'none', 'why': 'there is too little cheek under an eye for them to run on' if ways else 'its eyes are not found'}
     out, filt = {}, style['materials']['texture_filter']

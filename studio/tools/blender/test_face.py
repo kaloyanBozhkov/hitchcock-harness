@@ -901,7 +901,8 @@ class TestRules(unittest.TestCase):
     def test_how_the_tears_are_drawn(self):
         """thin and blue as they are; under a dot no wider than it needs; in a style drawn by hand with its line"""
         look = lambda dot, **o: face.tear_look({'materials': {'outline': dict({'on': True, 'uneven': 0, 'of_height': 0, 'color': [0, 0, 0]}, **o)}}, 1.0, {'w': 0.03}, 0.06, dot)
-        self.assertEqual((look(False), look(False, on=False, uneven=0.8), look(True)), ({}, {}, {'pool_w': 0.65, 'end': 0.2})); self.assertEqual(look(False, uneven=0.8, of_height=0.018), {'ink': [0, 0, 0], 'line': 0.2 * 0.018 / 0.06 * 80 / 2.8}); self.assertEqual(look(False, uneven=0.8)['line'], 1.5)
+        self.assertEqual((look(False), look(False, on=False, uneven=0.8), look(True)), ({}, {}, {'pool_w': 0.55, 'top': 0.12, 'end': 0.2, 'under': True})); self.assertEqual(look(False, uneven=0.8, of_height=0.018), {'ink': [0, 0, 0], 'line': 0.2 * 0.018 / 0.06 * 80 / 2.8}); self.assertEqual(look(False, uneven=0.8)['line'], 1.5)
+        eye = lambda **d: tears.draw(44, 'smooth', (80, 80), **d)[:5, 34:46, 3].max(); self.assertGreater(eye(top=0.12), 0.9); self.assertLess(eye(top=0.12, under=True), 0.6)      # a dot stays clear of the drop that comes
         k = 54; plain, pen, small = (tears.draw(k, 'smooth', (80, 200), **d) for d in ({}, {'ink': [0, 0, 0], 'line': 2.0}, {'pool_w': 0.4})); dark = lambda p: ((p[..., :3].max(2) < 0.1) & (p[..., 3] > 0.9)).sum()
         self.assertEqual(dark(plain), 0); self.assertGreater(dark(pen), 200); np.testing.assert_allclose(plain[..., 3], pen[..., 3]); wide = lambda p: int((p[:12, :, 3] > 0.5).any(0).sum()); self.assertGreater(wide(plain), 1.7 * wide(small))
 

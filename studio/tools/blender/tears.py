@@ -53,8 +53,10 @@ def _lay(px, colour, cover):
     px[..., 3] = a
 
 
-def smooth(k, size, pool_w=POOL, end=END, ink=EDGE, line=1.0):
-    """picture k (h, w, 4), rows from the top, for the smooth art. pool_w: how wide the water on the lid is, of the picture; end: END;
+def smooth(k, size, pool_w=POOL, top=TOP, end=END, under=False, ink=EDGE, line=1.0):
+    """picture k (h, w, 4), rows from the top, for the smooth art. pool_w: how wide the water on the lid is, of the picture; top, end: TOP
+    and END; under: a drop comes out from under the eye, not over the water on it, and goes
+    straight down;
     ink, line: the drawn edge's colour, and how many times as thick as these thin ones"""
     w, h = size
     px = np.zeros((h, w, 4))
@@ -64,8 +66,8 @@ def smooth(k, size, pool_w=POOL, end=END, ink=EDGE, line=1.0):
     pool, (a, b), (at, big) = state(k)
     y, x = np.mgrid[0:h, 0:w] + 0.5
     x, u = x - w / 2, w / WIDE
-    down = lambda s: TOP * w + (h - (TOP + end) * w) * s
-    way = lambda s: 0.10 * w * np.sin(np.pi * np.clip(s, 0, 1) * 1.2)       # a cheek is round: down and a little out
+    down = lambda s: top * w + (h - (top + end) * w) * s
+    way = lambda s: (0.04 if under else 0.10) * w * np.sin(np.pi * np.clip(s, 0, 1) * 1.2)       # a cheek is round: down and a little out
     s = (y - down(0)) / (down(1) - down(0))
     if b > a:
         half = (4.5 - 1.5 * s) * u
@@ -74,9 +76,9 @@ def smooth(k, size, pool_w=POOL, end=END, ink=EDGE, line=1.0):
         _lay(px, EDGE, 0.35 * np.clip(1.5 * u + 0.5 - d, 0, 1))                  # (or it would be lost on pale skin)
         _lay(px, WATER, WET * np.clip(0.5 - d, 0, 1))
         _lay(px, GLINT, 0.55 * np.clip(0.5 - np.maximum(np.abs(x - way(s) + 1.5 * u) - 1.0 * u, ends), 0, 1))
+    across = np.clip(1 - (x / (pool_w / 2 * w)) ** 2, 0, None)
+    mid = w * (0.07 + 0.136 * pool_w / POOL * across)
     if pool:                                                          # a crescent on the lid, thick in the middle
-        across = np.clip(1 - (x / (pool_w / 2 * w)) ** 2, 0, None)
-        mid = w * (0.07 + 0.136 * across)
         d = np.abs(y - mid) - 8.0 * u * pool * np.sqrt(across)
         d = np.where(across > 0, d, 9.0)
         _lay(px, ink, np.clip(0.5 - d, 0, 1) * min(1.0, 2 * pool))
@@ -88,9 +90,10 @@ def smooth(k, size, pool_w=POOL, end=END, ink=EDGE, line=1.0):
         cx = way(at)
         up = np.clip((cy - y) / (2.3 * r), 0, 1)
         d = np.where(y > cy, np.hypot(x - cx, y - cy) - r, np.maximum(np.abs(x - way(s) * up - cx * (1 - up)) - r * np.cos(up * np.pi / 2) ** 1.15, cy - y - 2.3 * r))
+        d = np.maximum(d, mid - y) if under else d
         _lay(px, ink, np.clip(0.5 - d, 0, 1))
         _lay(px, WATER, np.clip(-2.8 * line * u + 0.5 - d, 0, 1))
-        _lay(px, GLINT, np.clip(0.5 - (np.hypot((x - cx + 0.36 * r) / 0.8, (y - cy + 0.15 * r) / 1.5) - 0.26 * r), 0, 1))
+        _lay(px, GLINT, np.clip(0.5 - (np.hypot((x - cx + 0.36 * r) / 0.8, (y - cy + 0.15 * r) / 1.5) - 0.26 * r), 0, 1) * ((y > mid + 6 * u) if under else 1.0))
     return px
 
 
