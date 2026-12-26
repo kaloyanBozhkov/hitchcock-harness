@@ -74,7 +74,8 @@ def whose(word, cast):
     return list(by.values())
 
 
-def two(word, tags, cast):
-    """what to say when whose() finds two: who they are, and what to write instead"""
+def two(word, tags, cast, ids={}):
+    """what to say when whose() finds two: who they are, and what to write instead. ids: {tag: C01}, what a line can say it with"""
     a, b = ((cast.get(t) or t, t) for t in tags[:2])
-    return f'"{word}" can be {a[0]} ({a[1]}) or {b[0]} ({b[1]}): write {a[1] if a[1] != str(word).upper() else a[0]} or {b[1]}'
+    return f'"{word}" can be {a[0]} ({a[1]}) or {b[0]} ({b[1]}): write {a[1] if a[1] != str(word).upper() else a[0]} or {b[1]}' \
+           + (f". A line keeps the name and adds character='{ids[a[1]]}' or character='{ids[b[1]]}'" if a[1] in ids and b[1] in ids else '')

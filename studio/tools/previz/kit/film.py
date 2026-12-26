@@ -66,7 +66,7 @@ class Film(object):
     def tag(self, who, character=None):
         """fits()'s one tag, else the word as a tag is written; ValueError, in words, when it can be two people"""
         got = self.fits(who, character)
-        if len(got) > 1: raise ValueError(person.two(who, got, {t: self.cast.get(t, {}).get('name') for t in got}))
+        if len(got) > 1: raise ValueError(person.two(who, got, {t: self.cast.get(t, {}).get('name') for t in got}, self.pins))
         return got[0] if got else '_'.join(str(who).strip().upper().split())
 
     def room_plan(self, key):

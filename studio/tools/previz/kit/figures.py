@@ -237,7 +237,9 @@ def _fig(x):
     return x, FIGS[x.name]['T']
 def fig_name(x): return _fig(x)[0].name
 def fig_key(x):
-    """the name FIGS, in_frame and focus know something by: a figure's tag, however its name is spelt; a prop's in capitals, _ for a space"""
+    """the name FIGS, in_frame and focus know something by: a figure's tag, however its name is spelt; a prop's in capitals, _ for a space.
+    The tag of a figure in the scene is that figure's, also when it is another's name (the kit hands its own tags back in here)"""
+    if str(x) in FIGS: return str(x)
     k = str(x).strip().upper(); t = _tag(x, 'the scene')
     if t in FIGS or t in S.film.cast: return t
     near = [k] if k in FIGS else person.whose(x, {n: None for n in FIGS}); return near[0] if len(near) == 1 else t
