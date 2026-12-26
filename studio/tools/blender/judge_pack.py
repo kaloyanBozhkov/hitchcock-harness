@@ -344,6 +344,7 @@ def spoken_frames(T, n):
     for l in T['lines']:
         M = T['mouths'].get(l['character']) or {}; cues = M.get('cues') or []; mine = out.setdefault(l['character'], {})
         t0, t1 = next((x['sound'] for x in M.get('lines') or [] if x['id'] == l['id'] and x.get('sound')), l['speech'])
+        t0, t1 = min(t0, l['speech'][0]), max(t1, l['speech'][1])       # (cues that came out late would hide the words the mouth misses)
         a, b = math.floor(t0 * fps + 1e-6) + 1, math.ceil(t1 * fps - 1e-6); word = {}
         if T['heard'] is not None:
             for x in T['heard']:

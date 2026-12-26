@@ -128,6 +128,11 @@ class Pack(unittest.TestCase):
             a[120:200, at:at + 50] = 230; a[60:66, 85:95] = 20 if f % 4 < 2 else 200; out.append(a)
         return out
 
+    def test_late_cues_hide_no_word(self):
+        """a line said from 1 s whose cues begin half a second late: the frames in which the mouth misses its first words are the speaker's too"""
+        T = dict(fps=FPS, heard=None, lines=[dict(id='V01', character='C01', speech=[1.0, 2.0], spoken='So it goes')], mouths={'C01': dict(lines=[dict(id='V01', sound=[1.5, 2.5])], cues=[dict(start=0.0, end=1.5, value='X'), dict(start=1.5, end=2.5, value='C'), dict(start=2.5, end=4.0, value='X')])})
+        fs = jp.spoken_frames(T, 4 * FPS)['C01']; self.assertEqual((min(fs), max(fs)), (FPS + 1 - jp.EARLY, round(2.5 * FPS) + jp.EARLY)); self.assertEqual((fs[FPS + 1][1], fs[2 * FPS][1]), ('X', 'C'))
+
     def test_a_still_stretch_a_jump_and_the_scenes_own_shots(self):
         still = range(60, 75)                                                  # 15 frames; the flash is no cut, and the cut at frame 97 can't be seen
         self.scene(168, starts=(0.0, 4.0), moves=[{'who': 'ANNA', 'what': 'waves', 't': [6.0, 6.5]}]); self.clip(self.moving(168, still, jump=120, flash=30))
