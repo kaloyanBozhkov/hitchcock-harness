@@ -208,6 +208,7 @@ def _heads(s_, name, frames):
         return out
     arm = FIGS[name]['arm']; P = _body(arm); hi = K.head_box(P)[3]; pts = [(w, (p[0], p[1], hi) if w == 'top' else p) for w, p in K._head_points(P)]; mid = body_.bones(P)['head'][0][1]; x, y, lo, _ = K.head_box(P)
     pts += [('top', ((x[0] + x[1]) / 2 + (x[1] - x[0]) / 2 * a, mid + (y[1] - mid if b > 0 else mid - y[0]) * b, lo + 0.9 * (hi - lo))) for a, b in ((0, -0.95), (0, 0.95), (-0.95, 0), (0.95, 0), (-0.7, -0.7), (0.7, -0.7))]        # (its brow and its sides, which a lens from below sees higher)
+    if y[1] - y[0] > 1.5 * (hi - lo): pts += [('top', ((x[0] + x[1]) / 2 + (x[1] - x[0]) / 2 * a, y[0] * 0.8 + mid * 0.2, hi)) for a in (-0.4, 0.4)]            # (a long head is as high out on its snout)
     inv = arm.data.bones['head'].matrix_local.inverted()
     for f in frames:
         e = _rig(arm, f); M = e.matrix_world @ e.pose.bones['head'].matrix @ inv; at = [(w, project(s_, sec(f), M @ Vector(p))) for w, p in pts]; x = [v[0] for w, v in at if w == 'side']
