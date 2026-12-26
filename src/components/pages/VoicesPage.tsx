@@ -3,7 +3,7 @@
 // design/boards/Voices.dc.html.
 import { useState } from 'react';
 import { usePage } from '@/components/data/ui';
-import { lastRound } from '@/components/lib/derive';
+import { lastRound, speakerIs } from '@/components/lib/derive';
 import { capital, fmtDate, word } from '@/components/lib/format';
 import { Header, HeaderLink } from '@/components/shell/Header';
 import { PageBody, StageTitle, Loading } from '@/components/shell/StageTitle';
@@ -65,8 +65,8 @@ export function VoicesPage() {
   const onBlender = filmVideo(state).backend === 'blender';
 
   const r = c ? lastRound(c.voice?.rounds) : undefined;
-  const speaker = c?.name.replace(/^the /, '').toUpperCase();
-  const lines = (state.script?.lines ?? []).filter((l) => l.speaker === speaker);
+  const says = c ? speakerIs(state, c) : () => false;
+  const lines = (state.script?.lines ?? []).filter((l) => says(l.speaker));
   const pick = c?.voice?.pick;
   const pickedOpt = r?.candidates.find((o) => o.id === pick?.candidateId);
   const linePath = c?.voice?.elementLine?.path;

@@ -338,6 +338,11 @@ talk(baker, LINES)                                              # the list run(l
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
   look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
   of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
+- **Who says it.** A line's `who` is the character's name as the user writes it, in capitals, or the tag: `lil bobby bob-bob`, `LIL BOBBY
+  BOB-BOB` and `LIL_BOBBY_BOB_BOB` are one, by the names in `film.json`'s cast. So are the names in `figure()`, `in_frame`, `focus` and `to`.
+  When a word is one's tag and another's name ("Bobi" beside "Боби", whose tag is `BOBI`), `figure()` and a
+  line stop the scene and name both: write the other one's name or tag, or give the line its `character` (`C02`). In `in_frame`, `focus` and `to` the tag of a
+  figure in the scene (`BOBI`, just so) is that figure's.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
   stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front
@@ -401,7 +406,9 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
 - **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly` or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
-  file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm are missing.
+  file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm its arm is too short, and the hand stays out of the body.
+  Only the brow is tried (the cute, the blocky and the adult body of `movement_check.py`). Every place is worked out from the body's rounded shape, not from its skin: on another body, or at the mouth, the cheek,
+  the chest, the belly or the hip, a hand can stop some centimetres off the skin or sink into it, and `play()` doesn't say so. Look at the take, or at `touch_gap` and `hand_rests` in its numbers.
 - **The face goes along.** A movement that says what it feels (`laugh`, `anger`, `cry`, `happy`, `cheer`) calls `feel()` by itself, from its first frame to its last. For another face, call `feel()` after the `play()`: the later one wins.
 - **Both hands.** Some movements use both. When the other one holds a thing, it keeps it and stays out.
 - **Not yet:** a hand on something else (the other hand, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
@@ -514,6 +521,25 @@ among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
 `close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above). `stand_together(a, b, t, loc, facing=270)` places them for it.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
+
+## A name over the head
+
+```python
+nametag(baker, 'bruno', second='night shift')                   # after figure(), before the shots; size='large', colour='#00FF00', font='Comic Sans MS'
+```
+A name floats above the character, as in an online game, with a smaller `<night shift>` under it (`kit/nametag.py`): bright letters with a
+dark edge, as large in every picture, turned to the lens, going softly with the head. It gives off its own colour, so the finished shot
+shows the one asked for; the previz has the same tag in its place, a little paler (its view of the colours is softer).
+
+- **Size.** `'small'`, `'normal'`, `'large'`, `'huge'`, or a number (1 is normal). The second line is two thirds of the first.
+- **Room.** Say it before the shots: `close_up()` and `two_shot()` then leave some over the head, but not a `'close-up'`: that is the face, and
+  the tag shows there only when the head happens to leave room. In every shot it is half a line clear of the head and the line drawn round it from the first frame to the last, whole in the picture, on its own side of another
+  one's head and tag, above the subtitles, before a hand that is raised across it, and smaller when it has to be (down to 0.62). A shot with
+  `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
+  line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
+- **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
+  place and a `NOTE` says so; letters a font lacks are named in a `WARN`. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
+- The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
 
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
@@ -681,7 +707,15 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
-  The run names what goes without one and how much of it (the record's `unlined`, by character). Through a hole in a hollow
+  The run names what goes without one and how much of it (the record's `unlined`, by character).
+  **Drawn by hand** (the style's `outline.uneven`, `outline.redraw`): the width changes along the body, stays with it as it moves, and
+  is drawn anew every so many frames, on the outline alone: the body's own mesh never trembles, so what is measured on it stays
+  true. The record says it (`look.drawn`), and the judge is told. A character that is a drawing itself names its black materials:
+  **`line`** (`line`, `line-arm`) for a stick arm, a leg or a mouth's line, modelled as a tube as thin as you like, which is made as wide as the
+  outline and trembles with it; **`ink`** (`ink`, `ink-eye`) for what is black already and gets no line round it: a dot of an eye, the
+  inside of a mouth. Only the word
+  itself counts (not "Line green shirt"), the run names the parts it took, and in a style with an even line the two names mean nothing.
+  Through a hole in a hollow
   body the ink of its far side shows, dark.
 - **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
   its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
@@ -762,7 +796,8 @@ and its mouth cues first, made from its previz take:
   ```
   It is all there from `t0 + ease` to `t1 - ease` and gone outside; `ease` may be a pair, in and out. `much` is 0 to 1, or
   points in scene seconds, eased between them. Two that touch go from mood to mood, not by way of rest; where two overlap, the
-  later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too:
+  later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too
+  (on a shape-key face its own expressions follow every strength, all of them):
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
   `'cry'` has no tears yet; a face made before there was one looks sad for it. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow

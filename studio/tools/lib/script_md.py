@@ -3,26 +3,47 @@
     **NAME:** "words"      or      **NAME** *(direction):* "words"
 and only the words in quotes are spoken; rows without quotes, action lines and "[N s]" timings are skipped.
     lines(path) -> [{"gen": "S1", "n": 1, "who": "Maren", "name": "MAREN", "line": "Is the lamp lit?"}, ...]
-"who" is the name as the captions spell it: a capitalised name is title-cased (MAREN -> Maren), two-letter names stay (AI).
+"who" is the name as the captions spell it (who_of()): as the ID table does, else a capitalised name title-cased (MAREN -> Maren, AI stays).
 Shared by tools/release/make_script_json.py and tools/takes/verify_clip.py."""
 import os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scene_id
+import person, scene_id
 
 GEN = re.compile(r'^###\s+(' + scene_id.SCENE_WORD_L + '|' + scene_id.FIX_NAME + r')\b')   # S2, S2b, S2.1, FIX-door-S2.1
 ROW = re.compile(r'^\*\*(?P<name>[^*:]+?):?\*\*\s*(?:\*\((?P<dir>[^)]*)\):?\*)?\s*:?\s*(?P<rest>.*)$')
 QUOTE = re.compile(r'"([^"]+)"|“([^”]+)”')
 
 
-def who_of(name):
+def names_in(text):
+    """{ID: name} of the characters in script.md's ID table ("| character | … | C01 Maren, the keeper · C02 Tobias |"), as the app reads it"""
+    out, on = {}, False
+    for l in text:
+        if l.startswith('## '): on = bool(re.match(r'^##\s+IDs\b', l))
+        cell = [c.strip() for c in l.strip().strip('|').split('|')]
+        if on and l.strip().startswith('|') and re.match(r'character', cell[0], re.I):
+            for part in re.split(r'\s*[,·;]\s*(?=[CLP]\d)', cell[-1]):
+                m = re.match(r'^(C\d+[a-z]?)\s+(.+)$', part)
+                if m: out[m.group(1)] = re.split(r',|\s+[·;]\s+|\s*\(', m.group(2))[0].strip()
+    return out
+
+
+def who_of(name, names=None):
+    """a speaker as the captions spell it: as the ID table does (names: names_in()), when the row has it in capitals; else a capitalised
+    name in small letters after each first one (D'ARCY -> D'Arcy, two letters stay: AI)"""
     name = name.strip()
-    return name.title() if name.isupper() and len(name.replace(' ', '')) > 2 else name
+    if not name.isupper():
+        return name
+    cid = person.find(name, names or {})
+    if cid and not names[cid].isupper():
+        return names[cid]
+    return re.sub(r"[^\W\d_]+(?:['’][^\W\d_](?![^\W\d_]))?", lambda m: m.group(0)[:1] + m.group(0)[1:].lower(), name) if len(name.replace(' ', '')) > 2 else name
 
 
 def lines(path):
-    text = open(path, encoding='utf-8').read().splitlines()
-    start = next((i for i, l in enumerate(text) if re.match(r'^##\s+Script\b', l)), None)
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read().splitlines()
+    names = names_in(text); start = next((i for i, l in enumerate(text) if re.match(r'^##\s+Script\b', l)), None)
     if start is not None:
         end = next((i for i in range(start + 1, len(text)) if re.match(r'^##\s', text[i])), len(text))
         text = text[start + 1:end]
@@ -41,7 +62,7 @@ def lines(path):
         if not said:
             continue
         n += 1
-        out.append(dict(gen=gen, n=n, who=who_of(m.group('name')), name=m.group('name').strip(), line=said))
+        out.append(dict(gen=gen, n=n, who=who_of(m.group('name'), names), name=m.group('name').strip(), line=said))
     return out
 
 

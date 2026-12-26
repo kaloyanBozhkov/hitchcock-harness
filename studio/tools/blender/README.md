@@ -74,7 +74,7 @@ from the studio folder with `.venv/bin/python`.
 - `face.py`: a rigged version's face, its mouth card and mouth images, or its own shape keys mapped (Models, Faces,
   below); a Blender script. `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy
   core, tested by `test_face.py` and the app's `scripts/blender-face-test.ts`; `facemaps/<id>.json` (`oculus`,
-  `vrchat`, `vroid`, `arkit`) are its shape-key maps.
+  `vrchat`, `vroid`, `arkit`) are its shape-key maps, `facemaps/moods/<id>.json` (`vroid`, `arkit`) those of its expressions.
 - `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
   and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
   by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
@@ -131,7 +131,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_take_check.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_names.py`, `test_lipsync.py`, `test_take.py`, `test_take_check.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 
@@ -268,8 +268,11 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
 | `outline.on` | boolean | `false` | Draw an ink outline |
-| `outline.width_px` | number 0.5–10 | `2` | Line width in pixels at a 1080 short side; a 480p draft scales it down |
+| `outline.width_px` | number 0.5–24 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
+| `outline.uneven` | number 0–1 | `0` | A line drawn by hand: wider here, thinner there. `0` is even; at `1` it goes from about half its width to one and a half |
+| `outline.redraw` | integer 0–24 | `0` | The hand-drawn line drawn anew every so many frames (`3` at 24 fps trembles like a cartoon on paper); `0` keeps one drawing. The same frame has the same line in every render. No effect without `uneven` |
+| `outline.of_height` | number 0–0.1 | `0` | Never wider than this share of the character's height, its widest places too, so a small figure far away isn't all line; `0` for no such limit. A modelled face wants one of about `0.005`: a wider line scratches it at the nose and the lids. A flat doodle can bear `0.018` |
 | `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
 | `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
@@ -397,14 +400,14 @@ A touch isn't said twice: a hand `on` a place with no `off` touches it, from the
 ```
 
 It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
-whose limits it takes as they are. The same scene without the movement is measured too: what the body does anyway isn't held against it. For each body it says `suits`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway on that frame isn't held against it. For each body it says `suits`,
 `suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
 It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
 
 - **The three bodies** live in `tools/blender/test-bodies.nosync/<cute | blocky | adult>/`, each a small film with one rigged character, so that the check doesn't hang on a film that
   may go. `movement_check.py body cute --film <film> --tag BAKER` makes one from any film that has it; without one the check says so. They stay on this Mac, ignored by git (they are
   models, and the repo is public), and out of the owner's library. In a git worktree without its own the check takes the main checkout's.
-- **How long:** about 100 s a body without clips in the sandbox (26 Dec 2026). Not timed on a Mac yet.
+- **How long:** 130 to 165 s a body without clips in the sandbox, on a busy machine (26 Dec 2026). Not timed on a Mac yet.
 - **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
   head and spine at full size, whatever `size` is.
 - **On 26 Dec 2026** `wave` suits all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way.
@@ -1403,6 +1406,15 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   `figure_check.py` fails `eyes.to_painted`: read the eyes off `check/face-front.png` and run it again with `--again
   --eyes XL,ZL,XR,ZR` (and `--mouth X,Z --mouth-w W`).
 
+  **Its moods** (#158) are its own expressions, `face.moods`: for each, mixes of keys `{brows, lids, mouth, talk}` and `eyes`. They are found
+  by name, whatever map the mouth has: keys a model names for it, `mood_<mood>_<part>` (`mouth`: over the letters and in a pause;
+  `rest`: a pause's instead of it; `eyes`; `brows`; any may be missing), each in place of the same mood of the first of `facemaps/moods/`
+  whose `detect` keys are all there. A `mood_…` key that is no such name, a map that lacks a key or two of these, and what its mixes go
+  without are each a WARN. A mood that moves nothing, or whose keys the file drives, is left out with a WARN; a face with none gets a WARN, and
+  plays as before. `check/moods-sheet.png` shows each, in a pause and saying D. `kit/faces.py` (`key_tracks()`) lays them over the
+  letters as strong as the mood is, eased and with no threshold; `talk` is the smaller mouth under the letters, `lids` are off in a
+  blink, and with `eyes: up` no blink comes. Tried on pixiv's VRM sample; the `arkit` mixes are not tried on a real model.
+
   A `.vrm`'s unlit materials have no base colour the face map can read, so `--route texture` finds no painted face on one
   (the card goes at the head ratio, with the WARN): its own keys are its route.
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
@@ -1712,7 +1724,7 @@ One of each:
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
 | `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
 | `images` | a list of 1–48 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first, and the moods' after them |
-| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}` | `texture` only: the moods the face has: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked) |
+| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}` | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
 | `brows` | `none` \| `texture` | `texture`: it has the drawn brows and the patch over its old ones. `none` (the default): it keeps its own |
 | `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
@@ -2494,7 +2506,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
-| `touch_gap` | how near a hand gets to the part of the body a movement lays it on (`touches` in the take's json), at its nearest | over 0.02 m * |
+| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
 | `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
@@ -2522,7 +2534,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
   them, and one a view isn't meant for isn't asked about their place in it. Tried on a 14 s take of two with five such cuts: without this the one who was speaking off screen counted as a statue for 29
   frames, with it for 13.
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
-- **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
+- **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit (`apart`: each hand's or arm's own frames in them) and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
 - **Not measured, and said so:** an arm that is out of the picture, never hangs down (`arm_twist`) or never rests (`arm_out`), an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
@@ -2732,18 +2744,20 @@ So nothing that somebody wrote is lost or moved by an update: their entries are 
   3. a 480p look shows take N again on the fault's own frames: before the 1080p render. The look is then `blender/<G>/<G>-look-missed.mp4`, and
      `start` with other words says what is tried instead. After the second such look the user decides.
 - **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
-  judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
+  judge named and six on either side in the same shot, has to be 10 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
   with the cute baker and with the blocky one, plain background:
 
   | Against the 1080p take | Largest cell, any frame |
   |---|---|
   | the same scene again at 1080p | 0.0, the same picture (an older pair of takes) |
   | its 480p look | 3.4 (cute), 3.3 (blocky) |
+  | its 480p look, thick black lines on white, the head filling the frame (26 Dec) | 6.5 with an even line, 8.3 with one drawn by hand |
+  | the same scene, that line drawn otherwise | 23.5 |
   | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
 
   Measured in the sandbox's Blender, not on the Mac, with a very detailed, sharp background and the camera pushing in: the 480p look against the
   1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
-  small character in a wide shot, where a change of the mouth alone may stay under 8.
+  small character in a wide shot, where a change of the mouth alone may stay under 10.
   A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
 - **When a number settles the fault** and was past its limit in take N (The take's own numbers, above), it is measured on the look's scene file too. Still past it on the judge's
   frames and six on either side, or worse elsewhere than in take N by more than a tenth: refused, and counted like a look that shows nothing new. A number that is past

@@ -115,8 +115,11 @@ SCHEMA = {
         },
         'outline': {
             'on': flag(False),
-            'width_px': number(2, 0.5, 10),
+            'width_px': number(2, 0.5, 24),
             'color': colour([0.05, 0.05, 0.05]),
+            'uneven': number(0, 0, 1),
+            'redraw': integer(0, 0, 24),
+            'of_height': number(0, 0, 0.1),
         },
         'texture_filter': one_of('Linear', 'Closest', 'Linear'),
         'saturation': number(1.0, 0, 2),

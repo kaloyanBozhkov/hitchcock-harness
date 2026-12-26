@@ -16,7 +16,7 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     prop_depth      the same for a thing held in a hand
     face_covered    the share of one's own head that a hand, wrist to fingertips, lies over in the picture: 0.01, for half a second or longer. A
                     movement that brings a hand to the face (its touches in the take's json: mouth, brow, cheek) is left out while it plays, and said so
-    touch_gap       m, how near a hand gets to the part of the body a movement lays it on (its touches), at its nearest: 0.02 *
+    touch_gap       m, how near a hand gets to the skin at the place on the body a movement lays it on (its touches), at its nearest: 0.02 *
     arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
                     half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
                     41 at most where not
@@ -62,6 +62,7 @@ STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; par
 DIFFERS = 2                             # frames
 SIDE = 0.15                             # of a head's width: the kit lets a head in a shot of two past the side by 5 % of the picture (kit/talk.py _broken()), and such a head is a third of it wide
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
+AROUND = 0.06                           # m: the skin this near the middle of a place on the body is that place
 COVERS, OVER, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
 Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
@@ -72,13 +73,16 @@ LEFT = {'L': 'left', 'R': 'right'}
 
 def number(name, who, fault, each, limit, unit, ok=lambda v, lim: v <= lim, worst=max, places=4, note=None, least=1, **more):
     """one number from each: [(value, frame, words)]; frames: the stretches of least frames or more past the limit, and values what was measured
-    on each frame of them; with none the number holds"""
+    on each frame of them; with none the number holds. apart: those past the limit by their words (which hand), [[frame, value], ...]"""
     v, f, words = worst(each, key=lambda e: e[0]); bad = [r for r in measures.runs({f for x, f, _ in each if not ok(x, limit)}) if r[1] - r[0] + 1 >= least]
     at = {}
     for x, g, _ in each: at[g] = worst(at.get(g, x), x)
+    apart = {}
+    for x, g, w in each:
+        if bad and w and not ok(x, limit): apart.setdefault(w, {})[g] = round(float(x), places)
     if bad and not any(a <= f <= b for a, b in bad): v, f, words = worst((e for e in each if any(a <= e[1] <= b for a, b in bad)), key=lambda e: e[0])
     return dict(name=name, who=who, fault=fault, value=round(float(v), places), limit=limit, unit=unit, ok=not bad, frame=f, frames=[list(r) for r in bad],
-                values=[[round(float(at[f]), places) for f in range(a, b + 1)] for a, b in bad], **({'note': note or words} if note or words else {}), **more)
+                values=[[round(float(at[f]), places) for f in range(a, b + 1)] for a, b in bad], **({'note': note or words} if note or words else {}), **({'apart': {w: sorted(map(list, vs.items())) for w, vs in apart.items()}} if apart else {}), **more)
 
 
 def jumps(way, cuts, body=None):
@@ -173,10 +177,11 @@ def said(n):
 def main():
     import bpy
     from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
     import kit
     from kit.core import S, arg
     from kit.film import Film
-    head_box = sys.modules['kit.talk'].head_box
+    head_box, place = sys.modules['kit.talk'].head_box, sys.modules['kit.movements'].place
     began = time.time(); F = os.path.abspath(arg('--film')); G = arg('--id'); film = Film(F); gd = film.generation_dir(G); load = lambda p: json.load(open(p, encoding='utf-8'))
     if arg('--take'):
         name = f'{G}-take{int(arg("--take"))}'; folder = os.path.join(gd, 'takes', name.split('-')[-1]); J = load(os.path.join(folder, name + '-run.json')); mp4 = os.path.join(F, J['beauty'])
@@ -289,8 +294,12 @@ def main():
             # a hand on the place a movement lays it on
             for who_, name_, i, to in wanted:
                 if who_ != w.tag or not to['t'][0] <= (f - 1) / fps <= to['t'][1]: continue
-                hand_, part = v[w.on['hand.' + to['hand']]], v[np.concatenate([w.on[z] for z in (('head',) if to['on'] in FACE else ('spine', 'hips'))])]; hand_ = hand_[::max(1, len(hand_) // 150)]
-                if len(hand_) and len(part): gap = min(float(np.linalg.norm(part - p, axis=1).min()) for p in hand_); key = (w.tag, i, to['hand'], to['on']); gaps[key] = min(gaps.get(key, (9.0, f, '')), (gap, f, f"the {LEFT[to['hand']]} hand, to the {to['on']} ({name_})"))
+                head_ = to['on'] in FACE; zones = [Z.index(z) for z in (('head',) if head_ else ('spine', 'hips'))]; part = w.tris[np.isin(w.zone, zones)[w.tris].all(1)]; hand_ = v[w.on['hand.' + to['hand']]]; hand_ = hand_[::max(1, len(hand_) // 150)]
+                if not len(hand_) or not len(part): continue
+                b_ = pb['head' if head_ else 'spine']; at_ = w.arm.matrix_world @ b_.matrix @ b_.bone.matrix_local.inverted() @ Vector(place(w.P, to['hand'], to['on'])[0])
+                surface = BVHTree.FromPolygons(v.tolist(), part.tolist()); middle_ = surface.find_nearest(at_)[0]; far_ = max(up(AROUND), (middle_ - at_).length + up(measures.INSIDE))      # (the skin around the place, or what is nearest to it)
+                gap = min([(q - Vector(p)).length for p in hand_ for q in surface.find_nearest(Vector(p))[:1] if (q - at_).length <= far_] + [float(np.linalg.norm(hand_ - np.array(middle_), axis=1).min())])
+                key = (w.tag, i, to['hand'], to['on']); gaps[key] = min(gaps.get(key, (9.0, f, '')), (gap, f, f"the {LEFT[to['hand']]} hand, to the {to['on']} ({name_})"))
             # hands and held things
             for sd in 'LR':
                 limb = np.concatenate([w.on['hand.' + sd], w.on['farm.' + sd]]); limb = limb[shows[limb]]; limb = limb[::min(4, max(1, len(limb) // 300))]
@@ -347,7 +356,7 @@ def main():
         for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
 
     # the numbers
-    lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
+    lines = tagged(T.get('lines'), film)
     for (a, b), each in sorted(depths.items()):
         strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
         for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):
@@ -401,6 +410,11 @@ def main():
     print(f'TAKE CHECK DONE {out} · {sum(n["ok"] for n in numbers)} hold, {sum(not n["ok"] for n in numbers)} past their limit · {A["seconds"]} s')
 
 
+def tagged(lines, film):
+    """a take's lines, each with the previz tag of who says it"""
+    return [dict(l, tag=(film.fits(l.get('who', ''), l.get('character')) or ['_'.join(str(l.get('who', '')).upper().split())])[0]) for l in lines or []]
+
+
 def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py). mouths: {tag: {frame: what it shows}}, without the
     frames in which the scene hides the character: nobody sees that mouth, and what is left out is said"""
@@ -423,9 +437,11 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
         if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED: continue
         gone = measures.runs(set(range(1, nf + 1)) - set(mouths[t]))
         if gone: missing.append(f'{t}\'s mouth against its cues in frames {", ".join(f"{a} to {b}" for a, b in gone)}: hidden there')
-        asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in moods.frames_of(T.get('feels') or [], t, fps, nf)])[1]
+        felt = moods.frames_of(T.get('feels') or [], t, fps, nf); asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in felt])[1]
         if face['mouth'] == 'shape_keys':
-            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; asked = [at(kf.mix(s)) for s in asked]
+            feels = (face.get('moods') or {}).values(); shut = {*kf.names_of(face.get('blink_key') or []), *(k for m in feels for k in m['lids'])}        # (the blinks aren't worked out here)
+            names = sorted(({k for s in face['shapes'].values() for k in kf.mix(s)} | {k for m in feels for p in ('brows', 'mouth', 'talk') for k in m[p]}) - shut); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]
+            tracks = kf.key_tracks(face, asked, felt, cues.get(t), fps); asked = [at({k: v[f] for k, v in tracks.items()}) for f in range(nf)]
         else: at = lambda d: d
         shown = [at(mouths[t][f]) if f in mouths[t] else x for f, x in enumerate(asked, 1)]
         bad = differs(shown, asked); v, f = max(bad, default=(0, 1))

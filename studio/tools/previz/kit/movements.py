@@ -141,7 +141,7 @@ def plan(P, data, side, t0, size=1.0, speed=1.0, until=None, cuts=(), leave=()):
             said = {**{k: v for k, v in said.items() if k not in ('at', 'on') or name not in ('hand', 'other')}, **m[name]}; run.append((clock(m['t']), _values(P, part, key if part == 'hand' else side, said, 1.0 if laid else size)))
         close()
         if out: parts[key] = out
-    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, cuts=tuple(cuts), parts=parts, short=data['moments'] is data.get('short'), touches=touches(side, moments, clock))
+    return dict(P=P, side=side, t0=t0, t1=t1, speed=speed, cuts=tuple(cuts), parts=parts, short=data['moments'] is data.get('short'), reaches=short_of(P, side, data['moments'])[0] <= NEAR, touches=touches(side, moments, clock))
 
 
 def part_at(stretches, t):
@@ -213,10 +213,10 @@ def hand(plan_, s, t, under, moved, shift=AS_IS, turned=None):
     under(s, t): the scene's (tip, pole) then. moved: a dict, what was worked out already. turned(t): how the head is turned on the torso then (on_head())"""
     P = plan_['P']; sh = body.shoulder(P, s); tip, pole, wrist, palm, w, touch = way(plan_, s, t, under(s, t), shift, turned)
     if w <= 0: return tip, pole, 0.0, 0.0, 0.0
-    far = _len(_sub(tip, sh))                          # (on its place on the body it isn't moved out of it)
+    far = _len(_sub(tip, sh))                          # (on its place on the body it isn't moved out of it; one it can't get to is no such place)
     for i, share in K.steps(t, plan_['cuts']):
         if (s, i) not in moved:
-            q, r, bent, _, on, near = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift, turned); k = ease(on / 0.8) * (1 - ease((near - 0.5) / 0.4)); out = _clear(P, s, q, r, bent, turned and turned(i / K.SETTLED)) if k > 1e-4 else (q, r)
+            q, r, bent, _, on, near = way(plan_, s, i / K.SETTLED, under(s, i / K.SETTLED), shift, turned); k = ease(on / 0.8) * (1 - ease((near - 0.5) / 0.4) * plan_['reaches']); out = _clear(P, s, q, r, bent, turned and turned(i / K.SETTLED)) if k > 1e-4 else (q, r)
             moved[s, i] = _mul(_sub(out[0], q), k), _mul(_sub(out[1], r), k)
         a, b = moved[s, i]; tip, pole = _add(tip, _mul(a, share)), _add(pole, _mul(b, share))
     long = far if P.get('rigid') else min(_len(_sub(tip, sh)), max(far, 0.97 * P['arm']))      # (never farther than the arm goes, or than the scene had it)
@@ -232,9 +232,15 @@ def facing(P, s, tip, pole, wrist, way_):
     size = min(1.0, _len(to)); return 0.0 if size < 1e-6 else size * K._clip(math.degrees(math.atan2(K._dot(_cross(now, to), along), K._dot(now, to))), -PALM, PALM)
 
 
+def suited(P, side, data):
+    """(the movement as this body plays it with the hand side, how far (body units) its arm is too short for it, for which place): its `short` moments when the arm doesn't get to a touch of the others"""
+    far, on = short_of(P, side, data['moments']); short = data.get('short')
+    return (data, far, on) if far <= NEAR or short is None else (dict(data, moments=short), *short_of(P, side, short))
+
+
 def short_of(P, side, moments):
-    """how far (body units) the touches of these moments are past the arm's reach, at most, the head as the moments themselves have it: 0 when it gets to all"""
-    far, head = 0.0, dict(nod=0, turn=0, tilt=0); said = dict(elbow=POLE, palm=None, wrist=0.0, off=None, **{'with': 'palm'}); hands = {'hand': dict(said), 'other': dict(said)}
+    """(how far (body units) the touches of these moments are past the arm's reach at most, the head as the moments themselves have it, and which: a place's name): (0.0, None) when it gets to all"""
+    worst, head = (0.0, None), dict(nod=0, turn=0, tilt=0); said = dict(elbow=POLE, palm=None, wrist=0.0, off=None, **{'with': 'palm'}); hands = {'hand': dict(said), 'other': dict(said)}
     for m in moments:
         head = {**head, **(m.get('head') or {})}; R = _turned(side, head)
         for name, s in (('hand', side), ('other', OTHER[side])):
@@ -242,8 +248,8 @@ def short_of(P, side, moments):
             hands[name] = {**{k: v for k, v in hands[name].items() if k not in ('at', 'on')}, **m[name]}
             if not hands[name].get('on'): continue
             v = _values(P, 'hand', s, hands[name], 1.0); p = on_head(P, R, v[:3]) if v[11] else v[:3]; tip = tip_at(P, s, p, 1 - v[12], v[3:6], v[6]); wr = K.arm(P, s, tip, v[3:6], v[6])[1]
-            far = max(far, _len(_sub(_mix(wr, tip, v[12]), p)))
-    return far
+            worst = max(worst, (_len(_sub(_mix(wr, tip, v[12]), p)), hands[name]['on']), key=lambda w: w[0])
+    return worst
 
 
 def _turned(side, m):
@@ -307,11 +313,11 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
     Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s); an animal's None without until="""
     from .core import S, F, sec
-    from .figures import FIGS, _fig, _body, _clips
+    from .figures import FIGS, _fig, _body, _clips, fig_key
     from .cameras import SHOTS
     stop = lambda why: sys.exit('previz kit: play(): %s' % why)
     if isinstance(who, (tuple, list)) and not (len(who) == 2 and isinstance(who[1], dict)): stop('two people in one movement can\'t be played yet: one play() for each')
-    if isinstance(who, str) and who.upper() not in FIGS: stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
+    if isinstance(who, str) and fig_key(who) not in FIGS: stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
     for what, v in (('the start', t), ('size', size), ('speed', speed), ('until', until)):
         if not (v is None and what == 'until') and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)): stop('%s is a number (got %r)' % (what, v))
     if not 0 <= t < S.dur: stop('%s at %.2f s is outside the scene (0 to %.2f s)' % (name, t, S.dur))
@@ -328,10 +334,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]; cuts = [sec(F(s['t0'])) for s in shots]
     free = lambda s: (any(p['t1'] > t and s in p['hands'] for p in PLAYED.get(key, ())) or _holding(arm, s, F(t)), any(o[0] * (1 if s == 'L' else -1) > 0 for o in P['others']), s == 'L')
     leave = ('spine',) if B.whole and B.travels(F(t), F(t + 2 * data['length'])) else ()        # (blocks lean about their hips, and a walk's feet would shift under them)
-    ways = {}
-    for s in ([side] if side else 'LR'):                                       # the short way for a body that can't reach
-        far, short = short_of(P, s, data['moments']), data.get('short'); use = far > NEAR and short is not None
-        ways[s] = dict(data, moments=short) if use else data, short_of(P, s, short) if use else far
+    ways = {s: suited(P, s, data) for s in ([side] if side else 'LR')}
     busy = {s: ('other',) if _holding(arm, OTHER[s], F(t)) else () for s in ways}      # (the other hand keeps the thing it holds)
     make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]); best = None
     for s in ([side] if side else sorted('RL', key=free)):
@@ -353,7 +356,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
     if felt: moods.feel(key, felt['mood'], t, plan_['t1'], felt.get('much', 1.0), [data.get('in', 0.25) / plan_['speed'], data.get('out', 0.35) / plan_['speed']])
     if cut: print('previz kit: WARN %s' % cut)
-    if ways[s][1] > NEAR: print('previz kit: WARN %s does not suit %s: its hand stops %.0f cm short of its %s' % (n, key, 100 * ways[s][1] * arm.scale[0], plan_['touches'][0]['on']))
+    if ways[s][1] > NEAR: print('previz kit: WARN %s does not suit %s: its arm is %.0f cm too short for its %s' % (n, key, 100 * ways[s][1] * arm.scale[0], ways[s][2]))
     if left > JUMP: print('previz kit: WARN %s is too quick for %s: its hand still jumps, by %.2f m a frame (at most %.2f). Give its moments more time' % (n, key, left * arm.scale[0], JUMP * arm.scale[0]))
     if plan_['t1'] > S.dur + 1e-6: print('previz kit: WARN %s ends at %.2f s, after the scene (%.2f s): %s is still in it on the last frame' % (n, plan_['t1'], S.dur, key))
     return plan_['t1']
