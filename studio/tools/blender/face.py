@@ -1336,8 +1336,11 @@ def tear_card(S, e, base, y0, art, cell):
     if art == 'pixel':
         h = cell * int((top - low) / cell)
         return ((e['x'], base + top - h / 2), (w, h)) if h > 3.5 * cell else None
-    h = top - low
-    return ((e['x'], base + top - h / 2), (min(w, h / 1.5), h)) if h > 0.4 * w else None
+    if top - low < 0.4 * w:
+        return None
+    w = min(w, (top - low) / 1.25)
+    top = e['z0'] + 0.13 * w
+    return (e['x'], base + (top + low) / 2), (w, top - low)
 
 
 def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
@@ -1354,6 +1357,9 @@ def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
         atlas = bl_image(f'{A.cid}-{kind}-atlas', sheet_)
         atlas.pack()
         g = grid(S, at, (w, h), px, TEAR_LIFT * lift, head['y0'], sheet_.shape[1], sub=LID_SUB, quads=TEAR_GRID)
+        if art == 'pixel' and g['relief_m'] and g['relief_m'] < 0.12 * h:       # (a flat plate, as a pixel brow is: over a moulded edge its rows would bend)
+            near = min(y for _, y, _ in g['co'])
+            g['co'] = [(x, near, z) for x, _, z in g['co']]
         side = 1 if e['x'] > 0 else -1                          # (the way bends outward: the right eye's pictures mirrored)
         us, vs = np.array(g['uv'][::2]), (np.array(g['uv'][1::2]) + rows - 1) / rows
         uv = np.c_[us if side > 0 else px[0] / sheet_.shape[1] - us, vs].ravel().tolist()

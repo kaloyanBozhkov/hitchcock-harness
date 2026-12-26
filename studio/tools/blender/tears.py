@@ -10,8 +10,8 @@ STEPS = (('well', 8), ('first', 30), ('run', 30), ('dry', 12))
 COUNT = 1 + sum(n for _, n in STEPS)          # the pictures: 0 is nothing
 PER_ROW = 9                                    # of the atlas
 WIDE = 80                                      # smooth: a picture's width (px); its height is the card's
-WATER, EDGE, GLINT = (0.76, 0.92, 1.0), (0.30, 0.56, 0.86), (1.0, 1.0, 1.0)      # as the texture stores them
-WET = 0.65                                     # the wet line's alpha
+WATER, EDGE, GLINT, PALE = (0.76, 0.92, 1.0), (0.30, 0.56, 0.86), (1.0, 1.0, 1.0), (0.66, 0.84, 0.96)      # as the texture stores them
+WET = 0.65                                     # the smooth wet line's alpha
 FALL = (0.22, 0.90)                            # of its turn a drop gathers until the one, and is gone from the other on
 TOP, END = 0.28, 0.30                          # a drop's way starts and ends this far from the picture's top and foot, in its widths
 
@@ -105,7 +105,7 @@ def pixel(k, size):
             px[r, c] = (*colour, alpha)
     if b > a:
         for r in range(down(a), down(b) + 1):
-            put(r, mid, WATER, WET)
+            put(r, mid, PALE)
     if pool > 0.25:
         for c in range(w) if pool > 0.6 else [mid]:
             put(0, c, WATER)
