@@ -1,4 +1,4 @@
-"""Two people's scene through every free step, under names a tag or a file name cannot hold (#195): cast (cast_model.py's tags), the
+"""Two people's scene through every free step, under names a tag or a file name cannot hold: cast (cast_model.py's tags), the
 script's lines, the previz lines, the dialogue track, the mouth cues, who opens which mouth, the take with a stand-in Blender, the
 judge's pack and the captions. In each pair the one is easily taken for the other, or has no Latin letter; nobody says the other's line.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_names.py [-v]
