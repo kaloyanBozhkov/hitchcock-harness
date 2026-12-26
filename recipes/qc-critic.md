@@ -187,10 +187,11 @@ Redos by the judge alone stay off until it is known how often the user agrees wi
 | says about a take without a really bad fault that it is good | `--agreed` |
 | says that a really bad fault is fine or doesn't bother them, or keeps the take with words about it | `--fault <id>=fine` (or `=small`), one for each fault they spoke of; `--agreed` beside it when they agree with the others |
 | names a fault the report calls fine or small, or doesn't have | the entry first when the list has none (below), then `--fault <id>="really bad"` (or `=small`, by how they say it) |
+| speaks only of small things on a take without a really bad fault, and doesn't say that it is good | `--fault <id>=small` (or `=fine`) alone: it is kept, and counts neither way |
 | says something later about the same take | the same line again: it is added to the first |
 | says nothing about it, uses or turns down the take without a word, or speaks of something else (the words, the story, another idea) | nothing. Silence is no yes |
 
-When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films: agreed, disagreed (false alarms and missed faults, with their words) and without a word.
+When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films and the user's words on every take, so that they can check what you wrote as a yes. When it names something as not whole, tell the user and mend nothing by yourself. Their words are kept in a list on their own machine: never copy it into the repo or anywhere public.
 
 ### The fault list grows
 

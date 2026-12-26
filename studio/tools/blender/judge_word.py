@@ -5,30 +5,57 @@
     python tools/blender/judge_word.py --film <film> --id <G> --take <N> --fault arms-held-out=fine --words "his arms are fine"
 
 --fault <an entry's id>=<fine | small | really bad>, once for each fault the user spoke of, is what they think of it. --agreed says that they agree
-with all of the judge's really bad ones, or with a take that has none. Alma writes it from what they say anyway; nobody is asked. A take without
+with all of the judge's really bad ones, or with a take that has none. A remark about small things alone, without --agreed, is kept and counts neither
+way. Alma writes it from what they say anyway; nobody is asked. A take without
 it is one they said nothing about, and that is never read as a yes.
 
-It writes <film>/qc/word-<G>-take<N>.json: the judge's grade then, the user's word ("agreed" or "disagreed"), each fault with both grades, their
-words. A second remark about the same take is added to the first. They disagree when one of them calls a fault really bad and the other doesn't:
+Each remark is a line of the studio's own list, judge-words.jsonl in the app's harness folder. It only grows, and it is what is counted: by the clip's
+hash, so that a copied film counts nothing twice, and a deleted film, take or word file takes nothing back. The list holds the user's words, stays on
+their machine and is never in the repo (.gitignore: /harness/). The same is written beside the report, <film>/qc/word-<G>-take<N>-<the clip's
+hash>.json: the judge's grade then, the user's word ("agreed", "disagreed" or "neither"), each fault with both grades, their words. A second
+remark about the same clip is added to the first. They disagree when one of them calls a fault really bad and the other doesn't:
     false alarm   the judge does and the user doesn't
     missed        the user does and the judge didn't
-Between fine and small there is nothing to disagree about: small things are never pushed. real() reads what all films hold, and judge_score.py --real
-prints it. Exit codes: 0 written, 1 refused, 2 no film, no such scene or take, no report. Standard library only. Tested by tools/blender/test_judge_word.py."""
-import argparse, glob, json, os, re, sys
+Between fine and small there is nothing to disagree about: small things are never pushed. real() reads the list and the films, trouble() says what of it
+can't be read, and judge_score.py --real prints both. Exit codes: 0 written, 1 refused, 2 no film, no such scene or take, no report. Standard library only. Tested by tools/blender/test_judge_word.py."""
+import argparse, contextlib, fcntl, glob, json, os, re, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from dialogue import Refused
 from judge_report import GRADES, TAKE, fault_list, older, same_clip, seen_clip
-from take import clip_of, film_and_scene, load, now, write
+from take import REPO, clip_of, film_and_scene, load, now, write
 
 BAD = 'really bad'
 TESTS = 'made for the judge\'s test clips'       # in a film's brief.md: it is no real one
 ABOUT = 'What the user said about a take the judge has looked at (tools/blender/judge_word.py).'
+WORDS = ('agreed', 'disagreed', 'neither')
 
 
-def word_of(F, G, n): return os.path.join(F, 'qc', f'word-{G}-take{n}.json')
+def word_of(F, G, n, sha1): return os.path.join(F, 'qc', f'word-{G}-take{n}-{sha1[:8]}.json')
+def list_of(): return os.path.join(os.environ.get('HARNESS_DIR') or os.path.join(os.environ.get('HARNESS_APP') or REPO, 'harness'), 'judge-words.jsonl')
+def name_of(F): return os.path.basename(os.path.realpath(F))
+
+
+def whole(W):
+    """whether a word is one: whose clip, what it comes to, and the user's own words (faults may be empty: a good take they agreed with)"""
+    return isinstance(W, dict) and W.get('user') in WORDS and bool(W.get('clip_sha1')) and isinstance(W.get('faults'), list) and all(isinstance(f, dict) and {'fault', 'judge', 'user'} <= set(f) for f in W['faults']) and isinstance(W.get('words'), list) and bool(W['words'])
+
+
+def listed():
+    """({a clip's hash: the last line about it}, in the order the user first spoke of them; [what can't be read])"""
+    out, bad = {}, []
+    try:
+        with open(list_of(), encoding='utf-8') as fh: lines = fh.read().splitlines()
+    except FileNotFoundError: return out, bad
+    except (OSError, UnicodeDecodeError) as e: return out, [f'the list of the user\'s words ({list_of()}: {type(e).__name__})']
+    for i, l in enumerate(lines, 1):
+        W = None
+        with contextlib.suppress(ValueError): W = json.loads(l)
+        if whole(W): out[W['clip_sha1']] = W          # (a later line keeps its clip's place)
+        elif l.strip(): bad.append(f'line {i} of the list of the user\'s words ({list_of()})')
+    return out, bad
 
 
 def looked(F, G):
@@ -55,47 +82,72 @@ def put(F, G, n, agreed, faults, words, known):
     """the user's word on take n written down, or Refused"""
     if not words.strip(): raise Refused(1, '--words are the user\'s own')
     if not agreed and not faults: raise Refused(1, 'what do they think? --agreed, or --fault <id>=<grade> for each fault they spoke of. When they said nothing about it, nothing is written')
-    clip = clip_of(os.path.join(F, 'generations', G, 'takes', f'take{n}')); mine = [R for (t, sha1), R in looked(F, G).items() if t == n and same_clip(sha1, clip)]
+    clip = clip_of(os.path.join(F, 'generations', G, 'takes', f'take{n}')); mine = [R for (t, sha1), R in looked(F, G).items() if t == n and sha1 and same_clip(sha1, clip)]
     if not mine: raise Refused(2, f'the judge has not looked at {G} take {n}: there is nothing to agree or disagree with')
     odd = [k for k in faults if k not in known]; wrong = [g for g in faults.values() if g not in GRADES]
     if odd: raise Refused(1, f'the fault list has no {", ".join(odd)}: write the entry first (the recipe, "The fault list grows")')
     if wrong: raise Refused(1, f'a grade is one of {", ".join(GRADES)}, not {", ".join(wrong)}')
-    R = mine[-1]; judge = {a['fault']: a['grade'] for a in R['answers']}; p = word_of(F, G, n); was = load(p) or {}
-    was = was if was.get('clip_sha1') == seen_clip(R) else {}
-    before = {f['fault']: f for f in was.get('faults') or []}; new = {f['fault']: f for f in compare(judge, faults, agreed)}
+    R = mine[-1]; judge = {a['fault']: a['grade'] for a in R['answers']}; sha1 = seen_clip(R); there, bad = listed()
+    if bad: raise Refused(1, f'{bad[0]} can\'t be read: nothing is written until that is put right')
+    was = there.get(sha1) or {}; before = {f['fault']: f for f in was.get('faults') or []}; new = {f['fault']: f for f in compare(judge, faults, agreed)}
     for k, f in new.items(): f['judge'] = before.get(k, f)['judge']      # (what the judge said when the user first spoke of it: a later look has read their word)
-    all_ = [*{**before, **new}.values()]; open_ = [k for k, g in judge.items() if g == BAD and k not in {f['fault'] for f in all_}]
+    all_ = [*{**before, **new}.values()]; open_ = [k for k, g in judge.items() if g == BAD and k not in {f['fault'] for f in all_}]; agreed = agreed or bool(was.get('agreed'))
     if R['grade'] == TAKE[BAD][0] and open_ and not any(f['judge'] == BAD for f in all_): raise Refused(1, f'the judge calls it really bad for {", ".join(open_)}: --agreed, or --fault {open_[0]}=<what the user thinks of it>. When they said nothing about that, nothing is written')
-    W = dict(about=ABOUT, scene=G, take=n, clip_sha1=seen_clip(R), report=was.get('report') or R['file'], judge=was.get('judge') or R['grade'], user='disagreed' if any(map(apart, all_)) else 'agreed', faults=all_, words=[*(was.get('words') or []), dict(at=now(), words=words.strip())], at=now())
-    write(p, W); return W
+    user = 'disagreed' if any(map(apart, all_)) else 'agreed' if agreed or any(f['judge'] == f['user'] == BAD for f in all_) else 'neither'
+    W = dict(about=ABOUT, film=name_of(F), scene=G, take=n, clip_sha1=sha1, report=was.get('report') or R['file'], judge=was.get('judge') or R['grade'], user=user, agreed=agreed, faults=all_, words=[*(was.get('words') or []), dict(at=now(), words=words.strip())], at=now())
+    if not testing(F):
+        os.makedirs(os.path.dirname(list_of()), exist_ok=True)
+        with open(list_of(), 'a', encoding='utf-8') as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX); fh.write(json.dumps({k: v for k, v in W.items() if k != 'about'}, ensure_ascii=False) + '\n'); fh.flush(); os.fsync(fh.fileno())
+    write(word_of(F, G, n, sha1), W); return W
 
 
 def told(W):
     """a word in a line: where the two differ, and the user's own words"""
-    return '; '.join(f'{apart(f)}: {f["fault"]} (the judge: {f["judge"]}, the user: {f["user"]})' for f in W['faults'] if apart(f)) + (' · ' if W['user'] == 'disagreed' else '') + ' / '.join(f'"{x["words"]}"' for x in W['words'])
+    return '; '.join(f'{apart(f)}: {f["fault"]} (the judge: {f["judge"]}, the user: {f["user"]})' for f in W['faults'] if apart(f)) + (' · ' if any(map(apart, W['faults'])) else '') + ' / '.join(f'"{x["words"]}"' for x in W['words'])
+
+
+def testing(F):
+    """whether it is one of the judge's test films"""
+    try:
+        with open(os.path.join(F, 'brief.md'), encoding='utf-8') as fh: return TESTS in fh.read()
+    except OSError: return False
+
+
+def films(root):
+    """the real films under root, each folder once, however many links lead to it"""
+    return sorted({os.path.realpath(p) for p in glob.glob(os.path.join(glob.escape(root), '*')) if os.path.isfile(os.path.join(p, 'brief.md')) and not testing(p)})
+
+
+def trouble(root):
+    """what is lost or can't be read of the user's words, in words: a word file that is broken, or one the list doesn't have. While there is any, the
+    count can't be trusted"""
+    there, out = listed()
+    for F in films(root):
+        for p in sorted(glob.glob(os.path.join(glob.escape(F), 'qc', 'word-*.json'))):
+            W = load(p); at = os.path.join(name_of(F), os.path.relpath(p, F))
+            if not whole(W): out.append(f'{at} can\'t be read')
+            elif len((there.get(W['clip_sha1']) or {}).get('words') or []) < len(W['words']): out.append(f'{at} has words that are not in the list ({list_of()})')
+    return out
 
 
 def real(root):
-    """[{film, scene, take, judge, word}] of every take the judge has looked at in the films under root, the oldest first; word: its record, None when the
-    user said nothing. The judge's test films aren't real ones"""
-    out = []
-    for F in sorted(glob.glob(os.path.join(glob.escape(root), '*'))):
-        try:
-            with open(os.path.join(F, 'brief.md'), encoding='utf-8') as fh: brief = fh.read()
-        except OSError: continue
-        if TESTS in brief: continue
+    """[{film, scene, take, judge, word}] of every clip the judge has looked at, each once: first those the user spoke of, as the list has them and in the
+    order in which they first did, also when the film is gone; then the others in the films under root, with no word"""
+    there = listed()[0]; out = [dict(film=W.get('film'), scene=W.get('scene'), take=W.get('take'), judge=W.get('judge'), word=W) for W in there.values()]; seen = set(there)
+    for F in films(root):
         for G in sorted({m.group(1) for x in glob.glob(os.path.join(glob.escape(F), 'qc', 'take-*.json')) for m in [re.fullmatch(r'take-(.+)-r\d+\.json', os.path.basename(x))] if m}):
             for (n, sha1), R in looked(F, G).items():
-                W = load(word_of(F, G, n)); W = W if isinstance(W, dict) and W.get('clip_sha1') == sha1 and W.get('user') in ('agreed', 'disagreed') else None
-                out.append(dict(film=os.path.basename(F), scene=G, take=n, judge=W['judge'] if W else R['grade'], word=W, at=(W or R).get('at') or ''))
-    return sorted(out, key=lambda x: x['at'])
+                if sha1 not in seen: seen.add(sha1); out.append(dict(film=name_of(F), scene=G, take=n, judge=R['grade'], word=None))
+    return out
 
 
-def counted(takes):
-    """real()'s takes in words: how many, how often the two agreed, and each time they didn't"""
-    of = lambda xs, u: sum((x['word'] or {}).get('user') == u for x in xs); line = lambda xs: f'{of(xs, "agreed")} agreed, {of(xs, "disagreed")} disagreed, {sum(not x["word"] for x in xs)} without a word from the user'
-    bad = [x for x in takes if x['judge'] == TAKE[BAD][0]]
-    return [f'{len(takes)} real takes looked at: {line(takes)}'] + ([f'  really bad by the judge, {len(bad)} of them: {line(bad)}'] if bad else []) + [f'  {x["film"]} {x["scene"]} take {x["take"]} · {told(x["word"])}' for x in takes if x['word'] and x['word']['user'] == 'disagreed']
+def counted(takes, lost=()):
+    """real()'s takes in words: how many, how often the two agreed, and what the user said of each, so that they can check it; lost: trouble()'s"""
+    of = lambda xs, u: sum((x['word'] or {}).get('user') == u for x in xs)
+    line = lambda xs: f'{of(xs, "agreed")} agreed, {of(xs, "disagreed")} disagreed, {of(xs, "neither")} counted neither way, {sum(not x["word"] for x in xs)} without a word from the user'; bad = [x for x in takes if x['judge'] == TAKE[BAD][0]]
+    return [f'{len(takes)} real takes looked at: {line(takes)}'] + ([f'  really bad by the judge, {len(bad)} of them: {line(bad)}'] if bad else []) + \
+        [f'  {x["film"]} {x["scene"]} take {x["take"]} · the judge: {x["judge"]} · {x["word"]["user"]} · {told(x["word"])}' for x in takes if x['word']] + [f'  not whole: {x}' for x in lost]
 
 
 def main(argv=None):
