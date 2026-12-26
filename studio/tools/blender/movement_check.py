@@ -12,8 +12,9 @@ twisted arm, no foot that slides or floats. The limits are take_check.py's as th
 Writes scratch.nosync/movement-check/<name>/check.json, {name, version, sha1, made, bodies: {<body>: {answer, way, why, notes, clip}}}, and <body>.mp4.
 Exit 0 it suits every body tried, 1 it doesn't suit one, 2 no such movement or body.
 
-body keeps a film's rigged character as one of the three, in <library>/movements/bodies/<body>/, a small film of its own (its version's model, rig, face and
-extents, and the film's style), so the check has them when the film is gone. The film is only read.
+body keeps a film's rigged character as one of the three, in test-bodies.nosync/<body>/ beside this file, a small film of its own (its version's model, rig, face
+and extents, and the film's style), so the check has them when the film is gone. The film is only read. They are the tools' own: git ignores them, and the owner's
+library has none of them. In a git worktree without a body of its own the check takes the main checkout's.
 Tested by tools/blender/test_movement_check.py."""
 import argparse, json, os, re, shutil, sys, time
 
@@ -26,6 +27,7 @@ from kit.film import Film
 
 BODIES = ('cute', 'blocky', 'adult')
 SCENE = os.path.join(HERE, 'fixtures', 'movement_scene.py')
+OURS = os.path.join(HERE, 'test-bodies.nosync')
 OUT = os.path.join(styles.STUDIO, 'scratch.nosync', 'movement-check')
 OWN = ('hand_depth', 'hand_rests', 'prop_depth', 'touch_gap', 'arm_twist', 'arm_out', 'foot_slide', 'foot_height', 'jump')      # the numbers that speak of a movement; the others are of a film's shot
 SAME = 0.1                               # a number this share past the one without the movement, or less, is the body's own
@@ -33,14 +35,19 @@ SIZE = ('--res', '240', '--samples', '8')
 MOST = 1800                              # s for one job
 
 
-def home(body): return os.path.join(movement.library_dir(), 'bodies', body)
+def homes(ours):
+    """the folders a body is looked for in, the first that has it: ours, and in a git worktree (<repo>/.claude/worktrees/<name>) the main checkout's"""
+    repo, inside, rel = ours.rpartition(os.path.join(os.sep, '.claude', 'worktrees', '')); return [ours] + ([os.path.join(repo, *rel.split(os.sep)[1:])] if inside else [])
+
+
+def body_at(body): return next((p for d in homes(OURS) for p in [os.path.join(d, body)] if os.path.isdir(p)), None)
 
 
 def keep(body, film, tag):
     """body: the home written. Returns a line"""
     F = Film(film); pin = cast.pinned(F, tag.upper())
     if not pin: raise movement.NoMovement(f'no {tag.upper()} in {film}/blender/cast.json')
-    to = home(body); part = to + '.part'; shutil.rmtree(part, ignore_errors=True); model = os.path.dirname(pin['dir']); at = os.path.relpath(model, F.folder)
+    to = os.path.join(OURS, body); part = to + '.part'; shutil.rmtree(part, ignore_errors=True); model = os.path.dirname(pin['dir']); at = os.path.relpath(model, F.folder)
     shutil.copytree(pin['dir'], os.path.join(part, at, os.path.basename(pin['dir'])), ignore=lambda d, names: [n for n in names if n in ('preview', 'path-b', 'review') or n.endswith('.blend1')])
     source = (pin['data'].get('provenance') or {}).get('file')
     if source: os.makedirs(os.path.join(part, at, 'source')); shutil.copy2(os.path.join(model, 'source', source), os.path.join(part, at, 'source', source))
@@ -80,15 +87,15 @@ def check(ref, bodies, clips=True):
     if not found: raise movement.NoMovement(f'no movement {ref!r} (there are: {movement.known()})')
     data, wrong = movement.read(found[0])
     if wrong: raise movement.NoMovement('\n'.join(wrong))
-    gone = [b for b in bodies if not os.path.isdir(home(b))]
-    if gone: raise movement.NoMovement(f'no {" and no ".join(gone)} body in {os.path.dirname(home("x"))}: keep one with movement_check.py body {gone[0]} --film <a film with such a character> --tag <TAG>')
+    gone = [b for b in bodies if not body_at(b)]
+    if gone: raise movement.NoMovement(f'no {" and no ".join(gone)} test body yet. Make {"it" if len(gone) == 1 else "each"} from a film that has such a rigged character: .venv/bin/python tools/blender/movement_check.py body {gone[0]} --film <film> --tag <its tag>')
     name = data['name']; out = os.path.join(OUT, name); shutil.rmtree(out, ignore_errors=True); os.makedirs(out); A = dict(name=name, version=data['version'], sha1=movement.digest(data), made=time.strftime('%Y-%m-%d'), bodies={})
     def job(script, *flags):
         code, lines = take.run([sys.executable, *take.blender_job(script, MOST), '--', *flags], quiet=True, limit=MOST + take.QUEUE)
         if code: raise movement.NoMovement('\n'.join([l for l in lines if re.search(r'Error|previz kit: play|submit: ', l)][-3:] or lines[-3:]))
         return lines
     for b in bodies:
-        began = time.time(); film = os.path.join(out, b); shutil.copytree(home(b), film); to = movement.film_file(film, name); os.makedirs(os.path.dirname(to)); movement.write_whole(to, json.dumps(data)); got = {}
+        began = time.time(); film = os.path.join(out, b); shutil.copytree(body_at(b), film); to = movement.film_file(film, name); os.makedirs(os.path.dirname(to)); movement.write_whole(to, json.dumps(data)); got = {}
         for k, more in (('with', ()), ('without', ('--bare',))):
             blend = os.path.join(film, 'previz', 'S1', k + '.blend'); lines = job(SCENE, '--film', film, '--move', name, '--beauty', 'draft', '--save', blend, *more); clip = blend[:-6] + '.mp4'
             with open(clip, 'w') as fh: fh.write('no clip')       # (take_check.py asks for one; it only reads its light, which says nothing here)
