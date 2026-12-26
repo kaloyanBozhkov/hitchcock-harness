@@ -9,13 +9,15 @@ recipes/qc-critic.md, "A Blender take"). It reads files, writes two small ones a
     python tools/blender/judge_redo.py switch --film <film>      whether the judge's own redos are on for this film, and what it takes
 
 THE SWITCH. The judge makes a redo by itself only when both hold, and they are read from the files each time:
-    1. the film's brief.md has the line "- Judge redos: on": the user's standing word, written there on their word only;
+    1. the film's brief.md has the user's standing word, exactly so: - Judge redos: on · <the film's folder> · "<their words>" · <the date>.
+       Written there on their word only. Any other line about judge redos means off (standing());
     2. the judge has earned it on real takes (judge_word.py trust()): of the last ten takes the user said something about, nine agreed and none was
-       a false alarm, nor any of the last five it called really bad. Two false alarms among the last ten take it away again, and the ten are counted anew.
+       a false alarm, nor any of the last five it called really bad. Two false alarms among the last ten take it away again, and the ten are counted anew. While a
+       word of the user's is lost or can't be read, it is off.
 Off, nothing here starts or lets through a redo: next says propose, and a new take is the user's (take.py --user-asked).
 
 TWO HAVE TO AGREE. Also when it is on, one look is never enough: a redo needs, for the same fault, a number of the take's own (take_check.py) past its
-limit on the judge's frames, or a second look by another judge on other frames, who isn't told of the first (judge_pack.py --pack b).
+limit on the judge's frames for the one it named, or a second look at the same moment by another judge, who isn't told of the first (judge_pack.py --pack b).
 
 next reads the files and gives one step, the same each time it is asked:
     judge     the scene's newest take has no report yet
@@ -36,14 +38,14 @@ A redo is counted from those records in the takes' folders (judge_report.py redo
 gets REDOS of them in a row; only a take made with take.py --user-asked starts again. hold is the user's "leave it": it holds until
 the user asks for a new take.
 Exit codes: 0 said or written, 1 refused, 2 no film, no such scene id. Tested by tools/blender/test_judge_redo.py."""
-import argparse, contextlib, fcntl, glob, hashlib, json, os, re, shutil, sys, time
+import argparse, contextlib, datetime, fcntl, glob, hashlib, json, os, re, shutil, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('lib', 'previz')]
 import filehash, judge_word, style as styles, take
 from dialogue import Refused
-from judge_report import STUDIO, TAKE, chain, fault_list, finished, older, redo_number, redo_of, same_clip, seen_clip
+from judge_report import STUDIO, TAKE, chain, fault_list, finished, folder_for, older, redo_number, redo_of, same_clip, seen_clip
 from take import clip_of, here, journal_of, load, now, pinned, stem, takes, write
 
 REDOS = 2                                # in a row
@@ -55,7 +57,8 @@ SAME = 8.0                               # of 255: under it two clips show the s
 ROUND = 6                                # frames on either side of the ones the judge named
 ORDER = ('set', 'placing', 'framing', 'movement', 'talking', 'look')      # what is changed first: the later ones depend on it
 BAD = TAKE['really bad'][0]
-SWITCH = re.compile(r'^\s*-\s*Judge redos:\s*on\b', re.I | re.M)      # the user's standing word, in brief.md
+SWITCH = re.compile(r'- Judge redos: on · (?P<film>.+) · ["“](?P<words>[^"“”]+)["”] · (?P<day>\d{4}-\d\d-\d\d)')      # the user's standing word, a line of brief.md
+MENTION = re.compile(r'judge\W{0,3}redos', re.I)
 ASKED = 'If the user asked for this take, run it again with --user-asked'      # (theirs is never refused for the judge's count)
 ABOUT = 'A take made again because the judge found it really bad (tools/blender/judge_redo.py).'
 
@@ -92,24 +95,51 @@ def first_look(F, G, n):
     return R if R and R['grade'] == BAD and R.get('look') != 2 else None
 
 
+def standing(F):
+    """(whether the film's brief.md has the user's standing word, what is wrong with it): the exact line, with the film's own name, outside a comment or a code
+    block. Any other line that speaks of judge redos means off: 'off', 'on hold', 'on?', or a copied film's"""
+    with open(os.path.join(F, 'brief.md'), encoding='utf-8') as fh: text = fh.read()
+    name = judge_word.name_of(F); live = re.sub(r'<!--.*?(?:-->|\Z)|^(```|~~~).*?(?:^\1|\Z)', '', text, flags=re.S | re.M); want = f'- Judge redos: on · {name} · "<their words>" · <the date, as {now()[:10]}>'
+    def exact(l):
+        m = SWITCH.fullmatch(l.rstrip())
+        with contextlib.suppress(ValueError): return bool(m and m['film'] == name and m['words'].strip() and datetime.date.fromisoformat(m['day']))
+        return False
+    said = [l for l in text.splitlines() if MENTION.search(l)]; odd = next((l for l in said if not exact(l)), None)
+    if odd is not None: return False, f'the film\'s brief.md says "{odd.strip()[:80]}", and anything but the exact line means off ({want})'
+    return any(map(exact, live.splitlines())), f'the film\'s brief.md doesn\'t have the user\'s standing word ({want})'
+
+
 def switch(F):
-    """(whether the judge makes redos by itself in this film, why not or since when)"""
-    with open(os.path.join(F, 'brief.md'), encoding='utf-8') as fh: word = SWITCH.search(fh.read())
-    takes_ = judge_word.real(os.path.dirname(os.path.abspath(F))); earned = judge_word.trust(takes_)[0]
-    return bool(word) and earned, ('' if word else 'the film\'s brief.md has no line "- Judge redos: on" (the user\'s standing word); ') + judge_word.trusted(takes_)
+    """(whether the judge makes redos by itself in this film, why not or how it stands)"""
+    word, why = standing(F); root = os.path.dirname(os.path.realpath(F)); lost = judge_word.trouble(root); takes_ = judge_word.real(root)
+    more = f'. It missed a fault in {judge_word.missed(takes_)} of the last {judge_word.TEN}: ask the user once whether to go on' if judge_word.missed(takes_) >= judge_word.TWO else ''
+    return word and not lost and judge_word.trust(takes_)[0], ('' if word else why + '; ') + (f'the count of the user\'s words isn\'t whole: {"; ".join(lost)}' if lost else judge_word.trusted(takes_) + more)
+
+
+def spared(F, G, t, folder, bad):
+    """what the user said when they called a really bad fault of take t fine or small, in words; None when they didn't. bad: the faults the newest look calls so"""
+    there = judge_word.listed()[0]; clip = clip_of(folder)
+    mine = [there.get(filehash.sha1(clip))] if os.path.isfile(clip) else [W for W in there.values() if (W.get('film'), W.get('scene'), W.get('take')) == (judge_word.name_of(F), G, t)]
+    for W in filter(None, mine):
+        for f in W['faults']:
+            if f['user'] != 'really bad' and (f['judge'] == 'really bad' or f['fault'] in bad): return f'the user calls {f["fault"]} {f["user"]} in take {t} ("{W["words"][-1]["words"]}")'
+    return None
 
 
 def confirmed(F, folder, R):
     """{fault: by what} of the really bad ones that a second has confirmed: a number of the take's own that settles the fault and is past its limit on the
-    frames the judge named (a few on either side), or the second look. A number that is a fault of the tools speaks for no entry, so it never does"""
+    frames the judge named (a few on either side), for the one the judge named; or the second look. Where the judge named nobody, a number counts only when the
+    take's numbers speak of one character alone. A number that is a fault of the tools speaks for no entry, so it never does"""
     bad = [a for a in R['answers'] if a['grade'] == 'really bad']
     if R.get('look') == 2: return {a['fault']: 'a second look' for a in bad}
     N = load(os.path.join(folder, stem(folder) + '-numbers.json')) or {}
     if not same_clip(N.get('clip_sha1'), clip_of(folder)): return {}
+    owner = lambda who: str(who).split(' and ')[0].replace('_', ' ').upper(); all_ = {owner(x['who']) for x in N.get('numbers') or []} - {'EVERYBODY'}       # (whose hand it is, before whose body)
     near = lambda fs: {g for f in fs for g in range(f - ROUND, f + ROUND + 1)} or None; out = {}
     for a in bad:
-        got = past(N, [a['fault']], near(a['frames']))[0]
-        if got: (name, who), (v, f, lim) = next(iter(got.items())); out[a['fault']] = f'the number {name} of {who}, {v:g} at frame {f} (limit {lim:g})'
+        whose = {str(w).replace('_', ' ').upper() for w in a.get('who') or []} or (all_ if len(all_) < 2 else set())
+        got = next(((k, v) for k, v in past(N, [a['fault']], near(a['frames']))[0].items() if owner(k[1]) in whose | {'EVERYBODY'}), None)
+        if got: (name, who), (v, f, lim) = got; out[a['fault']] = f'the number {name} of {who}, {v:g} at frame {f} (limit {lim:g})'
     return out
 
 
@@ -202,6 +232,12 @@ def stops(F, G, n, folder, P=None):
     """why take n isn't made again although it is really bad, or None. P: its redo's record when that has been started, so that the scene
     script is being changed for it. (One more stop only Alma can see: the user has written about the scene since. It is in the recipe)"""
     H = load(hold_of(F, G)) or {}; all_ = takes(os.path.dirname(os.path.dirname(folder))); line = [n] + chain(all_, n)
+    try: R = report_on(F, G, n)[0] or {}
+    except Refused: R = {}
+    bad = {a['fault'] for a in R.get('answers') or [] if a['grade'] == 'really bad'}
+    for t in line:
+        fine = spared(F, G, t, all_[t], bad)
+        if fine: return fine
     if H.get('take') in line: return f'the user said to leave it ("{H.get("words", "")}")'
     if not os.path.isfile(clip_of(folder)): return 'its clip was deleted'
     mine = {'cast': 'the cast', 'style': 'the style', 'background': 'the background picture', 'film': 'the film\'s numbers', **({} if P else {'script': 'the scene script'})}
@@ -309,12 +345,12 @@ def step(F, G, gd):
                      else f'Change it in the scene script, then judge_redo.py changed, render its previz again, then take.py --redo-of {n}'), part=P.get('part'), faults=P.get('faults'), started=True, tried=tried, report=path)
     sure = confirmed(F, folder, R)
     if not sure:
-        pack = os.path.join(F, 'scratch.nosync', 'judge', stem(folder) + '-b', 'pack.json'); K = load(pack) or {}; tries = K.get('tries', 0) if same_clip(K.get('clip_sha1'), clip_of(folder)) else 0
+        pack = os.path.join(folder_for(F, stem(folder), True), 'pack.json'); K = load(pack) or {}; tries = K.get('tries', 0) if same_clip(K.get('clip_sha1'), clip_of(folder)) else 0
         if tries and time.time() - os.stat(pack).st_mtime < AT_IT: return say('nothing', n, 'it is being looked at a second time')
         if tries >= TRIES: return say('ask', n, f'the second judge was started {tries} times and left no report: {told(misses)}', report=path)
         return say('second look', n, f'one look calls it really bad and no number confirms it: {told(misses)}', faults=ks, report=path)
     part, ks, misses = bad_part(dict(R, answers=[a for a in R['answers'] if a['fault'] in sure]), faults)
-    return say('redo', n, told(misses), part=part, faults=ks, confirmed={k: sure[k] for k in ks}, fix=[m['fix'] for m in misses], tried=tried, report=path)
+    return say('redo', n, told(misses), part=part, faults=ks, confirmed={k: sure[k] for k in ks}, fix=[m['fix'] for m in misses], tried=tried, report=path, **({'asks': off} if 'ask the user once' in off else {}))
 
 
 def step_or_ask(F, G, gd):
@@ -502,6 +538,7 @@ def main(argv=None):
                 print(f'{S["id"]}: {S["step"]}' + (f' · take {S["take"]}' if S['take'] else '') + f' · {S["why"]}')
                 if S['step'] in ('redo', 'propose') and not S.get('started'): print(f'  change the {S["part"]}: ' + ' / '.join(S['fix']))
                 if S.get('confirmed'): print('  two agree: ' + '; '.join(f'{k}, {by}' for k, by in S['confirmed'].items()))
+                if S.get('asks'): print(f'  {S["asks"]}')
                 if S['step'] == 'propose': print(f'  its own redos are off: {S["switch"]}')
                 for t in S.get('tried') or []: print(f'  tried · {t}')
             if not found: print('no scene of this film is on Blender')

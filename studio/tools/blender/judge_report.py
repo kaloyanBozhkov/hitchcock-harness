@@ -56,6 +56,7 @@ NEXT = 160                # characters: three lines on a phone
 MOST_SKIPPED = 1 / 3      # of the list, "missing" or a fault the user added: a look that skips more is none
 NEAR = 8                  # frames between two tiles of a mouth's sheet that still are neighbours
 SAYS = ('where', 'title', 'risk', 'finding', 'fix')
+CLOSE_BY = 12             # frames between what two looks name, at most, when they mean the same moment
 
 
 # ---- the fault list
@@ -151,6 +152,8 @@ def check(A, faults, pack):
         if g not in ('small', 'really bad'): continue
         if faults[k][g.capitalize() + ' when'].lower().startswith('never'): wrong.append(f'{k}: the list says it is never {"a small thing" if g == "small" else g}')
         if g == 'really bad' and k in (pack.get('holds') or []) and not faults[k].get('own'): wrong.append(f'{k}: the take was measured (numbers.txt), and nothing goes in or slides: a flat picture can\'t show depth or contact, so it is small at most')
+        people = pack.get('people') or []; whose = a.get('who')
+        if len(people) > 1 and not (isinstance(whose, list) and all(w in people for w in whose)): wrong.append(f'{k}: "who" says whose it is, a list of {", ".join(people)} (empty for a thing or the light)')
         if not fs and not heard(k): wrong.append(f'{k}: {g}, and no frame that shows it')
         elif g == 'really bad' and not heard(k) and 'one frame is enough' not in faults[k]['Really bad when'] and not neighbours(fs, pack):
             wrong.append(f'{k}: really bad needs two neighbouring frames that show it, and {fs} are none (small, or name them)')
@@ -179,6 +182,11 @@ def check(A, faults, pack):
 
 
 # ---- the report
+
+def folder_for(F, name, b=False):
+    """where a look's pictures and answers lie; b: a second look's, apart from the first and with nothing in its name"""
+    return os.path.join(F, 'scratch.nosync', 'look' if b else 'judge', name)
+
 
 def redo_of(folder):
     """{replaces, number, ...} of a take that was made again, {} of any other: its redo record, or what its run wrote down of it"""
@@ -252,13 +260,23 @@ def ids(misses, past):
     return misses
 
 
-def together(A, first, misses):
-    """(the answers, the misses that only the first look has) of two looks at one clip: A, the second's, against the first's report"""
-    bad = lambda answers: {a['fault'] for a in answers if a['grade'] == 'really bad'}; one, two = bad(first['answers']), bad(A); alone = one ^ two; was = {a['fault']: a for a in first['answers']}; out = []
+def same_moment(a, b, shots):
+    """whether two looks' answers to one entry mean the same thing: in one shot, their frames overlap or lie CLOSE_BY apart at most, and they name the same one"""
+    if a.get('who') and b.get('who') and not set(a['who']) & set(b['who']): return False
+    if not a.get('frames') or not b.get('frames'): return True                # (a word that is missing has no frame)
+    for x, y in shots:
+        one, two = ([f for f in z['frames'] if x <= f <= y] for z in (a, b))
+        if one and two and max(min(one), min(two)) - min(max(one), max(two)) <= CLOSE_BY: return True
+    return False
+
+
+def together(A, first, misses, shots):
+    """(the answers, the misses that only the first look has) of two looks at one clip: A, the second's, against the first's report. shots: [(first, last)]"""
+    bad = lambda answers: {a['fault'] for a in answers if a['grade'] == 'really bad'}; one, two = bad(first['answers']), bad(A); was = {a['fault']: a for a in first['answers']}; apart = {a['fault'] for a in A if a['fault'] in one & two and not same_moment(was[a['fault']], a, shots)}; alone = (one ^ two) | apart; out = []
     for a in A:
         k = a['fault']
         if k in alone:
-            mine = k in one; a = dict(a, grade='small', frames=a.get('frames') or was[k].get('frames') or [], note=f'Only one of two looks calls this really bad{" (the first)" if mine else " (the second)"}. {a.get("note") or ""}'.strip())
+            mine = k in one; a = dict(a, grade='small', frames=a.get('frames') or was[k].get('frames') or [], note=(f'Two looks call this really bad, and mean different moments or characters: the first, frames {", ".join(map(str, was[k]["frames"]))}' if k in apart else f'Only one of two looks calls this really bad{" (the first)" if mine else " (the second)"}') + f'. {a.get("note") or ""}'.rstrip())
         out.append(a)
     own = {m['fault'] for m in misses}
     return out, [dict(m, severity='small', open=True) for m in first['misses'] if m['fault'] in one - two and m['fault'] not in own and m['open']]
@@ -272,7 +290,7 @@ def report(film, gid, n, folder=STUDIO, b=False):
     if not G: raise Refused(2, f'{gid!r} is not a scene id (S3, S3b, S3.1)')
     folders = takes(Film(F).generation_dir(G)); clip = n in folders and clip_of(folders[n])
     if not clip or not os.path.isfile(clip): raise Refused(2, f'{G} has no take {n} with a clip')
-    name = stem(folders[n]) + '-b' * b; here = os.path.join(F, 'scratch.nosync', 'judge', name); pack = load(os.path.join(here, 'pack.json')); sha1 = filehash.sha1(clip)
+    name = stem(folders[n]); here = folder_for(F, name, b); pack = load(os.path.join(here, 'pack.json')); sha1 = filehash.sha1(clip)
     if not pack: raise Refused(2, f'{name} has no pack: run judge_pack.py first')
     if pack['clip_sha1'] != sha1: raise Refused(1, f'the pack shows another clip than {name} has now: run judge_pack.py again, and look again')
     faults, sums, _ = fault_list(folder)
@@ -293,7 +311,7 @@ def report(film, gid, n, folder=STUDIO, b=False):
     alone, more = [], {}
     if b:
         if not last or last.get('take') != n or last['grade'] != TAKE['really bad'][0] or last.get('look') == 2: raise Refused(1, f'{label} has no first look that calls it really bad: a second one has nothing to be put together with')
-        A['answers'], alone = together(A['answers'], last, A.get('misses') or []); got = {a['fault']: a for a in A['answers']}; more = dict(look=2, first=os.path.relpath(next(p for _, p in reversed(past) if load(p) == last), F))
+        A['answers'], alone = together(A['answers'], last, A.get('misses') or [], [(s['first'], s['last']) for s in pack.get('shots') or []] or [(1, pack['frames'])]); got = {a['fault']: a for a in A['answers']}; more = dict(look=2, first=os.path.relpath(next(p for _, p in reversed(past) if load(p) == last), F))
         if graded(A['answers'])[0] != 'really bad': A['next'] = 'Two looks don\'t agree on what is really bad here, so nothing is made again. You decide.'
     before = [m for m in (last or {}).get('misses') or [] if isinstance(m, dict) and m.get('fault') in faults and isinstance(m.get('id'), str) and 'open' in m]
     misses = ids([dict(fault=m['fault'], part=faults[m['fault']]['part'], severity=got[m['fault']]['grade'], category=PARTS[faults[m['fault']]['part']], sub=faults[m['fault']]['part'],
@@ -310,7 +328,7 @@ def report(film, gid, n, folder=STUDIO, b=False):
     path = os.path.join(qc, f'take-{G}-r{r}.json')
     R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=min(count, 2), faults=sums, model='opus',
              at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), inputs=[dict(path=os.path.relpath(clip, F), sha1=sha1)],
-             answers=[dict(fault=k, name=faults[k]['title'], grade=got[k]['grade'], frames=got[k].get('frames') or [], **({'note': str(got[k]['note'])} if got[k].get('note') else {})) for k in faults],
+             answers=[dict(fault=k, name=faults[k]['title'], grade=got[k]['grade'], frames=got[k].get('frames') or [], **({'who': got[k]['who']} if got[k].get('who') else {}), **({'note': str(got[k]['note'])} if got[k].get('note') else {})) for k in faults],
              misses=[dict(id=m['id'], **{k: v for k, v in m.items() if k != 'id'}) for m in misses], next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()), **more)
     write(path, R); os.replace(mine, os.path.join(here, f'answers-r{r}.json'))        # (handed in once)
     return R, os.path.relpath(path, F), notes

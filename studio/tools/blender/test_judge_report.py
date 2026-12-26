@@ -272,18 +272,31 @@ class Report(unittest.TestCase):
 
     def test_a_second_look_beside_the_first(self):
         """another judge on pictures of his own: really bad is what both call so, by the same entry, and what one alone says is small and says so"""
-        def two(first, second):
-            shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers(**first)); a, b = (os.path.join(self.film, 'scratch.nosync', 'judge', 'S1-take1' + x) for x in ('', '-b')); shutil.copytree(a, b, dirs_exist_ok=True)
-            self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers(**second)); R = jr.report(self.film, 'S1', 1, self.dir, b=True)[0]; return R, {m['fault']: m['severity'] for m in R['misses'] if m['open']}, {x['fault']: x for x in R['answers']}
+        def two(first, second, *shots):
+            shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers(**first)); a, b = (os.path.join(self.film, 'scratch.nosync', x, 'S1-take1') for x in ('judge', 'look')); shutil.copytree(a, b, dirs_exist_ok=True)
+            P = jr.load(b + '/pack.json'); self.put('scratch.nosync/look/S1-take1/pack.json', dict(P, shots=[dict(first=x, last=y) for x, y in shots]))
+            self.put('scratch.nosync/look/S1-take1/answers.json', self.answers(**second)); R = jr.report(self.film, 'S1', 1, self.dir, b=True)[0]; return R, {m['fault']: m['severity'] for m in R['misses'] if m['open']}, {x['fault']: x for x in R['answers']}
         bad = ('really bad', [1, 7]); R, open_, _ = two(dict(frozen=bad), dict(frozen=bad, cut_off=('small', [23]))); self.assertEqual((R['grade'], R['look'], R['first'], R['round'], open_), ('really bad', 2, 'qc/take-S1-r1.json', 2, {'frozen': 'really bad', 'cut-off': 'small'}))
         R, open_, got = two(dict(frozen=bad), {}); self.assertEqual((R['grade'], R['score'], open_), ('small things', 9.4, {'frozen': 'small'})); self.assertEqual((got['frozen']['grade'], got['frozen']['frames']), ('small', [1, 7])); self.assertIn('Only one of two looks calls this really bad (the first)', got['frozen']['note']); self.assertIn("Two looks don't agree", R['next'])
         R, open_, got = two(dict(frozen=bad), dict(stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('small things', {'frozen': 'small', 'stand-in-left': 'small'})); self.assertIn('(the second)', got['stand-in-left']['note'])             # each saw something else: nothing is sure
         R, open_, _ = two(dict(frozen=bad, stand_in_left=bad), dict(frozen=('small', [1]), stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('really bad', {'frozen': 'small', 'stand-in-left': 'really bad'}))
+        two_ = lambda *cuts: two(dict(frozen=bad), dict(frozen=('really bad', [14, 20])), *cuts); self.assertEqual(two_()[0]['grade'], 'really bad'); R, open_, got = two_((1, 10), (11, 96)); self.assertEqual((R['grade'], open_), ('small things', {'frozen': 'small'}))        # 7 and 14 lie close by, but not across a cut
+        self.assertEqual(got['frozen']['note'], 'Two looks call this really bad, and mean different moments or characters: the first, frames 1, 7.')
         for first in ({}, dict(frozen=bad)):                                                                                                          # nothing to be put together with: a good first look, and two that are in already
-            if first: two(first, first); self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers())
-            else: shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers()); self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers())
+            if first: two(first, first); self.put('scratch.nosync/look/S1-take1/answers.json', self.answers())
+            else: shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers()); self.put('scratch.nosync/look/S1-take1/answers.json', self.answers())
             with self.assertRaises(jr.Refused) as e: jr.report(self.film, 'S1', 1, self.dir, b=True)
             self.assertIn('has no first look that calls it really bad', str(e.exception))
+
+    def test_the_same_moment_of_the_same_one(self):
+        same = lambda a, b, shots=((1, 40), (41, 96)), **who: jr.same_moment(dict(frames=a, who=who.get('one')), dict(frames=b, who=who.get('two')), shots)
+        self.assertTrue(same([2, 4], [3, 5])); self.assertTrue(same([1, 40], [20, 21])); self.assertTrue(same([2, 4], [16, 18])); self.assertFalse(same([2, 4], [17, 18])); self.assertFalse(same([38, 39], [42, 43])); self.assertTrue(same([38, 60], [62, 63]))      # near by, but across a cut
+        self.assertFalse(same([2, 4], [2, 4], one=['ANNA'], two=['BEN'])); self.assertTrue(same([2, 4], [2, 4], one=['ANNA', 'BEN'], two=['BEN'])); self.assertTrue(same([], []))
+
+    def test_whose_it_is_when_there_are_two(self):
+        self.take(1, people=['ANNA', 'BEN']); A = self.answers(frozen=('really bad', [1, 7])); self.refused(A, 'frozen: "who" says whose it is, a list of ANNA, BEN'); A['answers'][0]['who'] = ['CARL']; self.refused(A, 'whose it is')
+        for who in (['BEN'], []): A['answers'][0]['who'] = who; self.assertEqual(self.judge(A)['answers'][0].get('who'), who or None)
+        self.take(1, people=['ANNA']); self.judge(self.answers(frozen=('really bad', [1, 7])))
 
 
 if __name__ == '__main__': unittest.main()

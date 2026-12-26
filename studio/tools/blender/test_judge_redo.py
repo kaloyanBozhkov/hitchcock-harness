@@ -17,11 +17,12 @@ FPS, FRAMES = 24, 48
 
 
 class Redo(unittest.TestCase):
+    ON = '- Judge redos: on · the-film · "yes, let it" · 2026-12-26'
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True)
         self.dir = tempfile.mkdtemp(prefix='judge-redo-', dir=SCRATCH); self.addCleanup(shutil.rmtree, self.dir, True); self.film = os.path.join(self.dir, 'the-film')
         p = mock.patch.dict(os.environ, HARNESS_DIR=os.path.join(self.dir, 'harness')); p.start(); self.addCleanup(p.stop)
-        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n- Judge redos: on ("yes, let it", 26 Dec)\n'); agreed_on(self.dir, *EARNED); shutil.copytree(os.path.join(STUDIO, 'styles', 'cute'), self.at('blender'))
+        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n' + self.ON + '\n'); agreed_on(self.dir, *EARNED); shutil.copytree(os.path.join(STUDIO, 'styles', 'cute'), self.at('blender'))
         self.put('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 1}}}); self.put('previz/film.json', {'cast': {}}); self.put('previz/scenes/S1.py', '# the scene\n'); self.put('locations/L01/a.png', 'a picture'); self.say('the line')
         for x in ('mouth-C01.json', 'dialogue.wav'): self.put(f'generations/S1/blender/S1-{x}', x)
 
@@ -47,11 +48,11 @@ class Redo(unittest.TestCase):
         if clip: self.put(d + '-480p.mp4', clip if isinstance(clip, str) else f'clip {n}')
         if replaces: self.put(d + '-redo.json', dict(replaces=replaces, **redo))
 
-    def report(self, n, r=None, grade=None, look=2, **bad):
+    def report(self, n, r=None, grade=None, look=2, who=(), **bad):
         """the judge's report on take n: {fault: its grade}, of both looks unless it says otherwise"""
         misses = [dict(id=k.replace('_', '-'), fault=k.replace('_', '-'), where='shot 1, 1 s', title=f'What {k} is.', fix=f'mend {k}', open=True, severity=g) for k, g in bad.items()]
         self.put(f'qc/take-S1-r{r or n}.json', dict(take=n, look=look, inputs=[dict(path=self.CLIP % (n, n), sha1=self.sha(self.CLIP % (n, n)))], grade=grade or ('really bad' if 'really bad' in bad.values() else 'small things' if bad else 'fine'), misses=misses,
-                 answers=[dict(fault=k, grade=bad.get(k.replace('-', '_'), 'fine'), frames=[5, 6] if k.replace('-', '_') in bad else []) for k in FAULTS]))
+                 answers=[dict(fault=k, grade=bad.get(k.replace('-', '_'), 'fine'), frames=[5, 6] if k.replace('-', '_') in bad else [], who=list(who)) for k in FAULTS]))
 
     def next(self):
         x = jr.take.film_and_scene(self.film, 'S1'); S = jr.step(*x); self.assertEqual(S, jr.step(*x)); return S       # (the same however often it is asked)
@@ -89,10 +90,30 @@ class Redo(unittest.TestCase):
         def off(*words):
             S = self.says('propose', 'What frozen is'); self.assertEqual((S['part'], S['fix']), ('movement', ['mend frozen'])); [self.assertIn(w, S['switch']) for w in words]
             self.refused('no redo now (propose)', self.start, 'x'); self.refused('makes no redo of S1 take 1 by itself', self.ready, 1)
-        for more in ('', '- Judge redos: off\n', '- Judge redos: ask me\n'): self.put('brief.md', brief + more); off('has no line "- Judge redos: on"')
-        self.put('brief.md', brief + '- judge redos: ON\n'); self.assertEqual(self.ready(1)['replaces'], 1); agreed_on(self.dir, *EARNED[1:]); off('9 of 10 takes'); agreed_on(self.dir, *EARNED, 'false', 'false'); off('0 of 10')
+        for more in ('', f'<!--\n{self.ON}\n', f'```\n{self.ON}\n```\n'): self.put('brief.md', brief + more); off("doesn't have the user's standing word")
+        for more in ('- Judge redos: on', f'<!-- {self.ON} -->', '- Judge redos: off', '- Judge redos: on hold until I say', '- Judge redos: on? ask again', self.ON.replace('the-film', 'the-film copy'), self.ON.replace('26', '36'), self.ON.replace('yes, let it', ' '), self.ON + ' (for now)', '  ' + self.ON, self.ON + '\n- judge redos: OFF', self.ON + '\n\nNo judge-redos, please.'):
+            self.put('brief.md', brief + more + '\n'); off('anything but the exact line means off')
+        self.put('brief.md', brief + self.ON.replace('"yes, let it"', '“yes, let it”') + '\n'); self.assertEqual(self.ready(1)['replaces'], 1); agreed_on(self.dir, *EARNED[1:]); off('9 of 10 takes'); agreed_on(self.dir, *EARNED, 'false', 'false'); off('0 of 10')
+        agreed_on(self.dir, *EARNED, 'missed', 'missed'); self.assertIn('ask the user once whether to go on', self.says('redo')['asks'] if not os.path.exists(self.at('blender/S1/S1-redo.json')) else jr.switch(self.film)[1])
+        agreed_on(self.dir, *EARNED, 'false', 'false')
         with contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jr.main(['switch', '--film', self.film]), 0)
         self.assertIn('redos are off: the judge has not earned it yet', o.getvalue()); self.report(1); self.says('nothing', 'fine')
+
+    def test_a_lost_word_switches_it_off(self):
+        """a word file that is broken, one the list doesn't have, a line of the list that is cut short"""
+        self.bad(); self.says('redo'); word = dict(user='disagreed', clip_sha1='x', faults=[], words=[dict(words='no')]); at = 'qc/word-S9-take1-x.json'
+        for body, says in (('{"user": "dis', "can't be read"), (word, 'not in the list')): self.put(at, body); self.assertIn(says, self.says('propose')['switch']); self.refused("isn't whole", self.ready, 1)
+        os.remove(self.at(at)); self.says('redo')
+        with open(os.path.join(self.dir, 'harness', 'judge-words.jsonl'), 'a', encoding='utf-8') as fh: fh.write('{"film": "one"')
+        self.assertIn('line 11 of the list', self.says('propose')['switch'])
+
+    def test_the_users_word_stops_it(self):
+        """they call the fault fine, on this take or on the one it was made from: not made again, also when a redo is started already"""
+        self.bad(); self.start(); self.ready(1)
+        def say(n, **faults): return jr.judge_word.put(self.film, 'S1', n, not faults, {k.replace('_', '-'): g for k, g in faults.items()}, 'leave it, I like it', FAULTS)
+        say(1); self.says('redo'); say(1, frozen='fine'); self.says('nothing', 'the user calls frozen fine in take 1 ("leave it, I like it")'); self.refused('the user calls frozen fine', self.ready, 1)
+        self.take(2, 1); self.report(2, frozen='really bad'); self.says('nothing', 'in take 1'); say(1, frozen='really bad'); self.says('redo'); say(2, frozen='small'); self.says('nothing', 'frozen small in take 2')
+        self.take(3); self.report(3, frozen='really bad'); self.says('redo')                                                                    # (a take the user asked for starts again)
 
     def test_two_have_to_agree(self):
         """one look alone asks for a second; a number for the same fault on the judge's frames does as well, and nothing else"""
@@ -101,8 +122,10 @@ class Redo(unittest.TestCase):
         self.report(1, look=1, hand_through_body='really bad', cut_off='really bad'); self.says('second look'); N(); S = self.says('redo'); self.assertEqual((S['faults'], S['confirmed']), (['hand-through-body'], {'hand-through-body': 'the number hand_depth of ANNA, 0.05 at frame 8 (limit 0.02)'}))      # (cut-off would come first, and nobody confirms it)
         self.start(); self.assertIn('hand_depth', self.ready(1)['confirmed']['hand-through-body']); os.remove(self.at('blender/S1/S1-redo.json'))
         for more in (dict(ok=True), dict(frames=[[30, 31]]), dict(fault=None, name='mouth_cues'), dict(fault='arm-twisted')): N(**more); self.says('second look')                # it holds; elsewhere; a fault of the tools; another fault
+        for number, judge, step in (('BEN', ['ANNA'], 'second look'), ('BEN and ANNA', ['ANNA'], 'second look'), ('ANNA and BEN', ['ANNA'], 'redo'), ('OLD_MAN', ['OLD MAN'], 'redo'), ('BEN', ['ANNA', 'BEN'], 'redo')): N(who=number); self.report(1, look=1, who=judge, hand_through_body='really bad'); self.says(step)      # whose hand it is
+        N(); J = jr.load(self.at('generations/S1/takes/take1/S1-take1-numbers.json')); self.report(1, look=1, hand_through_body='really bad'); self.says('redo'); self.put('generations/S1/takes/take1/S1-take1-numbers.json', dict(J, numbers=J['numbers'] + [dict(name='jump', who='BEN', fault='jerky', ok=True, value=0, limit=1, frames=[])])); self.says('second look')      # nobody named: only where one is alone
         N(); self.put('generations/S1/takes/take1/S1-take1-numbers.json', dict(jr.load(self.at('generations/S1/takes/take1/S1-take1-numbers.json')), clip_sha1='another')); self.says('second look')
-        for tries, step in ((1, 'second look'), (2, 'ask')): pack = 'scratch.nosync/judge/S1-take1-b/pack.json'; self.put(pack, dict(tries=tries, clip_sha1=self.sha(self.CLIP % (1, 1)))); self.says('nothing', 'a second time'); t = os.stat(self.at(pack)).st_mtime - 16 * 60; os.utime(self.at(pack), (t, t)); self.says(step)
+        for tries, step in ((1, 'second look'), (2, 'ask')): pack = 'scratch.nosync/look/S1-take1/pack.json'; self.put(pack, dict(tries=tries, clip_sha1=self.sha(self.CLIP % (1, 1)))); self.says('nothing', 'a second time'); t = os.stat(self.at(pack)).st_mtime - 16 * 60; os.utime(self.at(pack), (t, t)); self.says(step)
         self.report(1, 2, look=2, jerky='really bad'); self.assertEqual(self.says('redo')['confirmed'], {'jerky': 'a second look'}); self.report(1, 2, look=2, jerky='small'); self.says('nothing', 'small things')
 
     def test_the_better_take_put_in_the_place_of_the_first(self):

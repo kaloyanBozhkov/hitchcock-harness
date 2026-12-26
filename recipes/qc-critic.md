@@ -108,7 +108,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > - what the scene should show: `<the scene's part of script.md, or its scene file>`;
 > - the list of your pictures, as the tool printed it, with the shots, the lines and what was missing: `<the printed list>`.
 >
-> Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet.
+> Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet, and open nothing in `qc/` but the report named in step 4, when one is.
 >
 > **2. Look.** Your pictures are in `scratch.nosync/judge/<G>-take<N>/`. **Read every one on the list.** A frame has a number, counted from 1: frame f is on screen from second (f - 1) / fps. The number over each tile is its frame; tiles go from left to right, then down.
 > - `overview-…`: the whole take, two frames a second. It shows where to look. Never grade from it.
@@ -142,7 +142,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > ```json
 > {
 >   "answers": [
->     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "note": "depth not measured" },
+>     { "fault": "hand-through-body", "grade": "really bad", "frames": [81, 82], "who": ["ANNA"], "note": "depth not measured" },
 >     { "fault": "feet-slide-or-float", "grade": "not checked", "frames": [], "reason": "not in the picture", "note": "no foot in frame" },
 >     { "fault": "frozen", "grade": "fine", "frames": [] }
 >   ],
@@ -158,7 +158,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > }
 > ```
 >
-> - **`answers`**: every entry of the list, by its id, each once, with the frames that show it.
+> - **`answers`**: every entry of the list, by its id, each once, with the frames that show it. `who`: whose it is, for every `small` and `really bad` one when the list of pictures has a line `who:`, by the names there: the one whose hand, face or feet it is, not the one it touches; an empty list for a thing, the light or the set.
 > - **`misses`**: one for every answer that is `small` or `really bad`; two when the fault is in two places. `where`: the shot and the seconds. `title`: what is wrong in one plain sentence of at most 16 words, with no numbers, for someone who hasn't seen the file. `risk`: what a viewer would notice. `finding`: what the frames show, with their numbers. `fix`: one change to the part the entry's "Redo" names, never of the words, the shots, their times or the film's style file; for an entry of `the owner`, what the user has to decide, said to them ("You decide: keep the model as it is, or ask for a new version in the Workshop"). `evidence`: pictures of this pack or your extra ones, by name; one of them at least shows a frame the answer names.
 > - **`frozen`**: the tool refuses `fine` when the list says that nobody moves for 24 frames or more, unless its note says "the scene asks for it".
 > - **`next`**: one sentence for the panel, of 160 characters at most (the tool refuses a longer one): the worst fault and what Alma proposes. She changes nothing by herself.
@@ -181,8 +181,8 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 
 Off is how it comes. Then the part above is all there is: she says what she would change and waits for the user's word. It is on for a film only while both hold; `.venv/bin/python tools/blender/judge_redo.py switch --film <film>` says where it stands:
 
-1. **The user's standing word.** The film's `brief.md` has the line `- Judge redos: on`, with their words and the date behind it. She writes it when they say so for this film, never on her own, and takes it out when they say stop.
-2. **The judge has earned it** on real takes, counted from their words (next part), over all films: of the last ten takes they said something about, nine agreed and none was a false alarm, nor any of the last five it called really bad. **Two false alarms among the last ten switch it off again,** and the ten are counted anew.
+1. **The user's standing word.** The film's `brief.md` has the line `- Judge redos: on · <the film's folder> · "<their words>" · <the date>`, exactly so: `judge_redo.py switch` prints it with the name and the date filled in. She writes it when they say so for this film, never on her own and never for a copy of the film, and changes it to `- Judge redos: off` when they say stop. Any other line about judge redos counts as off.
+2. **The judge has earned it** on real takes, counted from their words (next part), over all films: of the last ten takes they said something about, nine agreed and none was a false alarm, nor any of the last five it called really bad. **Two false alarms among the last ten switch it off again,** and the ten are counted anew. When `next` or `switch` says that it missed a fault in two of the last ten, she tells the user once, in one sentence, and asks whether to go on; it stays on until they say stop.
 
 When the count is reached and a film has no such line, she may say so once, in one sentence. She never asks for it again, and never asks for words to reach it.
 
@@ -192,7 +192,7 @@ When the count is reached and a film has no such line, she may say so once, in o
 |---|---|
 | `judge` | has the take judged, as above |
 | `propose` | the switch is off: says the fault and the change, and waits |
-| `second look` | starts another judge, never the same one: the pictures with `judge_pack.py … --pack b`; the same brief, with `S1-take2-b` for the pictures' folder, `--pack b` at the end of both commands in it, and "none" for the last report. **Not a word of the first look, what it found or that there was one.** The report holds both looks: what only one of them calls really bad is a small thing, and nothing is made again |
+| `second look` | starts another judge, never the same one: the pictures with `judge_pack.py … --pack b`; the same brief, with `scratch.nosync/look/S1-take2/` for the pictures' folder (twice), `--pack b` at the end of both commands in it, and "none" for the last report. **Not a word of the first look, what it found or that there was one.** The report holds both looks: what only one of them calls really bad is a small thing, and nothing is made again |
 | `redo` | does what it prints: `judge_redo.py start --change "…"`, the change in the scene script, `judge_redo.py changed`, the previz again (no new previz card), `take.py --redo-of <N>`; then `next` again. In one line she tells the user that it is under way and why |
 | `ask` | tells the user what is wrong and what was tried, shows both takes, and says which one she would keep. After two redos in a row it always ends here |
 | `nothing` | nothing. When the user has written about this scene since the take landed, it is `nothing` whatever the tool says |
@@ -220,10 +220,11 @@ The switch above counts how often the user agrees with the judge. So what they s
 | says about a take without a really bad fault that it is good | `--agreed` |
 | says that a really bad fault is fine or doesn't bother them, or keeps the take with words about it | `--fault <id>=fine` (or `=small`), one for each fault they spoke of; `--agreed` beside it when they agree with the others |
 | names a fault the report calls fine or small, or doesn't have | the entry first when the list has none (below), then `--fault <id>="really bad"` (or `=small`, by how they say it) |
+| speaks only of small things on a take without a really bad fault, and doesn't say that it is good | `--fault <id>=small` (or `=fine`) alone: it is kept, and counts neither way |
 | says something later about the same take | the same line again: it is added to the first |
 | says nothing about it, uses or turns down the take without a word, or speaks of something else (the words, the story, another idea) | nothing. Silence is no yes |
 
-When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films: agreed, disagreed (false alarms and missed faults, with their words) and without a word.
+When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films and the user's words on every take, so that they can check what you wrote as a yes. When it names something as not whole, tell the user and mend nothing by yourself. Their words are kept in a list on their own machine: never copy it into the repo or anywhere public.
 
 ### The fault list grows
 

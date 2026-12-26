@@ -98,8 +98,10 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
-- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>.json`: agreed or disagreed, each fault with the judge's grade and theirs, their words. Silence is
-  written nowhere and is no yes. `judge_score.py --real` counts it over the studio's films. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
+- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>-<hash>.json`: agreed, disagreed, or neither (small
+  things alone), each fault with the judge's grade and theirs, their words. Silence is written nowhere and is no yes. What counts is the studio's own list, `harness/judge-words.jsonl`: a line for each
+  remark, by the clip's hash, never changed and never in the repo, so that no copied film counts twice and nothing deleted takes a word back. `judge_score.py --real` counts it, prints the user's words on
+  every take, and names a word file or a line that can't be read. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
 - `judge_redo.py`: what comes next for a judged take, the switch for redos nobody asked for, and the paperwork of making one again (Made again after the judge, below).
   `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
   `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
@@ -2565,17 +2567,23 @@ remembers:
 | `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
 
 - **The switch.** `judge_redo.py switch --film $FILM` says whether the judge makes redos by itself, and what is missing. Two things, read from the files each time; there is no setting that skips one:
-  1. the film's `brief.md` has the line `- Judge redos: on`, the user's standing word;
+  1. the film's `brief.md` has the user's standing word, exactly so, with the film's own folder name, their words and the date:
+     `- Judge redos: on · my-film · "yes, let it" · 2026-12-26`. A line in a comment or a code block is none, a copied film's is another film's, and any other line that speaks of judge redos
+     (`off`, `on hold`, `on?`) means off;
   2. the judge has earned it on real takes (`judge_word.py`, `trust()`): of the last 10 takes the user said something about, in all films beside this one, 9 agreed and none was a false alarm, nor
      any of the last 5 the judge called really bad. Two false alarms among the last 10 switch it off again, and the 10 are counted anew.
+     Two missed faults among them don't, but `next` and `switch` say that the user is to be asked whether to go on. While a word file or a line of the list can't be read, or the list lacks a word that a
+     file has, it is off, and says which.
 
   Off, `start` and `take.py --redo-of` refuse. These numbers are a choice, not a measurement. Five really bad ones without a false alarm still allow a judge that is wrong in up to 45 % of such calls (at 95 % certainty). That is why a redo
   also needs two that agree, stops after two, costs nothing, and never takes the old take away.
-- **Two have to agree** on the same fault, by its id: the judge, and either a number that settles the entry (`Settled by: number`) and is past its limit on the judge's frames or six on either side, or
-  a second look. `mouth_cues` speaks for no entry, so it confirms nothing. Faults that nobody confirmed are left out of the redo.
-- **The second look** is another judge's, who isn't told of the first. Pack b has a folder of its own (`<G>-take<N>-b`) and other frames of the same moments: the overview half a step on, the full frames a third
+- **Two have to agree** on the same fault, by its id: the judge, and either a number that settles the entry (`Settled by: number`) and is past its limit on the judge's frames or six on either side **for the one the
+  judge named** (`who` in its answer, asked for when more than one is in the picture), or a second look at the same moment: in the same shot, the two looks' frames overlapping or 12 apart at most, and the
+  same one named. `mouth_cues` speaks for no entry, so it confirms nothing. Faults that nobody confirmed are left out of the redo.
+- **The second look** is another judge's, who isn't told of the first. Pack b lies apart from the first (`scratch.nosync/look/<G>-take<N>/`, not `…/judge/…`), its brief says to open nothing in `qc/`, and it has other frames of the same moments: the overview half a step on, the full frames a third
   into each shot instead of the middle, a strip through what the first look named, on the frames between, named like any other strip, and the other strips a frame on. The sides of a cut and every frame of a spoken line are the same, since
   there are no others. Its report holds both looks (`look: 2`, `first`): really bad is what both call so, and what one alone calls so is small and says so.
+- **The user's word stops it.** When they called a really bad fault of this take, or of one it was made from, fine or small (`judge_word.py`), it is not made again; `take.py --redo-of` asks once more after its look.
 - **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
   background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
   cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted; a later redo of it in its place is a swap), or a step of the user's in the cut names the

@@ -35,7 +35,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import filehash, filmpath, scene_id, take_check
 from dialogue import Refused
-from judge_report import fault_list
+from judge_report import fault_list, folder_for
 from kit.film import Film
 from take import clip_of, journal_of, load, stem, takes, write
 
@@ -283,7 +283,7 @@ def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must
     for _ in range(gaps):                                    # the middle of the longest stretch on no strip
         free = {gap(f) for f in range(1, n + 1) if not seen(f)}; a, b = max(free, key=lambda g: (g[1] - g[0], -g[0]), default=(0, 0))
         if b - a < 2 * STEP - 1: break
-        out.append([strip_at((a + b) // 2, a, b), f'frames {a} to {b} are on no other strip', 0.0])
+        out.append([strip_at((a + b) // 2, a, b), 'a stretch between the others', 0.0])
     kept = [s for s in out if s[2] == math.inf]; taken = {f for s in kept for f in s[0]}
     for s in out if must is not None else ():
         if any(s is k for k in kept): taken |= set(s[0]); continue
@@ -291,7 +291,7 @@ def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must
             fs = [f + on for f in s[0]]
             if shot(s[0][0])[1] <= fs[0] and fs[-1] <= shot(s[0][0])[2] and not taken & set(fs): s[0] = fs; break
         taken |= set(s[0])
-    for s in out: s[1] = s[1] or f'frames {s[0][0]} to {s[0][-1]} are on no other strip'
+    for s in out: s[1] = s[1] or 'a stretch between the others'
     return sorted(out, key=lambda s: s[0])
 
 
@@ -449,7 +449,7 @@ def save(im, folder, name):
     im.save(os.path.join(folder, name + '.part'), 'JPEG', quality=92, subsampling=0); os.replace(os.path.join(folder, name + '.part'), os.path.join(folder, name))
 
 
-def folder_of(T): return os.path.join(T['F'], 'scratch.nosync', 'judge', T['name'] + ('-b' if T.get('pack') == 'b' else ''))
+def folder_of(T): return folder_for(T['F'], T['name'], T.get('pack') == 'b')
 
 
 def named(T, n):
@@ -504,6 +504,7 @@ def pack(T):
              clip=os.path.relpath(T['clip'], T['F']), clip_sha1=sha1, tries=1 + (was.get('tries', 1) if (was.get('clip_sha1'), was.get('faults')) == (sha1, T['faults']) else 0), fps=T['fps'], frames=n, size=list(T['size']),
              shots=[dict(shot=l, first=a, last=b) for l, a, b in shots], tokens=cost, saved=[saved[x] for s in savings for x in s], missing=missing, off_screen=off,
              left_out=left_out(pictures, shots), lacks=sorted(T['lacks']), faults=T['faults'], camera_moves=[l for l, *_ in shots if l in T['camera']] if counted is None else [], talks_still=[[a, b, plain(x['who'])] for x in (T['counted'] or {}).get('numbers') or [] if x['name'] == 'talks_still' for a, b in x['frames']], holds=holds(T['counted']), past=sorted({x['fault'] for x in (T['counted'] or {}).get('numbers') or [] if not x['ok'] and x['fault']}), still=[dict(first=a, last=b, **(m or {})) for (a, b), m in zip(still, moved)], other_changes=other_changes(shots, mean, {t['frame'] for p in pictures if p['kind'] in ('full frame', 'movement') for t in p['tiles']}), blinks=blinks(shots, blink),
+             people=sorted({plain(t) for t in T.get('heads') or {}} | {plain(T['who'][l['character']]) for l in T['lines']} | set(face_boxes(T, shots)[1])),
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],
              tile=['frame', 'second', 'shot', 'line', 'cue', 'word'], extra=[],
              pictures=[dict(file=p['file'], kind=p['kind'], **{x: p[x] for x in ('who', 'why') if x in p}, size=list(p['size']), tokens=p['tokens'], tiles=[row(t) for t in p['tiles']]) for p in pictures])
@@ -543,6 +544,7 @@ def said(J, folder):
     out = [f'{J["generation"]} take {J["take"]}: {J["frames"]} frames at {J["fps"]:g} a second, {folder}',
            'shots: ' + ', '.join(f'{s["shot"]} (frames {s["first"]} to {s["last"]})' for s in J['shots'])]
     out += [f'line {l["id"]} · {l["who"]}, frames {l["first"]} to {l["last"]}: "{l["words"]}"' for l in J['lines']]
+    if len(J['people']) > 1: out.append(f'who: {", ".join(J["people"])}')
     for p in J['pictures']:
         fs = [t[0] for t in p['tiles']]; step = {b - a for a, b in zip(fs, fs[1:])}
         what = f'frame {fs[0]}' if len(fs) == 1 else f'frames {fs[0]} to {fs[-1]}' + (f', every {min(step)}' if len(step) == 1 and min(step) > 1 else '')

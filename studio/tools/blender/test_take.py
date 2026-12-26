@@ -73,7 +73,7 @@ class Film(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         for name, body in (('blender', BLENDER), ('lipsync.py', LIPSYNC)): self.put('../' + name, body)
         os.chmod(self.at('../blender'), 0o755)
-        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n- Judge redos: on\n'); agreed_on(self.dir, *EARNED)
+        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n- Judge redos: on · the-film · "yes" · 2026-12-26\n'); agreed_on(self.dir, *EARNED)
         self.put('spend.md', '# Spend\n\n' + SPEND)
         self.cards(YES)
         self.put('previz/scenes/S1.py', '# the scene\n'); self.stand_in()

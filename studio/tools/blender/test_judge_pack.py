@@ -168,7 +168,7 @@ class Pack(unittest.TestCase):
                 if seconds == 15:                                        # with its own numbers: its shots, a still stretch, what a number asks about, and GAPS where no strip was
                     lean, _, _, less, _ = jp.fit(dict(T, counted=dict(numbers=[dict(name='jump', who='ANNA', ok=False, frame=100)], still=[])), n, mean, share); self.assertLess(less, 0.7 * cost); at = [[t['frame'] for t in p['tiles']] for p in lean if p['kind'] == 'movement']
                     self.assertTrue(all(any(a <= f <= b for fs in at for f in fs) for _, a, b in shots)); self.assertTrue(any(fs[0] <= 100 <= fs[-1] for fs in at)); self.assertEqual({p['size'] for p in lean if p['kind'] == 'full frame'}, {(720, 1280)})
-                    self.assertEqual(sum('on no other strip' in p.get('why', '') for p in lean), jp.GAPS); self.assertEqual(sum(map(len, at)), len({f for fs in at for f in fs}), 'a frame on two strips')
+                    self.assertEqual(sum('a stretch between the others' in p.get('why', '') for p in lean), jp.GAPS); self.assertEqual(sum(map(len, at)), len({f for fs in at for f in fs}), 'a frame on two strips')
         T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
         with self.assertRaises(jp.Refused): jp.fit(T, 90 * FPS, [1.0] * 90 * FPS, [1.0] * 90 * FPS)
 
@@ -326,7 +326,8 @@ class Pack(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as e: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 1)
         self.assertIn('there is none', e.getvalue()); R = dict(answers=[dict(fault='jerky', grade='really bad', frames=[60, 62, 64]), dict(fault='frozen', grade='small', frames=[140])])
         with mock.patch('judge_redo.first_look', lambda *a: R), contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 0)
-        with open(self.folder + '-b/pack.json', encoding='utf-8') as fh: B = json.load(fh)
+        self.assertNotIn('/judge/', o.getvalue())
+        with open(self.folder.replace('/judge/', '/look/') + '/pack.json', encoding='utf-8') as fh: B = json.load(fh)
         at = lambda J, kind: [[t[0] for t in p['tiles']] for p in J['pictures'] if p['kind'] == kind]; strip = next(fs for fs in at(B, 'movement') if fs[0] < 62 < fs[-1]); self.assertNotIn(62, strip); self.assertTrue({61, 63} <= set(strip))      # the moment, by its other frames
         both = {f for fs in at(A, 'movement') for f in fs} & {f for fs in at(B, 'movement') for f in fs}; self.assertLess(len(both), len({f for fs in at(B, 'movement') for f in fs}) / 3); tiles = [f for fs in at(B, 'movement') for f in fs]; self.assertEqual(len(tiles), len(set(tiles)), 'a frame on two strips')
         self.assertFalse(set(at(A, 'overview')[0]) & set(at(B, 'overview')[0])); ends = {1, 96, 97, 168}; self.assertEqual({f for x in at(A, 'full frame') for f in x} & {f for x in at(B, 'full frame') for f in x}, ends)                              # (the sides of a cut are what they are)

@@ -99,7 +99,7 @@ def main(argv=None):
     ap.add_argument('--films'); ap.add_argument('--real', action='store_true', help='the user\'s word on real takes, not the test clips'); ap.add_argument('--half', choices=('tuning', 'kept')); ap.add_argument('--json', action='store_true'); a = ap.parse_args(argv)
     films = a.films or (os.path.join(STUDIO, 'assets', 'films') if a.real else '')
     if not os.path.isdir(films): print('judge_score.py: ' + (f'no folder {films}' if films else '--films says where the test films are'), file=sys.stderr); return 2
-    if a.real: T = judge_word.real(films); print(json.dumps(T, ensure_ascii=False) if a.json else '\n'.join(judge_word.counted(T))); return 0
+    if a.real: T = judge_word.real(films); print(json.dumps(T, ensure_ascii=False) if a.json else '\n'.join(judge_word.counted(T, judge_word.trouble(films)))); return 0
     A = (load(os.path.join(JUDGE, 'answers.json')) or {}).get('clips')
     if not A: print('judge_score.py: no answers.json', file=sys.stderr); return 2
     odd = unwhole(A, fault_list()[0])
