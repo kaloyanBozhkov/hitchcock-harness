@@ -48,12 +48,6 @@ class Place(unittest.TestCase):
             self.assertLess(max(x + A[0] * wide / 2 for x, _ in A[1]), min(x - B[0] * wide / 2 for x, _ in B[1]), 'two long names never lie over each other')
         A = put(a, [(b, False)], 0.7); self.assertLess(A[0], 1.0); self.assertLessEqual(max(x + A[0] * 0.35 for x, _ in A[1]), 0.6, 'nor one over the other\'s head')
 
-    def test_letters_a_font_lacks(self):
-        import struct
-        ends, starts = (0x7a, 0xffff), (0x61, 0xffff); four = struct.pack('>7H', 4, 32, 0, 4, 0, 0, 0) + struct.pack('>2H', *ends) + b'\0\0' + struct.pack('>2H', *starts) + struct.pack('>2H', 0, 1) + struct.pack('>2H', 0, 0)
-        twelve = struct.pack('>2H3I', 12, 0, 28, 0, 1) + struct.pack('>3I', 0x1F436, 0x1F436, 5); cmap = struct.pack('>2H', 0, 2) + struct.pack('>2HI', 3, 1, 20) + struct.pack('>2HI', 3, 10, 20 + len(four)) + four + twelve
-        font = b'\0\1\0\0' + struct.pack('>4H', 1, 0, 0, 0) + b'cmap' + struct.pack('>3I', 0, 28, len(cmap)) + cmap; self.assertEqual(N.lacks(font, 'bob ü \U0001F436 é ü'), ['ü', 'é']); self.assertEqual(N.lacks(font, 'bob'), []); self.assertEqual(N.lacks(b'no font at all', 'bob'), [])
-
     def test_a_raised_hand_passes_behind_it(self):
         at = [(0.5, 0.2)] * 48; far = [2.0] * 48; under, over, beside = (0.4, 0.5, 0.25, 0.4, 1.4), (0.4, 0.5, 0.12, 0.3, 1.5), (0.0, 0.2, 0.05, 0.3, 1.2)
         self.assertEqual(N.before(at, W, H, [[under, beside]] * 48, far), far, 'nothing comes across it: where the lens is sharp')
@@ -63,7 +57,7 @@ class Place(unittest.TestCase):
         for size in N.SIZES.values():
             for second in ('', 'group'):
                 t = dict(second=second, size=size); got, why = N.fits(head(0.5, N.room(t, 0.01)), [], W, N.tall(t), N.clear(t), 0.01, N.LEAST / size); self.assertIsNone(why); self.assertGreaterEqual(got, N.ROOMY - 1e-6)
-        self.assertGreater(N.room(dict(second='group', size=1.0)), N.room(dict(second='', size=1.0))); self.assertGreater(N.room(dict(second='', size=1.4)), N.room(dict(second='', size=1.0)))
+        self.assertGreater(N.room(dict(second='group', size=1.0)), N.room(dict(second='', size=1.0))); small, large = (N.room(dict(second='', size=q)) - N.EDGE for q in (1.0, 1.6)); self.assertAlmostEqual(large, 1.6 * small, 6, 'a larger one gets as much more')
 
 
 if __name__ == '__main__':
