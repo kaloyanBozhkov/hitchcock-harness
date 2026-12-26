@@ -154,6 +154,8 @@ class TestFind(unittest.TestCase):
     def test_a_speck_is_no_mouth(self):
         speck = [(-0.0025, 0.0, 0.05, 0.0575, DARK)]
         f = lambda w: face_find._find(*face_map(EYES + speck), XS, ZS, w, 0.2)['mouth']; self.assertIsNotNone(f(0.2)); self.assertIsNone(f(0.8))
+        low = [(-0.06, -0.03, 0.045, 0.065, DARK), (0.03, 0.06, 0.045, 0.065, DARK)]; g = lambda w: face_find.find(*face_map(low + [(-0.0025, 0.0, 0.02, 0.0275, DARK)]), XS, ZS, w, 0.2)
+        self.assertEqual((g(0.2)['eyes_rule'], g(0.8)['eyes_rule']), ('low best', 'low best')); self.assertIsNotNone(g(0.2)['mouth']); self.assertIsNone(g(0.8)['mouth'])        # nor looking again
 
     def test_specks_at_the_heads_edge(self):
         """no eyes when there is something better; kept when there is not. As small in the middle, they are eyes"""
@@ -781,7 +783,7 @@ class TestRules(unittest.TestCase):
     def test_a_slit_s_lid(self):
         """a tall narrow eye shuts to a line about as wide as it was tall, short of the other's; any other eye's lid is its own box"""
         eye = lambda x, w, h: dict(x=x, z=0.1, w=w, h=h, x0=x - w / 2, x1=x + w / 2, z0=0.1 - h / 2, z1=0.1 + h / 2)
-        self.assertEqual(face.lid_box(eye(0.05, 0.034, 0.037)), eye(0.05, 0.034, 0.037))
+        self.assertEqual(face.lid_box(eye(0.05, 0.034, 0.037)), dict(eye(0.05, 0.034, 0.037), eye=1.0)); self.assertAlmostEqual(face.lid_box(eye(0.05, 0.01, 0.04))['eye'], 0.01 / 0.036)
         self.assertAlmostEqual(face.lid_box(eye(-0.05, 0.01, 0.04))['w'], 0.036); self.assertAlmostEqual(face.lid_box(eye(-0.05, 0.01, 0.04))['x0'], -0.068)
         self.assertLess(face.lid_box(eye(0.02, 0.01, 0.06))['w'] * face.LID_GROW / 2, 0.02)
 

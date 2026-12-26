@@ -8,6 +8,7 @@ nothing but the pack written.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_pack.py [-v]
 Needs Pillow, numpy, ffmpeg and ffprobe. The films lie under the studio's scratch.nosync/ and are removed after."""
 import contextlib, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -176,7 +177,7 @@ class Pack(unittest.TestCase):
                 if seconds == 15:                                        # with its own numbers: its shots, a still stretch, what a number asks about, and GAPS where no strip was
                     lean, _, _, less, _ = jp.fit(dict(T, counted=dict(numbers=[dict(name='jump', who='ANNA', ok=False, frame=100)], still=[])), n, mean, share); self.assertLess(less, 0.7 * cost); at = [[t['frame'] for t in p['tiles']] for p in lean if p['kind'] == 'movement']
                     self.assertTrue(all(any(a <= f <= b for fs in at for f in fs) for _, a, b in shots)); self.assertTrue(any(fs[0] <= 100 <= fs[-1] for fs in at)); self.assertEqual({p['size'] for p in lean if p['kind'] == 'full frame'}, {(720, 1280)})
-                    self.assertEqual(sum('on no other strip' in p.get('why', '') for p in lean), jp.GAPS); self.assertEqual(sum(map(len, at)), len({f for fs in at for f in fs}), 'a frame on two strips')
+                    self.assertEqual(sum('a stretch between the others' in p.get('why', '') for p in lean), jp.GAPS); self.assertEqual(sum(map(len, at)), len({f for fs in at for f in fs}), 'a frame on two strips')
         T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
         with self.assertRaises(jp.Refused): jp.fit(T, 90 * FPS, [1.0] * 90 * FPS, [1.0] * 90 * FPS)
 
@@ -327,6 +328,20 @@ class Pack(unittest.TestCase):
             a = self.picture(x['file']); self.assertEqual(frame_shown(a[a.shape[0] // 2, a.shape[1] // 2]), x['frame'])
         for more in (['--frames', '1,2'], ['--frames', '49'], ['--frames', '4', '--crop', 'face:CARL'], ['--frames', '4', '--crop', '0.5,0.5,0.6,0.1'], ['--crop', 'face:ANNA']):
             code, _, err = self.run_it(*more); self.assertEqual(code, 1, more); self.assertTrue(err.startswith('judge_pack.py: '))
+
+    def test_the_pack_for_a_second_look(self):
+        """other frames of the same moments, in a folder of its own, and not a word of the first look"""
+        self.scene(168, starts=(0.0, 4.0), lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 169)]); A = self.pack()
+        with contextlib.redirect_stderr(io.StringIO()) as e: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 1)
+        self.assertIn('there is none', e.getvalue()); R = dict(answers=[dict(fault='jerky', grade='really bad', frames=[60, 62, 64]), dict(fault='frozen', grade='small', frames=[140])])
+        with mock.patch('judge_redo.first_look', lambda *a: R), contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 0)
+        self.assertNotIn('/judge/', o.getvalue())
+        with open(self.folder.replace('/judge/', '/look/') + '/pack.json', encoding='utf-8') as fh: B = json.load(fh)
+        at = lambda J, kind: [[t[0] for t in p['tiles']] for p in J['pictures'] if p['kind'] == kind]; strip = next(fs for fs in at(B, 'movement') if fs[0] < 62 < fs[-1]); self.assertNotIn(62, strip); self.assertTrue({61, 63} <= set(strip))      # the moment, by its other frames
+        both = {f for fs in at(A, 'movement') for f in fs} & {f for fs in at(B, 'movement') for f in fs}; self.assertLess(len(both), len({f for fs in at(B, 'movement') for f in fs}) / 3); tiles = [f for fs in at(B, 'movement') for f in fs]; self.assertEqual(len(tiles), len(set(tiles)), 'a frame on two strips')
+        self.assertFalse(set(at(A, 'overview')[0]) & set(at(B, 'overview')[0])); ends = {1, 96, 97, 168}; self.assertEqual({f for x in at(A, 'full frame') for f in x} & {f for x in at(B, 'full frame') for f in x}, ends)                              # (the sides of a cut are what they are)
+        for word in ('first look', 'second', 'jerky', 'named'): self.assertNotIn(word, o.getvalue().lower().replace('24 a second', ''))
+        self.assertEqual((B['tries'], self.pack()['pictures']), (1, A['pictures']))
 
 
 if __name__ == '__main__': unittest.main()

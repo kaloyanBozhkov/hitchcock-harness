@@ -190,6 +190,8 @@ def find(rgb, hit, xs, zs, head_w, head_h):
         return dict(b, **box(cells, xs, zs))
     eyes = [whole(e, 0.65 * e['w'], 0.65 * e['h']) for e in again['eyes']]
     mouth = again['mouth'] and whole(again['mouth'], again['mouth']['w'] + 0.03 * head_w, again['mouth']['h'] / 2 + 0.03 * head_h, min(e['z0'] for e in eyes))
+    if mouth and max(mouth['w'], mouth['h']) < MOUTH_LEAST * head_w:
+        mouth = None
     return dict(again, eyes=eyes, mouth=mouth, mask=mask, eyes_rule='low ' + again['eyes_rule'])
 
 

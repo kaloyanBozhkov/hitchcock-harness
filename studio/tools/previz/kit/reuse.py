@@ -5,7 +5,7 @@ same built scene: only the mode differs. With reuse=True the first run saves the
 the mode's work, to <film>/previz/<G>/built/<G>-built.blend, with a stamp (<G>-built.blend.json) of everything it was built
 from: the script itself, every file the script and the kit read while building (the room plan, the people file, scene files,
 helper modules), the figures' bodies' files (kit/cast.py inputs(): blender/cast.json, each pinned model.json and its
-version's check/extents.json, there or not), the location's shared file stamp, film.json, the kit's code, the Blender version and the build flags
+version's check/extents.json, there or not), the movements it plays, the location's shared file stamp, film.json, the kit's code, the Blender version and the build flags
 (--film, --exposure). A later run whose stamp still matches opens that file and does only its own mode's work; any change to
 any of those (one number in the script) and the run builds again and saves the new state. The build's printed lines are
 printed again on a reused run, so checks the script prints still show.
@@ -54,14 +54,15 @@ def paths():
 
 def inputs_now():
     """{file: hash} of what this run's scene was built from: the saved build's stamp when the script reuses its build (the
-    script, every file it and the kit read, its helper modules), else the script, film.json and the location's files. The
+    script, every file it and the kit read, its helper modules), else the script, film.json, the movements it plays and the location's files. The
     take json and the storyboard version keep it, so precheck.py can say a take is older than a change to a shared file."""
     bp, jp = paths(); j = saved.read_json(jp)
     if S.reuse is None and j and j.get('inputs') and os.path.exists(bp):
         from .cast import beauty
         own = {p: h for p, h in j['inputs'].items() if p not in j.get('asked', ())}
         return saved.file_hashes(own) if beauty() else own      # (a beauty run built afresh: the files as they are now)
-    fs = [f for f in [script_path(), S.film.config_path] if f]
+    from . import movements
+    fs = [f for f in [script_path(), S.film.config_path] if f] + movements.played()
     if S.location:
         from . import shared
         fs += [p for p in shared.stamp(S.location['lid'])['inputs'] if not p.startswith(saved.KIT_DIR)]

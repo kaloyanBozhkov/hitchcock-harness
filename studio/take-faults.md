@@ -2,7 +2,7 @@
 
 What the judge looks for in every finished Blender take, across films. The app's QC recipe says how a take is judged ("A Blender take"); this file says what counts as a fault.
 
-- **This list comes with the app, and an update may change it. Nothing is written here by hand.** The user's own entries and corrections go into `take-faults-owner.md` beside it, which no update touches. An entry there with an id of this list takes the place of the one here, whole; one with a new id comes on top.
+- **This list comes with the app, and an update may change it. Nothing is written here by hand.** The user's own entries and corrections go into `take-faults-mine.md` beside it, which no update touches. An entry there with an id of this list takes the place of the one here, whole; one with a new id comes on top.
 - **Every entry has the eight lines below,** in this order. The heading is the entry's id, small letters with hyphens, then its name. An id never changes and is never used again.
 - **Redo** is the one part of a take that a new try would change: set, placing, framing, movement, talking or look. `the owner` means no new try can mend it: it goes to the user. More words may follow after a `;`.
 - **Settled by** says what decides when a measured number and the picture disagree: `number (its name)` or `picture`. A number settles only what it measured: where it is missing, or is about something else than what you see, the picture decides.
@@ -27,6 +27,16 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Redo: placing.
 - Not a fault when: a hand passes in front during a gesture and no face is covered, or the scene asks for it (a hug, a pat on the shoulder, one behind the other on purpose).
 - From: the two-character clip of the reel, 25 Dec 2026.
+
+## hand-over-face · A hand over the face that doesn't belong there
+- Looks like: one's own hand passes or stays before the face or the head and hides a part of it: a wave that swings across a cheek, a gesture held before the mouth.
+- Spot it: the overview and the movement strips, wherever a hand is as high as the chin. Measured (face_covered): a hand lies over more than 0.01 of the head in the picture for half a second (12 frames) or longer.
+- Really bad when: it hides the eyes or the mouth of the one who is speaking on two neighbouring frames or more, or any part of a face for half a second (12 frames) or longer.
+- Small when: it only crosses the edge of the head or the hair, or is gone within half a second.
+- Settled by: number (face_covered) for how long it lasts; the picture for what it hides, and when the number did not run.
+- Redo: movement.
+- Not a fault when: the movement belongs at the face (a facepalm, thinking, drinking, wiping an eye), the hand is beside the head with a gap, it is another one's hand (that is `covers-the-other`), or it goes into the head (that is `hand-through-body`).
+- From: the wave's first clips, 26 Dec 2026.
 
 ## feet-slide-or-float · Feet slide or float
 - Looks like: a foot glides along the floor while it carries the weight, or hangs above the floor.

@@ -85,6 +85,7 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
             for f in list(bm.faces)[n:]: f.material_index = len(o.data.materials) - 1            # a finely made brow right over each eye, that stands out
             bm.to_mesh(o.data); bm.free()
             T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas('pixel' if face == 'pixel' else 'smooth'), o); T.cover = face_card(tag + '-cover', 'cover', [(x, z + 0.032) for x, z in T.eyes], (0.075, 0.03), lambda x, z: on(x, z) - 0.03, picture('cover', 32, (0.84, 0.63, 0.5, 1)), o); T.brows = brow_card(tag + '-brows', [(x, z + 0.032) for x, z in T.eyes], on, o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
+            if face == 'slit': T.lids['hh_eye'] = [0.2, 0.2]            # lids five times as wide as their eyes
     for o in (T.mouth, T.lids, T.cover) if face == 'pixel' else (): nodes(o.material_slots[0].material, 'TEX_IMAGE')[0].interpolation = 'Closest'       # (as face.py makes a blocky character's)
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
@@ -154,8 +155,9 @@ def nodes_of(nt, kind): return [n for n in nt.nodes if n.type == kind]
 def face(style, name):
     """the face's meshes, with a small mouth card and lids over two moulded eyes"""
     spots = []
-    for compass in (300.0, 240.0):
-        rec, T, figs = scene(style, light=dict(compass=compass), face=True); body = figs['ANNA']; m = body.material_slots[0].material; spots.append([tuple(round(x, 3) for x in n.inputs[1].default_value) for n in nodes(m, 'VECT_MATH') if n.operation == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'VECT_MATH'])
+    for compass, face in ((300.0, 'slit'), (300.0, True), (240.0, True)):
+        rec, T, figs = scene(style, light=dict(compass=compass), face=face); body = figs['ANNA']; m = body.material_slots[0].material; spots.append([tuple(round(x, 3) for x in n.inputs[1].default_value) for n in nodes(m, 'VECT_MATH') if n.operation == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'VECT_MATH'])
+    slit = spots.pop(0); size = lambda at: float(np.linalg.norm(at)); check(name + ': a slit\'s light is as narrow as the eye, not as its lid', len(slit) == 4 and near([size(slit[0]) / size(spots[0][0]), size(slit[1]) / size(spots[0][1])], [5, 1], 0.05), (slit, spots[0]))
     check(name + ': a light in each eye, on the key\'s side', rec['characters']['ANNA']['glints'] == 2 and len(spots[0]) == 4 and near(np.array(spots[0])[::2, 0], -np.array(spots[1])[::2, 0]) and spots[0][0][0] > 0, spots)
     for o in (T.mouth, T.lids, T.cover, T.brows): mt = o.material_slots[0].material; check(name + ': %s shaded with the skin\'s normals' % o['hh_face'], 'look_normal' in o.data.color_attributes and bool(nodes(mt, 'NORMAL_MAP')) and nodes(mt, 'BSDF_DIFFUSE')[0].inputs['Normal'].is_linked, 'not')
     im = nodes(T.mouth.material_slots[0].material, 'TEX_IMAGE')[0].image; w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
