@@ -1,0 +1,95 @@
+"""What a figure feels (#158), beside what it says: its brows, its mouth and its eyes in a beauty run.
+
+    feel('BAKER', 'angry', 2.0, 5.0)                             from 2 s to 5 s, in and out in a quarter of a second
+    feel('BAKER', 'sad', 5.0, 8.0, much=[(5, 0.3), (7, 1)])      a little at first, growing until 7 s
+
+feel() writes down who feels what and when (the scene's FEELS, kept in a saved build; run() puts it in the take JSON as
+`feels`). It works beside talk() and the blinks and keys no body. kit/faces.py plays it on the character's own face, whose
+moods face.py made (tools/blender/README.md, Faces); a figure without them keeps its face, and one line says so.
+All but feel() is plain Python: tools/previz/test_faces.py."""
+import json
+
+__all__ = ['feel']
+
+MOODS = ('happy', 'sad', 'angry', 'laugh')     # tools/blender/style.py's, one name on every kind of face
+ALSO = {'cry': 'sad'}                          # (its tears are to come)
+FEELS = 'feels'                                # the scene's property
+SEEN = 0.5                                     # from this strength on a mood has the mouth and the eyes too; under it only the brows
+TOUCH = 0.05                                   # s between two moods that still follow each other: the first gives way as the next comes in
+CALLS, TOLD = [], set()
+
+
+def _reset(): CALLS.clear(); TOLD.clear()
+
+
+def smooth(x):
+    x = min(1.0, max(0.0, x)); return x * x * (3 - 2 * x)
+
+
+def call(who, mood, t0, t1, much=1.0, ease=0.25):
+    """feel()'s words as they are written down; ValueError for what it cannot mean"""
+    mood = ALSO.get(mood, mood)
+    if mood not in MOODS: raise ValueError('"%s" is no mood: %s' % (mood, ', '.join((*MOODS, *ALSO))))
+    t0, t1 = float(t0), float(t1); a, b = (float(e) for e in (ease if isinstance(ease, (list, tuple)) else (ease, ease)))
+    if t1 <= t0: raise ValueError('it ends (%.2f s) before it starts (%.2f s)' % (t1, t0))
+    if min(a, b) < 0: raise ValueError('ease is seconds, 0 or more')
+    much = [[float(t), float(m)] for t, m in much] if isinstance(much, (list, tuple)) else [[t0, float(much)]]
+    if not much or any(q[0] <= p[0] for p, q in zip(much, much[1:])) or not all(0 <= m <= 1 for _, m in much):
+        raise ValueError('much is 0 to 1, or a list of (second, 0 to 1), one after the other')
+    k = min(1.0, (t1 - t0) / (a + b)) if a + b else 1.0           # (too short for both: each gives up as much)
+    return dict(who=who, mood=mood, t=[t0, t1], ease=[a * k, b * k], much=much)
+
+
+def amount(points, t):
+    """how much at t: eased from each point to the next, the first's before it and the last's after"""
+    if t <= points[0][0]: return points[0][1]
+    for (a, x), (b, y) in zip(points, points[1:]):
+        if t < b: return x + (y - x) * smooth((t - a) / (b - a))
+    return points[-1][1]
+
+
+def strengths(calls, t):
+    """{mood: how strong it is at t, 0 to 1} of one figure's calls, all of them together never over 1. A later call lies over the
+    ones before it; one that ends as another comes in gives way to it, so the face goes from mood to mood and not by way of rest"""
+    out, left = {}, 1.0
+    for c in reversed(calls):
+        (t0, t1), (a, b) = c['t'], c['ease']; out0, out1 = t1 - b, t1
+        for d in calls:
+            if d is not c and t0 < d['t'][0] and d['t'][1] > t1 and out0 - d['ease'][0] < d['t'][0] <= t1 + TOUCH: out0, out1 = d['t'][0], d['t'][0] + d['ease'][0]
+        on = float(t >= t0) if a == 0 or t >= t0 + a else smooth((t - t0) / a)
+        on *= float(t < out1) if out1 == out0 else 1 - smooth((t - out0) / (out1 - out0))
+        on = min(on, left); left -= on
+        if on > 0: out[c['mood']] = out.get(c['mood'], 0.0) + on * amount(c['much'], t)
+    return {m: v for m, v in out.items() if v > 1e-3}
+
+
+def frames_of(calls, who, fps, frames):
+    """strengths() of who on every frame, frame 1 first"""
+    mine = [c for c in calls if c['who'] == who]; return [strengths(mine, f / fps) for f in range(frames)]
+
+
+def shows(felt):
+    """the mood that has the mouth and the eyes: the strongest, from SEEN on; None for none"""
+    m = max(felt, key=felt.get, default=None); return m if m and felt[m] >= SEEN - 1e-6 else None
+
+
+def feel(who, mood, t0, t1, much=1.0, ease=0.25):
+    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry' or 'laugh' ('cry' is sad until there are tears), at rest outside.
+    much: 0 to 1, or a list of (second, 0 to 1) it goes through. ease: the seconds it takes to come and to go, or a pair of them.
+    Where two overlap the later call wins. The brows follow every strength; the mouth and the eyes change at half. Shown in a beauty run,
+    on a face with moods; any other figure keeps the face it has"""
+    from . import cast
+    from .core import S
+    from .figures import fig_name
+    key = fig_name(who)
+    try: c = call(key, mood, t0, t1, much, ease)
+    except ValueError as e: raise SystemExit('previz kit: feel(): %s: %s' % (key, e))
+    CALLS.append(c); S.sc[FEELS] = json.dumps(CALLS)
+    pin = cast.pinned(S.film, key) if cast.beauty() else None; has = ((pin or {}).get('data', {}).get('face') or {}).get('moods') or {}
+    if c['mood'] not in has and key not in TOLD:
+        TOLD.add(key); print('previz kit: %s: feel() changes nothing here: %s' % (key, 'its face has no "%s" (tools/blender/face.py)' % c['mood'] if pin else 'a grey figure has no face'))
+
+
+def written(scene):
+    """the scene's calls of feel()"""
+    return json.loads(scene.get(FEELS) or '[]')

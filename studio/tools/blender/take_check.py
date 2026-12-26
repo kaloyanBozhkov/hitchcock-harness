@@ -322,7 +322,7 @@ def main():
 def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py)"""
     import model as models, style as styles
-    from kit import beauty, faces as kf
+    from kit import beauty, faces as kf, moods
     lip = T['beauty'].get('lipsync') or {}
     if lip.get('mode') in (None, 'none') and not T.get('lines'): return []
     again = [p for p, h in (J.get('cues_sha1') or {}).items() if not os.path.isfile(os.path.join(F, p)) or filehash.sha1(os.path.join(F, p)) != h]
@@ -338,7 +338,7 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     for t, m in M.items():
         face = m['data'].get('face') or {}
         if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED or len(mouths[t]) != nf: continue
-        asked = kf.play(face, cues.get(t), fps, nf, hold)[1]
+        asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in moods.frames_of(T.get('feels') or [], t, fps, nf)])[1]
         if face['mouth'] == 'shape_keys':
             names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; shown = [at(d) for d in mouths[t]]; asked = [at(kf.mix(s)) for s in asked]
         else: shown = mouths[t]

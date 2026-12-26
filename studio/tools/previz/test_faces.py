@@ -265,7 +265,7 @@ class Scene(Case):
             for keys in idb.keys_on.values():
                 for k in keys: k[2] = kind
         starts = [0.0, *cuts]
-        core = NS(F=lambda t: int(round(t * 24)) + 1, S=NS(film_dir=self.d), set_interp=set_interp)
+        core = NS(F=lambda t: int(round(t * 24)) + 1, S=NS(film_dir=self.d, sc={}), set_interp=set_interp)
         cams = NS(PLAN=[(str(i), i, t, t + 1) for i, t in enumerate(starts)]); self.said = io.StringIO()
         with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.cameras': cams}), contextlib.redirect_stdout(self.said): return faces.apply(self.B)
 

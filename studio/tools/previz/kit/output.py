@@ -31,6 +31,7 @@ from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state
 from .core import fcurve
 from . import beauty as _beauty
 from .talk import HEARD as _HEARD
+from .moods import written as _felt
 
 
 def _no_markers():
@@ -321,6 +322,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
     heard = json.loads(sc.get(_HEARD) or '[]')
     if heard: data['heard'] = heard          # the lines talk() acted, each with its sound then: take.py compares them
+    felt = _felt(sc)
+    if felt: data['feels'] = felt            # feel()'s calls: take_check.py works the faces out again from them
     data.update(extra or {})
     if B:
         data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))
