@@ -139,7 +139,7 @@ class InBlender(unittest.TestCase):
         for i, (case, want) in enumerate(CASES):
             shot = range(24 * i + 1, 24 * i + 25); got = {n['name'] for n in A['numbers'] if n['name'] != 'nobody_moves' for a, b in n['frames'] if a in shot or b in shot}
             with self.subTest(case): self.assertEqual(got, set(want))
-        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['ANNA\'s left hand over the face from frame 553 to 577: it belongs there (facepalm)', 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
+        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], [*('ANNA\'s left hand over the face from frame %d to %d: it belongs there (facepalm)' % (24 * i + 1, 24 * i + 24) for i, (case, _) in enumerate(CASES) if 'her brow' in case), 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
         put('generations/S1/takes/take1/S1-take1-run.json', json.dumps(dict(beauty='x.mp4', blend_sha1='of the file as it was')))
         self.assertIn('x.blend was changed since the take was rendered from it', run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--take', '1', code=1))
 

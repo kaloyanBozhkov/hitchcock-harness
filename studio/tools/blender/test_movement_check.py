@@ -1,0 +1,58 @@
+"""Tests of the check a movement passes on its way into the library, tools/blender/movement_check.py: what is held against it and what is the body's own; the
+answer for a body; and a body kept from a film. The numbers themselves are test_take_check.py's.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_movement_check.py [-v]
+Plain Python. The whole of it on the three bodies takes a Blender and the library's bodies: movement_check.py wave."""
+import json, os, shutil, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import movement_check as C, style
+CASES = [('standing', 1), ('the other side', 145), ('walking', 289)]
+
+
+def number(name, *spans, limit=0.02, value=0.0, frame=1, **more): return dict(name=name, who='BODY', value=value, limit=limit, unit='m', ok=not spans, frame=frame, frames=[[a, b] for a, b, _ in spans], values=[[v] for *_, v in spans], **more)
+def said(*N, bare=(), lines=(), record=()): return C.answer(dict(numbers=list(N)), dict(numbers=list(bare)), CASES, lines, record)
+
+
+class Answers(unittest.TestCase):
+    def test_a_clean_one_suits(self):
+        self.assertEqual(said(number('hand_depth'), number('face_covered', limit=0.01))['answer'], 'suits'); self.assertEqual(said(number('jump'), record=[dict(short=True)])['answer'], 'suits in its short way')
+
+    def test_what_is_held_against_it(self):
+        for n, words in ((number('hand_depth', (150, 153, 0.05), frame=151, note='the left hand'), 'the other side: hand_depth 0.05 m at frame 150 (limit 0.02): the left hand'), (number('touch_gap', (20, 20, 0.05)), 'standing: touch_gap'), (number('foot_slide', (300, 310, 0.09)), 'walking: foot_slide')):
+            A = said(n); self.assertEqual(A['answer'], "doesn't suit"); self.assertTrue(A['why'][0].startswith(words), A['why'])
+        self.assertEqual(said(number('blown', (1, 144, 0.5)), number('framing', (1, 5, 0.9)))['answer'], 'suits', 'a test scene\'s light and framing say nothing')
+
+    def test_the_bodys_own_faults_are_not_the_movements(self):
+        bare = [number('hand_rests', (1, 288, 0.063), limit=0.04)]
+        self.assertEqual(said(number('hand_depth', (15, 17, 0.0628)), bare=bare)['answer'], 'suits', 'it leaves the pose the body has anyway')
+        self.assertEqual(said(number('hand_depth', (15, 17, 0.09)), bare=bare)['answer'], "doesn't suit", 'deeper than that is the movement\'s'); self.assertEqual(said(number('hand_depth', (300, 303, 0.05)), bare=bare)['answer'], "doesn't suit", 'the body is clean there')
+
+    def test_a_hand_before_the_face_on_any_frame(self):
+        """a take's judge lets half a second pass; the library doesn't"""
+        A = said(number('face_covered', limit=0.01, value=0.2, frame=300, note='the right hand')); self.assertEqual((A['answer'], A['why'][0][:21]), ("doesn't suit", 'walking: face_covered'))
+
+    def test_what_play_said(self):
+        self.assertEqual(said(lines=['previz kit: WARN facepalm does not suit BODY: its hand stops 9 cm short of its brow'])['why'], ['facepalm does not suit BODY: its hand stops 9 cm short of its brow'])
+        A = said(lines=['previz kit: BODY plays wave 0.60-2.80 s, its right hand (film), slowed to 0.95 of the speed asked for: a hand would jump']); self.assertEqual((A['answer'], len(A['notes'])), ('suits', 1))
+
+
+class Bodies(unittest.TestCase):
+    def setUp(self):
+        scratch = os.path.join(style.STUDIO, 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); self.d = tempfile.mkdtemp(prefix='bodies-', dir=scratch); self.addCleanup(shutil.rmtree, self.d, True)
+        was = os.environ.get('HARNESS_LIBRARY'); os.environ['HARNESS_LIBRARY'] = os.path.join(self.d, 'library'); self.addCleanup(lambda: os.environ.pop('HARNESS_LIBRARY') if was is None else os.environ.update(HARNESS_LIBRARY=was))
+
+    def test_a_body_is_kept_whole_and_the_film_is_left_alone(self):
+        film = os.path.join(self.d, 'film'); v = os.path.join(film, 'cast', 'C01-zed', 'model', 'v2')
+        for rel, words in (('model.json', '{}'), ('C01-model-v2.blend', 'x'), ('check/extents.json', '{}'), ('preview/old.blend', 'x')): p = os.path.join(v, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(words)
+        os.makedirs(os.path.join(film, 'blender')); open(os.path.join(film, 'blender', 'style.json'), 'w').write('{"id": "cute"}'); before = sorted(os.walk(film))
+        pin = dict(cid='C01', version=2, file=os.path.join(v, 'model.json'), dir=v, data=dict(height=1.0, name='Zed', provenance={'kind': 'generated'})); was = C.cast.pinned; C.cast.pinned = lambda f, tag: pin if tag == 'ZED' else None; self.addCleanup(setattr, C.cast, 'pinned', was)
+        C.keep('cute', film, 'zed'); at = C.home('cute'); self.assertTrue(at.startswith(self.d))
+        with open(os.path.join(at, 'blender', 'cast.json')) as fh: self.assertEqual(json.load(fh), {'cast': {'BODY': {'cid': 'C01', 'version': 2}}})
+        self.assertTrue(os.path.isfile(os.path.join(at, 'cast', 'C01-zed', 'model', 'v2', 'check', 'extents.json'))); self.assertFalse(os.path.exists(os.path.join(at, 'cast', 'C01-zed', 'model', 'v2', 'preview'))); self.assertEqual(sorted(os.walk(film)), before)
+        with self.assertRaisesRegex(C.movement.NoMovement, 'no BOB'): C.keep('cute', film, 'bob')
+        with self.assertRaisesRegex(C.movement.NoMovement, 'no blocky and no adult body'): C.check('wave', ['cute', 'blocky', 'adult'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -54,10 +54,10 @@ def keep(body, film, tag):
 def judged(A, bare, cases):
     """[(the case, in words)]: what the numbers A of the scene hold against a movement, and not against the scene without it (bare). cases: [(name, its first frame)]"""
     case = lambda f: next(n for n, a in reversed(cases) if f >= a); worst = {}; out = []
-    each = lambda N: ((n['name'], case(a), max(v, key=abs) if isinstance(v, list) else v, a, n) for n in N['numbers'] if n['name'] in OWN and not n['ok'] for (a, _), v in zip(n['frames'], n['values']))
+    each = lambda N: ((n['name'], case(a), max(v, key=abs) if isinstance(v, list) else v, a, b, n) for n in N['numbers'] if n['name'] in OWN and not n['ok'] for (a, b), v in zip(n['frames'], n['values']))
     for name, c, v, *_ in each(bare): k = (kind(name), c); worst[k] = max(worst.get(k, 0), v)
-    for name, c, v, f, n in each(A):
-        if v > worst.get((kind(name), c), 0) * (1 + SAME) + 1e-9: out.append((c, f'{name} {v:g} {n["unit"]} at frame {f} (limit {n["limit"]:g}): {n.get("note") or ""}'.rstrip(': ')))
+    for name, c, v, f, b, n in each(A):
+        if v > worst.get((kind(name), c), 0) * (1 + SAME) + 1e-9: out.append((c, f'{name} {v:g} {n["unit"]} at frame {f} (limit {n["limit"]:g})' + (f': {n["note"]}' if n.get('note') and f <= n['frame'] <= b else '')))
     for n in A['numbers']:                                    # (a take is a fault from half a second on; a movement of the library never)
         if n['name'] == 'face_covered' and n['value'] > n['limit']: out.append((case(n['frame']), f'face_covered {n["value"]:g} {n["unit"]} at frame {n["frame"]} (limit {n["limit"]:g}): {n["note"]}'))
     return out

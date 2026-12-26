@@ -11,6 +11,8 @@ from the studio folder with `.venv/bin/python`.
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
   `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
+- `movement_check.py`: a movement tried on a cute, a blocky and an adult body before it goes into the library (Movements, below).
+  `movement_check.py <name | path> [--on cute,blocky] [--no-clips]`, and `movement_check.py body <cute | blocky | adult> --film <film> --tag <TAG>`. Tested by `test_movement_check.py`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
   `prompt.py <id | path> "<description>" [--kind character|creature|prop|backdrop] [--film <film>] [--json]`. A creature (a
   four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
@@ -386,6 +388,24 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 
 A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
 `play()` does `at`, `on` a place of one's own face or torso, `short`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
+
+### The check
+
+```bash
+.venv/bin/python tools/blender/movement_check.py facepalm
+```
+
+It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the body does anyway isn't held against it. For each body it says `suits`,
+`suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
+It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
+
+- **The three bodies** live in the library, `<library>/movements/bodies/<cute | blocky | adult>/`, each a small film with one rigged character, so that the check doesn't hang on a
+  film that may go. `movement_check.py body cute --film <film> --tag BAKER` puts one there from any film that has it. They stay on this Mac: they are models, and the repo is public.
+- **How long:** about 100 s a body without clips in the sandbox (26 Dec 2026). Not timed on a Mac yet.
+- **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
+  head and spine at full size, whatever `size` is.
+- **On 26 Dec 2026** `wave` suits all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way.
 
 ## Models
 

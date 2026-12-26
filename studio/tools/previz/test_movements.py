@@ -13,7 +13,7 @@ from test_talk import BODIES
 FPS = 24
 BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
 FILES = V.files(); SHIPPED = {n: FILES.read(os.path.join(FILES.SHIPPED, n, n + '.json'))[0] for n in sorted(os.listdir(FILES.SHIPPED))}
-PLAYS = {n: d for n, d in SHIPPED.items() if not V.missing(d)}
+PLAYS = {n: d for n, d in SHIPPED.items() if not V.missing(d) and not any((m.get(h) or {}).get('on') for m in d['moments'] for h in ('hand', 'other'))}      # (those that touch the body: test_a_hand_gets_to_its_place_on_the_body, and movement_check.py on real ones)
 
 
 def rest(P):
@@ -115,6 +115,17 @@ class Played(unittest.TestCase):
                 S = V.plan(P, d, 'R', 5.0); R = V._turned('R', head); under = rest(P); tip, pole, wrist, _, w = V.hand(S, 'R', 6.1, under, {}, V.AS_IS, lambda t: R); wr = K.arm(P, 'R', tip, pole, wrist)[1]
                 p, out = V.place(P, 'R', on); p = tuple(u + v * V.deep(P) for u, v in zip(p, out)); p = V.on_head(P, R, p) if on in V.FACE else p
                 self.assertEqual(w, 1); self.assertLess(math.dist(K._mix(wr, tip, 0.5), p), V.NEAR, (b, on)); self.assertEqual(S['touches'], [dict(hand='R', on=on, t=[5.6, 6.6], **{'with': 'palm'})])
+
+    def test_a_facepalm_comes_from_the_front(self):
+        """the adult plays it as written, short arms the short way; no hand on its way through the head"""
+        d = SHIPPED['facepalm']
+        for b, P in BODIES.items():
+            short = V.short_of(P, 'R', d['moments']) > V.NEAR; self.assertEqual(short, b != 'mannequin'); ms = d['short'] if short else d['moments']; self.assertLess(V.short_of(P, 'R', ms), V.NEAR, b)
+            S = V.plan(P, dict(d, moments=ms), 'R', 0.0); under = rest(P); moved = {}; R = lambda t: V._turned('R', dict(zip(('nod', 'turn', 'tilt'), (lambda a: (a[0], -a[1], a[2]))(V.angles(S, 'head', t)))))
+            head = K.regions(P)[2]; r = 0.5 * K.thick(P, 'hand')
+            for i in range(int(S['t1'] * FPS)):
+                tip, pole, wrist, _, w = V.hand(S, 'R', i / FPS, under, moved, V.AS_IS, R)
+                if 0.2 < w < 0.9: self.assertLess(math.hypot(*K.push(head, V.on_head(P, R(i / FPS), tip, True), r)), 0.03, (b, i / FPS))
 
     def test_what_arms_can_reach(self):
         """an adult's hand gets to its brow; a big head on short arms has to come to the hand"""
