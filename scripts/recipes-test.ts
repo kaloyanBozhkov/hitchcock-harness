@@ -120,7 +120,7 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
     }
   }
   // the judge of a landed take: the guide points to the QC recipe's part, and does not say its commands again
-  if (!recipe.includes('`recipes/qc-critic.md`, "A Blender take"') || !readFileSync(RECIPES.qc, 'utf8').includes('\n## A Blender take\n') || !existsSync(path.resolve('studio', 'take-faults-owner.md'))) fail('blender-film.md does not send a landed take to the judge of qc-critic.md');
+  if (!recipe.includes('`recipes/qc-critic.md`, "A Blender take"') || !readFileSync(RECIPES.qc, 'utf8').includes('\n## A Blender take\n') || !existsSync(path.resolve('studio', 'take-faults.md'))) fail('blender-film.md does not send a landed take to the judge of qc-critic.md');
   if (found.size < 10 || flags < 30) fail(`blender-film.md: only ${found.size} tools and ${flags} flags found (its commands moved?)`);
   for (const [doc] of recipe.matchAll(/\btools\/[\w/-]+\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`blender-film.md points to ${doc}, which is not there`);
   for (const [, fn] of script.matchAll(/(?<![\w.])([a-z_]+)\(/g)) {
@@ -317,7 +317,9 @@ else {
 }
 
 // the judge's faults are in the files the recipe names; whether each entry is whole is judge_report.py's (blender-judge-report-test)
-for (const n of ['take-faults.md', 'take-faults-owner.md']) if (!qcRecipe.includes(`\`${n}\``) || !existsSync(path.resolve('studio', n))) fail(`qc-critic.md does not name ${n}, or it is not in studio/`);
+for (const n of ['take-faults.md', 'take-faults-mine.md', 'take-faults-owner.md']) if (!qcRecipe.includes(`\`${n}\``) || (n !== 'take-faults-mine.md' && !existsSync(path.resolve('studio', n)))) fail(`qc-critic.md does not name ${n}, or it is not in studio/`);
+// …and nobody's own words are in the one that git tracks
+if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'utf8'))) fail('studio/take-faults-owner.md has entries: it ships empty, a user\'s own belong in take-faults-mine.md, which git ignores');
 
 console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
 process.exit(bad ? 1 : 0);
