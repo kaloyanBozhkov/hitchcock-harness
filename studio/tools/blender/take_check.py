@@ -17,6 +17,10 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
                     half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
                     41 at most where not
+    arm_out         degrees an upper arm at rest stands out to its side from straight down: 33 for a body of blocks, 40 for a round one, for 18 frames or
+                    longer. At rest: the hand keeps its place against the body, hangs under the elbow and no nearer to the middle than it (so not on
+                    the hips, folded or clasped), and holds nothing. stand() leaves 17 to 20; a blocky arm at 35 looks like a scarecrow's, a round one at
+                    37 was fine to the user. Starting limits
     foot_slide      m, how far a foot of a body that stands slides in one go while it touches the floor, by the part of its sole that moves least: 0.05 *
     foot_height     m, how far the lowest part of a body is above what is under it (0.03 *), or a foot below it (not of a leg that kneels or lies)
     jump            m, the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out: 0.055 *. The whole body's is
@@ -43,6 +47,7 @@ import filehash, measures
 from judge_report import STATUE
 
 TWIST, HANGS, STRAIGHT, TURNED = 45, 30, 30, 12      # degrees (arm_twist), and the frames in a row it takes: an arm that swings past is none
+OUT, LOW, KEPT, HELD = (40, 33), 45, 0.003, 18        # arm_out: degrees (a round body, one of blocks), the forearm's most from straight down, m a hand moves from one frame to the next, frames
 SLIDE, FLOAT = 0.05, 0.03               # m
 TOUCHES = 0.012                         # m: a sole nearer to the floor than this stands on it
 RESTING, NEAR = 0.03, 3               # m a hand moves against the body it lies on, at most, in the frames this near on either side
@@ -199,6 +204,7 @@ def main():
 
     # every frame, once
     depths, props, twists, steps, heights, paths, tracks, heads, gaze, mouths = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    held_out, arms_seen, hand_was = {}, {}, {}
     was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
     turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
     middle = {}
@@ -238,7 +244,14 @@ def main():
                     depths.setdefault((w.tag, o.tag), []).append((d, f, f'the {LEFT[sd]} hand, ' + ('in' if d > 0 else 'outside, nearest to') + (' their own body' if o is w else f' {o.tag}\'s body'), sd, by[:3] * o.arm.scale[0]))
                 swing = [math.degrees(Vector(x.bone.tail_local - x.bone.head_local).angle((turn(w, y).inverted() @ turn(w, x.name)) @ Vector(x.bone.tail_local - x.bone.head_local))) for x, y in ((pb['uarm.' + sd], 'spine'), (pb['farm.' + sd], 'uarm.' + sd))]
                 arm_ = np.concatenate([w.on['uarm.' + sd], w.on['farm.' + sd]])
-                if len(arm_) and shows[arm_].mean() > 0.25 and swing[0] <= HANGS and swing[1] <= STRAIGHT:
+                in_view = len(arm_) and shows[arm_].mean() > 0.25
+                if in_view: arms_seen.setdefault((w.tag, sd), set()).add(f)
+                if in_view and not any(con.target is w.arm and con.subtarget == 'hand.' + sd and con.influence > 0.5 for _, con, _ in held):
+                    own = turn(w, 'spine').inverted(); way = lambda b: np.array(own @ (pb[b + '.' + sd].tail - pb[b + '.' + sd].head)); elbow, hand = (np.array(own @ (pb[b + '.' + sd].head - pb['spine'].head)) for b in ('farm', 'hand')); far = 1 if sd == 'L' else -1
+                    before, hand_was[w.tag, sd] = hand_was.get((w.tag, sd), (0, hand)), (f, hand)
+                    if before[0] == f - 1 and np.linalg.norm(hand - before[1]) * w.arm.scale[0] <= up(KEPT) and far * hand[0] >= far * elbow[0] and measures.off(way('farm'), (0, 0, -1)) <= LOW:
+                        held_out.setdefault(w.tag, []).append((measures.out(way('uarm'), sd), f, f'the {LEFT[sd]} arm'))
+                if in_view and swing[0] <= HANGS and swing[1] <= STRAIGHT:
                     x = pb['uarm.' + sd]; tw = measures.twist(turn(w, 'spine').inverted() @ turn(w, x.name), (x.bone.tail_local - x.bone.head_local).normalized()); twists.setdefault(w.tag, []).append((abs(tw), f, f'the {LEFT[sd]} arm'))
             for prop, con, ms in held:
                 if con.target is not w.arm or con.influence <= 0.5 or not ms: continue
@@ -282,6 +295,11 @@ def main():
     for t, w in who.items():
         up = lambda limit: round(measures.scaled(limit, w.height), 4)
         if t in twists: numbers.append(number('arm_twist', t, 'arm-twisted', twists[t], TWIST, 'degrees', places=0, least=TURNED))
+        if t in held_out: numbers.append(number('arm_out', t, 'arms-held-out', held_out[t], OUT[bool(w.P.get('rigid'))], 'degrees', places=0, least=HELD))
+        for sd in 'LR':
+            words = f'the {LEFT[sd]} arm'; gone = [x for x, some in (('is turned', twists), ('stands out', held_out)) if words not in {e[2] for e in some.get(t, [])}]
+            if (t, sd) not in arms_seen: missing.append(f'{t}\'s {LEFT[sd]} arm: not in the picture')
+            elif gone: missing.append(f'{t}\'s {LEFT[sd]} arm: how far it {" and ".join(gone)}, since it never ' + ('hangs down' if gone == ['is turned'] else 'rests' if 'is turned' in gone else 'rests beside the body'))
         if t in heights: numbers.append(number('foot_height', t, 'feet-slide-or-float', heights[t], up(FLOAT), 'm', least=3, **({} if grounded else {'floor': 'the kit\'s own, at 0: the scene has none to be seen'})))
         if t in steps:
             slid = sorted((a, b, d, z) for z, st in steps[t].items() for a, b, d in measures.slides(st)); far = max(slid, key=lambda s: s[2], default=(1, 1, 0.0, 'foot.')); lim = up(SLIDE); bad = [s for s in slid if s[2] > lim]

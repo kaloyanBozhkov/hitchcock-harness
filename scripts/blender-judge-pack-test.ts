@@ -3,12 +3,12 @@
 // with the studio's Python. On tiny made-up clips it checks that every tile is the frame it says, that every frame of every
 // line is there with its cue and its word, that the shots are the scene's own, that a still stretch is found, the token limit,
 // and that a take with less beside it says what is missing. Needs ffmpeg; its films live under the studio's scratch.nosync/
-// and are removed after. And the numbers the pack takes from the take's own scene file: test_take_check.py, the parts without Blender.
+// and are removed after. And the numbers the pack takes from the take's own scene file: test_take_check.py, the parts without Blender. And how the judge is scored on its test clips: test_judge_score.py.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_judge_pack.py', 'test_take_check.py'];
+const TESTS = ['test_judge_pack.py', 'test_take_check.py', 'test_judge_score.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
