@@ -11,6 +11,8 @@ from the studio folder with `.venv/bin/python`.
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
   `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
+- `movement_check.py`: a movement tried on a cute, a blocky and an adult body before it goes into the library (Movements, below).
+  `movement_check.py <name | path> [--on cute,blocky] [--no-clips]`, and `movement_check.py body <cute | blocky | adult> --film <film> --tag <TAG>`. Tested by `test_movement_check.py`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
   `prompt.py <id | path> "<description>" [--kind character|creature|prop|backdrop] [--film <film>] [--json]`. A creature (a
   four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
@@ -389,7 +391,26 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 | `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up); `turn` (+ the toes outward); `knee`: where the knee points, leg lengths from the hip |
 
 A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
-`play()` does `at`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
+`play()` does `at`, `on` a place of one's own face or torso, `short`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
+
+### The check
+
+```bash
+.venv/bin/python tools/blender/movement_check.py facepalm
+```
+
+It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway within a quarter of a second isn't held against it. For each body it says `suits`,
+`suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
+It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
+
+- **The three bodies** live in `tools/blender/test-bodies.nosync/<cute | blocky | adult>/`, each a small film with one rigged character, so that the check doesn't hang on a film that
+  may go. `movement_check.py body cute --film <film> --tag BAKER` makes one from any film that has it; without one the check says so. They stay on this Mac, ignored by git (they are
+  models, and the repo is public), and out of the owner's library. In a git worktree without its own the check takes the main checkout's.
+- **How long:** 130 to 165 s a body without clips in the sandbox, on a busy machine (26 Dec 2026). Not timed on a Mac yet.
+- **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
+  head and spine at full size, whatever `size` is.
+- **On 26 Dec 2026** `wave` suits all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way.
 
 ## Models
 
@@ -2495,6 +2516,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
+| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
 | `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
@@ -2522,7 +2544,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
   them, and one a view isn't meant for isn't asked about their place in it. Tried on a 14 s take of two with five such cuts: without this the one who was speaking off screen counted as a statue for 29
   frames, with it for 13.
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
-- **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
+- **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit (`apart`: each hand's or arm's own frames in them) and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
 - **Not measured, and said so:** an arm that is out of the picture, never hangs down (`arm_twist`) or never rests (`arm_out`), an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
