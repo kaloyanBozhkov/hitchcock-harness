@@ -355,7 +355,31 @@ talk(baker, LINES)                                              # the list run(l
   stay above the subtitles. The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
-- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
+- **A camera that follows the speech (#179: `kit/speech.py`).** One line after the last `talk()`; without it a shot pushes in slowly, as
+  its `push=` says:
+  ```python
+  camera_style('lively')                                        # every close_up() and two_shot(); camera_style('calm', '2') that shot alone
+  camera_move('pull back', 12.0)                                # one move by name, at 12.0 s, with a style or without
+  ```
+  | Style | One character | Two in a shot |
+  |---|---|---|
+  | `calm` | one slow move in over the shot, 10 % closer, a hint of drift | the same over both, no cuts; without room for it the shot's own slow push |
+  | `lively` | a cut 12 to 15 % closer on a strong word or a new sentence, back out on the next | a cut to the one who speaks, that settles softly when there is room, and back, or straight to the other when they speak within about a second |
+  | `punchy` | bigger cuts (about a third closer), a quick zoom on the last strong word, a small shake on a shouted one | a cut to the one who speaks, then to the other's face |
+
+  - The moves by name are `zoom`, `quick zoom`, `pan` (from one of two to the other), `pull back` (from close to the whole shot) and
+    `shake`; `to='GUEST'` says whom, `s=` how long, `shot=` which shot.
+  - It is a real camera: a longer lens, turned a little, never more than the shot itself showed. So it stays sharp, and nothing past the
+    backdrop's edge shows.
+  - The rules hold in every closer view: the head whole, its top and chin in place, a hand that gestures whole (a hanging one
+    may be cut), and nothing of the other one:
+    in a view of one of two the other is hidden, as in a `close_up()`. Not where it stood before much of the one shown (`COVERED`), where the
+    cut would show it: the view goes past that part or closer, else the shot stays on both.
+    A view that can't keep them is made less close or shorter, else left out: the run says what it did, word by word. A move asked for by
+    name is made even when it cuts a hand, or leaves a part of the other one at the edge (a move hides nobody), with a `WARN`.
+  - A cut closer is no new shot. The take JSON has it on its shot, as `follow` (`cuts`, `views`, `moves`, in frames); `shot_plan`, a take's
+    `cuts.json` and the app's edit stay the scene's own shots. The style and the moves are the same in the previz and in the take.
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) `g_two.py` (two; `--camera lively`) and `g_camera.py` (one shot of 10 s, `--camera`); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
   gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **A movement by name (#175: `kit/movements.py`).** A movement is a small file in the film, `$FILM/previz/movements/<name>.json`. Copy one in with

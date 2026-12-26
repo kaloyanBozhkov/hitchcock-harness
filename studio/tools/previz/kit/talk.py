@@ -608,11 +608,12 @@ def frame(S_, t):
 
 
 # ---------------------------------------------------------------- 3. the keys (inside Blender)
+SCORES = {}                   # figure -> [the score of each talk()]: whose words camera_style() follows (speech.py)
 TALKS = {}                    # figure -> [(t0, t1), ...] talked: close_up() checks the framing of a shot made after, figures.py says which pose is keyed into one
 HEARD = 'talk_heard'          # the scene's property with the lines talk() acted and their sounds (kept in a saved build; run() puts it in the take JSON as `heard`)
 KEYED = ('hand', 'elbow', 'spine', 'neck', 'head', 'hips')      # what talk() keys on every frame
 WARNED = set()                # (figure, frame) figures._talked() has warned of
-def _reset(): TALKS.clear(); WARNED.clear()
+def _reset(): TALKS.clear(); WARNED.clear(); SCORES.clear()
 
 
 def _json(path):
@@ -836,7 +837,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
         S_ = score(); far = key_all(S_); out = [(s_, w) for s_ in SHOTS if key in s_.get('close_up', ()) for w in [framing(s_, key, 2, False)] if _broken(s_, w)]
         if not out or again == 8 or not any([_back(s_, 1.02) if len(s_['close_up']) > 1 else _hold(s_, w, 1.0 if again < 2 else 1.02) for s_, w in out]): break
     if far > 0: print('previz kit: WARN %s looks %.0f deg past its neck\'s turn: turn its body toward the camera or the one it talks to' % (key, far))
-    TALKS.setdefault(key, []).append((t0, t1))
+    TALKS.setdefault(key, []).append((t0, t1)); SCORES.setdefault(key, []).append(S_)
     print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents%s; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), by_ear, len(mine) - by_ear,
           sum(len(l['accents']) for l in S_['lines']), ', listens to %s' % ', '.join(sorted({l['who'] for l in heard})) if heard else '', ', '.join('%s%s on "%s" %.2f' % (g['name'], '' if g['hands'] else ' (its hands out of the shot)', g['word'], g['hit']) for g in S_['gestures']) + '; %d glances aside' % len(S_['glances'])))
     for g in S_['gestures']:
