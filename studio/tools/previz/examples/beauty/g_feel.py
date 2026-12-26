@@ -1,6 +1,6 @@
 """A character says its film's recorded lines (audio/lines.json) to the lens, each in a mood of its own: feel() beside talk()
 and the blinks (kit/moods.py). Any Blender film with a character pinned in blender/cast.json, its style frozen and a line
-recorded for each mood will do. A scene of its own, under an --id the film does not use (S98).
+recorded for each mood will do (a mood left empty, happy,,sad: that line at rest). A scene of its own, under an --id the film does not use (S98).
 First the previz, then the track and the cues, then the beauty run:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/beauty/g_feel.py -- --film <film> \\
         --tag BAKER --id S98 [--moods happy,angry,sad] [--behind mint|<picture>] [--beauty draft|final]
@@ -22,5 +22,6 @@ close_up(who, 'medium close-up')
 p = arg('--behind', 'mint'); backdrop(**({'picture': p} if '.' in p else {'colours': p}))
 talk(who, LINES)
 at = [0.0] + [l['t'][0] - GAP / 2 for l in LINES[1:]] + [S.dur + 1]
-for mood, t0, t1 in zip(MOODS, at, at[1:]): feel(who, mood, t0, t1, ease=(0.25 if t0 else 0, 0.25))      # the first is there on the first frame
+for mood, t0, t1 in zip(MOODS, at, at[1:]):
+    if mood: feel(who, mood, t0, t1, ease=(0.25 if t0 else 0, 0.25))         # the first is there on the first frame
 run(lines=LINES)
