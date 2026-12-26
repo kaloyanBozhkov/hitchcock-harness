@@ -1472,7 +1472,7 @@ shapes but not for the new ones keeps the old shapes.
 corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames; `face.lids_open` (every
 lid vertex at one point at those frames) and `face.lids_closed` (`hh_blink` 1 shows them), so the driver came through
 the swap; `face.moods`: the laughing eyes, the patches and each pose of the brows show when asked; `face.lids_to_eyes`: closed, each lid's middle within 5 mm of its painted eye carried by the head, at the
-sheet's poses. On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
+sheet's poses (straight out it may stand further, by the relief allowance `face.py` gave the lids' gap). On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
 from the mesh: a face put on the rig wrongly fails. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
 otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face between the painted eyes.
 

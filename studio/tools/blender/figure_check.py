@@ -43,7 +43,7 @@ four corners within 1 mm of where the head carries them, at the sheet's poses an
 texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
 vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
 middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
-poses (face.lids_to_eyes). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
+poses (face.lids_to_eyes; straight out it may stand further, by the relief allowance face.py gave its gap). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
 correction (carry()), and the corners' places at rest are face.json's (the card's corners, the lids' hidden_at): the
 mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
 swapped body; face.keys_at_rest, those keys at 0 every 12 frames (a clip of the file's own on them would play over the
@@ -726,18 +726,19 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
             bpy.context.view_layer.update()
         blink(1); shut_ = min(span(o) for o in LIDS); off_, where_ = 0.0, None
         if PAINTED and TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
+            proud_ = ((faces.old_info(PINNED[2]).get('blink') or {}).get('gap_m') or {}).get('relief_allowance') or 0.0
             n_ = (faces.ROWS + 1) * (faces.COLS + 1); mid_ = faces.ROWS // 2 * (faces.COLS + 1) + faces.COLS // 2
             for pose, t_ in SHEET:
-                at(t_); head_ = carry()
+                at(t_); back_ = carry().inverted()
                 for o in LIDS:
                     co_ = rigs.posed_verts(o)
                     for i_, pt in enumerate(PAINTED['points']):
-                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - head_ @ (Vector(pt) * TO_BODY)).length
+                        d_ = faces.lid_off(back_ @ (o.matrix_world @ Vector(co_[i_ * n_ + mid_])) - Vector(pt) * TO_BODY, proud_)
                         if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
         blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
         if where_:
-            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed)' % faces.LID_AT,
+            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed, but for how far the eye stands proud)' % faces.LID_AT,
                     off_ <= faces.LID_AT, 'worst the %s' % where_)
     MOODED = {o['hh_face']: o for o in SHY if o not in LIDS}      # (#158) what a mood brings, shown and hidden again
     if MOODED:

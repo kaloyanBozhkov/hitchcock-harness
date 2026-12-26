@@ -773,6 +773,11 @@ class TestRules(unittest.TestCase):
         for lids, where in ((True, 'in its mouth and eyes only: why'), (None, 'in its mouth only: why')):
             said, = face.moods_warnings(moods, {}, 'why', lids); self.assertIn('its own eyebrows', said); self.assertIn(where, said)
 
+    def test_how_far_a_lid_is_from_its_eye(self):
+        """out of the face an eye that stands proud is allowed for, no other way"""
+        self.assertAlmostEqual(face.lid_off((0, -0.006, 0), 0.004), 0.002); self.assertAlmostEqual(face.lid_off((0, -0.003, 0), 0.004), 0.0)
+        for d in ((0.006, 0, 0), (0, 0, -0.006), (0, 0.006, 0)): self.assertAlmostEqual(face.lid_off(d, 0.004), 0.006)
+
     def test_a_slit_s_lid(self):
         """a tall narrow eye shuts to a line about as wide as it was tall, short of the other's; any other eye's lid is its own box"""
         eye = lambda x, w, h: dict(x=x, z=0.1, w=w, h=h, x0=x - w / 2, x1=x + w / 2, z0=0.1 - h / 2, z1=0.1 + h / 2)

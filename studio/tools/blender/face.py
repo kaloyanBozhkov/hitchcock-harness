@@ -475,6 +475,12 @@ def eyes_of(folder):
     return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
 
 
+def lid_off(d, proud):
+    """How far a closed lid's middle is from its painted eye, for LID_AT: d the way from the eye to it (metres, the head at rest:
+    -y is out of the face), without what it may stand out over an eye proud of its skin (face.json's gap_m.relief_allowance)"""
+    return math.hypot(d[0], d[2], max(0.0, abs(d[1]) - (proud if d[1] < 0 else 0.0)))
+
+
 def card_width(share, head_w, ratio, painted=None, eyes=None):
     """(the card's width, what set it): the painted mouth's box x GROW, and at least share (the style's face.mouth_width) of
     the head's width, but no wider for that than the eyes with what is between them: a hat, big ears or hair make the head
