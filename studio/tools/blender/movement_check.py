@@ -31,6 +31,7 @@ OURS = os.path.join(HERE, 'test-bodies.nosync')
 OUT = os.path.join(styles.STUDIO, 'scratch.nosync', 'movement-check')
 OWN = ('hand_depth', 'hand_rests', 'prop_depth', 'touch_gap', 'arm_twist', 'arm_out', 'foot_slide', 'foot_height', 'jump')      # the numbers that speak of a movement; the others are of a film's shot
 SAME = 0.1                               # a value this share past the one without the movement on that frame, or less, is the body's own
+SWING = 6                                # frames: the same swing of a walking arm, which a movement lets go of a little earlier or later
 SIZE = ('--res', '240', '--samples', '8')
 MOST = 1800                              # s for one job
 
@@ -60,11 +61,11 @@ def keep(body, film, tag):
 
 def judged(A, bare, cases):
     """[(the case, in words)]: what the numbers A of the scene hold against a movement: every frame past a limit, but one on which the same part of the body is as far
-    past it in the scene without the movement (bare). cases: [(name, its first frame)]"""
+    past it in the scene without the movement (bare), a quarter of a second (SWING) before or after at most. cases: [(name, its first frame)]"""
     case = lambda f: next(n for n, a in reversed(cases) if f >= a); own = {}; found = {}
-    for n, words, f, v in past(bare): own[kind(n['name']), words, f] = max(own.get((kind(n['name']), words, f), 0), v)
+    for n, words, f, v in past(bare, True): own[kind(n['name']), words, f] = max(own.get((kind(n['name']), words, f), 0), v)
     for n, words, f, v in past(A):
-        before = max((own.get((kind(n['name']), words, g), 0) for g in range(f - 1, f + 2)), default=0)      # (a frame early or late is the same)
+        before = max((own.get((kind(n['name']), words, g), 0) for g in range(f - SWING, f + SWING + 1)), default=0)
         if v > before * (1 + SAME) + 1e-9: found.setdefault((case(f), n['name'], words), []).append((v, f, n))
     out = [(c, f'{name} {v:g} {n["unit"]} at frame {f} (limit {n["limit"]:g})' + (f': {words}' if words else '')) for (c, name, words), each in found.items() for v, f, n in [max(each, key=lambda e: e[0])]]
     for n in A['numbers']:                                    # (a take is a fault from half a second on; a movement of the library never)
@@ -72,11 +73,12 @@ def judged(A, bare, cases):
     return out
 
 
-def past(N):
-    """each frame a number is past its limit on: (the number, which part in words or '', the frame, the value)"""
+def past(N, near=False):
+    """each frame a number is past its limit on: (the number, which part in words or '', the frame, the value). near: with those that hold but aren't sure, a hand that
+    rests 3 cm in the body: as a movement ends there it is still moving, and the limit is another"""
     for n in N['numbers']:
-        if n['name'] not in OWN or n['ok']: continue
-        spans = n['frames']; each = [(w, f, v) for w, vs in n['apart'].items() for f, v in vs if any(a <= f <= b for a, b in spans)] if n.get('apart') else [('', a + i, v) for (a, _), vs in zip(spans, n['values']) for i, v in enumerate(vs)]
+        if n['name'] not in OWN or n['ok'] and not near: continue
+        spans = n['frames']; each = [(w, f, v) for w, vs in n['apart'].items() for f, v in vs if near or any(a <= f <= b for a, b in spans)] if n.get('apart') else [('', a + i, v) for (a, _), vs in zip(spans, n['values']) for i, v in enumerate(vs)]
         for w, f, v in each: yield n, w, f, v
 
 

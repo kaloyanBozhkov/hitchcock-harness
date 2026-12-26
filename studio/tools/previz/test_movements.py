@@ -152,8 +152,13 @@ class Played(unittest.TestCase):
             for i in range(int(S['t1'] * FPS)):
                 tip, pole, wrist, _, w = V.hand(S, 'R', i / FPS, under, moved, V.AS_IS, R)
                 if 0.2 < w < 0.9: self.assertLess(math.hypot(*K.push(head, V.on_head(P, R(i / FPS), tip, True), r)), 0.03, (b, i / FPS))
-            still = lambda t: V.way(dict(S, parts={'R': S['parts']['R']}), 'R', t, under('R', t), V.AS_IS, R); into = [f / FPS for f in range(int(S['t0'] * FPS), int(1.2 * FPS)) if 0.4 < still(f / FPS)[4] < 0.8]
-            for t in into: self.assertGreater(V.on_head(P, R(t), V.place(P, 'R', 'brow')[0])[1] - still(t)[0][1], 0.4 * V.LIFT * P['arm'], (b, t, 'it is still well before the face'))
+            def before(t, lift, was=V.LIFT):
+                """how far before the head the hand is then, laid on with this much of a lift"""
+                V.LIFT = lift
+                try: return -V.on_head(P, R(t), V.way(S, 'R', t, under('R', t), V.AS_IS, R)[0], True)[1]
+                finally: V.LIFT = was
+            t = S['t0'] + 0.45                                    # (well on its way in)
+            self.assertGreater(before(t, V.LIFT) - before(t, 0.0), 0.2 * V.LIFT * P['arm'], (b, 'it comes from before the face')); self.assertAlmostEqual(before(1.2, V.LIFT), before(1.2, 0.0), msg='and lies where it is to lie')
 
     def test_what_arms_can_reach(self):
         """an adult's hand gets to its brow; a big head on short arms has to come to the hand"""

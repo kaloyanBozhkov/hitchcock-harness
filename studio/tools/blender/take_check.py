@@ -73,13 +73,14 @@ LEFT = {'L': 'left', 'R': 'right'}
 
 def number(name, who, fault, each, limit, unit, ok=lambda v, lim: v <= lim, worst=max, places=4, note=None, least=1, **more):
     """one number from each: [(value, frame, words)]; frames: the stretches of least frames or more past the limit, and values what was measured
-    on each frame of them; with none the number holds. apart: those past the limit by their words (which hand), [[frame, value], ...]"""
+    on each frame of them; with none the number holds. apart: those past the limit (or past `sure`, under which nothing is to be said of it) by
+    their words (which hand), [[frame, value], ...]"""
     v, f, words = worst(each, key=lambda e: e[0]); bad = [r for r in measures.runs({f for x, f, _ in each if not ok(x, limit)}) if r[1] - r[0] + 1 >= least]
     at = {}
     for x, g, _ in each: at[g] = worst(at.get(g, x), x)
     apart = {}
     for x, g, w in each:
-        if bad and w and not ok(x, limit): apart.setdefault(w, {})[g] = round(float(x), places)
+        if w and not ok(x, more.get('sure', limit)): apart.setdefault(w, {})[g] = round(float(x), places)
     if bad and not any(a <= f <= b for a, b in bad): v, f, words = worst((e for e in each if any(a <= e[1] <= b for a, b in bad)), key=lambda e: e[0])
     return dict(name=name, who=who, fault=fault, value=round(float(v), places), limit=limit, unit=unit, ok=not bad, frame=f, frames=[list(r) for r in bad],
                 values=[[round(float(at[f]), places) for f in range(a, b + 1)] for a, b in bad], **({'note': note or words} if note or words else {}), **({'apart': {w: sorted(map(list, vs.items())) for w, vs in apart.items()}} if apart else {}), **more)

@@ -400,7 +400,7 @@ A touch isn't said twice: a hand `on` a place with no `off` touches it, from the
 ```
 
 It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
-whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway on that frame isn't held against it. For each body it says `suits`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway within a quarter of a second isn't held against it. For each body it says `suits`,
 `suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
 It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
 

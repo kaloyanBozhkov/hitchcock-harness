@@ -30,6 +30,11 @@ class Answers(unittest.TestCase):
         bare = [number('hand_rests', (1, 100, 0.063), limit=0.04, hand='right')]; N = lambda *span, hand='right': said(number('hand_depth', span, hand=hand), bare=bare)['answer']
         self.assertEqual(N(15, 17, 0.0628), 'suits', 'it leaves the pose the body has anyway'); self.assertEqual(N(15, 17, 0.09), "doesn't suit", 'deeper than that is the movement\'s'); self.assertEqual(N(300, 303, 0.05), "doesn't suit", 'the body is clean there')
 
+    def test_a_hand_that_comes_to_rest_where_it_always_rests(self):
+        """3 cm in the body holds for a hand at rest; the movement's last frames, on the way there, are measured by the stricter limit"""
+        bare = [dict(number('hand_rests', limit=0.04), apart={'the right hand': [[f, 0.026] for f in range(289, 400)]})]
+        self.assertEqual(said(number('hand_depth', (310, 312, 0.026), hand='right'), bare=bare)['answer'], 'suits'); self.assertEqual(said(number('hand_depth', (310, 312, 0.026), hand='left'), bare=bare)['answer'], "doesn't suit")
+
     def test_a_fault_of_the_bodys_own_excuses_no_other(self):
         """a walk that has one hand in the body hides neither the other hand nor the same one later"""
         bare = [number('hand_depth', (289, 320, 0.06), hand='left')]; both = number('hand_depth', (289, 320, 0.06), hand='left'); both['apart']['the right hand'] = [[f, 0.05] for f in range(300, 306)]
