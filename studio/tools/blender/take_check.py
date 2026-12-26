@@ -144,6 +144,7 @@ def main():
     import kit
     from kit.core import S, arg
     from kit.film import Film
+    head_box = sys.modules['kit.talk'].head_box
     began = time.time(); F = os.path.abspath(arg('--film')); G = arg('--id'); film = Film(F); gd = film.generation_dir(G); load = lambda p: json.load(open(p, encoding='utf-8'))
     if arg('--take'):
         name = f'{G}-take{int(arg("--take"))}'; folder = os.path.join(gd, 'takes', name.split('-')[-1]); J = load(os.path.join(folder, name + '-run.json')); mp4 = os.path.join(F, J['beauty'])
@@ -238,7 +239,8 @@ def main():
             for k, p in (('left hand', bone('hand.L', 1)), ('right hand', bone('hand.R', 1)), ('head', eyes), ('body', bone('hips', 0))):
                 if k == 'body' or seen(see(p))[0]: paths.setdefault((w.tag, k), {})[f] = p
             # a hand before one's own head
-            face_ = measures.outline(q[w.on['head'], :2]) if len(w.on['head']) and seen(np.array([m]))[0] else None
+            hv = w.on['head']; hv = hv[(v[hv] - HM[:3, 3]) @ HM[:3, 1] / (HM[:3, 1] @ HM[:3, 1]) > head_box(w.P)[2] - w.P['head_base']]      # (above the chin: hair that hangs on the chest is no face)
+            face_ = measures.outline(q[hv, :2]) if len(hv) and seen(np.array([m]))[0] else None
             for sd in 'LR':
                 h = q[w.on['hand.' + sd]]
                 if face_ is None or not len(h) or not np.isfinite(h).all() or any(who_ == w.tag and sd in hs and a <= (f - 1) / fps <= b for who_, (a, b), hs in meant): continue

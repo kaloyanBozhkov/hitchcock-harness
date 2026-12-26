@@ -186,21 +186,24 @@ def facing(P, s, tip, pole, wrist, way_):
     size = min(1.0, _len(to)); return 0.0 if size < 1e-6 else size * K._clip(math.degrees(math.atan2(K._dot(_cross(now, to), along), K._dot(now, to))), -PALM, PALM)
 
 
-def missing(data):
-    """what a movement asks for that play() can't do yet, in words; None when there is nothing"""
+def missing(data, upper=False):
+    """what a movement asks for that play() can't do yet, in words; None when there is nothing. upper: only its upper half is asked for"""
     every = [data] + ([data['partner']] if data.get('partner') else []); ms = [m for d in every for m in d['moments']]
     on = next((h['on'] for m in ms for h in (m.get('hand'), m.get('other')) if h and h.get('on')), None)
-    return ('a partner' if data.get('partner') else 'a prop in the hand' if any(d.get('holds') for d in every) else 'a hand on something (%s)' % on if on
-            else 'the legs' if data['body'] == 'whole' else None)
+    held = any(d.get('holds') for d in every) or any(h and (h.get('with') == 'prop' or h.get('tip')) for m in ms for h in (m.get('hand'), m.get('other')))
+    needs = [n for n in data.get('needs') or () if n != 'floor']                     # (the floor: whoever moves the legs)
+    return ('a partner' if data.get('partner') else 'a prop in the hand' if held else 'a hand on something (%s)' % on if on else 'the legs (part=\'upper\' plays its upper half)' if data['body'] == 'either' and not upper
+            else 'the legs' if data['body'] == 'whole' else 'another way for arms that can\'t reach (short)' if data.get('short') else 'a ' + needs[0] if needs else None)
 
 
 # ---------------------------------------------------------------- 2. the keys (inside Blender)
-PLAYED = {}                   # figure -> [{t0, t1, name, hands, file}]
+PLAYED = {}                   # figure -> [{t0, t1, frames: the first and the last, name, hands, file}]
 NOTED = 'movements'           # the scene's property with what was played (kept in a saved build; run() puts it in the take JSON)
 def _reset(): PLAYED.clear()
 
 
 def played(): return [p['file'] for ps in PLAYED.values() for p in ps]
+def at_frame(key, f): return next((p for p in PLAYED.get(key, ()) if p['frames'][0] <= f <= p['frames'][1]), None)
 def during(key, t0, t1): return next((p for p in PLAYED.get(key, ()) if p['t0'] < t1 and p['t1'] > t0), None)
 
 
@@ -223,21 +226,25 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     side: the hand, 'L' or 'R' (default the one the shot holds, a free one first). size: 0.5 to 1.5, how far it goes. speed: 0.5 to 2.
     until: a movement with a loop repeats it, to end about then. part: 'upper', a whole-body movement's upper half alone. When the
     shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
-    Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s)"""
+    Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s); an animal's None without until="""
     from .core import S, F, sec
-    from .figures import _fig, _body, _clips
+    from .figures import FIGS, _fig, _body, _clips
     from .cameras import SHOTS
     stop = lambda why: sys.exit('previz kit: play(): %s' % why)
     if isinstance(who, (tuple, list)) and not (len(who) == 2 and isinstance(who[1], dict)): stop('two people in one movement can\'t be played yet: one play() for each')
+    if isinstance(who, str) and who.upper() not in FIGS: stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
+    for what, v in (('the start', t), ('size', size), ('speed', speed), ('until', until)):
+        if not (v is None and what == 'until') and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)): stop('%s is a number (got %r)' % (what, v))
+    if not 0 <= t < S.dur: stop('%s at %.2f s is outside the scene (0 to %.2f s)' % (name, t, S.dur))
     if _clips.is_own(who): _clips.act(who, t, files().slug(name).replace('-', '_'), until); return until
-    arm = _fig(who)[0]; key = arm.name; P = _body(arm); data, path = _load(name); n = data['name']
+    data, path = _load(name); arm = _fig(who)[0]; key = arm.name; P = _body(arm); n = data['name']
     if side not in (None, 'L', 'R'): stop('side is L or R (got %r)' % (side,))
     if part not in (None, 'upper', 'whole'): stop('part is upper or whole (got %r)' % (part,))
     for what, v, (lo, hi) in (('size', size, SIZES), ('speed', speed, SPEEDS)):
         if not lo <= v <= hi: stop('%s is %g to %g (got %g)' % (what, lo, hi, v))
     if until is not None and not data.get('loop'): stop('%s has no stretch that repeats, so it takes no until=' % n)
     if (part == 'upper' and data['body'] == 'whole'): stop('%s moves the whole body, and has no upper half to play alone' % n)
-    lacks = 'the legs' if part == 'whole' else missing(data)
+    lacks = 'the legs' if part == 'whole' else missing(data, part == 'upper')
     if lacks: stop('%s needs %s, which play() can\'t do yet' % (n, lacks))
     t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]; cuts = [sec(F(s['t0'])) for s in shots]
     free = lambda s: (any(p['t1'] > t and s in p['hands'] for p in PLAYED.get(key, ())) or _holding(arm, s, F(t)), any(o[0] * (1 if s == 'L' else -1) > 0 for o in P['others']), s == 'L')
@@ -254,20 +261,23 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     if cut: shift, moved = AS_IS, {}; cut = _cut(B, plan_, shots, moved, shift)      # nowhere does: as the file has it, with a WARN
     asked = plan_['speed']
     while B.jump(plan_, moved, shift) > JUMP and plan_['speed'] > 0.5 * asked: plan_ = make(s, speed * 0.95 * plan_['speed'] / asked); moved = {}
-    if cut: q, h, at = cut[0]; cut = 'shot %s cuts %s\'s %s hand as it plays %s at %.2fs: %s' % (q['id'], key, 'left' if h == 'L' else 'right', n, at, _holds(who, q, B, plan_))
+    left = B.jump(plan_, moved, shift)
+    if cut: q, h, at, why = cut[0]; cut = 'shot %s: as %s plays %s, its %s hand %s at %.2fs: %s' % (q['id'], key, n, 'left' if h == 'L' else 'right', why, at, _holds(who, q, B, plan_))
     B.write(plan_, moved, shift, F(t), F(plan_['t1']))
-    hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], name=n, hands=hands, file=path))
+    hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], frames=(F(t), F(plan_['t1'])), name=n, hands=hands, file=path))
     S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]'), key, data, plan_, size))
     print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
     if cut: print('previz kit: WARN %s' % cut)
+    if left > JUMP: print('previz kit: WARN %s is too quick for %s: its hand still jumps, by %.2f m a frame (at most %.2f). Give its moments more time' % (n, key, left * arm.scale[0], JUMP * arm.scale[0]))
+    if plan_['t1'] > S.dur + 1e-6: print('previz kit: WARN %s ends at %.2f s, after the scene (%.2f s): %s is still in it on the last frame' % (n, plan_['t1'], S.dur, key))
     return plan_['t1']
 
 
 def record(before, key, data, plan_, size):
-    """the take JSON's movements with this one: who played what, where it came from, when, and when a foot is meant to be off the floor"""
-    M = files(); clock = lambda v: round(plan_['t0'] + v / plan_['speed'], 3)
+    """the take JSON's movements with this one: who played what, where it came from, when, what a hand touches, and when no foot is meant to be on the floor"""
+    M = files()
     return before + [{'who': key, 'name': data['name'], 'version': data['version'], 'from': M.origin(data), 'sha1': M.digest(data), 't': [round(plan_['t0'], 3), round(plan_['t1'], 3)],
-                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'touches': [], 'air': [[clock(a), clock(b)] for a, b in data.get('air', ())]}]
+                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'touches': [], 'air': []}]             # (air: once play() moves the legs)
 
 
 def _holding(arm, s, f):
@@ -287,7 +297,7 @@ def _spread(ps): return max((math.dist(p, q) for p in ps for q in ps), default=0
 
 
 def _cut(B, plan_, shots, moved, shift):
-    """[(shot, hand, t)]: where a hand the movement has up isn't whole in the shot that is on, or lies over the head in it; all of it when the way
+    """[(shot, hand, t, why)]: where a hand the movement has up isn't whole in the shot that is on, or lies over the head in it; all of it when the way
     it has left is too short to read (LEFT)"""
     from .core import F, sec
     out = []
@@ -296,9 +306,10 @@ def _cut(B, plan_, shots, moved, shift):
         for f in ups:
             t = sec(f); q = next((q for q in shots if F(q['t0']) <= f < F(q['t1'])), None)
             if q is None: continue
-            X = B.pose(plan_, f, moved, shift); up.append((q, s, t, tuple(X['targets'][s][0]), K.shown(_at(q, t), B.world(f), plan_['P'], s, *(tuple(v) for v in X['targets'][s]), 0.01) != 1 or _hides(_at(q, t), t, B, f, s, X)))
+            X = B.pose(plan_, f, moved, shift); whole = K.shown(_at(q, t), B.world(f), plan_['P'], s, *(tuple(v) for v in X['targets'][s]), 0.01) == 1
+            up.append((q, s, t, 'is cut by the frame' if not whole else 'lies over the head' if _hides(_at(q, t), t, B, f, s, X) else None, tuple(X['targets'][s][0])))
         full = _spread([way(plan_, s, sec(f), B.under(s, sec(f)))[0] for f in ups])
-        out += [u[:3] for u in up if u[4]] or ([u[:3] for u in up] if shift != AS_IS and len(up) == len(ups) and _spread([u[3] for u in up]) < LEFT * full else [])
+        out += [u[:4] for u in up if u[3]] or ([(*u[:3], 'hardly moves') for u in up] if shift != AS_IS and len(up) == len(ups) and _spread([u[4] for u in up]) < LEFT * full else [])
     return out
 
 

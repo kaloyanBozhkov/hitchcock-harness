@@ -364,15 +364,15 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
 - **It plays over what is there.** It reads the pose the scene has on each frame, eases the movement in over it and back out, and writes those
   frames again. What the file doesn't name stays: a walk keeps its legs, its path and its other arm. The spine's and the head's angles
   are added to the person's own, so a talking face stays on the lens; the hand is the movement's, over a gesture that falls there.
-- **Last.** `talk()` written after a `play()` it would run over stops and says to swap them. A pose keyed into it later shows for a frame, with a `WARN`. A later
+- **Last.** `talk()` written after a `play()` it would run over stops and says to swap them. A pose keyed into it later, its last frame included, shows for a frame, with a `WARN`: pose half a second after it ends. A later
   `play()` on the same hand takes over; two at once need different hands.
 - **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes (its way from side to side, and a little of how high the hand is held); past 1 it also takes longer.
-  **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much. **`until`:** for a movement with a loop.
+  **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much; when that is not enough, a `WARN` says so. One that starts outside the scene stops. **`until`:** for a movement with a loop.
 - **In the picture.** Where the shot would cut the hand, or lay it over the head, its place is moved a little: drawn in, out or down, never before the face. When that is not enough, the movement plays as it
   is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
-- **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which.
+- **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
 - The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,
   `speed` (as played), `touches`, `air` (when no foot is meant to be on the floor). A movement's file is in `built_from`, so `take.py` asks for a new previz once it changes.
 - The example is `examples/movements/g_wave.py`: a wave as someone stands, and one as they talk.

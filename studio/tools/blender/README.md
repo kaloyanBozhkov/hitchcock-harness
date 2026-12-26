@@ -344,7 +344,7 @@ it, and `use` refuses one that differs (`--replace` takes it; then render the pr
 
 ```json
 {
- "name": "wave", "version": 1, "words": ["hello", "bye"],
+ "format": 1, "name": "wave", "version": 1, "words": ["hello", "bye"],
  "length": 2.2, "loop": [0.6, 1.1], "in": 0.6, "out": 0.6, "body": "upper",
  "moments": [
   {"t": 0.6, "hand": {"at": [0.36, 0.22, 0.42], "elbow": [0.4, 0.1, -1], "palm": [0, 1, 0]}, "head": {"tilt": 4}},
@@ -357,6 +357,7 @@ it, and `use` refuses one that differs (`--replace` takes it; then render the pr
 
 | Key | What it says |
 |---|---|
+| `format`, `version` | 1: the kind of file this is, which only the app changes; and the movement's own version |
 | `length`, `loop` | seconds; the stretch that may repeat, from one moment to another that leaves the body in the same place |
 | `in`, `out` | how long a part takes to its first moment and back at the end (0.25 and 0.35). A part starts that long before its first moment |
 | `body` | `upper`, `whole`, or `either`: a whole one that can also be played as its upper half |
@@ -376,7 +377,7 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 | `spine` | `lean` (+ forward), `turn` (+ toward the hand), `tilt` (+ toward the hand) |
 | `head` | `nod` (+ down), `turn`, `tilt`; `own`: true lets go of what the person looks at |
 | `hips` | `at` in leg lengths from where they were, and `lean`, `turn`, `tilt` of the whole body |
-| `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up) |
+| `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up); `turn` (+ the toes outward); `knee`: where the knee points, leg lengths from the hip |
 
 A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
 `play()` does `at`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
