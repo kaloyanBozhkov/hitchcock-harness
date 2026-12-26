@@ -17,13 +17,15 @@ It writes, in v<n>/review/:
     front.png three-quarter.png side.png back.png   four of its frames
     rig-sheet.png        figure_check.py's; for an own rig clip_check.py's clip-sheet.png and clip-<verb>.mp4s
     mouth-sheet.png, face-front.png    face.py's
+    mood-<mood>.png      what it can feel (#158), one picture each, at rest first: silent over talking, in its style's look, which
+                         tools/previz/look_check.py renders in a film made for it
     stats.json           the numbers (stats())
     index.json           what there is, in order, for the page (index())
 The keys of both, and what a missing part says: tools/blender/README.md, The review sheet.
 The talking test waits for lip-sync (#21, #22): talk() is its place, and its item is in every index already.
 Prints a line for each part, one for each gate that did not pass clean, and REVIEW <id> v<n> ok; or REVIEW refused: <why> (exit 1), or no such model or version (exit 2).
 What the index and the stats say is plain Python, tested by tools/blender/test_review_sheet.py."""
-import argparse, json, math, os, shutil, struct, subprocess, sys, time
+import argparse, json, math, os, re, shutil, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(TOOLS, 'previz')]
@@ -31,7 +33,7 @@ try:
     import bpy
 except ImportError:
     bpy = None                                  # outside Blender: the rules only (test_review_sheet.py)
-import meshfit, model as models
+import cast_model, meshfit, model as models
 from generate import fal
 if bpy is not None:
     import numpy as np
@@ -43,6 +45,7 @@ INDEX, STATS = 'index.json', 'stats.json'
 SIDE, FPS, TURN_S = 480, 24, 6                  # the turntable: px, frames a second, seconds a turn
 FRAMES = FPS * TURN_S
 STILLS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))   # degrees, as import_model.py's turntable
+MOODS = {'rest': 'at rest', 'happy': 'happy', 'sad': 'sad', 'angry': 'angry', 'laugh': 'laughing', 'cry': 'crying'}      # the pictures' labels
 TALK_LATER = 'the talking test comes with lip-sync'
 PATHS = {'rigid_parts': 'A', 'auto_weights': 'B', 'external': 'C'}            # path D: auto_weights with a bone map
 
@@ -90,6 +93,24 @@ def face_files(rec, folder, name, label):
     return _there(folder, [(f'check/{name}', label)], 'no picture of it yet (face.py makes it)')
 
 
+def feels(rec):
+    """(what its face can show, rest first, why it can show nothing)"""
+    face = rec.get('face')
+    if rec.get('kind') == 'prop':
+        return [], 'a prop has no face'
+    if face is None:
+        return [], 'no face yet'
+    if face['mouth'] == 'none':
+        return [], 'no mouth: it does not speak'
+    can = [m for m in MOODS if m in (face.get('moods') or {})]
+    return (['rest'] + can, None) if can else ([], 'its face shows no feelings (face.py gives it them, or says why not)')
+
+
+def mood_files(part):
+    """the pictures feelings() put in part, as an item's files"""
+    return [entry(part, f'mood-{m}.png', label) for m, label in MOODS.items() if os.path.isfile(os.path.join(part, f'mood-{m}.png'))]
+
+
 def _there(folder, wanted, why):
     have = [(f, label) for f, label in wanted if os.path.isfile(os.path.join(folder, f))]
     return have, None if have else why
@@ -132,10 +153,11 @@ def entry(folder, name, label, **more):
     return {'file': name, 'kind': 'video' if video else 'image', 'label': label, **(mp4_size if video else png_size)(path), **more}
 
 
-def index(rec, folder, part, made_from, results):
+def index(rec, folder, part, made_from, results, no_moods=None):
     """index.json: the version's collected files copied into part (which has the turntable and the stills already), and
     every item in its place, with its files and, in missing, what it has not got. made_from: the sums of the files the
-    sheet is of (model.py's, which hand-in compares); results: each gate's"""
+    sheet is of (model.py's, which hand-in compares); results: each gate's; no_moods: why there is
+    no picture of what it feels, or not of all"""
     turn = entry(part, 'turntable.mp4', 'turntable', poster='front.png')
     if turn['frames'] != FRAMES:
         raise models.ModelError(f'refused: turntable.mp4 plays {turn["frames"]} frames, not {FRAMES}')
@@ -148,6 +170,8 @@ def index(rec, folder, part, made_from, results):
             shutil.copyfile(os.path.join(folder, path), os.path.join(part, name))
             out.append(entry(part, name, label))
         items.append({'key': key, 'title': title, 'files': out, **({'missing': why} if why else {})})
+        if key == 'mouth':
+            items.append({'key': 'moods', 'title': 'Feelings, silent and talking', 'files': mood_files(part), **({'missing': no_moods} if no_moods else {})})
     return {'schema': SCHEMA, 'id': rec['id'], 'name': rec['name'], 'version': rec['version'], 'kind': rec.get('kind', 'character'),
             'style': rec['style'], 'made': models.now(), 'made_from': made_from, 'gates': results, 'stats': STATS, 'items': items}
 
@@ -302,6 +326,55 @@ def film(frames, part):
         raise models.ModelError(f'refused: ffmpeg could not make turntable.mp4: {r.stderr.strip()[-300:]}')
 
 
+# ---------------------------------------------------------------- what it feels, in its style's look (a Blender of its own)
+def mood_film(rec, v, film):
+    """a film with nobody but the version in it, as MODEL: what look_check.py asks for. The model's files are copies"""
+    to, k = os.path.join(film, 'cast', f'{models.BENCH_CID}-model', 'model', 'v1'), rec['version']
+    os.makedirs(os.path.join(to, 'check'))
+    shutil.copyfile(os.path.join(v, f'{rec["id"]}-model-v{k}.blend'), os.path.join(to, f'{models.BENCH_CID}-model-v1.blend'))
+    if os.path.isfile(os.path.join(v, models.EXTENTS)):
+        shutil.copyfile(os.path.join(v, models.EXTENTS), os.path.join(to, models.EXTENTS))
+    for path, data in ((os.path.join(to, 'model.json'), cast_model._record(rec, models.BENCH_CID, 1, {})),
+                       (os.path.join(film, 'previz', 'film.json'), {'title': 'What it feels', 'ratio': '16:9', 'fps': FPS, 'res': 540, 'cast': {'MODEL': {'height': rec['height']}}}),
+                       (os.path.join(film, 'blender', 'cast.json'), {'cast': {'MODEL': {'cid': models.BENCH_CID, 'version': 1}}}),
+                       (os.path.join(film, 'blender', 'style.json'), models.styles.load(rec['style']['id']))):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, ensure_ascii=False)
+    with open(os.path.join(film, 'brief.md'), 'w', encoding='utf-8') as fh:
+        fh.write(f'# What it feels\n\n- Aspect ratio: 16:9\n- Video: Blender, style {rec["style"]["id"]}\n')
+
+
+def feelings(rec, v, part):
+    """mood-<mood>.png in part for each it can show: silent over talking. Returns why there is none, or not all: a face the look
+    can't be put on leaves the rest of the sheet as it is"""
+    can, why = feels(rec)
+    if not can:
+        return why
+    film = os.path.join(part, '.film')
+    try:
+        mood_film(rec, v, film)
+        faces_ = [(m, 'rest' if m == 'rest' else m, 'open' if m == 'rest' else f'{m}-open') for m in can]
+        r = subprocess.run([bpy.app.binary_path, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', os.path.join(TOOLS, 'previz', 'look_check.py'), '--', '--film', film, '--who', 'MODEL',
+                            '--beauty', 'draft', '--shots', 'mood', '--faces', ','.join(f for _, *two in faces_ for f in two), '--behind', 'light', '--name', 'mood'], capture_output=True, text=True)
+        at = lambda f: os.path.join(film, 'previz', 'LOOK', 'beauty', 'check', f'mood-mood-{f}.png')
+        lost = []
+        for m, shut, talks in faces_:
+            if not (os.path.isfile(at(shut)) and os.path.isfile(at(talks))) or two_faces(at(shut), at(talks), os.path.join(part, f'mood-{m}.png')):
+                lost.append(MOODS[m])
+        said = next((x.strip() for x in reversed(r.stdout.split('\n')) if re.match(r'look_check: |previz kit: .*(refus|can.t|cannot)|\w*Error: ', x.strip())), '')
+        return f'no picture of it {", ".join(lost)}' + (f': {said[:200]}' if said else ' (tools/previz/look_check.py)') if lost else None
+    except (OSError, models.ModelError, models.styles.StyleError) as e:
+        return f'its pictures could not be made: {str(e)[:200]}'
+    finally:
+        shutil.rmtree(film, ignore_errors=True)
+
+
+def two_faces(silent, talks, out):
+    """the middle squares of two stills, one over the other, at out. Returns ffmpeg's exit code"""
+    return subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', silent, '-i', talks, '-filter_complex', '[0]crop=ih:ih[a];[1]crop=ih:ih[b];[a][b]vstack', '-frames:v', '1', '-update', '1', out], capture_output=True).returncode
+
+
 # ---------------------------------------------------------------- the turntable (Blender)
 def load(blend):
     """The version's .blend in an empty scene, at rest, under an Empty to turn it by: (the Empty, its meshes). A bone's
@@ -381,7 +454,7 @@ def make(ref):
         drawn = count(meshes)
         turntable(spin, meshes, rec.get('height'), part)
         numbers = stats(rec, v, folder, drawn)
-        sheet = index(rec, v, part, made_from, {g['key']: g['result'] for g in numbers['gates']})
+        sheet = index(rec, v, part, made_from, {g['key']: g['result'] for g in numbers['gates']}, feelings(rec, v, part))
         write(part, STATS, numbers)
         write(part, INDEX, sheet)
         return k, models.put_review(folder, k, part), sheet, numbers['gates']

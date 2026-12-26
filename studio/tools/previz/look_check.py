@@ -30,7 +30,8 @@ from kit.stills import LIMITS, measure, verdict, white, worst
 from kit.style import complexion, posed
 import numpy as np
 
-SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50)}   # head heights in the frame, the chin's place down it, degrees round
+SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50),
+          'mood': (1.5, 0.80, -14)}   # head heights in the frame, the chin's place down it, degrees round
 BEHIND = {'mint': ((0.55, 0.80, 0.70), (0.25, 0.50, 0.55)), 'light': ((0.93, 0.90, 0.84), (0.80, 0.84, 0.90)), 'dark': ((0.05, 0.05, 0.09), (0.02, 0.02, 0.04)),
           'sky': ((0.45, 0.72, 0.95), (0.62, 0.84, 0.98)), 'peach': ((0.98, 0.62, 0.52), (0.40, 0.55, 0.80))}
 TIMED = 12              # frames rendered to time one
@@ -106,7 +107,8 @@ def framed(n, people):
     tallest = S.aspect[1] / S.aspect[0]; one = next(iter(people.values()))
     if n != 'two':
         size, chin, az = SHOTS_[n]; r = math.radians(az); wide = 2 * max((abs(v.x * math.cos(r) + v.y * math.sin(r)) for v in one['head']), default=0.0); size *= one['tall']
-        if n != 'face': size = max(size, wide / 0.94 * tallest)
+        if n == 'mood': size = max(size, wide / 0.90)              # (a square of the middle holds it: review_sheet.py's)
+        elif n != 'face': size = max(size, wide / 0.94 * tallest)
         return size, Vector((0, 0, one['chin'] + (chin - 0.5) * size)), az
     a, b = people.values(); apart = 0.40 * (a['wide'] + b['wide'])
     for p, x, facing in ((a, -apart / 2, 292), (b, apart / 2, 248)): p['at'] = (x, 0.0); stand(p['fig'], 0.0, loc=p['at'], facing=facing)
