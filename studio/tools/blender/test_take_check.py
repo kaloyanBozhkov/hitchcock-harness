@@ -58,6 +58,10 @@ class Bodies(unittest.TestCase):
         for deg in (0, 40, 66, -74): self.assertAlmostEqual(m.twist(turn(deg, axis), axis), deg); self.assertAlmostEqual(m.twist(times(turn(35, side), turn(deg, axis)), axis), deg)      # a swing is none
         self.assertAlmostEqual(m.twist(-turn(66, axis), axis), 66)
 
+    def test_an_arm_that_stands_out(self):
+        way = lambda deg: (math.sin(math.radians(deg)), 0.2, -math.cos(math.radians(deg)))
+        for deg in (0, 35, 90, -20): self.assertAlmostEqual(m.out(way(deg), 'L'), deg); self.assertAlmostEqual(m.out(way(deg), 'R'), -deg)
+
     def test_past_the_lens_and_past_the_other(self):
         way = lambda deg: (math.sin(math.radians(deg)), -math.cos(math.radians(deg)), 0.0); lens, other = way(0), way(70)
         self.assertAlmostEqual(m.off(way(35), lens), 35); self.assertLess(m.off(way(35), lens, [other]), 2); self.assertAlmostEqual(m.off(way(-35), lens, [other]), 35); self.assertAlmostEqual(m.off(way(95), lens, [other]), 25)
