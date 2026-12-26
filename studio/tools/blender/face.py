@@ -1324,7 +1324,7 @@ def tear_card(S, e, base, y0, art, cell):
     low = top
     for z in np.arange(top, TEAR_DOWN * e['z0'], -0.02 * e['z0']):
         hits = [S['bvh'].ray_cast(Vector((e['x'] + k * w, y0, base + z)), Vector(FWD)) for k in (-0.4, 0, 0.4)]
-        if any(p is None or -n.y < TEAR_STEEP for p, n, _, _ in hits):
+        if any(p is None or abs(n.y) < TEAR_STEEP for p, n, _, _ in hits):
             break
         low = float(z)
     if art == 'pixel':
