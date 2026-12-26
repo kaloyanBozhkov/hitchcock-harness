@@ -59,6 +59,7 @@ class Files(unittest.TestCase):
     def test_a_loop_closes_by_where_the_body_is(self):
         """what a moment leaves out is as it was, so the second end needn't say the elbow again"""
         a = dict(UP, elbow=[0.4, 0, -1]); self.assertEqual(M.problems(one(loop=[0.3, 0.6], moments=[{'t': 0.3, 'hand': a}, {'t': 0.45, 'hand': {'at': [0, 0.3, 0.3]}}, {'t': 0.6, 'hand': UP}])), [])
+        self.assertEqual(M.problems(one(loop=[0.3, 0.6], moments=[{'t': 0.3, 'hand': UP}, {'t': 0.45, 'hand': {'on': 'cheek', 'with': 'fingers', 'off': [0, 0, 0.1]}}, {'t': 0.6, 'hand': UP}])), [], 'back from a touch')
 
 
 class Copies(unittest.TestCase):

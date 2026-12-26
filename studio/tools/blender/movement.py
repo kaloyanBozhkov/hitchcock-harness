@@ -146,7 +146,9 @@ def _loop(ms, loop, path, out):
     now, at = {}, {}
     for m in (m for m in ms if isinstance(m, dict) and is_num(m.get('t'))):
         for k, v in m.items():
-            if k != 't': now = {**now, k: {**(now.get(k) or {}), **v} if isinstance(v, dict) else None}      # (what a moment leaves out is as it was)
+            if k == 't': continue
+            was = {q: w for q, w in (now.get(k) or {}).items() if not (k in HANDS and isinstance(v, dict) and q in (('at', 'on') if 'on' in v else ('at', 'on', 'off', 'with')))}      # (a hand is at one place; in the air it touches with nothing)
+            now = {**now, k: {**was, **v} if isinstance(v, dict) else None}      # (what a moment leaves out is as it was)
         at[m['t']] = {k: v for k, v in now.items() if v}
     if not set(loop) <= set(at): out.append(f'loop: from one moment\'s time to another\'s in {path} (got {got(loop)})')
     elif at[loop[0]] != at[loop[1]]: out.append(f'loop: does not close in {path}: the body is not at {loop[1]:g} s where it was at {loop[0]:g} s')
