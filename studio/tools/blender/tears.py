@@ -53,10 +53,10 @@ def _lay(px, colour, cover):
     px[..., 3] = a
 
 
-def smooth(k, size, pool_w=POOL, top=TOP, end=END, under=False, ink=EDGE, line=1.0):
+def smooth(k, size, pool_w=POOL, top=TOP, end=END, under=False, trail=1.0, ink=EDGE, line=1.0):
     """picture k (h, w, 4), rows from the top, for the smooth art. pool_w: how wide the water on the lid is, of the picture; top, end: TOP
     and END; under: a drop comes out from under the eye, not over the water on it, and goes
-    straight down;
+    straight down; trail: the wet line ends this far down the picture, over a mouth say;
     ink, line: the drawn edge's colour, and how many times as thick as these thin ones"""
     w, h = size
     px = np.zeros((h, w, 4))
@@ -71,7 +71,7 @@ def smooth(k, size, pool_w=POOL, top=TOP, end=END, under=False, ink=EDGE, line=1
     s = (y - down(0)) / (down(1) - down(0))
     if b > a:
         half = (4.5 - 1.5 * s) * u
-        ends = np.maximum(down(a) - y, y - down(b))
+        ends = np.maximum(down(a) - y, y - min(down(b), trail * h))
         d = np.maximum(np.abs(x - way(s)) - half, ends)
         _lay(px, EDGE, 0.35 * np.clip(1.5 * u + 0.5 - d, 0, 1))                  # (or it would be lost on pale skin)
         _lay(px, WATER, WET * np.clip(0.5 - d, 0, 1))

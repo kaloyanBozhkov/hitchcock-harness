@@ -332,8 +332,9 @@ def mood_film(rec, v, film):
     to, k = os.path.join(film, 'cast', f'{models.BENCH_CID}-model', 'model', 'v1'), rec['version']
     os.makedirs(os.path.join(to, 'check'))
     shutil.copyfile(os.path.join(v, f'{rec["id"]}-model-v{k}.blend'), os.path.join(to, f'{models.BENCH_CID}-model-v1.blend'))
-    if os.path.isfile(os.path.join(v, models.EXTENTS)):
-        shutil.copyfile(os.path.join(v, models.EXTENTS), os.path.join(to, models.EXTENTS))
+    for name in ('extents.json', 'rig.json', 'import.json', 'face.json'):
+        if os.path.isfile(os.path.join(v, 'check', name)):
+            shutil.copyfile(os.path.join(v, 'check', name), os.path.join(to, 'check', name))
     for path, data in ((os.path.join(to, 'model.json'), cast_model._record(rec, models.BENCH_CID, 1, {})),
                        (os.path.join(film, 'previz', 'film.json'), {'title': 'What it feels', 'ratio': '16:9', 'fps': FPS, 'res': 540, 'cast': {'MODEL': {'height': rec['height']}}}),
                        (os.path.join(film, 'blender', 'cast.json'), {'cast': {'MODEL': {'cid': models.BENCH_CID, 'version': 1}}}),
@@ -362,8 +363,10 @@ def feelings(rec, v, part):
         for m, shut, talks in faces_:
             if not (os.path.isfile(at(shut)) and os.path.isfile(at(talks))) or two_faces(at(shut), at(talks), os.path.join(part, f'mood-{m}.png')):
                 lost.append(MOODS[m])
-        said = next((x.strip() for x in reversed(r.stdout.split('\n')) if re.match(r'look_check: |previz kit: .*(refus|can.t|cannot)|\w*Error: ', x.strip())), '')
-        return f'no picture of it {", ".join(lost)}' + (f': {said[:200]}' if said else ' (tools/previz/look_check.py)') if lost else None
+        said = next((x.strip() for x in reversed(f'{r.stdout}\n{r.stderr}'.split('\n')) if re.match(r'(look_check|previz kit): (?!NOTE|WARN)|\w*Error: ', x.strip())), 'tools/previz/look_check.py made none')
+        if lost:
+            print(f'REVIEW moods: {r.stdout[-1500:]}{r.stderr[-1500:]}', file=sys.stderr)
+        return f'no picture of it {", ".join(lost)}: {said[:200]}' if lost else None
     except (OSError, models.ModelError, models.styles.StyleError) as e:
         return f'its pictures could not be made: {str(e)[:200]}'
     finally:

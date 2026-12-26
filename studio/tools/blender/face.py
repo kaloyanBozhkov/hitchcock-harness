@@ -1393,6 +1393,15 @@ def tear_card(S, e, base, y0, art, cell, least=0.0, tall=1.25):
     return (e['x'], base + (top + low) / 2), (w, top - low)
 
 
+def mouth_under(S, x, wide, top, foot, y0):
+    """how far down a tear's way from top to foot (world z), 0 to 1, something else than the cheek is first seen, in whichever pose of S's
+    mouths: a mouth that opens; 1 for nowhere. By the material: the cheek's is the one the way at rest has most of"""
+    zs = np.linspace(top, foot, 40)
+    seen = [[S['src'][k] if k is not None else -1 for z in zs for dx in (-wide / 2, 0, wide / 2) for k in [t.ray_cast(Vector((x + dx, y0, float(z))), Vector(FWD))[2]]] for t in S['mouths']]
+    cheek = max(set(seen[0]), key=seen[0].count)
+    return min((i / 39 for s in seen for i in range(10, 40) if any(m not in (cheek, -1) for m in s[3 * i:3 * i + 3])), default=1.0)      # (its first quarter is the eye's)
+
+
 def tear_look(style, height, e, w, dot):
     """tears.smooth()'s look for a card w wide under eye e: a dot's water no wider than it needs, its short way used to the end; in a style drawn
     by hand (materials.outline.uneven) the outline's colour and some of its weight"""
@@ -1411,7 +1420,9 @@ def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
     out, filt = {}, style['materials']['texture_filter']
     for kind, e, (at, (w, h)), still in zip(TEARS, eyes, ways, TEAR_STILL):
         px = (int(round(w / cell)), int(round(h / cell))) if art == 'pixel' else (tears.WIDE, int(np.clip(round(tears.WIDE * h / w), 60 if dot else 100, 480)))
-        sheet_ = tears.atlas(art, px, **tear_look(style, float(rec['height']), e, w, dot))
+        look = tear_look(style, float(rec['height']), e, w, dot) if art != 'pixel' else {}
+        far = mouth_under(S, at[0], 0.2 * w, at[1] + h / 2, at[1] - h / 2, head['y0']) if art != 'pixel' and S.get('mouths') else 1.0
+        sheet_ = tears.atlas(art, px, **look, **({'trail': max(0.0, far - 0.06)} if far < 1 else {}))
         rows = sheet_.shape[0] // px[1]
         atlas = bl_image(f'{A.cid}-{kind}-atlas', sheet_)
         atlas.pack()
@@ -2030,7 +2041,7 @@ def run(A):
 def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, info, weeps=None):
     """a shape-key face's moods measured and shown: moods-sheet.png at out, each in a pause and saying the wide open letter.
     Returns those that hold (a mood that moves nothing, or whose keys the file drives, is left out, and a WARN says so), and
-    writes what was found into info. weeps(the poses it cries in): puts the tears on a face that cries (put_tears())"""
+    writes what was found into info. weeps(the poses it cries in, those its mouth takes otherwise): puts the tears on a face that cries (put_tears())"""
     lies = lambda m, talk: kfaces.over(m['brows'], m['lids'], m['talk' if talk else 'mouth'], mix_of(shapes['D' if talk else 'X']))
     far, _ = key_moves(body, mapped, [lies(m, False) for m in moods.values()], [key_zone(head, rec, 'head')] * len(moods)) if moods else ([], [])
     why = mood_faults(moods, far, driven)
@@ -2041,7 +2052,7 @@ def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, in
                                 'tools/blender/facemaps/moods/)')
     held = {mood: m for mood, m in moods.items() if not why[mood]}
     if held:
-        weep, info['moods']['tears'] = weeps([lies(held['cry'], talk) for talk in (False, True)]) if weeps and 'cry' in held else ({}, {'mode': 'none', 'why': 'it has no mood that cries'})
+        weep, info['moods']['tears'] = weeps([lies(held['cry'], talk) for talk in (False, True)], [mix_of(shapes['D']), *(lies(m, True) for mood, m in held.items() if mood != 'cry')]) if weeps and 'cry' in held else ({}, {'mode': 'none', 'why': 'it has no mood that cries'})
         info['warnings'] += no_tears(held, info['moods']['tears'])
         looks = [('rest', {}, None)] + [(mood + (' talking' if talk else ''), lies(m, talk), mood) for mood, m in held.items() for talk in (False, True)]
         key_tiles(body, mapped, [p for _, p, _ in looks], [n for n, _, _ in looks], head, out, {}, weep, [m == 'cry' for *_, m in looks])
@@ -2098,16 +2109,17 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
         art, hide_at = art_of(style), rec['proportions']['bones']['head'][0]
         boxes = blink_boxes(*blink_at, head['base']) if blink else None
 
-        def weeps(looks):
-            """the tears, on the face as far out as it comes when it cries: its keys at each of looks"""
+        def weeps(looks, mouths):
+            """the tears, on the face as far out as it comes when it cries: its keys at each of looks; and at each of mouths, the ones they may run beside"""
             S, posed = surface(body), []
-            for p in ({}, dict.fromkeys(blink or (), 1.0), *looks):
+            for p in ({}, dict.fromkeys(blink or (), 1.0), *looks, *mouths):
                 set_keys(body, mapped, p)
                 posed.append(np.vstack([evaluated(o) for o in body]))
             set_keys(body, mapped, {})
-            rest, shut, *cries = posed
-            front = Front([BVHTree.FromPolygons(co.tolist(), S['T'].tolist()) for co in (rest, *cries)])
-            return put_tears(A, dict(S, bvh=front), rims(lids_of(boxes, blink_at[1]), rest, shut, [rest, *cries], head['base']) if boxes else [], style, art, head, rec,
+            rest, shut, *cries = posed[:2 + len(looks)]
+            tree = lambda co: BVHTree.FromPolygons(co.tolist(), S['T'].tolist())
+            front = [tree(co) for co in (rest, *cries)]
+            return put_tears(A, dict(S, bvh=Front(front), mouths=front + [tree(co) for co in posed[2 + len(looks):]]), rims(lids_of(boxes, blink_at[1]), rest, shut, [rest, *cries], head['base']) if boxes else [], style, art, head, rec,
                              LIFT * float(rec['height']) / 1.70, hide_at, head['w'] * style['face']['mouth_width'] / 16)
         moods, weep = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info, weeps)
         if weep:

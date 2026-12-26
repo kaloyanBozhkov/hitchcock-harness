@@ -864,13 +864,13 @@ class TestRules(unittest.TestCase):
     def test_what_the_owner_is_told_of_a_shape_key_face_s_moods(self):
         """every line key_moods() has, a mood that doesn't hold, and no moods at all; those that hold are shown, the crying one with its tears"""
         mix = lambda k: dict(brows={k: 1.0}, lids={}, mouth={}, talk={}, eyes='open'); shapes = dict.fromkeys('ABCDEFGHX', {}); weep = {'tear-l': 1, 'tear-r': 2}
-        def told(moods, far, said=(), weeps=lambda looks: (weep, {'mode': 'texture'})):
+        def told(moods, far, said=(), weeps=lambda looks, mouths: (weep, {'mode': 'texture'})):
             info = {'warnings': []}
             with mock.patch.object(face, 'key_moves', lambda *a: (far, [])), mock.patch.object(face, 'key_zone', lambda *a: None), mock.patch.object(face, 'key_tiles') as tiles: held = face.show_moods([], set(), moods, 'own', list(said), shapes, {}, {}, set(), 'x.png', info, weeps)
             return held, info['warnings'], tiles.call_args and tiles.call_args.args[-1]
         held, words, cries = told({'happy': mix('a'), 'angry': mix('b'), 'cry': mix('c')}, [0.01, 0.0, 0.01], ['a word of the map'])
         self.assertEqual((list(held[0]), held[0]['cry']['tears'], 'tears' in held[0]['happy'], held[1], cries), (['happy', 'cry'], True, False, weep, [False] * 3 + [True] * 2)); self.assertEqual((words[0], len(words)), ('a word of the map', 2)); self.assertIn('no mood "angry": its keys move the face less', words[1])
-        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda looks: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
+        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda looks, mouths: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
         held, words, tiles = told({}, []); self.assertEqual((held, tiles, len(words)), (({}, {}), None, 1)); self.assertIn('no moods', words[0])
 
     def test_the_tears_pictures(self):
@@ -898,11 +898,18 @@ class TestRules(unittest.TestCase):
                 with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1, w=0.2), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
+    def test_a_tear_ends_above_the_mouth(self):
+        """as high as it opens in any pose; what is over the first quarter is the eye"""
+        tree = lambda *bands: NS(ray_cast=lambda p, _: (1, 1, next((m for lo, hi, m in bands if lo < p[2] < hi), 0), 1)); src = [5, 7, 8]
+        with mock.patch.object(face, 'Vector', tuple, create=True):
+            for trees, far in (([tree()], 1.0), ([tree(), tree((0.0, 1.2, 1))], 0.8), ([tree((1.9, 2.0, 2)), tree((0.0, 1.2, 1)), tree((0.0, 1.5, 1))], 0.5)): self.assertAlmostEqual(face.mouth_under(dict(src=src, mouths=trees), 0.1, 0.01, 2.0, 1.0, -1), far, delta=0.03)
+
     def test_how_the_tears_are_drawn(self):
         """thin and blue as they are; under a dot no wider than it needs; in a style drawn by hand with its line"""
         look = lambda dot, **o: face.tear_look({'materials': {'outline': dict({'on': True, 'uneven': 0, 'of_height': 0, 'color': [0, 0, 0]}, **o)}}, 1.0, {'w': 0.03}, 0.06, dot)
         self.assertEqual((look(False), look(False, on=False, uneven=0.8), look(True)), ({}, {}, {'pool_w': 0.55, 'top': 0.12, 'end': 0.2, 'under': True})); self.assertEqual(look(False, uneven=0.8, of_height=0.018), {'ink': [0, 0, 0], 'line': 0.2 * 0.018 / 0.06 * 80 / 2.8}); self.assertEqual(look(False, uneven=0.8)['line'], 1.5)
         eye = lambda **d: tears.draw(44, 'smooth', (80, 80), **d)[:5, 34:46, 3].max(); self.assertGreater(eye(top=0.12), 0.9); self.assertLess(eye(top=0.12, under=True), 0.6)      # a dot stays clear of the drop that comes
+        far = lambda **d: np.nonzero(tears.draw(40, 'smooth', (80, 200), **d)[:, :, 3].max(1) > 0.2)[0].max(); self.assertGreater(far(), 150); self.assertTrue(110 < far(trail=0.6) <= 122)      # the wet line ends over a mouth
         k = 54; plain, pen, small = (tears.draw(k, 'smooth', (80, 200), **d) for d in ({}, {'ink': [0, 0, 0], 'line': 2.0}, {'pool_w': 0.4})); dark = lambda p: ((p[..., :3].max(2) < 0.1) & (p[..., 3] > 0.9)).sum()
         self.assertEqual(dark(plain), 0); self.assertGreater(dark(pen), 200); np.testing.assert_allclose(plain[..., 3], pen[..., 3]); wide = lambda p: int((p[:12, :, 3] > 0.5).any(0).sum()); self.assertGreater(wide(plain), 1.7 * wide(small))
 
