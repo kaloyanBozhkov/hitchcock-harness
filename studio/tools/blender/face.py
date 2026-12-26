@@ -121,7 +121,7 @@ try:
     import bpy
 except ImportError:
     bpy = None                  # outside Blender: the rules only (test_face.py)
-import bonemap, brows as strips, face_find, mouths, model as models
+import bonemap, brows as strips, face_find, mouths, model as models, tears
 from kit import cast as kcast, faces as kfaces
 
 GRID = 160                      # the face map's rays across and down
@@ -150,7 +150,13 @@ EYE_GIVEN = 0.15                # --eyes with none found: each eye's box this sh
 INSET = 0.005                   # m: proportions.eyes this far into the head behind the face, at 1.70 m tall
 FIT_EYES = ' + eyes face.py v1' # proportions.fit gets this when the eyes are rewritten
 POSES = (('rest', {}), ('look', {'neck': (0, 24), 'head': (0, 36)}), ('nod', {'neck': (12, 0), 'head': (18, 0)}))
-OBJECTS = ('{cid}-mouth', '{cid}-lids', '{cid}-smile', '{cid}-cover', '{cid}-brows')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
+TEARS = ('tear-l', 'tear-r')     # what a crying eye weeps, a mesh each (tears.py)
+TEAR_GRID = (4, 14)             # its quads, across and down
+TEAR_LIFT = 2.2                 # over the lids and the mouth's card: this many of its lifts off the face
+TEAR_DOWN = 0.24                # down the cheek to this share of the height the eye's lower lid has over the head's base
+TEAR_STEEP = 0.35               # where the face turns away more (its normal's share to the front), the way ends
+TEAR_STILL = (54, 45)           # the pictures a sheet shows, the left eye's and the right one's
+OBJECTS = ('{cid}-mouth', '{cid}-lids', '{cid}-smile', '{cid}-cover', '{cid}-brows', '{cid}-tear-l', '{cid}-tear-r')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
 FWD = (0.0, 1.0, 0.0)           # the rays go from the front (-y) to the back
 MAPS = os.path.join(HERE, 'facemaps')   # the shape-key route's face maps (#89)
 MAP_ORDER = ('oculus', 'vrchat', 'vroid', 'arkit')   # tried in this order
@@ -314,12 +320,14 @@ def key_moods(keys, maps):
     """(face.moods of a shape-key face with these keys, by what, [what the owner is to know]): from the first mood map whose detect keys
     are all there, and mood by mood in place of it the model's own, named mood_<mood>_<part> (OWN_MOOD; mouth: over the letters and
     in a pause, rest: a pause's instead of it, eyes, brows). A mood with no key is left out. Said: an own name that isn't one, a
-    map that nearly fits, and the keys its mixes name that the mesh lacks"""
-    own = lambda mood, part: {f'mood_{mood}_{part}': 1.0} if f'mood_{mood}_{part}' in keys else {}
+    map that nearly fits (half of its detect keys or more) when a mood is missing, and the keys its mixes name that the mesh lacks"""
+    plain = lambda k: re.sub(r'^.*\.(?=mood_)', '', k)               # (Face.mood_happy_mouth, a mesh's name before it)
+    mine = {**{plain(k): k for k in reversed(list(keys))}, **{k: k for k in keys if k in OWN_MOOD}}
+    own = lambda mood, part: {mine[f'mood_{mood}_{part}']: 1.0} if f'mood_{mood}_{part}' in mine else {}
     named = {mood: {'brows': own(mood, 'brows'), 'lids': own(mood, 'eyes'), 'mouth': own(mood, 'rest') or own(mood, 'mouth'), 'talk': own(mood, 'mouth'),
                     'eyes': 'up' if mood == 'laugh' and own(mood, 'eyes') else 'open'} for mood in models.styles.MOODS}
     named = {mood: m for mood, m in named.items() if any(m[p] for p in kfaces.PARTS)}
-    odd = sorted(k for k in keys if re.match(r'mood[\W_]', k, re.I) and k not in OWN_MOOD)
+    odd = sorted(k for k in keys if re.match(r'(.*\.)?mood[\W_]', k, re.I) and plain(k) not in OWN_MOOD)
     said = [f'its own mood keys {", ".join(odd)} are not understood: a name is mood_<mood>_<part>, the mood one of {", ".join(models.styles.MOODS)}, '
             f'the part one of {", ".join(MOOD_PARTS)}'] if odd else []
     m, out = next((m for m in maps.values() if not lacking(m, keys)), None), {}
@@ -333,7 +341,7 @@ def key_moods(keys, maps):
         said += [f'its moods go without {", ".join(lost)}, which the {m["id"]} mood map names and the mesh lacks'] if lost else []
     else:
         near = max(maps.values(), key=lambda m: len(m['detect']) - len(unlike(m, keys)))
-        if len(unlike(near, keys)) < len(near['detect']):
+        if 2 * len(unlike(near, keys)) <= len(near['detect']) and set(named) != set(models.styles.MOODS):
             said.append(f'the {near["id"]} mood map nearly fits, but lacks {", ".join(lacking(near, keys))} by that name' + (', so only its own moods are there' if named else ''))
     by = ' + '.join(([m['id']] if set(out) - set(named) else []) + (['own'] if named else [])) or None
     return {mood: named.get(mood) or out[mood] for mood in models.styles.MOODS if mood in named or mood in out}, by, said
@@ -463,6 +471,16 @@ def unlike_cover(art, g, left, misses):
     if art == 'pixel' and too_far(g):
         return f'the patch over them is {max(g[p] for p, _ in POSES) * 1000:.1f} mm from the face (limit {g["limit"] * 1000:.1f} mm)'
     return f'{left} cells of them show past the patch' if left else f'{misses} of the patch\'s vertices have no face behind them' if misses else None
+
+
+def with_tears(moods, weep):
+    """moods, those that cry marked as a face has tears for them (weep: put_tears()'s meshes)"""
+    return {mood: dict(m, tears=True) if weep and mood == 'cry' else m for mood, m in moods.items()}
+
+
+def no_tears(moods, how):
+    """what the owner is told when a face that can cry has no tears (how: put_tears()'s info)"""
+    return [f'it cries without tears: {how["why"]}'] if 'cry' in moods and how['mode'] == 'none' else []
 
 
 def moods_warnings(moods, own, kept, lids):
@@ -635,7 +653,7 @@ def measured_at(folder):
     info = old_info(folder)
     lids = (info.get('blink') or {}).get('lids') or {}
     hid = lids.get('hidden_at') or (info.get('moods') or {}).get('hidden_at')
-    return {'mouth': (info.get('card') or {}).get('corners'), **dict.fromkeys(('lids', 'smile', 'cover', 'brows'), [hid] * 4 if hid else None)}
+    return {'mouth': (info.get('card') or {}).get('corners'), **dict.fromkeys(('lids', 'smile', 'cover', 'brows', *TEARS), [hid] * 4 if hid else None)}
 
 
 def control_line(film, folder, height, extents):
@@ -1007,29 +1025,29 @@ def card_material(name, atlas, n, filt, like, switch=True):
     return m
 
 
-def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB):
-    """A patch on the face: COLS x ROWS quads centred on centre (x, z world) of size (w, h), each vertex at the
+def grid(S, centre, size, cells, lift, y0, atlas_w, cell=0, sub=SUB, quads=None):
+    """A patch on the face: COLS x ROWS quads (or quads, across and up) centred on centre (x, z world) of size (w, h), each vertex at the
     front-most of the lifted face samples (sub x sub a quad) in the quads it touches; UVs over cell `cell` of the atlas (cells (w, h) px,
     atlas_w px wide, half a pixel in from each edge). Returns {co, quads, uv (a pair per loop), misses: the vertices with
     no face behind them, put on the middle's plane (the samples' median when the middle has none); relief_m: how far the face behind it ranges front to back;
     pushed_m: the most a vertex moved forward}"""
-    (cx, cz), (w, h), (cw, ch) = centre, size, cells
+    (cx, cz), (w, h), (cw, ch), (across, up) = centre, size, cells, quads or (COLS, ROWS)
     fwd = Vector(FWD)
     mid = S['bvh'].ray_cast(Vector((cx, y0, cz)), fwd)[0]
-    Y = np.full((ROWS * sub + 1, COLS * sub + 1), np.nan)    # the face sub x sub times a quad, lifted
+    Y = np.full((up * sub + 1, across * sub + 1), np.nan)    # the face sub x sub times a quad, lifted
     for r in range(Y.shape[0]):
         for c in range(Y.shape[1]):
-            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (COLS * sub), y0, cz - h / 2 + h * r / (ROWS * sub))), fwd)
+            loc, nor, _, _ = S['bvh'].ray_cast(Vector((cx - w / 2 + w * c / (across * sub), y0, cz - h / 2 + h * r / (up * sub))), fwd)
             if loc is not None:
                 Y[r, c] = loc.y - lift / max(abs(nor.y), 0.3)
     back = mid.y - lift if mid is not None else float(np.nanmedian(Y)) if not np.isnan(Y).all() else y0
     D, misses = hug(Y, back, sub=sub)           # a vertex with no face behind it: on the middle's plane (the samples')
-    co = [(cx - w / 2 + w * c / COLS, float(D[r, c]), cz - h / 2 + h * r / ROWS) for r in range(ROWS + 1) for c in range(COLS + 1)]
-    at = lambda r, c: r * (COLS + 1) + c
-    quads = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(ROWS) for c in range(COLS)]
-    uv = lambda i: ((cell * cw + 0.5 + (cw - 1) * (i % (COLS + 1)) / COLS) / atlas_w, (0.5 + (ch - 1) * (i // (COLS + 1)) / ROWS) / ch)
+    co = [(cx - w / 2 + w * c / across, float(D[r, c]), cz - h / 2 + h * r / up) for r in range(up + 1) for c in range(across + 1)]
+    at = lambda r, c: r * (across + 1) + c
+    faces = [(at(r, c), at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)) for r in range(up) for c in range(across)]
+    uv = lambda i: ((cell * cw + 0.5 + (cw - 1) * (i % (across + 1)) / across) / atlas_w, (0.5 + (ch - 1) * (i // (across + 1)) / up) / ch)
     pushed = np.nanmax(Y[::sub, ::sub] - D) if not np.isnan(Y[::sub, ::sub]).all() else 0.0
-    return {'co': co, 'quads': quads, 'uv': [t for q in quads for i in q for t in uv(i)],
+    return {'co': co, 'quads': faces, 'uv': [t for q in faces for i in q for t in uv(i)],
             'misses': misses, 'relief_m': relief(Y), 'pushed_m': round(float(pushed), 5)}
 
 
@@ -1071,7 +1089,14 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
     o = face_mesh(name, gs, smooth)
     o['hh_face'], o['hh_blink'] = 'lids', 0
     o['hh_eye'] = [round(float(e.get('eye', 1.0)), 4) for e in eyes]                   # (kit/style.py's painted_eyes(): where the eye is under it)
-    closed = np.array([c for g in gs for c in g['co']], float).ravel()
+    hide(o, hide_at, np.array([c for g in gs for c in g['co']], float).ravel(), 'hh_blink')
+    return o, {'misses': sum(g['misses'] for g in gs), 'relief_m': max((g['relief_m'] or 0.0) for g in gs),
+               'pushed_m': max(g['pushed_m'] for g in gs)}
+
+
+def hide(o, hide_at, closed, by):
+    """a face mesh put inside the head, every point at hide_at, and its "closed" key where it shows, at closed (x, y, z, x …): driven by the
+    object's own property by, 0 hidden, 1 (or more: a key goes no further) shown"""
     shut = np.tile(np.asarray(hide_at, float), len(o.data.vertices))
     o.shape_key_add(name='Basis', from_mix=False)
     key = o.shape_key_add(name='closed', from_mix=False)
@@ -1082,10 +1107,8 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
     d.type = 'AVERAGE'
     v = d.variables.new()
     v.name, v.type = 'blink', 'SINGLE_PROP'
-    v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
+    v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, f'["{by}"]'
     o.data.update()
-    return o, {'misses': sum(g['misses'] for g in gs), 'relief_m': max((g['relief_m'] or 0.0) for g in gs),
-               'pushed_m': max(g['pushed_m'] for g in gs)}
 
 
 def evaluated(o):
@@ -1107,6 +1130,7 @@ def hug(Y, fallback, passes=40, sub=SUB):
     relief between vertices pokes through, and the card stays on a smooth face. Returns (depths (ROWS + 1, COLS + 1),
     misses: the vertices with no face under them, put at fallback)"""
     V = Y[::sub, ::sub].copy()
+    up, across = V.shape[0] - 1, V.shape[1] - 1
     misses = int(np.isnan(V).sum())
     V[np.isnan(V)] = fallback
     t = np.arange(sub + 1) / sub
@@ -1114,8 +1138,8 @@ def hug(Y, fallback, passes=40, sub=SUB):
     S2 = sum(w * w for w in W)
     for k in range(passes + 1):
         push = np.zeros_like(V)
-        for r in range(ROWS):
-            for c in range(COLS):
+        for r in range(up):
+            for c in range(across):
                 q = [V[r, c], V[r, c + 1], V[r + 1, c], V[r + 1, c + 1]]
                 over = sum(w * v for w, v in zip(W, q)) - Y[r * sub:(r + 1) * sub + 1, c * sub:(c + 1) * sub + 1]
                 over = np.where(np.isnan(over), 0.0, over)
@@ -1278,6 +1302,84 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
     return info, out
 
 
+def eyes_from(pts):
+    """a shape-key face's eyes [left, right], boxes as face_find's in the points' own frame: where its blink moves it; [] when it has not two"""
+    out = []
+    for side in (1, -1):
+        p = pts[pts[:, 0] * side > 0]
+        if len(p) < 8:
+            return []
+        (x0, _, z0), (x1, _, z1) = np.quantile(p, 0.03, 0), np.quantile(p, 0.97, 0)
+        out.append({'x': (x0 + x1) / 2, 'z': (z0 + z1) / 2, 'w': x1 - x0, 'h': z1 - z0, 'x0': x0, 'x1': x1, 'z0': z0, 'z1': z1})
+    return out
+
+
+def tear_card(S, e, base, y0, art, cell):
+    """where eye e's tears run: (the card's middle (x, z world), its size), from the lower lid down the cheek, as far as there is a
+    face to run on; None when that is no way at all. Pixel art: whole pixels of the face's own, cell"""
+    w = lid_box(e)['w']
+    top = e['z0'] + (cell / 2 if art == 'pixel' else 0.13 * w)
+    if art == 'pixel':
+        w = cell * max(3, 2 * int(round((w / cell - 1) / 2)) + 1)             # (odd: a drop has a middle to run down)
+    low = top
+    for z in np.arange(top, TEAR_DOWN * e['z0'], -0.02 * e['z0']):
+        hits = [S['bvh'].ray_cast(Vector((e['x'] + k * w, y0, base + z)), Vector(FWD)) for k in (-0.4, 0, 0.4)]
+        if any(p is None or -n.y < TEAR_STEEP for p, n, _, _ in hits):
+            break
+        low = float(z)
+    h = top - low if art != 'pixel' else cell * int((top - low) / cell)
+    return ((e['x'], base + top - h / 2), (w, h)) if h > 1.2 * w else None
+
+
+def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
+    """The tears of a face that cries: ({hh_face: mesh}, info). For each eye a card down the cheek (tear_card()), hidden inside the head
+    as the lids are, that shows picture hh_tear of tears.py's, 0 none. Both or neither: without, info says why"""
+    ways = [tear_card(S, e, head['base'], head['y0'], art, cell) for e in eyes or ()]
+    if len(ways) != 2 or None in ways:
+        return {}, {'mode': 'none', 'why': 'there is too little cheek under an eye for them to run on' if ways else 'its eyes are not found'}
+    out, filt = {}, style['materials']['texture_filter']
+    for kind, e, (at, (w, h)), still in zip(TEARS, eyes, ways, TEAR_STILL):
+        px = (int(round(w / cell)), int(round(h / cell))) if art == 'pixel' else (tears.WIDE, int(np.clip(round(tears.WIDE * h / w), 100, 480)))
+        sheet_ = tears.atlas(art, px)
+        rows = sheet_.shape[0] // px[1]
+        atlas = bl_image(f'{A.cid}-{kind}-atlas', sheet_)
+        atlas.pack()
+        g = grid(S, at, (w, h), px, TEAR_LIFT * lift, head['y0'], sheet_.shape[1], sub=LID_SUB, quads=TEAR_GRID)
+        side = 1 if e['x'] > 0 else -1                          # (the way bends outward: the right eye's pictures mirrored)
+        us, vs = np.array(g['uv'][::2]), (np.array(g['uv'][1::2]) + rows - 1) / rows
+        uv = np.c_[us if side > 0 else px[0] / sheet_.shape[1] - us, vs].ravel().tolist()
+        o = face_mesh(f'{A.cid}-{kind}', [dict(g, uv=uv)], art == 'smooth')
+        o['hh_face'], o['hh_tear'], o['hh_still'], o['hh_steps'] = kind, 0, still, [n for _, n in tears.STEPS]
+        hide(o, hide_at, np.array(g['co'], float).ravel(), 'hh_tear')
+        like = S['bvh'].ray_cast(Vector((at[0], head['y0'], at[1])), Vector(FWD))[2]
+        o.data.materials.append(tear_material(o.name, atlas, rows, filt, S['materials'][S['src'][like]]))
+        out[kind] = o
+    return out, {'mode': 'texture', 'size_m': [[round(x, 5) for x in s] for _, s in ways], 'hidden_at': list(hide_at)}
+
+
+def tear_material(name, atlas, rows, filt, like):
+    """card_material() that shows picture hh_tear of an atlas in rows of tears.PER_ROW"""
+    m = card_material(name, atlas, 1, filt, like, switch=False)
+    nt = m.node_tree
+    new, link = nt.nodes.new, nt.links.new
+    at, tex, uv = new('ShaderNodeAttribute'), *(next(n for n in nt.nodes if n.type == t) for t in ('TEX_IMAGE', 'UVMAP'))
+    at.attribute_type, at.attribute_name = 'OBJECT', 'hh_tear'
+
+    def maths(how, a, b=0.0):
+        n = new('ShaderNodeMath')
+        n.operation, n.inputs[1].default_value = how, b
+        link(a, n.inputs[0])
+        return n.outputs['Value']
+    comb, add = new('ShaderNodeCombineXYZ'), new('ShaderNodeVectorMath')
+    add.operation = 'ADD'
+    link(maths('DIVIDE', maths('MODULO', at.outputs['Fac'], tears.PER_ROW), tears.PER_ROW), comb.inputs['X'])
+    link(maths('DIVIDE', maths('FLOOR', maths('DIVIDE', at.outputs['Fac'], tears.PER_ROW)), -rows), comb.inputs['Y'])
+    link(uv.outputs['UV'], add.inputs[0])
+    link(comb.outputs['Vector'], add.inputs[1])
+    link(add.outputs['Vector'], tex.inputs['Vector'])
+    return m
+
+
 def moods_sheet(card, lids, extra, moods, head, out):
     """moods-sheet.png at out (tiles()): the face at rest, then each mood shut and open. Returns {mood: the share of the face's
     pixels its front tile differs at from the face's at rest}"""
@@ -1287,7 +1389,7 @@ def moods_sheet(card, lids, extra, moods, head, out):
     def key():
         for k, (mood, open_) in enumerate(looks):
             kfaces.wear(face, faces.values(), mood, open_)
-            for kind, path in (('mouth', 'hh_mouth'), ('smile', 'hh_blink'), ('cover', 'hh_blink')):
+            for kind, path in (('mouth', 'hh_mouth'), ('smile', 'hh_blink'), ('cover', 'hh_blink'), *((t, 'hh_tear') for t in TEARS)):
                 if faces.get(kind):
                     faces[kind].keyframe_insert(f'["{path}"]', frame=k + 1)
             for kb in faces['brows'].data.shape_keys.key_blocks[1:] if faces.get('brows') else ():
@@ -1296,7 +1398,7 @@ def moods_sheet(card, lids, extra, moods, head, out):
     b, h, w = head['base'], head['h'], head['w']
     front = [(x, head['y'], z) for x in (-w / 2, w / 2) for z in (b, b + h)]
     got = tiles(head, out, ['rest' if not m else m + (' open' if o else '') for m, o in looks], {'face': (front, range(len(looks)))})['face']
-    for o in (card, extra.get('smile'), extra.get('cover')):
+    for o in (card, *(extra.get(k) for k in ('smile', 'cover', *TEARS))):
         if o is not None:
             o.animation_data_clear()
     if extra.get('brows'):
@@ -1552,13 +1654,19 @@ def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
     return got['mouth'], got['eyes']
 
 
-def key_tiles(meshes, mapped, poses, labels, head, out, boxes):
+def key_tiles(meshes, mapped, poses, labels, head, out, boxes, weep=None, cries=()):
     """tiles() of a shape-key face: pose k's keys keyed at frame k + 1, CONSTANT (as #22 keys
     them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. The meshes' own clips are
-    off (rigs.silence(), stand_in()), so nothing is keyed into the author's action"""
+    off (rigs.silence(), stand_in()), so nothing is keyed into the author's action. weep: the tears'
+    meshes, shown on the tiles where cries"""
+    weep = list((weep or {}).values())
+
     def key():
         for k, p in enumerate(poses):
             set_keys(meshes, mapped, p)
+            for o in weep:
+                o['hh_tear'] = o['hh_still'] if cries[k] else 0
+                o.keyframe_insert('["hh_tear"]', frame=k + 1)
             for o in meshes:
                 for kb in (o.data.shape_keys.key_blocks if o.data.shape_keys else ()):
                     if kb.name in mapped:
@@ -1567,6 +1675,9 @@ def key_tiles(meshes, mapped, poses, labels, head, out, boxes):
     had = [ks.animation_data is not None for ks in keyed]
     constant(key)
     got = tiles(head, out, labels, boxes)
+    for o in weep:
+        o.animation_data_clear()
+        o['hh_tear'] = 0
     for ks, own in zip(keyed, had):
         act = ks.animation_data.action if ks.animation_data else None
         if act is not None:
@@ -1800,6 +1911,10 @@ def run(A):
         if moods:
             info['moods'], extra = put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift, rec['proportions']['bones']['head'][0], hit_mat, w / 16)
             moods = moods_of(style, art, shapes, own, bool(lids))
+            weep, info['moods']['tears'] = put_tears(A, S, eyes, style, art, head, rec, lift, rec['proportions']['bones']['head'][0], w / 16) if 'cry' in moods else ({}, {'mode': 'none', 'why': 'it has no mood that cries'})
+            extra.update(weep)
+            moods = with_tears(moods, weep)
+            info['warnings'] += no_tears(moods, info['moods']['tears'])
             info['warnings'] += moods_warnings(moods, imgs_own, info['moods']['brows'].get('why'), lids)
             info['moods']['differs_from_rest'] = moods_sheet(card, lids, extra, moods, head, os.path.join(tmp, 'moods-sheet.png'))
         far = max(info['gap_m'][p] for p, _ in POSES)
@@ -1838,10 +1953,10 @@ def run(A):
     return 0
 
 
-def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, info):
+def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, info, weeps=None):
     """a shape-key face's moods measured and shown: moods-sheet.png at out, each in a pause and saying the wide open letter.
     Returns those that hold (a mood that moves nothing, or whose keys the file drives, is left out, and a WARN says so), and
-    writes what was found into info"""
+    writes what was found into info. weeps(): puts the tears on, for a face that cries"""
     lies = lambda m, talk: kfaces.over(m['brows'], m['lids'], m['talk' if talk else 'mouth'], mix_of(shapes['D' if talk else 'X']))
     far, _ = key_moves(body, mapped, [lies(m, False) for m in moods.values()], [key_zone(head, rec, 'head')] * len(moods)) if moods else ([], [])
     why = mood_faults(moods, far, driven)
@@ -1852,9 +1967,12 @@ def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, in
                                 'tools/blender/facemaps/moods/)')
     held = {mood: m for mood, m in moods.items() if not why[mood]}
     if held:
-        looks = [('rest', {})] + [(mood + (' talking' if talk else ''), lies(m, talk)) for mood, m in held.items() for talk in (False, True)]
-        key_tiles(body, mapped, [p for _, p in looks], [n for n, _ in looks], head, out, {})
-    return held
+        weep, info['moods']['tears'] = weeps() if weeps and 'cry' in held else ({}, {'mode': 'none', 'why': 'it has no mood that cries'})
+        info['warnings'] += no_tears(held, info['moods']['tears'])
+        looks = [('rest', {}, None)] + [(mood + (' talking' if talk else ''), lies(m, talk), mood) for mood, m in held.items() for talk in (False, True)]
+        key_tiles(body, mapped, [p for _, p, _ in looks], [n for n, _, _ in looks], head, out, {}, weep, [m == 'cry' for *_, m in looks])
+        return with_tears(held, weep), weep
+    return held, {}
 
 
 def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0):
@@ -1902,12 +2020,19 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
                 info['blink'].update(mode='none', why='the blink keys failed: ' + '; '.join(lid_failed))
         else:
             info['blink'], lid_failed = {'mode': 'none', 'why': why_b}, []
-        moods = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info)
+        art, hide_at = art_of(style), rec['proportions']['bones']['head'][0]
+        weeps = lambda: put_tears(A, surface(body), [dict(e, z=e['z'] - head['base'], z0=e['z0'] - head['base'], z1=e['z1'] - head['base']) for e in eyes_from(pts[len(KEY_ORDER)])] if blink else [],
+                                  style, art, head, rec, LIFT * float(rec['height']) / 1.70, hide_at, head['w'] * style['face']['mouth_width'] / 16)
+        moods, weep = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info, weeps)
+        if weep:
+            info['moods']['hidden_at'] = list(hide_at)
+        for o in weep.values() if ext else ():
+            mount(o, ext, rec['rig'].get('skinning', 'lbs'))
         info['checks'] = {'mouth': 'fail' if failed else 'pass', 'blink': 'fail' if lid_failed else 'pass' if blink else None}
         record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink, moods=moods),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
-        save(folder, A.cid, n, record, info, saved, {}, clips)
+        save(folder, A.cid, n, record, info, saved | set(weep.values()), {}, clips)
         check = os.path.join(folder, 'check')
         os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
         if moods:

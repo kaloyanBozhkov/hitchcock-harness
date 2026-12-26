@@ -746,14 +746,15 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
         for o in MOODED.values():
             keys_ = o.data.shape_keys.key_blocks[1:] if o['hh_face'] == 'brows' else [None]
             for kb_ in keys_:
-                if kb_ is None: o['hh_blink'] = 1
+                by_, on_ = ('hh_tear', o.get('hh_still')) if 'hh_tear' in o else ('hh_blink', 1)
+                if kb_ is None: o[by_] = on_
                 else: kb_.value = 1.0
                 o.update_tag(); o.data.shape_keys.update_tag(); bpy.context.view_layer.update(); least.append((span(o), o['hh_face'] + (' ' + kb_.name if kb_ else '')))
-                if kb_ is None: o['hh_blink'] = 0
+                if kb_ is None: o[by_] = 0
                 else: kb_.value = 0.0
                 o.update_tag(); o.data.shape_keys.update_tag()
         bpy.context.view_layer.update()
-        measure('face.moods', min(least)[0], '>= 0.01 (the laughing eyes, the patches over the brows and each pose of the drawn ones show when asked)', min(least)[0] >= 0.01, 'least: %s' % min(least)[1])
+        measure('face.moods', min(least)[0], '>= 0.01 (the laughing eyes, the patches over the brows, each pose of the drawn ones and the tears show when asked)', min(least)[0] >= 0.01, 'least: %s' % min(least)[1])
 
 if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89): the keys came through the swap
     have_ = {kb.name for o in CHAR if o.data.shape_keys for kb in o.data.shape_keys.key_blocks}
