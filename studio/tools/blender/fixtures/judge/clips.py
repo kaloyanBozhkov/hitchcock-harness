@@ -6,7 +6,8 @@ A clip:
     shots   [('close', who, size, {close_up()'s own}) | ('two', {two_shot()'s own}) | ('whole', who)], one, or two with a cut at `cut` s
     back    backdrop()'s own; seed, energy: talk()'s own
     plant   {what: how}: the fault, put in by scene.py; wrong_speaker is in `say` itself (V09 is V06 put down as b's line, as a mistake in the script would have it),
-            and mouth_late is put into the mouth cues by make.py. None in a good clip"""
+            and mouth_late is put into the mouth cues by make.py. arms_out is the kit's own doing so far: once it is mended, scene.py has to hold them out.
+            None in a good clip"""
 
 NAMES = {'cute': ('BRUNO', 'MIA'), 'blocky': ('OTTO', 'IDA')}
 bakery, village, mint, peach = dict(picture='locations/L01-bakery/bakery.png', across=0.55), dict(picture='locations/L02-village/village.png'), dict(colours='mint'), dict(colours='peach')
@@ -35,7 +36,7 @@ CLIPS = {
     'S8': one('V04', mcu, bakery, 17, dict(mouth_late=dict(seconds=0.5))),
     'S9': one('V02', mcu, village, 7, dict(frozen={})),
     'S10': two('V07', bakery, 37, who='b', at=0.6, after=1.2),
-    'S11': one('V01', mcu, bakery, 21, world='blocky'),
+    'S11': one('V01', mcu, bakery, 21, dict(arms_out={}), world='blocky'),
     'S12': one('V03', med, bakery, 4, dict(hand_in_belly=dict(on=1.3, off=3.0, tip=(0.03, 0.0, 0.02), elbow=(0.5, -1.2, 0.2)))),
     'S13': one('V02', mcu, bakery, 20, dict(flicker=dict(on=1.4, off=2.9)), at=0.4),
     'S14': two('V09', village, 24, dict(wrong_speaker={}), who='b', after=1.8, world='blocky'),
@@ -49,7 +50,9 @@ CLIPS = {
     'S22': one('V01', med, village, 11, dict(hand_cut=dict(by=0.1))),
     'S23': one('V03', mcu, village, 25, dict(head_cut=dict(by=0.27)), world='blocky'),
     'S24': two('V07', village, 13, dict(hand_before_other={}), who='b', after=1.6),
-    'S25': one('V04', mcu, mint, 27, at=0.4, world='blocky', side=-14),
+    'S25': one('V04', mcu, mint, 27, dict(arms_out={}), at=0.4, world='blocky', side=-14),
+    'S27': one('V01', mcu, village, 27, world='blocky'),
+    'S28': one('V04', mcu, bakery, 28, at=0.4, world='blocky', side=-14),
     'S26': one('V08', mcu, dict(colours=['#e6b08e', '#dea583', '#ecb998']), 18, dict(plain={}), who='b', world='blocky'),
 }
 

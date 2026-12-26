@@ -1,6 +1,6 @@
 # The judge's test clips
 
-Twenty-six short clips with a known truth, to find out how far the judge of a finished Blender take can be trusted (#155 J4; `recipes/qc-critic.md`, "A Blender
+Twenty-eight short clips with a known truth, to find out how far the judge of a finished Blender take can be trusted (#155 J4; `recipes/qc-critic.md`, "A Blender
 take"). They cost nothing to make, and none is kept here.
 
 - `clips.py`: how each is made. `scene.py`: the scene script that makes it, with the pipeline a film uses. A fault is put in the way it would come about: a
@@ -20,7 +20,7 @@ take"). They cost nothing to make, and none is kept here.
 |---|---|---|
 | `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad for the clip's own fault, in a look each at least |
 | `good` | 8, three of them with two characters | none really bad, in two looks each at least |
-| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | no more than one missed of those looked at: a look costs tokens, and the numbers alone flag three |
+| `others` | 8: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker, arms held out (two) | no more than one missed of those looked at: a look costs tokens, and the numbers alone flag five |
 | `small` | 4: a resting hand cut by the frame, a still last second, a hand before the other one, a low chin | none really bad of those looked at |
 
 **The folder** has two test films, `cute/` and `blocky/`, each with what the repo doesn't hold: `brief.md` (9:16, `Video: Blender, style <id>`), `blender/cast.json` and
@@ -54,7 +54,13 @@ what came out.
 
 - **All four faults were caught,** for the right fault: the hand in the belly, the line said by the wrong one, the dark face, the cut head. For the wrong mouth and the dark face no number
   failed, so those two rest on the judge alone.
-- **One false alarm in four good clips: S25,** `arm-twisted`: "Both of Otto's arms look broken at the shoulder". His arms stand out from the body with the blocks' corners up beside the head.
+- **One of the four good clips was called really bad: S25,** `arm-twisted`: "Both of Otto's arms look broken at the shoulder". His arms stand out from the body with the blocks' corners up beside the head.
   The same pose is in S6 and S11, where the judges called it small after reading that the number for a twisted arm holds. In S25 that number is missing, since no arm hangs, and the list of what
   wasn't measured doesn't say so.
-- So by the rule above the judge isn't ready to start a redo alone. No blocky clip we call good has been marked by the user.
+- **The judge was right, and our answer was wrong** (the director looked at both clips): the kit swings the arms out to keep the hands out of a close shot, and on blocks that looks like a
+  scarecrow. The fault has an entry of its own now, `arms-held-out`, and a number, `arm_out`. S11 and S25 are examples of it, among the `others`.
+- **What that does to the halves:** the list has learned from S11 and S25, so both count as `tuning` from now on. S27 and S28 take their place as good clips in the kept half. They aren't made
+  yet, since the kit would hold their arms out too: only once that is mended. Until then the judge has seen six good clips, and only
+  one of them, S19, is blocky.
+- **By the corrected answers** it caught 8 of 8 bad clips of `must` and called none of the six good ones really bad, one look each. Of the two with the arms out it missed one: S11, where it said
+  `small`. All of this with a list that has changed since, so `judge_score.py` counts none of it. Six good looks can't say how often it raises a false alarm. It reports, and starts no redo.

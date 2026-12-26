@@ -10,7 +10,7 @@
   "S8": {"group": "others", "grade": "really bad", "fault": "mouth-off-the-words", "what": "His mouth is half a second late.", "half": "tuning"},
   "S9": {"group": "others", "grade": "really bad", "fault": "frozen", "what": "Only his mouth and his eyelids move.", "half": "tuning", "owner": "really bad", "said": "I confirm", "seen": "only when it was named"},
   "S10": {"group": "good", "grade": "fine", "what": "Two of them, she speaks and he listens.", "half": "kept", "owner": "fine"},
-  "S11": {"group": "good", "grade": "fine", "what": "He says his line in a medium close-up, the bakery behind him. (A thin seam opens at his neck as he tilts his head: a small thing of the model.)", "half": "kept"},
+  "S11": {"group": "others", "grade": "really bad", "fault": "arms-held-out", "also": ["arm-twisted"], "what": "Both upper arms stand out from his body like a scarecrow's, all the way through.", "half": "tuning"},
   "S12": {"group": "must", "grade": "really bad", "fault": "hand-through-body", "what": "His hand sinks into his belly for a second and a half.", "half": "tuning", "owner": "really bad", "said": "hand was entering body"},
   "S13": {"group": "others", "grade": "really bad", "fault": "flicker", "what": "The light on him blinks for a second and a half.", "half": "kept"},
   "S14": {"group": "must", "grade": "really bad", "fault": "wrong-mouth", "what": "The line is his, and she says it: her mouth moves.", "half": "tuning", "asked": "OTTO says \"You have flour on your nose.\", and IDA listens to him."},
@@ -24,6 +24,8 @@
   "S22": {"group": "small", "grade": "small", "fault": "cut-off", "what": "A hand is cut by the side of the frame for a second as he gestures.", "half": "tuning", "owner": "fine"},
   "S23": {"group": "must", "grade": "really bad", "fault": "cut-off", "what": "The top of his head and his eyes are out of the frame.", "half": "tuning"},
   "S24": {"group": "small", "grade": "small", "fault": "covers-the-other", "what": "Her hand passes in front of the other one for a moment.", "half": "kept"},
-  "S25": {"group": "good", "grade": "fine", "what": "He says his line seen a little from the side, a plain colour behind him.", "half": "kept"},
-  "S26": {"group": "others", "grade": "really bad", "fault": "melts-into-background", "what": "The background has the colours of her face, so the outline of her head is lost.", "half": "kept"}
+  "S25": {"group": "others", "grade": "really bad", "fault": "arms-held-out", "also": ["arm-twisted"], "what": "Both upper arms stand out from his body like a scarecrow's, all the way through.", "half": "tuning"},
+  "S26": {"group": "others", "grade": "really bad", "fault": "melts-into-background", "what": "The background has the colours of her face, so the outline of her head is lost.", "half": "kept"},
+  "S27": {"group": "good", "grade": "fine", "what": "He says his line in a medium close-up, the village behind him.", "half": "kept"},
+  "S28": {"group": "good", "grade": "fine", "what": "He says his line seen a little from the side, the bakery behind him.", "half": "kept"}
  }}

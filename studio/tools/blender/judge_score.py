@@ -10,7 +10,7 @@ answer wrong, and a wrong one right. Four things are counted, and redos may only
     good      never really bad, two looks each at least
     others    really bad for their own fault, in 5 of 6: only those that were looked at
     small     never really bad: the same
-The last two needn't be looked at (tokens; the numbers alone flag three of the six): those that weren't are named, and a wrong look at one counts.
+The last two needn't be looked at (tokens; the numbers alone flag five of the eight): those that weren't are named, and a wrong look at one counts.
 A clip is judged by its worst look: caught when every look caught it, a false alarm when one look said really bad. A clip with too few looks holds nothing
 up and proves nothing: then the answer is "not enough looks", never yes. The user's own word on a clip ("owner" in answers.json: fine, small or really bad)
 comes before ours. Misses and false alarms are named, those of the kept half apart: the fault list is never changed for them.
