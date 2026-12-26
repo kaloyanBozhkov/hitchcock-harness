@@ -50,7 +50,7 @@ class Score(unittest.TestCase):
     def test_one_look_that_is_wrong(self):
         """a miss, the right grade for the wrong part, and a false alarm: each takes its clip, however many looks were right"""
         self.all_right(); self.look('S12'); self.look('S7', 'frozen'); S = self.score(); self.assertEqual({w['clip']: (w['half'], w['group'], w['wrong'], w['looks']) for w in S['wrong']}, {'S12': ('tuning', 'must', 1, 4), 'S7': ('kept', 'good', 1, 4)})
-        words = '\n'.join(js.said(S)); self.assertIn('S12 · missed in 1 of 4 looks', words); self.assertIn('S7 · false alarm in 1 of 4 looks', words); self.assertLess(words.index('S12'), words.index('kept aside')); self.assertTrue(words.endswith('redos stay off')); self.assertTrue(S['groups']['must']['lost'])
+        words = '\n'.join(js.said(S)); self.assertIn('S12 · missed in 1 of 4 looks', words); self.assertIn('S7 · false alarm in 1 of 4 looks', words); self.assertLess(words.index('S12'), words.index('kept aside')); self.assertTrue(words.endswith('not good enough yet')); self.assertTrue(S['groups']['must']['lost'])
         self.look('S1', 'frozen'); self.assertIn('S1', [w['clip'] for w in self.score()['wrong']])                       # really bad, but for another fault than the light
 
     def test_the_fault_itself(self):
