@@ -348,6 +348,12 @@ class Film(unittest.TestCase):
                 self.stand_in(); self.assertNotIn('landing it now', self.ok())      # (and is never tried again)
                 self.assertIn(f'S1-take{n + 1}-480p.mp4', self.names(n + 1)); shutil.rmtree(self.at('generations/S1/takes'))
 
+    def test_the_cuts_a_camera_makes_inside_a_shot(self):
+        self.assertEqual(take.cuts_seen(dict(cuts=[1.88, 3.6], meant_cuts=[1.87])), 'cuts seen at [3.6], and at [1.88] inside a shot, where the camera is meant to cut'); self.assertEqual(take.cuts_seen(dict(cuts=[])), 'cuts seen at none')
+        self.ok(); d = 'generations/S1/takes/take1/'; beauty = rjson(self.at(d + 'S1-take1-run.json'))['beauty'][:-4] + '.json'; T = rjson(self.at(beauty)); verify = lambda: (subprocess.run([sys.executable, take.VERIFY, self.at(d), '--film', self.film, '--no-stt'], env=self.env(), capture_output=True), rjson(self.at(d + 'check.json')))[1]
+        self.assertNotIn('meant_cuts', verify()); self.put(beauty, dict(T, shots=[dict(id='1', follow=dict(cuts=[25], views=[], moves=[]))])); self.assertEqual(verify()['meant_cuts'], [1.0])
+        self.put(beauty, dict(T, shots=[dict(id='1', follow='a word')])); c = verify(); self.assertNotIn('meant_cuts', c); self.assertIn("can't be read", c['meant_cuts_from'])
+
     def test_only_a_whole_clip_passes(self):
         def clip(*sound):
             subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=navy:s=64x64:r=24:d=2', *sound, '-pix_fmt', 'yuv420p', '-f', 'mp4', self.at('c.part')], check=True)
