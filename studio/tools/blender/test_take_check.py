@@ -62,6 +62,10 @@ class Bodies(unittest.TestCase):
         for deg in (0, 40, 66, -74): self.assertAlmostEqual(m.twist(turn(deg, axis), axis), deg); self.assertAlmostEqual(m.twist(times(turn(35, side), turn(deg, axis)), axis), deg)      # a swing is none
         self.assertAlmostEqual(m.twist(-turn(66, axis), axis), 66)
 
+    def test_an_arm_that_stands_out(self):
+        way = lambda deg: (math.sin(math.radians(deg)), 0.2, -math.cos(math.radians(deg)))
+        for deg in (0, 35, 90, -20): self.assertAlmostEqual(m.out(way(deg), 'L'), deg); self.assertAlmostEqual(m.out(way(deg), 'R'), -deg)
+
     def test_past_the_lens_and_past_the_other(self):
         way = lambda deg: (math.sin(math.radians(deg)), -math.cos(math.radians(deg)), 0.0); lens, other = way(0), way(70)
         self.assertAlmostEqual(m.off(way(35), lens), 35); self.assertLess(m.off(way(35), lens, [other]), 2); self.assertAlmostEqual(m.off(way(-35), lens, [other]), 35); self.assertAlmostEqual(m.off(way(95), lens, [other]), 25)
@@ -135,7 +139,7 @@ class InBlender(unittest.TestCase):
         for i, (case, want) in enumerate(CASES):
             shot = range(24 * i + 1, 24 * i + 25); got = {n['name'] for n in A['numbers'] if n['name'] != 'nobody_moves' for a, b in n['frames'] if a in shot or b in shot}
             with self.subTest(case): self.assertEqual(got, set(want))
-        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['ANNA\'s left hand over the face from frame 529 to 553: it belongs there (facepalm)', 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
+        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['ANNA\'s left hand over the face from frame 553 to 577: it belongs there (facepalm)', 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
         put('generations/S1/takes/take1/S1-take1-run.json', json.dumps(dict(beauty='x.mp4', blend_sha1='of the file as it was')))
         self.assertIn('x.blend was changed since the take was rendered from it', run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--take', '1', code=1))
 
