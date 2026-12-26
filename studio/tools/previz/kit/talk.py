@@ -562,14 +562,18 @@ def _clear(S_, s, i):
     return S_['moved'][s, i]
 
 
-def _hand(S_, s, t):
-    """(tip, pole, palm, wrist) of hand s at t, the torso at rest: _path() moved out of the body. settle() may go round it one way
-    at one moment and the other way at the next, so its move is the mean of those within SMOOTH s (in the same shot), or the
-    hand would jump"""
-    tip, pole, palm, wrist, _ = _path(S_, s, t); lo = max([c for c in S_['cuts'] if c <= t + 1e-6], default=-math.inf); hi = min([c for c in S_['cuts'] if c > t + 1e-6], default=math.inf)
+def steps(t, cuts=()):
+    """[(i, share)]: the steps of SETTLED within SMOOTH s of t, in the same shot, whose moves out of the body a hand gets the mean of. settle()
+    may go round it one way at one moment and the other way at the next, and the hand would jump"""
+    lo = max([c for c in cuts if c <= t + 1e-6], default=-math.inf); hi = min([c for c in cuts if c > t + 1e-6], default=math.inf)
     near = [(i, hump(i / SETTLED, t, SMOOTH)) for i in range(math.ceil((t - SMOOTH) * SETTLED), math.floor((t + SMOOTH) * SETTLED) + 1) if lo - 1e-6 <= i / SETTLED < hi - 1e-6]
-    if all_ := sum(k for _, k in near):
-        for i, k in near: a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k / all_)), _add(pole, _mul(b, k / all_))
+    all_ = sum(k for _, k in near); return [(i, k / all_) for i, k in near] if all_ else []
+
+
+def _hand(S_, s, t):
+    """(tip, pole, palm, wrist) of hand s at t, the torso at rest: _path() moved out of the body, smoothly (steps())"""
+    tip, pole, palm, wrist, _ = _path(S_, s, t)
+    for i, k in steps(t, S_['cuts']): a, b = _clear(S_, s, i); tip, pole = _add(tip, _mul(a, k)), _add(pole, _mul(b, k))
     return reach(S_['P'], s, tip, 0.99 if S_['P'].get('rigid') else 0.97), pole, palm, wrist
 
 
@@ -683,6 +687,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     its number: a name of GESTURES). Another seed is another performance. An own rig (an animal) plays
     its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
+    from . import movements
     from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
@@ -700,8 +705,9 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     if _clips.is_own(fig):
         for l in mine: _clips.act(fig, l['t'][0], 'talk', l['t'][1], loop=True)                   # its own talk clip, or act()'s line that it has none
         return None
-    P = _body(arm); inv = _world_at(arm, f0).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t0) for n in FIGS if n != key)]
-    P = dict(P, others=[(q.x, q.y, BESIDE * r_) for q, r_ in near if q.xy.length < 2.5])                   # (its middle and arms, less their hands' width)
+    late = movements.during(key, t0, t1)
+    if late: sys.exit('previz kit: talk(): %s plays %s from %.2f s, before this talk from %.2f to %.2f s was written, which would lose it: swap them, talk() first and play() after it' % (key, late['name'], late['t0'], t0, t1))
+    P = _body(arm); P = dict(P, others=beside(arm, t0))
     said = mine + heard; recs = _recorded(said); by_ear = 0
     heard_ = json.loads(S.sc.get(HEARD) or '[]') if TALKS else []
     for i, l in enumerate(said):
@@ -770,7 +776,6 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     turned = lambda b: Euler([curve(b, i).evaluate(f0) if curve(b, i) else 0.0 for i in range(3)])
     first = {b: turned(b) for b in ('spine', 'neck', 'head')}; join = 0.5 if t0 > 0 else 0.0              # after a move, the talk takes over from its pose
     whole = bool(P.get('rigid')); at_hips = arm.data.bones['hips'].head_local.copy()                      # rigid parts lean whole, about the hips: a waist bent 3 degrees opens a crack across them
-    x_, y_, low_ = head_box(P)[:3]; joint = Vector(P['bones']['head'][0]) if whole else None; under = [Vector((x, y, low_)) - joint for x in x_ for y in y_] if whole else []      # (the corners of its under side, from the joint it turns about)
     paths = ['pose.bones["%s"].rotation_euler' % b for b in ('spine', 'neck', 'head', 'hand.L', 'hand.R') + (('hips',) if whole else ())] + ['pose.bones["%s"].location' % b for b in ('hips',) + (('head',) if whole else ())]
     posed = set()
     for o, want in [(arm, paths)] + [(T[k + s], ['location']) for k in ('hand.', 'elbow.') for s in 'LR']:       # this span is talk()'s
@@ -808,7 +813,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             rel = q.inverted() @ want; n = I if whole else I.slerp(rel, NECK)
             for b, m in (('neck', n), ('head', n.inverted() @ rel)):
                 was[b] = (B[b].inverted() @ m.to_matrix() @ B[b]).to_euler('XYZ', was[b]); pb[b].rotation_euler = was[b]
-            sunk = Vector((0, 0, -1.1 * max(0.0, max((rel @ c - c).z for c in under)))) if whole else None      # a box tilted on a box opens at the edge that rises: it sinks as far, into the one below
+            sunk = Vector((0, 0, sinks(P, rel))) if whole else None
             for s in 'LR':
                 tip, pole, palm, wrist = X['hands'][s]; c = 1.0 if S_['hang'] else ease(X['w'])       # hands on the lap stay there while the chest sways
                 T['hand.' + s].location = Vector(tip).lerp(carry(tip), c); T['elbow.' + s].location = Vector(pole).lerp(carry(pole), c)
@@ -934,7 +939,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     big head on a short body does not let it do; talk() then tucks the hands out of the frame). side: the camera this many degrees to the figure's left (- to its right); up: this many above its
     eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone:
     the others who stand in the scene are left out of this shot (hidden while it is on: they stand close for the shot of both),
-    and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
+    and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. With a big head a size's name goes by the face: it may show the body to the thighs (body.shot_size()). in_frame and everything else as shot()'s. Returns the shot's id"""
     from .core import S, F, ring, compass, heading
     from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, _world_at, facing_now
     from .cameras import shot, SHOTS, vfov, project
@@ -981,7 +986,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     q = got['q']; D = dist(got['high'])
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(name, t0, t1, diag, q['pos'], c, in_frame=more.pop('in_frame', [arm.name]), fy=q['fy'], focus=arm.name, fstop=stop, move=q['move'], **more)
-    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
+    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['close_size'] = size; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
     return sid
 
 
@@ -1076,6 +1081,21 @@ def _stands(n, t):
     arm, T = _fig(n); P = _body(arm); f = F(t); M = _world_at(arm, f); x = head_box(P)[0]
     rest = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], f)), tuple(_loc_at(T['elbow.' + s], f))) for s in 'LR'})[0]
     return M.translation.copy(), arm.scale[0] * max([abs(v[0][0]) + thick(P, 'hand') for v in rest.values()] + [P['shoulder_x'] + thick(P, 'farm'), -x[0], x[1]])
+
+
+def sinks(P, rel):
+    """how far (body units, 0 or less) a cube head turned by rel on its body goes down: a box tilted on a box opens at the edge that rises, so it
+    sinks as far, into the one below"""
+    from mathutils import Vector
+    x_, y_, low = head_box(P)[:3]; joint = Vector(P['bones']['head'][0]); return -1.1 * max(0.0, max((rel @ c - c).z for c in (Vector((x, y, low)) - joint for x in x_ for y in y_)))
+
+
+def beside(arm, t):
+    """[(x, y, radius)]: who stands near the figure at t, in its body coords (their middle and their arms, less their hands' width)"""
+    from .core import F
+    from .figures import FIGS, _world_at
+    inv = _world_at(arm, F(t)).inverted(); near = [(inv @ q, r_ / arm.scale[0]) for q, r_ in (_stands(n, t) for n in FIGS if n != arm.name)]
+    return [(q.x, q.y, BESIDE * r_) for q, r_ in near if q.xy.length < 2.5]
 
 
 def _stop(diag, D, near):
