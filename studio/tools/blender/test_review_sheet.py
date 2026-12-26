@@ -150,6 +150,7 @@ class TestSheet(Sheet):
             self.assertEqual((seen['faces'], seen['cast'], seen['rec']['id'], seen['rec']['version']), ('rest,open,happy,happy-open,sad,sad-open', {'MODEL': {'cid': 'C01', 'version': 1}}, 'C01', 1)); self.assertTrue({'C01-model-v1.blend', 'rig.json', 'style.json', 'film.json', 'brief.md'} <= set(seen['files']))
             self.assertEqual([(f['label'], f['w'], f['h']) for f in sheet.mood_files(part)], [('at rest', 54, 108), ('happy', 54, 108), ('sad', 54, 108)])
             shutil.rmtree(part); os.makedirs(part); self.made = 3; self.assertEqual(sheet.feelings(rec, self.v, part), 'no picture of it happy, sad: look_check: it has no head'); self.assertEqual(os.listdir(part), ['mood-rest.png'])
+        self.write(os.path.join(self.folder, 'bench', 'blender', 'style.json'), dict(model.styles.load('cute'), name='As it was')); self.assertEqual(sheet.style_of(rec, self.v)['name'], 'As it was'); self.assertEqual(sheet.style_of(dict(rec, style={'id': 'blocky'}), self.v)['id'], 'blocky')
         for r, why in (({'kind': 'prop'}, 'a prop has no face'), ({}, 'no face yet'), ({'face': {'mouth': 'none'}}, 'does not speak'), ({'face': FACE}, 'no feelings')): self.assertIn(why, sheet.feelings(r, self.v, part))
 
     def test_an_own_rig_and_a_prop(self):

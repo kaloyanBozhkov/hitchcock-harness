@@ -27,12 +27,14 @@ from kit import beauty, cast
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
 from kit.faces import wear
+from kit.figures import _body
+from kit.talk import head_box
 from kit.stills import LIMITS, measure, verdict, white, worst
 from kit.style import complexion, posed
 import numpy as np
 
 SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50),
-          'mood': (1.5, 0.80, -14)}   # head heights in the frame, the chin's place down it, degrees round
+          'mood': (1.35, 0.82, -14)}   # head heights in the frame, the chin's place down it, degrees round
 BEHIND = {'mint': ((0.55, 0.80, 0.70), (0.25, 0.50, 0.55)), 'light': ((0.93, 0.90, 0.84), (0.80, 0.84, 0.90)), 'dark': ((0.05, 0.05, 0.09), (0.02, 0.02, 0.04)),
           'sky': ((0.45, 0.72, 0.95), (0.62, 0.84, 0.98)), 'peach': ((0.98, 0.62, 0.52), (0.40, 0.55, 0.80))}
 TIMED = 12              # frames rendered to time one
@@ -99,7 +101,16 @@ def person(tag):
     head height (head: its points there) and with its arms (wide)"""
     fig = figure(tag); arm = fig[0]; stand(fig, 0.0, loc=(0, 0), facing=270); b = arm.pose.bones['head'].bone; low, high = (arm.matrix_world @ v for v in (b.head_local, b.tail_local)); bpy.context.view_layer.update()
     pts = [o.matrix_world @ v.co for o in S.sc.objects if o.type == 'MESH' and o.get('character') == tag and not o.get('hh_face') for v in o.data.vertices]
-    return dict(fig=fig, arm=arm, chin=low.z, tall=high.z - low.z, head=[v for v in pts if v.z > low.z], wide=2 * max((abs(v.x) for v in pts), default=0.3), at=(0.0, 0.0))
+    return dict(fig=fig, arm=arm, chin=low.z, tall=high.z - low.z, head=[v for v in pts if v.z > low.z], wide=2 * max((abs(v.x) for v in pts), default=0.3), at=(0.0, 0.0),
+                box=[arm.matrix_world @ Vector(c) for c in zip(*head_box(_body(arm))[:2], head_box(_body(arm))[2:])])
+
+
+def around_head(box, heads, chin, az):
+    """(the frame's height, the point at its middle) that has the whole head in the middle square (review_sheet.py's pictures), a snout that
+    comes at the lens too. box: the head's two corners in the world; heads: how many heads high, at the least"""
+    (x0, y0, low), (x1, y1, top) = box; r = math.radians(az); at = [(x * math.cos(r) + y * math.sin(r), x * math.sin(r) - y * math.cos(r)) for x in (x0, x1) for y in (y0, y1)]      # (across, to the lens)
+    a, b = min(p[0] for p in at), max(p[0] for p in at); size = max(heads * (top - low), (b - a) / 0.9 + 0.4 * max(0.0, *(p[1] for p in at))); mid = (a + b) / 2
+    return size, Vector((mid * math.cos(r), mid * math.sin(r), low + (chin - 0.5) * size))
 
 
 def framed(n, people):
@@ -107,9 +118,9 @@ def framed(n, people):
     its width. Two stand side by side, turned a little to each other, their outer arms cut by the frame"""
     tallest = S.aspect[1] / S.aspect[0]; one = next(iter(people.values()))
     if n != 'two':
+        if n == 'mood': return (*around_head(one['box'], *SHOTS_[n]), SHOTS_[n][2])
         size, chin, az = SHOTS_[n]; r = math.radians(az); wide = 2 * max((abs(v.x * math.cos(r) + v.y * math.sin(r)) for v in one['head']), default=0.0); size *= one['tall']
-        if n == 'mood': size = max(size, wide / 0.90)              # (a square of the middle holds it: review_sheet.py's)
-        elif n != 'face': size = max(size, wide / 0.94 * tallest)
+        if n != 'face': size = max(size, wide / 0.94 * tallest)
         return size, Vector((0, 0, one['chin'] + (chin - 0.5) * size)), az
     a, b = people.values(); apart = 0.40 * (a['wide'] + b['wide'])
     for p, x, facing in ((a, -apart / 2, 292), (b, apart / 2, 248)): p['at'] = (x, 0.0); stand(p['fig'], 0.0, loc=p['at'], facing=facing)

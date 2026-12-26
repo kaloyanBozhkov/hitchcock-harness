@@ -327,6 +327,16 @@ def film(frames, part):
 
 
 # ---------------------------------------------------------------- what it feels, in its style's look (a Blender of its own)
+def style_of(rec, v):
+    """the style the version was made in: its bench's frozen one, else the library's or the studio's of that name"""
+    bench = os.path.join(os.path.dirname(v), models.BENCH)
+    if os.path.isfile(os.path.join(bench, 'blender', 'style.json')):
+        s = models.styles.load(rec['style']['id'], bench)
+        if s['id'] == rec['style']['id']:
+            return s
+    return models.styles.load(rec['style']['id'])
+
+
 def mood_film(rec, v, film):
     """a film with nobody but the version in it, as MODEL: what look_check.py asks for. The model's files are copies"""
     to, k = os.path.join(film, 'cast', f'{models.BENCH_CID}-model', 'model', 'v1'), rec['version']
@@ -338,7 +348,7 @@ def mood_film(rec, v, film):
     for path, data in ((os.path.join(to, 'model.json'), cast_model._record(rec, models.BENCH_CID, 1, {})),
                        (os.path.join(film, 'previz', 'film.json'), {'title': 'What it feels', 'ratio': '16:9', 'fps': FPS, 'res': 540, 'cast': {'MODEL': {'height': rec['height']}}}),
                        (os.path.join(film, 'blender', 'cast.json'), {'cast': {'MODEL': {'cid': models.BENCH_CID, 'version': 1}}}),
-                       (os.path.join(film, 'blender', 'style.json'), models.styles.load(rec['style']['id']))):
+                       (os.path.join(film, 'blender', 'style.json'), style_of(rec, v))):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as fh:
             json.dump(data, fh, ensure_ascii=False)
