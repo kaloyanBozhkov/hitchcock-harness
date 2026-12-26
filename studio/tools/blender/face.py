@@ -1065,18 +1065,23 @@ def skin_depth(fm, mask, b):
 
 def lay_brow(points, b, S, fm, mask, eyes, surface_y, covers, base, y0, lift, flat):
     """A brow's points (head-local x, z) laid on the face, world: on the skin and on the patches (over the old brows, and a laugh's over the eyes), in front of a moulded eye under it, and
-    behind what is no skin over it, a brim or hair. flat: a pixel brow, one plate as far out as its farthest point"""
+    behind what is no skin over it, a brim or hair. flat: a pixel brow, one plate as far out as the farthest point of its own and of the patches under it.
+    covers: each patch's (tree, points), shut"""
     ys, xs, zs = surface_y(points[:, 0], points[:, 1]), fm['xs'], fm['zs']
     for i, (x, z) in enumerate(points):
         at = Vector((x, y0, base + z))
-        ys[i] = min([ys[i]] + [on.y for on in (c.ray_cast(at, Vector(FWD))[0] for c in covers) if on is not None])
+        ys[i] = min([ys[i]] + [on.y for on in (c.ray_cast(at, Vector(FWD))[0] for c, _ in covers) if on is not None])
         r, c = int(np.argmin(np.abs(zs - z))), int(np.argmin(np.abs(xs - x)))
         eye = any(abs(x - e['x']) < 0.62 * e['w'] and e['z0'] < z < e['z1'] + 0.12 * e['h'] for e in eyes)
         if eye or not mask[r, c]:
             p = S['bvh'].ray_cast(at, Vector(FWD))[0]
             if p is not None and (eye or abs(p.y - ys[i]) < 0.02):
                 ys[i] = min(ys[i], p.y)
-    ys = (np.full(len(ys), ys.min()) if flat else ys) - BROW_LIFT * lift
+    if flat:
+        (x0, z0), (x1, z1) = points.min(0), points.max(0)
+        under = [co[(co[:, 0] > x0) & (co[:, 0] < x1) & (co[:, 2] > base + z0) & (co[:, 2] < base + z1), 1] for _, co in covers]
+        ys = np.full(len(ys), min(np.concatenate([ys, *under])))
+    ys = ys - BROW_LIFT * lift
     return np.c_[points[:, 0], ys, base + points[:, 1]]
 
 
@@ -1088,7 +1093,8 @@ def build_brows(name, S, fm, mask, found, eyes, style, art, cell, covers, base, 
     depth = [skin_depth(fm, mask, b) for b in found]
     if None in depth:
         return None, 'too little bare skin round a brow to lay another on'
-    trees = [BVHTree.FromPolygons([Vector(p.co) for p in c.data.shape_keys.key_blocks['closed'].data], [p.vertices[:] for p in c.data.polygons]) for c in covers]
+    shut = [np.array([p.co[:] for p in c.data.shape_keys.key_blocks['closed'].data]) for c in covers]
+    trees = [(BVHTree.FromPolygons([Vector(p) for p in co], [p.vertices[:] for p in c.data.polygons]), co) for c, co in zip(covers, shut)]
     keys = {}
     for key in ('own', *models.styles.MOODS):
         flat = [strips.own(b, fm['xs'], fm['zs'], art, cell) if key == 'own' else strips.posed(b, style['face']['moods'][key], art, cell) for b in found]
