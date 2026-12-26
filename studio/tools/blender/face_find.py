@@ -46,7 +46,8 @@ MIRROR = 0.15           # the eyes mirrored about x = 0 within this share of the
 EYES_DZ = 0.1           # and at the same height within this share of its height
 EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
 EYE_W = 0.35            # an eye no wider than this share of the head width
-EYE_LEAST = 0.03        # and no narrower than this: specks at the head's edge are none
+SPECK, FAR = 0.03, 0.35  # a pair smaller than SPECK both ways and farther than FAR off the centre line (shares of the head width) is specks at
+                        # the head's edge: looked for again, and kept when there is nothing better. The second look takes neither
 SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
 BROW = 0.35             # a pair this thin (height to width) with an eye-like pair right under it is the brows
 BROW_GAP = 0.1          # that pair at most this share of the head's height under them
@@ -147,11 +148,15 @@ def _under(top, low, head_h, least):
         and b['z1'] >= least * head_h and b['h'] >= UNDER_H * max(t['h'] for t in top) for a, b in zip(top, low))
 
 
+def _specks(pair, head_w):
+    return any(max(b['w'], b['h']) < SPECK * head_w and abs(b['x']) > FAR * head_w for b in pair)
+
+
 def _eyes(pairs, head_w, head_h, least=EYES_UP, cell=0.0):
     """The best pair in the upper head, no wider than EYE_W of it each, or the eyes right under it when it is the
     brows (_thin, _under): ([left, right], score, the rule: best | under_brows | best_near_brows) or (None, 0, None)"""
-    narrow = [p for p in pairs if all(EYE_LEAST * head_w <= b['w'] <= EYE_W * head_w for b in p[0])]
-    up = [p for p in narrow if all(b['z'] >= least * head_h for b in p[0])]
+    narrow = [p for p in pairs if all(b['w'] <= EYE_W * head_w for b in p[0])]
+    up = [p for p in narrow if all(b['z'] >= least * head_h for b in p[0]) and (least == EYES_UP or all(max(b['w'], b['h']) >= SPECK * head_w and abs(b['x']) <= FAR * head_w for b in p[0]))]
     if not up:
         return None, 0.0, None
     fill = lambda p: min(b['cells'] * cell / (b['w'] * b['h']) for b in p[0])
@@ -164,10 +169,10 @@ def _eyes(pairs, head_w, head_h, least=EYES_UP, cell=0.0):
 
 
 def find(rgb, hit, xs, zs, head_w, head_h):
-    """_find(), and when it finds no eyes, again for eyes lower in the head and darker (EYES_LOW, DARK_E): that, when it finds some,
+    """_find(), and when it finds no eyes, or only specks at the head's edge, again for eyes lower in the head and darker (EYES_LOW, DARK_E): that, when it finds some,
     with "low" before its eyes_rule, for face.py to WARN of"""
     found = _find(rgb, hit, xs, zs, head_w, head_h)
-    if found['eyes'] or found['skin'] is None:
+    if found['skin'] is None or found['eyes'] and not _specks(found['eyes'], head_w):
         return found
     again = _find(rgb, hit, xs, zs, head_w, head_h, DARK_E, EYES_LOW)
     if not again['eyes']:
@@ -178,7 +183,7 @@ def find(rgb, hit, xs, zs, head_w, head_h):
         pieces = components((found['mask'] | mask) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) & (Z < under))
         cells = [c for p in pieces if len(p) >= MIN_CELLS or len(p) == len(pieces[0]) for c in p]
         rim = (np.abs(X - b['x']) >= w - 1.5 * _step(xs)) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) | (np.abs(Z - b['z']) >= h - 1.5 * _step(zs)) & (np.abs(Z - b['z']) < h) & (np.abs(X - b['x']) < w)
-        if sum(rim[c] for c in cells) > 0.2 * rim.sum():
+        if not cells or sum(rim[c] for c in cells) > 0.2 * rim.sum():
             return b                                        # (it runs on past there: shade on the skin, no rim)
         mask[tuple(np.array(cells).T)] = True
         return dict(b, **box(cells, xs, zs))
@@ -214,7 +219,7 @@ def _find(rgb, hit, xs, zs, head_w, head_h, far=None, least=EYES_UP):
 def brows(rgb, hit, xs, zs, found, head_w, head_h):
     """The brows over find()'s eyes ([left, right], how): each {box keys, tilt (degrees, more: its inner end lower), thick (m), rgb,
     cells}; how "over": a pair of features of their own right over the eyes, or "joined": the broad top of the eyes' own
-    pieces (a pixel face's brow and pupil are one). (None, why) when there are none to find"""
+    pieces (a pixel face's brow and pupil are one). The eyes may be given ones, no box of a piece. (None, why) when there are none to find"""
     eyes = found.get('eyes')
     if not eyes:
         return None, 'no eyes to look over'
@@ -228,7 +233,8 @@ def brows(rgb, hit, xs, zs, found, head_w, head_h):
         if near:
             c, way = max(near, key=lambda cb: len(cb[0]))[0], 'over'
         else:
-            c, way = _broad_top(next((c for c, b in boxed if b['x0'] == e['x0'] and b['z1'] == e['z1'] and b['x1'] == e['x1']), [])), 'joined'
+            on = lambda c: sum(e['x0'] < xs[k] < e['x1'] and e['z0'] < zs[r] < e['z1'] for r, k in c)                       # (its cells in the eye's box)
+            c, way = _broad_top(max((c for c, b in boxed if b['w'] <= EYE_W * head_w), key=on, default=[])), 'joined'
         if not c or how not in (None, way):
             return None, 'nothing over the eyes that looks like a pair of brows'
         if _grown(c, features(rgb, np.asarray(hit, bool), found['skin']), np.asarray(hit, bool)) > 0.3:
@@ -250,6 +256,8 @@ def _grown(cells, mask, hit):
 
 def _broad_top(cells):
     """The rows at the top of a piece that are clearly broader than those under them: its brow; [] when it has none"""
+    if not cells:
+        return []
     rows = {}
     for r, c in cells:
         rows.setdefault(r, []).append(c)
