@@ -48,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import film_video
 import model as models
+import person
 from model import ModelError, NoModel
 
 OLD = models.BENCH_CID + '-'
@@ -368,12 +369,6 @@ def _words(s):
     return ' '.join(re.findall(r'[a-z0-9]+', models.latin(s).lower()))
 
 
-def _same_name(a, b):
-    """Whether two names are one: by their Latin letters when both have some, else as they are written"""
-    wa, wb = _words(a), _words(b)
-    return wa == wb if wa and wb else ' '.join(a.split()).casefold() == ' '.join(b.split()).casefold()
-
-
 def _tags(planned, pins, cid, name):
     """The previz tags that show cid: those pinned to it, else the one of film.json's cast that has the character's name, else
     the nameless one whose tag is made from it, else a new one (BAKER, BAKER_2). planned: {TAG: its entry}"""
@@ -383,7 +378,8 @@ def _tags(planned, pins, cid, name):
     mine = models.bench_tag(name)
     own = mine != 'MODEL' or _words(name) == 'model'              # MODEL is every name's that makes no tag: nobody's own
     called = {t: str((e or {}).get('name') or '').strip() for t, e in planned.items() if t not in pins}
-    free = [t for t, n_ in called.items() if n_ and _same_name(n_, name)] or [t for t, n_ in called.items() if not n_ and own and t == mine]
+    hit = person.find(name, {t: n_ for t, n_ in called.items() if n_})
+    free = [hit] if hit else [t for t, n_ in called.items() if not n_ and own and t == mine]
     if free:
         if not models.TAG.fullmatch(free[0]):
             raise ModelError(f'refused: the film\'s plan calls {name} "{free[0]}", and such a name may hold only capitals, digits and _, with a letter first. '

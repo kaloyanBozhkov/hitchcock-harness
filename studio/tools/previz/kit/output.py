@@ -26,7 +26,7 @@ kept; shots this previz no longer has move to "retired_shots")."""
 import bpy, json, math, os, subprocess, sys, time
 from mathutils import Vector
 from .core import S, F, sec, ARGV, arg, has, grey_world
-from .figures import FIGS, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
+from .figures import FIGS, fig_key, fig_objects, head_world, facing_now, fig_tag, clear_probes, fix_scaled_builds, _body
 from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state, frame_on, lens_mm, vfov, camera_line, shot_record, _cam_data
 from .core import fcurve
 from . import beauty as _beauty
@@ -62,8 +62,12 @@ def _norm_moves(moves):
     def start(m):
         if m.get('t'): return float(m['t'][0])
         a = m.get('at'); return float((a[0] if isinstance(a, (list, tuple)) else a) or 0)
-    out = [dict(m, who=str(m.get('who', '')).upper()) for m in moves or []]
+    who = lambda x: fig_key(x) if fig_key(x) in FIGS else str(x).upper()
+    out = [dict(m, who=who(m.get('who', ''))) for m in moves or []]
     return sorted(out, key=start)
+def _called(who):
+    """a character as a caption calls it: by the name film.json gives it, else its tag's words"""
+    return S.film.character(who).get('name') or str(who).replace('_', ' ').title()
 def _active(items, t):
     res = []
     for m in items:
@@ -73,8 +77,8 @@ def _active(items, t):
 def auto_caption(t, moves, lines, sid=None):
     """a caption from what happens at t: the moves under way and the line being spoken (else what the shot shows)"""
     from .clips import unrepeated
-    parts = ['%s %s' % (m['who'].title(), m['what']) for m in unrepeated(_active(moves, t)) if m.get('what')]
-    parts += ['%s: "%s"' % (l['who'].title(), l['text']) for l in _active(lines, t) if l.get('text')]
+    parts = ['%s %s' % (_called(m['who']), m['what']) for m in unrepeated(_active(moves, t)) if m.get('what')]
+    parts += ['%s: "%s"' % (_called(l['who']), l['text']) for l in _active(lines, t) if l.get('text')]
     if not parts and sid is not None:
         s_ = _shot(sid)
         if s_['name'] != s_['id']: return s_['name']
@@ -199,6 +203,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         try: B = _beauty.prepare(lines)
         except (_beauty.Refused, _cast.CastError) as e: sys.exit('previz kit: %s: %s' % (G, e))
     if has('--grey'): grey_world()
+    from .nametag import build as _nametags       # (kit.nametag is the script's function)
+    tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametags()      # (last: it takes the colours the view shows then)
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
         from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -326,6 +332,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     data.update(_felt(sc, B.models if B else None))
     played = json.loads(sc.get(_NOTED) or '[]')
     if played: data['movements'] = played    # who played which movement, from where, when (kit/movements.py record())
+    if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
     data.update(extra or {})
     if B:
         data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))

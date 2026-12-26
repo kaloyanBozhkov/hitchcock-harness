@@ -30,6 +30,7 @@ import glob, json, math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from views_cams import view_cameras
 from kit.body import SIZES, shot_size
+from kit.film import Film
 
 SIZE_ORDER = [w for w, _ in SIZES]
 SIZE_WORDS = [('extreme close-up', 0), ('extreme close', 0), ('ecu', 0), ('medium close-up', 2), ('medium close', 2),
@@ -87,6 +88,8 @@ def name_map(film, facts):
         names[n.lower().replace('_', ' ')] = n; names['[%s]' % n.lower().replace('_', ' ')] = n; names['[%s]' % n.lower()] = n
     try:
         fj = load(os.path.join(film, 'previz', 'film.json'))
+        for n, e in (fj.get('cast') or {}).items():
+            if n.upper() in names.values() and (e or {}).get('name'): names[str(e['name']).lower()] = n.upper()
         for a, n in (fj.get('aliases') or {}).items(): names[a.lower()] = n.upper()
     except Exception:
         pass
@@ -286,7 +289,7 @@ def check_all(film, G, opts):
             R.add('timing', '%s at %.1f-%.1f s' % (l['who'], l['t'][0], l['t'][1]), '%d words need %.1f s at %.1f words a second; the line has %.1f s' % (words, need, wps, have))
         if l['t'][1] > F_['duration'] + 0.01: R.add('timing', '%s at %.1f s' % (l['who'], l['t'][0]), 'the line runs past the end of the scene (%.1f s)' % F_['duration'])
     for mv in F_.get('moves') or []:
-        t = mv.get('t'); who = (mv.get('who') or '').upper()
+        t = mv.get('t'); who = (mv.get('who') or '').upper(); who = who if who in F_.get('people', {}) else (Film(film).fits(who) or [who])[0]
         if not t or t[1] - t[0] < 0.2 or who not in F_.get('people', {}) or mv.get('auto'): continue   # (an own rig's plays, the kit's: #93)
         on = 0.0
         for sh in shots:
@@ -314,7 +317,7 @@ def check_all(film, G, opts):
                     if os.path.exists(f): ims.append((p['n'], Image.open(f).convert('L').resize((54, 96))))
                 sh = next((x for x in shots if x['id'] == sid), None)
                 acts = [mv for mv in (F_.get('moves') or []) if sh and mv.get('t') and not mv.get('auto') and mv['t'][0] < sh['t1'] and mv['t'][1] > sh['t0']
-                        and (mv.get('who') or '').upper() in set(sh['in_frame'])]
+                        and set(Film(film).fits(mv.get('who') or '') or [(mv.get('who') or '').upper()]) & set(sh['in_frame'])]
                 for (n1, a), (n2, b) in zip(ims, ims[1:]):
                     d = sum(abs(x - y) for x, y in zip(a.getdata(), b.getdata())) / float(54 * 96)
                     if d < opts.get('alike', 0.6):
@@ -349,7 +352,7 @@ def check_all(film, G, opts):
         seen = set()
         for m in sh['moments']: seen |= set(k for k, v in m['seen'].items() if v)
         for l in st['in_shot']:
-            for tag in re.findall(r'\[([A-Z][A-Z _]+)\]', l):
+            for tag in re.findall(r'\[([A-Z][A-Z0-9 _]+)\]', l):
                 t = tag.strip().replace(' ', '_')
                 if t in F_.get('people', {}) and t not in seen:
                     R.add('claims', 'shot %s In shot' % sh['id'], 'the text names %s; the camera never sees %s (in-frame-only text)' % (t, t)); seen.add(t)

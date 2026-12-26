@@ -340,7 +340,7 @@ def main():
         for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
 
     # the numbers
-    lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
+    lines = tagged(T.get('lines'), film)
     for (a, b), each in sorted(depths.items()):
         strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
         for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):
@@ -393,6 +393,11 @@ def main():
     print(f'TAKE CHECK DONE {out} · {sum(n["ok"] for n in numbers)} hold, {sum(not n["ok"] for n in numbers)} past their limit · {A["seconds"]} s')
 
 
+def tagged(lines, film):
+    """a take's lines, each with the previz tag of who says it"""
+    return [dict(l, tag=(film.fits(l.get('who', ''), l.get('character')) or ['_'.join(str(l.get('who', '')).upper().split())])[0]) for l in lines or []]
+
+
 def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py). mouths: {tag: {frame: what it shows}}, without the
     frames in which the scene hides the character: nobody sees that mouth, and what is left out is said"""
@@ -415,9 +420,11 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
         if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED: continue
         gone = measures.runs(set(range(1, nf + 1)) - set(mouths[t]))
         if gone: missing.append(f'{t}\'s mouth against its cues in frames {", ".join(f"{a} to {b}" for a, b in gone)}: hidden there')
-        asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in moods.frames_of(T.get('feels') or [], t, fps, nf)])[1]
+        felt = moods.frames_of(T.get('feels') or [], t, fps, nf); asked = kf.play(face, cues.get(t), fps, nf, hold, [moods.shows(w) for w in felt])[1]
         if face['mouth'] == 'shape_keys':
-            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; asked = [at(kf.mix(s)) for s in asked]
+            feels = (face.get('moods') or {}).values(); shut = {*kf.names_of(face.get('blink_key') or []), *(k for m in feels for k in m['lids'])}        # (the blinks aren't worked out here)
+            names = sorted(({k for s in face['shapes'].values() for k in kf.mix(s)} | {k for m in feels for p in ('brows', 'mouth', 'talk') for k in m[p]}) - shut); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]
+            tracks = kf.key_tracks(face, asked, felt, cues.get(t), fps); asked = [at({k: v[f] for k, v in tracks.items()}) for f in range(nf)]
         else: at = lambda d: d
         shown = [at(mouths[t][f]) if f in mouths[t] else x for f, x in enumerate(asked, 1)]
         bad = differs(shown, asked); v, f = max(bad, default=(0, 1))

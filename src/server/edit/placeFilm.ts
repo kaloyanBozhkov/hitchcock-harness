@@ -13,6 +13,7 @@ import type { FilmTarget } from '../actions/film';
 import { readStands, placeTag, type StandsRecord } from '@/components/shots/stands';
 import { parseShotId } from '@/components/edit/shotCols';
 import { readPlan, promptShots } from '../films/read/shotlist';
+import { characterNames } from '../films/read/script';
 import { parseSent } from '../films/read/sent';
 import { filmShots, sceneOfFolder } from './shots';
 import { FFMPEG } from './probe';
@@ -137,10 +138,10 @@ export async function readLiveFilm(film: FilmTarget): Promise<LiveFilmX> {
     });
   }
   const ids = [...new Set([...gens.filter((g) => g.name === g.scene).map((g) => g.scene), ...takes.map((t) => t.scene)])].sort(natCmp);
-  const moments: MomentScene[] = [];
+  const moments: MomentScene[] = [], cast = script ? characterNames(script) : [];
   for (const id of ids) {
     const text = await readText(path.join(film.dir, 'generations', id, `${id}-scene.md`));
-    const sh = text ? sceneShots(text) : [];
+    const sh = text ? sceneShots(text, cast) : [];
     const plan = gens.find((g) => g.name === id)?.plan;
     for (const s of sh) { const p = plan?.find((x) => x.id.toLowerCase() === s.id); if (p?.t0 !== undefined && p?.t1 !== undefined) s.seconds = Math.round((p.t1 - p.t0) * 100) / 100; }
     if (sh.length) moments.push({ id, title: '', shots: sh });

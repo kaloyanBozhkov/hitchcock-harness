@@ -131,13 +131,16 @@ such version; base: no such model, version or file; publish: no bench, or no suc
 The schema is built with tools/blender/schema.py, its style words from style.py.
 Standard library only. Tested by tools/blender/test_model.py (and test_review_sheet.py) and the app's scripts/blender-model-test.ts and
 scripts/library-model-test.ts (with src/server/library/models.ts, the app's side of library models)."""
-import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys, unicodedata
+import argparse, datetime, glob, hashlib, json, math, os, re, shutil, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'previz'))
+for _d in ('previz', 'lib'):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), _d))
 import style as styles
 from schema import CID, TAG, RIG_KINDS, day, character_id, Leaf, REQUIRED, number, integer, text, one_of, flag, or_null, walk, valid, got, n, is_num, is_whole, rel, read as read_json, parse, replace_whole, replace_held, write_whole, locked, Changed
+import person
+from person import LATIN, latin                                 # (latin() and its table, as src/lib/latin.ts has them)
 from kit.film import Film                                       # plain Python outside Blender
 from kit import body as bodies                                  # the proportions record's check (plain Python)
 
@@ -271,7 +274,7 @@ FACE = {
     'jaw': text(None, NAME),
     'blink': one_of('none', 'none', 'texture', 'shape_keys'),
     'brows': one_of('none', 'none', 'texture'),
-    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}'),
+    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}, or with mouth shape_keys the mixes {brows, lids, mouth, talk} and eyes'),
     'blink_key': Leaf(None, f'a shape-key name, or a list of them, each a string of 1 to {NAME} characters',
                       lambda v: _KEY(v) or (isinstance(v, list) and bool(v) and all(_KEY(k) for k in v)), None),
 }
@@ -426,12 +429,16 @@ def _moods(face, mouth, out):
     moods = face.get('moods')
     if not isinstance(moods, dict):
         return
-    if mouth != 'texture':
-        out.append(f'face.moods: not with mouth {mouth} (only a texture face has them)')
+    if mouth not in ('texture', 'shape_keys'):
+        out.append(f'face.moods: not with mouth {mouth} (only a texture or a shape-key face has them)')
         return
     for mood, m in moods.items():
         if mood not in styles.MOODS:
             out.append(f'face.moods.{mood}: not a mood ({", ".join(styles.MOODS)})')
+        elif mouth == 'shape_keys':
+            parts = ('brows', 'lids', 'mouth', 'talk')
+            if not isinstance(m, dict) or set(m) != {*parts, 'eyes'} or m['eyes'] not in ('open', 'up') or not all(_mix(m[p]) for p in parts):
+                out.append(f'face.moods.{mood}: {{{", ".join(parts)}: each a mix {{key: weight 0 to 1}}, eyes: open or up}} (got {got(m)})')
         elif not isinstance(m, dict) or set(m) - {'shapes'} != {'mouth', 'open', 'eyes'} or m['eyes'] not in ('open', 'up') \
                 or 'shapes' in m and (not isinstance(m['shapes'], dict) or set(m['shapes']) != set(styles.LETTERS) - {'X'}):
             out.append(f'face.moods.{mood}: {{mouth, open: two of face.images, eyes: open or up, shapes: an image for each letter but X}} (got {got(m)})')
@@ -1754,11 +1761,6 @@ def _refuse_unless_open(state):
 # unchanged. It is never a version, never cast and never listed; publish copies a finished bench version into the
 # model's open version.
 BENCH, BENCH_CID = 'bench', 'C01'
-_LATIN = ('а a б b в v г g д d е e ж zh з z и i й y к k л l м m н n о o п p р r с s т t у u ф f х h ц ts ч ch ш sh щ sht ъ a ю yu я ya '
-          'ё yo ы y э e і i ї yi є ye ґ g ў u ј j љ lj њ nj ћ c ђ dj џ dz ѓ g ќ k ѕ dz '
-          'α a β v γ g δ d ε e ζ z η i θ th ι i κ k λ l μ m ν n ξ x ο o π p ρ r σ s ς s τ t υ y φ f χ ch ψ ps ω o '
-          'ß ss ø o ł l đ d æ ae œ oe ı i ð d þ th').split()
-LATIN = dict(zip(_LATIN[::2], _LATIN[1::2]))                     # latin()
 FILES = ('.glb', '.vrm', '.fbx', '.blend')                      # a model whole in one file; import_model.py reads .gltf and .obj too
 BENCH_JSON = os.path.join('check', 'bench.json')               # the bench version a library version was published from
 CARDS = os.path.join('review', 'cards.json')                    # the bench's quote cards (tools/fal/fallib.py)
@@ -1792,8 +1794,7 @@ def bench_folder(folder):
 
 def bench_tag(name):
     """The bench's previz tag: the model's name in capitals ("Grumpy baker": GRUMPY_BAKER); MODEL when that is no tag."""
-    tag = re.sub(r'[^A-Z0-9]+', '_', latin(name).upper()).strip('_')
-    return tag if TAG.fullmatch(tag) else 'MODEL'
+    return person.tag(name) or 'MODEL'
 
 
 def _one_line(s):
@@ -1921,19 +1922,6 @@ def _from_version(ref, own):
     if os.path.realpath(folder) != os.path.realpath(own):
         return found, {'kind': 'built', 'by': 'modeler', 'base': {'ref': ref, 'provenance': p}}
     return found, p if p['kind'] == 'built' else {'kind': 'built', 'by': 'modeler', 'base': {'ref': f'source/{name}', 'provenance': p}}
-
-
-def latin(s):
-    """A name's letters in the Latin alphabet, as the app writes them (src/lib/latin.ts, where the why is)"""
-    out, s = [], unicodedata.normalize('NFC', s)
-    for c in re.sub('ь', '', re.sub('ь(?=о)', 'й', s, flags=re.I), flags=re.I):
-        bare = ''.join(x for x in unicodedata.normalize('NFKD', c) if not unicodedata.category(x).startswith('M'))
-        to = next((LATIN[x] for x in (c, c.lower(), bare, bare.lower()) if x in LATIN), None)
-        if to is None:
-            out.append(bare)
-        else:
-            out.append(to if c == c.lower() else to[:1].upper() + to[1:])
-    return ''.join(out)
 
 
 def _copy_same(have, to, was):
