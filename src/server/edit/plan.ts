@@ -74,7 +74,7 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
   const names = new Map<string, string>();
   // a character's whole, as the table spells it: "LIL_BOBBY_BOB_BOB" → "lil bobby bob-bob" (inFrameWords)
   const cast = characterNames(md);
-  for (const name of cast) names.set(name, name);
+  for (const name of cast) names.set(name, inSmallLetters(name));
   for (const s of scenes) s.cast = cast;
   const ids = /^##\s+IDs\b[\s\S]*?(?=^##\s)/m.exec(md)?.[0] ?? /^##\s+IDs\b[\s\S]*$/m.exec(md)?.[0] ?? '';
   for (const m of `${ids}\n${md}`.matchAll(/(\bthe\s+)?\b([A-Z][A-Z'’]{2,})\b/g)) {
@@ -88,6 +88,10 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
     scenes, names,
   };
 }
+
+/** A name the table has in capitals, as the captions spell it (tools/lib/script_md.py who_of): "MAREN" → "Maren", "AI" stays. */
+const inSmallLetters = (name: string): string => name !== name.toUpperCase() || name.replace(/ /g, '').length <= 2 ? name
+  : name.replace(/\p{L}+(?:['’]\p{L}(?!\p{L}))?/gu, (w) => w.charAt(0) + w.slice(1).toLowerCase());
 
 /** A shot file's `in_frame` tags in words: a character by its name, anything else as "the rope". */
 export function inFrameWords(tags: string[], names: Map<string, string>): string {

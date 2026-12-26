@@ -3,8 +3,10 @@
 // Latin letter, and one name inside another ("lil jimmy jim-jam" beside "Jim"). First the studio's test_names.py, which carries a
 // two-person scene through casting, the dialogue track, the mouth cues, a take with a stand-in Blender and the judge's pack; then that the app
 // spells a name as the tools do, and what it reads of such a scene: the script and its ID table, each character's lines, a new line's
-// speaker, the previz take's lines and who is in frame. Needs ffmpeg. No Blender, no network.
+// speaker, the previz take's lines and who is in frame. Needs ffmpeg; with a Blender there, test_names.py builds a few scenes too. No network.
 import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 let n = 0, bad = 0;
@@ -89,6 +91,20 @@ async function main(): Promise<void> {
   const shot = (row: string, cast: string[] = []) => { const s = sceneShots(`### SHOT 1: X\nIn shot:\n- ${row}\n`, cast)[0]; return [s.lines.map((l) => l.who), s.what]; };
   eq('a sign is no speaker', shot('The sign on the door reads: "Closed"', ['Zoe']), [[], 'The sign on the door reads: "Closed"']);
   eq('a name of the cast in small letters is', [shot('lil jimmy jim-jam: "Hi"', ['lil jimmy jim-jam'])[0], shot('МАЯ: "Hi"')[0]], [['lil jimmy jim-jam'], ['МАЯ']]);
+
+  eq('in frame: a table in capitals', inFrameWords(['MAREN', 'OLD_BAKER', 'D_ARCY', 'AI', '小明'], parseScript(table("C01 MAREN, the keeper · C02 OLD BAKER · C03 D'ARCY · C04 AI · C05 小明", ''))!.names), "Maren, Old Baker, D'Arcy, AI, 小明");
+  eq('a sentence with a colon in it keeps its beginning', holdLine('Then I looked at the two of them again and said: Wait.'), 'Then I looked at the two of them again and said: Wait.');
+
+  // a film's scene file, read with the names of its script
+  const { readLiveFilm } = await import('../src/server/edit/placeFilm');
+  const dir = await mkdtemp(path.join(tmpdir(), 'names-'));
+  try {
+    await mkdir(path.join(dir, 'generations', 'S1'), { recursive: true });
+    await writeFile(path.join(dir, 'script.md'), script('lil jimmy jim-jam', 'Jim'));
+    await writeFile(path.join(dir, 'generations', 'S1', 'S1-scene.md'), '### SHOT 1: THE SPOON\nIn shot:\n- lil jimmy jim-jam: "Who took my spoon?"\n- The sign reads: "Closed"\n');
+    const film = { slug: 'the-film', repo: dir, dir, title: 'The film', show: (p: string) => `assets/films/the-film/${path.relative(dir, p)}` } as Parameters<typeof readLiveFilm>[0];
+    eq('a scene file\'s lines, with the names of the film', (await readLiveFilm(film)).moments.map((m) => m.shots.map((s) => s.lines)), [[[{ who: 'lil jimmy jim-jam', text: 'Who took my spoon?' }]]]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 
   const cn = script('小明', 'Jim'), who = { characters: [{ id: 'C01', name: '小明' }, { id: 'C02', name: 'Jim' }] } as unknown as Parameters<typeof speakerIs>[0];
   eq('小明: their lines', readScriptText(cn).lines.filter((l) => speakerIs(who, who.characters[0])(l.speaker)).length, 2);

@@ -45,7 +45,7 @@ export function readHolds(raw: unknown): Hold[] | undefined {
 }
 
 /** A listed line without its speaker ("Edda: Wait." → "Wait."). */
-export const holdLine = (l: string): string => l.replace(/^\s*[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .'’-]{0,60}:\s+/u, '');
+export const holdLine = (l: string): string => l.replace(/^\s*[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .'’-]{0,35}:\s+/u, '');
 
 /** How a list entry reads in a flag: "S2 shots 3–4 (one unbroken shot)", "a new moment in S3: the keeper turns". */
 export function holdWords(h: Hold): string {
