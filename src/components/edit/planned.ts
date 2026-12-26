@@ -112,8 +112,8 @@ export interface SceneBuild {
 
 /** Words as compared: lower case, one kind of apostrophe, no punctuation. */
 const norm = (s: string) => s.toLowerCase().replace(/[’‘`´]/g, '\'').replace(/[^\p{L}\p{N}']+/gu, ' ').replace(/\s+/g, ' ').trim();
-/** A speaker as compared, and as the reason names them: "LAMP_BOY" and "Lamp boy" are one, and so are "BOB-BOB" and "BOB_BOB" where the
- *  film has one Bob-Bob (people: its cast's names, and those the scene's lines are said by). */
+/** A speaker as compared, and as the reason names them: "LAMP_BOY" and "Lamp boy" are one, and so are "JIM-JAM" and "JIM_JAM" where the
+ *  film has one Jim-Jam (people: its cast's names, and those the scene's lines are said by). */
 const whoKey = (s: string, people: string[]) => spelt(findPerson(s, people, (x) => x) ?? s).toUpperCase();
 interface Run<T> { who: string; xs: T[] }
 function runsOf<T extends { who: string }>(xs: T[], people: string[]): Run<T>[] {

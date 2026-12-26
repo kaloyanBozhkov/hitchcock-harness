@@ -384,7 +384,7 @@ export function checkFilmJoins(input: JoinInput): SceneJoins[] {
   return scenesOf(input.tracks, input.fps, input.wordsOf).map((s) => checkSceneJoins(input, s));
 }
 
-/** Whether a speaker is among a shot's `in_frame` tags (LIL_BOBBY_BOB_BOB is "LIL BOBBY BOB-BOB"); speakers: everyone who has a line, to tell two alike apart. */
+/** Whether a speaker is among a shot's `in_frame` tags (LIL_JIMMY_JIM_JAM is "LIL JIMMY JIM-JAM"); speakers: everyone who has a line, to tell two alike apart. */
 export const inShot = (who: string, tags: string[], speakers: string[]): boolean => tags.some((x) => spelt(findPerson(x, speakers, (n) => n) ?? x) === spelt(who));
 
 export function checkSceneJoins(input: JoinInput, scene: string): SceneJoins {
