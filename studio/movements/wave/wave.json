@@ -1,4 +1,5 @@
 {
+ "format": 1,
  "name": "wave",
  "version": 1,
  "words": ["wave", "hello", "hi", "bye", "goodbye", "over here"],

@@ -35,7 +35,9 @@ VERSION = re.compile(r'^v([1-9]\d*)$')
 BODY = ('upper', 'whole', 'either')                     # what it moves; either: a whole one that can be played as its upper half too
 PLACES = ('mouth', 'brow', 'cheek', 'chest', 'belly', 'hip', 'thigh', 'other hand', 'floor', 'prop', "partner's hand", "partner's back")
 NEEDS = ('chair', 'table', 'prop', 'partner', 'floor')
+FORMAT = 1                                              # of the file: a change that gives a key another meaning takes the next one
 FAR = 1.0                                               # arms: no hand gets farther from its shoulder
+LEAST = 0.1                                             # and none is at the shoulder itself
 EXIT = {'written': 0, 'same': 0, 'replaced': 0, 'refused': 1, 'missing': 2}
 
 
@@ -48,7 +50,8 @@ def _list(want, ok, default=()):
     return Leaf(default, want, lambda v: isinstance(v, list) and all(map(ok, v)), None)
 
 
-def _span(v): return isinstance(v, list) and len(v) == 2 and all(map(is_num, v)) and 0 <= v[0] < v[1]
+def _number(v): return is_num(v) and math.isfinite(v)
+def _span(v): return isinstance(v, list) and len(v) == 2 and all(map(_number, v)) and 0 <= v[0] < v[1]
 
 
 # What a moment says of each part of the body. Left and right are said as outward (from the middle, on the hand's own side), so
@@ -64,7 +67,7 @@ HAND = {
     'wrist': number(0, 0, 2),                                       # 0 as the arm bends it, 1 the fingers up
     'tip': number(0, -180, 180),                                    # a held thing stays upright: this far tipped to the face
 }
-FOOT = {'at': _point([0, 0, 0], 3, 'leg lengths from where it stood'), 'pitch': number(0, -90, 90)}
+FOOT = {'at': _point([0, 0, 0], 3, 'leg lengths from where it stood'), 'pitch': number(0, -90, 90), 'turn': number(0, -180, 180), 'knee': _point(None, 2.0, 'leg lengths from the hip, where the knee points')}
 PARTS = {
     'hand': HAND, 'other': HAND,
     'spine': ANGLES,
@@ -82,6 +85,7 @@ ROLE = {                                                # what one person does: 
     'air': _list('a list of [from, to] in seconds: no foot on the floor', _span),
 }
 SCHEMA = {
+    'format': Leaf(REQUIRED, f'{FORMAT}, the kind of file this tool reads (a newer one needs a newer app)', lambda v: v == FORMAT and not isinstance(v, bool), None),
     'name': Leaf(REQUIRED, 'a movement\'s name (lower case, digits and hyphens)', lambda v: isinstance(v, str) and bool(NAME.match(v)), None),
     'version': integer(REQUIRED, 1),
     'words': _list('a list of words it is asked for by', lambda v: isinstance(v, str) and bool(v)),
@@ -112,7 +116,7 @@ def _moments(ms, data, path, out):
         at = f'{path} {i}'
         if not isinstance(m, dict): out.append(f'{at}: an object with t and what the body does then (got {got(m)})'); continue
         t = m.get('t')
-        if not is_num(t) or t < 0: out.append(f'{at}.t: ' + ('missing (every moment has its time, in seconds)' if 't' not in m else f'seconds from the start, 0 or more (got {got(t)})'))
+        if not _number(t) or t < 0: out.append(f'{at}.t: ' + ('missing (every moment has its time, in seconds)' if 't' not in m else f'seconds from the start, 0 or more (got {got(t)})'))
         else:
             if last is not None and t <= last: out.append(f'{at}.t: {t:g} s is not after the moment before it ({last:g} s)')
             if is_num(length) and t > length: out.append(f'{at}.t: {t:g} s is past the movement\'s end ({length:g} s)')
@@ -128,6 +132,7 @@ def _moments(ms, data, path, out):
             if k in HANDS:
                 if ('at' in v) == ('on' in v): out.append(f'{at}.{k}: ' + ('at or on, not both: a place in the air, or what it touches' if 'at' in v else 'where? at [outward, forward, up], or on a place'))
                 elif 'at' in v and HAND['at'].ok(v['at']) and math.hypot(*v['at']) > FAR: out.append(f'{at}.{k}.at: {math.hypot(*v["at"]):.2f} arm lengths from the shoulder, farther than an arm reaches ({FAR:g})')
+                elif 'at' in v and HAND['at'].ok(v['at']) and math.hypot(*v['at']) < LEAST: out.append(f'{at}.{k}.at: at the shoulder itself ({LEAST:g} arm lengths from it at least)')
                 if 'off' in v and 'on' not in v: out.append(f'{at}.{k}.off: goes with on')
             if k in LEGS and data.get('body') == 'upper': out.append(f'{at}.{k}: an upper-body movement leaves the legs alone (body: whole, or either)')
             seen.add(k)
@@ -151,7 +156,9 @@ def _role(d, data, path, out):
         _moments(d[k], data, path + k, out)
         if _span(data.get('loop')): _loop(d[k], data['loop'], path + k, out)
     for i, h in enumerate(d['holds'] if isinstance(d.get('holds'), list) else (), 1):
-        if isinstance(h, dict): walk(h, HOLD, f'{path}holds {i}.', 'a hold', out, 'key of a hold', '')
+        if isinstance(h, dict):
+            walk(h, HOLD, f'{path}holds {i}.', 'a hold', out, 'key of a hold', '')
+            if _number(h.get('from')) and _number(h.get('to')) and h['to'] <= h['from']: out.append(f'{path}holds {i}.to: {h["to"]:g} s is not after its start ({h["from"]:g} s)')
     for v in d['air'] if isinstance(d.get('air'), list) else ():
         if _span(v) and is_num(data.get('length')) and v[1] > data['length']: out.append(f'{path}air: {got(v)} is past the movement\'s end ({data["length"]:g} s)')
 
@@ -165,6 +172,8 @@ def problems(data, where=None):
         walk(data['partner'], ROLE, 'partner.', 'partner', out, 'key of a partner', 'what the second person does')
         _role(data['partner'], data, 'partner.', out)
     if _span(data.get('loop')) and is_num(data.get('length')) and data['loop'][1] > data['length']: out.append(f'loop: {got(data["loop"])} is past the movement\'s end ({data["length"]:g} s)')
+    fades = [data.get(k, SCHEMA[k].default) for k in ('in', 'out')]
+    if all(map(_number, fades)) and _number(data.get('length')) and sum(fades) > data['length']: out.append(f'in: with out, {sum(fades):g} s, longer than the movement ({data["length"]:g} s)')
     p = data.get('provenance')
     if isinstance(p, dict):
         if p.get('kind') in ('built', 'asset'): models._provenance(p, 'provenance.', out)

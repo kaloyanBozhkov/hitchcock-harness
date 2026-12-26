@@ -280,10 +280,10 @@ def pose_bone(fig, b, f, rx=0, ry=0, rz=0):
 def _talked(arm, what, f):
     """a WARN, once a figure and time, for a pose keyed into a stretch talk() or play() has keyed on every frame: it shows for one frame"""
     from .talk import TALKS, KEYED, WARNED
-    from .movements import during
+    from .movements import at_frame
     if arm is None or what.split('.')[0] not in KEYED or (arm.name, f) in WARNED: return
-    p = during(arm.name, sec(f), sec(f + 1))
-    if p: WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, while it plays %s: the pose shows for one frame (play() comes after the poses)' % (arm.name, sec(f), p['name'])); return
+    p = at_frame(arm.name, f)
+    if p: WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, while it plays %s: the pose shows for one frame (pose before play(), or half a second after it ends)' % (arm.name, sec(f), p['name'])); return
     if any(F(a) <= f < F(b) for a, b in TALKS.get(arm.name, ())):
         WARNED.add((arm.name, f)); print('previz kit: WARN %s is posed at %.2fs, inside its talk(): the pose shows for one frame (pose it before the talk, or end the talk there)' % (arm.name, sec(f)))
 def tgt(T, key, f, loc):

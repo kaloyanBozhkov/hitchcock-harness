@@ -11,7 +11,8 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        winding number of the mesh without its arms; the forearm's half toward the elbow left out, it lies
                        against the side at rest): <= 0.02. Below 0 it is outside, that far from the body at its nearest
   rest.inside          the same between the gestures: reported (the pose the scene gave it)
-  rest.moved           how far an arm at rest is turned from the pose the scene gave it: <= 45 degrees (it hangs, it is no T)
+  rest.moved           how far an arm at rest is turned from the pose the scene gave it: <= 45 degrees (it hangs, it is no T);
+                       a rigid-parts body's in the close-ups too: <= 10 (it hangs as stand() put it, or it looks like a scarecrow)
   control.*            the middle of the torso and of the head read as inside: > 0
   reach                how far a fingertip is from its target: <= 0.02 (past it, the arm is stretched)
   jump                 the most a fingertip's speed changes from one frame to the next, a cut aside: <= 0.055 (a pop)
@@ -25,12 +26,12 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        <= 0.005 (talk() lets a tilted head sink by as much; 0.008 before it did)
   repeat               the share of the talk's seconds that look like another one of them (the pose's channels within a tenth
                        of their spread): 0 (no loop)
-  rest.bend            a rigid-parts body only: how much otherwise its elbows and wrists are bent at rest than the scene left them, the
-                       close-ups' tucked arms too: <= 5 degrees (its blocks stand on one another only as stand() puts them;
+  rest.bend            a rigid-parts body only: how much otherwise its elbows and wrists are bent at rest than the scene left them, in
+                       the close-ups too: <= 5 degrees (its blocks stand on one another only as stand() puts them;
                        take_check.py's arm_twist sees an upper arm turned about its own length, not this)
   lens                 how far the face is from its shot's lens in the close-ups, the middle of the frames without a glance: <= 9 degrees
   hands.*              the frames of a close_up() size with a resting or a held-up hand cut by its edge (its box 12 to 88 %
-                       in the frame): 0
+                       in the frame): 0; of a rigid-parts body the held-up one alone (its arms hang where they hang)
   feet.*               where the highest foot is in it: >= 1 (below the picture), but for a body whose head is too big (its WARN)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
 --only seeds: that one alone.
@@ -240,11 +241,11 @@ for fr in range(1, S.nf + 1):
     if fr % 3: continue
     sh = next((x for x in SHOTS[1:] if F(x['t0']) <= fr < F(x['t1'])), None); w = K.frame(score, t)['w']
     if resting(score, t): bent = max(bent, (float(np.abs(bends(arm) - STOOD).max()), 'at %.2fs' % t))
-    if sh is None and w < 0.03:
+    if (sh is None or P.get('rigid')) and w < 0.03:
         for sd in 'LR': b = arm.pose.bones; moved = max(moved, (math.degrees((b['hand.' + sd].tail - b['uarm.' + sd].head).angle(given[sd])), '%s arm at %.2fs' % (sd, t)))
     if sh:
         if not any(g['on'] < t < g['back'] + 0.3 for g in score['glances']): lens.append(off_lens(sh, t, arm)[0])
-        cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR') if w < 0.03 or w > 0.95 else 0
+        cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR' if not P.get('rigid') or w > 0.95 and any(sd in g['hands'] and g['on'] <= t <= g['off'] for g in score['gestures'])) if w < 0.03 or w > 0.95 else 0
         feet[sh['id']] = min([feet[sh['id']]] + [project(sh, t, arm.matrix_world @ arm.pose.bones['foot.' + sd].head)[1] for sd in 'LR'])
     v = measures.points(body_); solid = measures.solid(v, BODY)
     if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
@@ -255,7 +256,7 @@ for fr in range(1, S.nf + 1):
         if d > worst.get(g, (-99,))[0]: worst[g] = (d, '%s hand at %.2fs' % (sd, t))
 lim = measures.scaled(measures.INSIDE, HT)
 for g, (d, note) in sorted(worst.items()): measure('%s.inside' % g, d, 'reported' if g == 'rest' else '<= %.3f' % lim, g == 'rest' or d <= lim, note)
-measure('rest.moved', moved[0], '<= 45 deg', moved[0] <= 45, moved[1]); P.get('rigid') and measure('rest.bend', bent[0], '<= 5 deg', bent[0] <= 5, bent[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
+still = 10 if P.get('rigid') else 45; measure('rest.moved', moved[0], '<= %d deg' % still, moved[0] <= still, moved[1]); P.get('rigid') and measure('rest.bend', bent[0], '<= 5 deg', bent[0] <= 5, bent[1]); measure('lens', np.median(lens), '<= 9 deg', np.median(lens) <= 9)
 short = [g for g in PLAYED if g not in worst]
 measure('gestures_played', len(PLAYED) - len(short), 'all %d its arms make' % len(PLAYED), not short, ', '.join(short) or None)
 measure('reach', gap[0], '<= 0.02', gap[0] <= 0.02, gap[1])

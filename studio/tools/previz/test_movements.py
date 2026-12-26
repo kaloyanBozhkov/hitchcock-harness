@@ -3,14 +3,15 @@ on the mannequin and the two test bakers (fixtures/talking/: a big round head on
 end where the person was, never jump, keep their hands out of the head and the body, and are the same on the other side; a cube arm stays
 straight; a loop fills the time; a smaller one goes less far; a part is let go of; what play() can't do yet is named.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_movements.py [-v]
-No Blender: over a talk, a walk and a seat on real meshes it is measured by tools/blender/take_check.py."""
-import math, os, sys, unittest
+Where there is a Blender, scenes with a grey figure too: what one was built from, and what is written in the wrong order. Over a talk, a walk and a seat on real meshes it is measured by tools/blender/take_check.py."""
+import json, math, os, shutil, subprocess, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from kit import body, movements as V, talk as K
 from test_talk import BODIES
 FPS = 24
+BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
 FILES = V.files(); SHIPPED = {n: FILES.read(os.path.join(FILES.SHIPPED, n, n + '.json'))[0] for n in sorted(os.listdir(FILES.SHIPPED))}
 PLAYS = {n: d for n, d in SHIPPED.items() if not V.missing(d)}
 
@@ -79,7 +80,8 @@ class Played(unittest.TestCase):
         for n, d in PLAYS.items():
             P = body.MANNEQUIN; L, R = (hands(P, V.plan(P, d, s, 0.0), s, 0.0, 1.5) for s in 'LR')
             for a, b in zip(L, R): self.assertLess(math.dist(a[0], (-b[0][0], *b[0][1:])), 1e-6)
-            A, B = (V.angles(V.plan(P, d, s, 0.0), 'head', 0.9) for s in 'LR'); self.assertEqual((A[0], A[1], A[2]), (B[0], -B[1], -B[2]))
+            d = dict(d, moments=[dict(m, spine=dict(lean=5, turn=9, tilt=4), head=dict(nod=5, turn=9, tilt=4)) for m in d['moments']])
+            for part in ('head', 'spine'): A, B = (V.angles(V.plan(P, d, s, 0.0), part, 0.9) for s in 'LR'); self.assertEqual((A[0], A[1], A[2]), (B[0], -B[1], -B[2]), part); self.assertGreater(A[1], 5, 'toward the hand')
 
     def test_a_cube_arm_stays_straight(self):
         P = BODIES['blocky']; far = lambda x: math.dist(x[0], body.shoulder(P, 'R')) / P['arm']
@@ -106,8 +108,49 @@ class Played(unittest.TestCase):
     def test_what_it_cannot_do_yet_is_named(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'blender'))
         from test_movement import LATER
-        self.assertEqual({n: V.missing(d) for n, d in LATER.items()}, {'facepalm': 'a hand on something (brow)', 'jump': None, 'drink': 'a prop in the hand', 'high-five': 'a partner', 'dance': None})
-        self.assertEqual(V.missing(dict(LATER['jump'], body='whole')), 'the legs')
+        self.assertEqual({n: V.missing(d) for n, d in LATER.items()}, {'facepalm': None, 'drink': 'a prop in the hand', 'high-five': 'a partner'} | dict.fromkeys(('jump', 'dance'), "the legs (part='upper' plays its upper half)"))
+        self.assertIsNone(V.missing(LATER['jump'], upper=True)); self.assertEqual(V.missing(dict(LATER['jump'], body='whole'), upper=True), 'the legs'); w = SHIPPED['wave']
+        for more, words in ((dict(needs=['chair']), 'a chair'), (dict(moments=[{'t': 1, 'hand': {'on': 'other hand'}}]), 'a hand on something else'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'tip': 20}}]), 'a prop'), (dict(moments=[{'t': 1, 'hand': {'at': [0.3, 0.2, 0.4], 'with': 'prop'}}]), 'a prop')): self.assertIn(words, V.missing(dict(w, **more)))
+
+
+SCENE = """import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S1', 4.0); b = figure('BAKER'); stand(b, 0.0, loc=(0, 0), facing=270); SHOT; LINES = [dict(who='BAKER', text='Hello there, everybody.', t=[0.4, 2.2])]
+"""
+
+
+@unittest.skipUnless(BLENDER, 'no Blender here')
+class InBlender(unittest.TestCase):
+    """the half that keys a scene: a grey figure in a film of its own"""
+    def setUp(self):
+        scratch = os.path.join(os.path.dirname(os.path.dirname(HERE)), 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); self.film = tempfile.mkdtemp(prefix='moves-', dir=scratch); self.addCleanup(shutil.rmtree, self.film, True)
+        os.makedirs(os.path.join(self.film, 'previz')); self.put(json.dumps(dict(cast={'BAKER': {'height': 1.7}})), 'film.json'); FILES.use(self.film, 'wave')
+
+    def put(self, words, name):
+        with open(os.path.join(self.film, 'previz', name), 'w') as fh: fh.write(words)
+
+    def scene(self, *lines, shot="close_up(b, 'medium', 0.0, 4.0, id='1')"):
+        """(whether it was built, what it said, its facts)"""
+        self.put(SCENE.replace('SHOT', shot) + '\n'.join(lines) + '\nrun()\n', 'S1.py')
+        r = subprocess.run([BLENDER, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', os.path.join(self.film, 'previz', 'S1.py'), '--', '--film', self.film, '--facts'],
+                           env=dict(os.environ, KIT=HERE, PREVIZ_SLOT='1', PYTHONDONTWRITEBYTECODE='1'), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300); facts = None
+        if r.returncode == 0:
+            with open(os.path.join(self.film, 'previz', 'S1', 'S1-facts.json')) as fh: facts = json.load(fh)
+        return r.returncode == 0, r.stdout + r.stderr, facts
+
+    def test_the_movement_is_what_the_scene_was_built_from(self):
+        """so take.py asks for a new previz once it changes"""
+        ok, said, facts = self.scene("play(b, 0.5, 'wave')"); self.assertTrue(ok, said[-900:]); self.assertIn('plays wave 0.50-2.70 s', said); self.assertIn('app:wave@v1', said)
+        self.assertIn('wave.json', [os.path.basename(p) for p in facts['built_from']])
+
+    def test_what_is_written_in_the_wrong_order_or_place(self):
+        for lines, words, stops in ((("play(b, 0.5, 'wave')", 'talk(b, LINES)'), 'swap them', True), (("play(b, 9.0, 'wave')",), 'outside the scene', True), (("play(b, 1.0, 'wave', size='big')",), 'size is a number', True),
+                                    (("e = play(b, 0.5, 'wave')", "hands(b, e, 'hips')"), 'the pose shows for one frame', False), (("play(b, 2.5, 'wave')",), 'after the scene', False), (("talk(b, LINES)", "play(b, 0.5, 'wave')"), 'plays wave', False)):
+            ok, said, _ = self.scene(*lines); self.assertEqual((ok, words in said), (not stops, True), (lines, said[-900:]))
+
+    def test_the_hand_in_the_picture(self):
+        """a wave fits in a shot wide enough; a WARN says when a narrow one cuts it, and what holds it"""
+        said = lambda shot: self.scene("play(b, 0.5, 'wave', side='R')", shot=shot)[1]; wide = "shot('1', 0.0, 4.0, 60, (0.0, -4.0, 1.2), (0, 0, 1.2), in_frame=['BAKER'])"
+        self.assertNotIn('WARN shot', said(wide)); self.assertRegex(said("close_up(b, 'close-up', 0.0, 4.0, id='1')"), 'WARN shot 1: .* is cut by the frame .* holds it')
 
 
 if __name__ == '__main__':

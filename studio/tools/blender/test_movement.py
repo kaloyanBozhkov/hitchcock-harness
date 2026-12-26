@@ -14,7 +14,7 @@ UP = {'at': [0.3, 0.2, 0.4]}
 CLIP = {'kind': 'asset', 'source': 'other', 'id': 'ual1/dance', 'url': 'https://quaternius.itch.io/universal-animation-library', 'title': 'Universal Animation Library', 'author': 'Quaternius', 'licence': 'CC0-1.0'}
 
 
-def one(**more): return {'name': 'nod', 'version': 1, 'length': 1.0, 'body': 'upper', 'moments': [{'t': 0.3, 'hand': UP}, {'t': 0.6, 'hand': UP}], 'provenance': MADE, **more}
+def one(**more): return {'format': 1, 'name': 'nod', 'version': 1, 'length': 1.0, 'body': 'upper', 'moments': [{'t': 0.3, 'hand': UP}, {'t': 0.6, 'hand': UP}], 'provenance': MADE, **more}
 
 
 # the hard ones of the plan (#175), as their stories may write them: play() learns them later, the file has to hold them now
@@ -24,7 +24,7 @@ LATER = {
     'jump': one(name='jump', length=1.4, body='either', air=[[0.5, 0.9]], needs=['floor'], moments=[
         {'t': 0.3, 'hips': {'at': [0, -0.05, -0.25], 'lean': 15}, 'hand': {'at': [0.2, -0.5, -0.7]}, 'other': {'at': [0.2, -0.5, -0.7]}},
         {'t': 0.5, 'hips': {'at': [0, 0, 0.05]}, 'foot': {'pitch': 50}, 'other foot': {'pitch': 50}},
-        {'t': 0.7, 'hips': {'at': [0, 0, 0.3]}, 'foot': {'at': [0, 0, 0.28], 'pitch': 30}, 'other foot': {'at': [0, -0.05, 0.28], 'pitch': 30}, 'hand': {'at': [0.3, 0.2, 0.8]}, 'other': {'at': [0.3, 0.2, 0.8]}},
+        {'t': 0.7, 'hips': {'at': [0, 0, 0.3]}, 'foot': {'at': [0, 0, 0.28], 'pitch': 30, 'turn': 15, 'knee': [0.2, 1, -0.4]}, 'other foot': {'at': [0, -0.05, 0.28], 'pitch': 30}, 'hand': {'at': [0.3, 0.2, 0.8]}, 'other': {'at': [0.3, 0.2, 0.8]}},
         {'t': 0.9, 'hips': {'at': [0, 0, 0]}, 'foot': {'at': [0, 0, 0]}, 'other foot': {'at': [0, 0, 0]}}]),
     'drink': one(name='drink', length=4.0, needs=['prop'], holds=[{'hand': 'hand', 'from': 0.5, 'to': 3.4}], moments=[
         {'t': 0.5, 'hand': {'on': 'prop'}}, {'t': 1.4, 'hand': {'on': 'mouth', 'with': 'prop', 'tip': 0}}, {'t': 1.8, 'hand': {'on': 'mouth', 'with': 'prop', 'tip': 40}, 'head': {'nod': -12}},
@@ -46,10 +46,11 @@ class Files(unittest.TestCase):
 
     def test_what_is_wrong_is_said_in_one_line(self):
         m = lambda *ms: one(moments=list(ms))
-        for d, words in ((one(length=None), 'length: a number'), ({k: v for k, v in one().items() if k != 'moments'}, 'moments: missing'), (one(colour=1), 'colour: not a movement key'),
+        for d, words in ((one(length=None), 'length: a number'), ({k: v for k, v in one().items() if k != 'moments'}, 'moments: missing'), (one(colour=1), 'colour: not a movement key'), (one(format=2), 'a newer one needs a newer app'),
                          (m({'t': 0.3, 'hand': {'on': 'nose'}}), "moments 1.hand.on: one of mouth"), (m({'t': 0.6, 'hand': UP}, {'t': 0.3, 'hand': UP}), 'moments 2.t: 0.3 s is not after'),
                          (m({'t': 3, 'hand': UP}), "past the movement's end"), (m({'hand': UP}), 'moments 1.t: missing'), (m({'t': 0, 'hand': {'at': [0.9, 0.9, 0]}}), 'farther than an arm reaches'),
-                         (m({'t': 0, 'hand': {'wrist': 1}}), 'where?'), (m({'t': 0, 'knee': {}}), 'moments 1.knee: not a part of the body'), (m({'t': 0, 'hips': {'at': [0, 0, 0.1]}}), 'leaves the legs alone'),
+                         (m({'t': 0, 'hand': {'at': [0, 0, 0]}}), 'at the shoulder itself'), (m({'t': float('nan'), 'hand': UP}), 'moments 1.t: seconds'), (one(**{'in': 0.8, 'out': 0.8}), 'longer than the movement'),
+                         (one(holds=[{'from': 0.5, 'to': 0.2}]), 'holds 1.to: 0.2 s is not after'), (m({'t': 0, 'hand': {'wrist': 1}}), 'where?'), (m({'t': 0, 'knee': {}}), 'moments 1.knee: not a part of the body'), (m({'t': 0, 'hips': {'at': [0, 0, 0.1]}}), 'leaves the legs alone'),
                          (m({'t': 0, 'hand': None}), 'none did'), (one(loop=[0.3, 0.5]), "loop: from one moment's time"), (one(loop=[0.3, 0.6], moments=[{'t': 0.3, 'hand': UP}, {'t': 0.6, 'hand': {'at': [0, 0.3, 0]}}]), 'does not close'),
                          (one(provenance={'kind': 'asset'}), 'provenance.licence: missing'), (one(partner={'moments': [{'t': 9, 'hand': UP}]}), 'partner.moments 1.t: 9 s is past')):
             wrong = M.problems(d); self.assertTrue(any(words in w for w in wrong), (words, wrong)); self.assertFalse(any('\n' in w for w in wrong))
