@@ -20,7 +20,7 @@ What a figure feels (feel(), kit/moods.py) lies over both: its mood's mouths, br
 apply() works in Blender; the rest is plain Python: tools/previz/test_faces.py."""
 import hashlib, json, os, random
 from . import moods
-from .film import Film
+from .film import Film, person
 
 __all__ = []
 
@@ -153,7 +153,7 @@ def speaker(line, models, film):
     """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (kit/film.py Film.fits()), its
     character deciding between two, else the first with its character's model; None for one off screen. (Two tags may have one model,
     each with lines of its own)"""
-    of = [t for t, m in models.items() if m['cid'] == line['character']]; named = [t for t in film.fits(line['who']) if t in models]
+    of = [t for t, m in models.items() if m['cid'] == line['character']]; named = [t for t in film.fits(line['who']) or person.whose(line['who'], dict.fromkeys(models)) if t in models]
     return next((t for t in named if t in of), None) or (named[0] if len(named) == 1 else of[0] if of else None)
 
 
