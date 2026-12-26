@@ -410,8 +410,7 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
 - **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly`, `side` (the ribs) or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
   file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm its arm is too short, and the hand stays out of the body.
-  Only the brow is tried (the cute, the blocky and the adult body of `movement_check.py`). Every place is worked out from the body's rounded shape, not from its skin: on another body, or at the mouth, the cheek,
-  the chest, the belly or the hip, a hand can stop some centimetres off the skin or sink into it, and `play()` doesn't say so. Look at the take, or at `touch_gap` and `hand_rests` in its numbers.
+  The places are measured on the skin of the figure's own model (`kit/skin.py`): `play()` reads its .blend, in the grey previz as in the take, so both play alike. A grey figure without a model has them on its rounded shape.
 - **The face goes along.** A movement that says what it feels (`laugh`, `anger`, `cry`, `happy`, `cheer`) calls `feel()` by itself, from its first frame to its last. For another face, call `feel()` after the `play()`: the later one wins.
 - **Both hands.** Some movements use both. When the other one holds a thing, it keeps it and stays out.
 - **Not yet:** a hand on something else (the other hand, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
