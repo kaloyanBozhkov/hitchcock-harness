@@ -365,9 +365,11 @@ talk(baker, LINES)                                              # the list run(l
     `shake`; `to='GUEST'` says whom, `s=` how long, `shot=` which shot.
   - It is a real camera: a longer lens, turned a little, never more than the shot itself showed. So it stays sharp, and nothing past the
     backdrop's edge shows.
-  - The rules hold in every closer view: the head whole, its top and chin in place, the hands whole in or out, the other one's head out.
+  - The rules hold in every closer view: the head whole, its top and chin in place, the hands whole in or out, and nothing of the other one:
+    in a view of one of two the other is hidden, as in a `close_up()`. Not where it stood before much of the one shown (`COVERED`), where the
+    cut would show it: the view goes past that part or closer, else the shot stays on both.
     A view that can't keep them is made less close or shorter, else left out: the run says what it did, word by word. A move asked for by
-    name is made even when it cuts a hand, with a `WARN`.
+    name is made even when it cuts a hand, or leaves a part of the other one at the edge (a move hides nobody), with a `WARN`.
   - A cut closer is no new shot. The take JSON has it on its shot, as `follow` (`cuts`, `views`, `moves`, in frames); `shot_plan`, a take's
     `cuts.json` and the app's edit stay the scene's own shots. The style and the moves are the same in the previz and in the take.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) `g_two.py` (two; `--camera lively`) and `g_camera.py` (one shot of 10 s, `--camera`); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every

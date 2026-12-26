@@ -18,8 +18,11 @@ How it works. A shot's own camera stands (its slow push is off); what the style 
 than the shot itself showed, so nothing past the backdrop's edge. fit() finds the rectangle for each stretch from where the head and
 the hands are on every frame of it: the framing rule (talk.py: the head whole, its top and chin where they belong) and no hand cut
 by the edge; a closer view that breaks it is made less close or shorter, else left out. Moves begin and end softly, one at a time, with
-a rest between; a cut closer lands on its word's first frame. From two to one is always a cut: a move would drag the other's head
-through the edge of the picture. What is soft there is how it settles: a little wider at first (SETTLE).
+a rest between; a cut closer lands on its word's first frame. From two to one is always a cut: a move would drag the other one
+through the edge of the picture. The other is left out of that view (hidden, as close_up() does), so no sleeve and no half face stands
+at its edge. Where it stood before the one shown, the cut would give that one an arm back: the view then goes past the covered part,
+to the side or closer (COVERED), else to where all of the other is past the edge, else the shot stays on both. A move from both to
+one, asked for by name, hides nobody. What is soft in such a view is how it settles: a little wider at first (SETTLE).
 The same scene gives the same camera, in the previz and in the finished shot. The take JSON says it, shot by shot (`follow`).
 
 All but poses() and what sets the cameras is plain Python: tools/previz/test_speech.py."""
@@ -33,11 +36,14 @@ def _reset(): ASKED.clear(); WANTED.clear()
 
 STRONG = 0.60           # a word said this strongly may take a cut closer (talk.py: s, 0 to 1)
 CLOSER = dict(calm=(1.10,), lively=(1.15, 1.12), punchy=(1.36, 1.24))      # how much closer, in turn
+ALONE = dict(calm=1.6, lively=1.68, punchy=2.0)                              # of two, how much closer the view of one is (a move by name: calm's)
 REST = dict(calm=1.0, lively=1.3, punchy=0.75)                               # s between two changes at least
 QUICK = 0.2             # s punchy's quick zoom takes
 SETTLE = dict(calm=(1.12, None), lively=(1.14, 0.9))                         # of two, the view of one: it settles this much closer, over so long (None: while it is held)
 CREEP = dict(lively=0.010)                                                   # how much closer a second, while a view of one alone is held (when the start of it keeps the rules too)
 CUT = 0.10              # a hand may be cut by the edge for this share of a closer view, on its way in or out
+COVERED = 0.35          # of two, the other is hidden in a view of one when it covers no more than this of what shows of that one (an arm, the side of the body; measured by its boxes, so a little more than is true): with more, the cut reads as a jump
+GRID = 72, 40           # how fine a figure's shape is taken for that: rows and columns over the shot's picture
 LEAST = 1.09            # a closer view under this is not seen as one: left out
 DRIFT = 0.005, 0.004                                                         # calm: the drift, across and down, as far as the closer view leaves room
 SHAKE = (0.010, 0.45, 8.5)                                                   # how far, how long (s), how fast (a second)
@@ -108,24 +114,46 @@ def named(steps, wanted, t0, t1, spoken, who):
 
 
 # ---------------------------------------------------------------- what (P: poses()'s, in the shot's own picture)
-def holds(P, who, others, a, b, r, most=CUT):
-    """whether the picture r of who keeps the rules on the frames a to b: the head whole, its top and chin in place, the other's whole or
-    out, no hand cut by the edge for more than most of the time. Returns the share of the time one is, or None"""
+def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
+    """whether the picture r of who keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
+    in it (loose: their heads are out), no hand cut by the edge for more than most of the time; gone: those hidden in it, who covered
+    little of who when they went and when they come back. r's x, y and z may be one number a frame each. Returns the share of the time a
+    hand is cut, or None"""
+    import numpy as np
     x, y, z = r; H = P[who]; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0
     if at(H['top'], y).min() < 0.085 or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < 0.005 or at(H['right'], x).max() > 0.995: return None
-    for o in others:
-        l, r_ = at(P[o]['left'], x), at(P[o]['right'], x)
-        if not (l.min() >= 0 and r_.max() <= 1) and l.min() < 0.96 and r_.max() > 0.04: return None
+    if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
     for hand in (h for n in (who, *others) for h in P[n]['hands']):
         s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05)).mean()))          # (one the shot itself cuts as much is not this view's)
     return worst if worst <= most else None
 
 
-def fit(P, who, others, a, b, want, least=LEAST, most=CUT):
-    """the picture nearest to want times closer (None: one of two, alone, as wide as it goes) that holds() on the frames a to b, or None"""
+def past(boxes, r):
+    """whether none of the boxes (frames, any number, 4: x0 x1 y0 y1) reaches into the picture r"""
+    import numpy as np
+    x, y, z = (np.reshape(v, (-1, 1)) for v in r); h = 0.5 / z; return not ((boxes[..., 1] > x - h) & (boxes[..., 0] < x + h) & (boxes[..., 3] > y - h) & (boxes[..., 2] < y + h)).any()
+
+
+def shape(parts):
+    """where a figure is in the shot's picture, on GRID: parts, its parts' corners (parts, points, 2); each part is all between them"""
+    import numpy as np
+    ys, xs = ((np.arange(n) + 0.5) / n for n in GRID); i, j = np.triu_indices(parts.shape[1], 1); a, b = parts[:, i], parts[:, j]; rise = b[..., 1] - a[..., 1]
+    u = (ys[:, None, None] - a[..., 1]) / np.where(abs(rise) < 1e-9, 1e-9, rise); at = a[..., 0] + u * (b[..., 0] - a[..., 0]); on = (u >= 0) & (u <= 1)
+    lo, hi = np.where(on, at, np.inf).min(2), np.where(on, at, -np.inf).max(2); return ((xs >= lo[..., None]) & (xs <= hi[..., None])).any(1)
+
+
+def under(P, who, other, f, r):
+    """how much of what the picture r shows of who the other one stands before, on the frame f (0 to 1)"""
+    if P[other]['deep'][f] > P[who]['deep'][f]: return 0.0
+    x, y, z = r; part = tuple(slice(max(0, round((m - 0.5 / z) * n)), round((m + 0.5 / z) * n)) for m, n in ((y, GRID[0]), (x, GRID[1])))
+    mine, its = P[who]['shape'][f][part], P[other]['shape'][f][part]; return float((mine & its).sum()) / max(1, int(mine.sum()))
+
+
+def fit(P, who, others, a, b, want, least=LEAST, most=CUT, gone=(), loose=False):
+    """the picture nearest to want times closer (None: least or more, as wide as it goes) that holds() on the frames a to b, or None"""
     import numpy as np
     H = P[who]; top, chin, left, right = (H[k][a:b] for k in ('top', 'chin', 'left', 'right')); eye = float(H['eye'][a:b].mean()); best = None
-    zs = [want * k for k in (1.0, 0.98, 1.03, 0.96, 1.06, 1.09, 0.93, 1.12, 1.16, 1.20, 1.25, 0.90, 1.30, 1.35)] if want else [1.6 + 0.08 * i for i in range(26)]
+    zs = [want * k for k in (1.0, 0.98, 1.03, 0.96, 1.06, 1.09, 0.93, 1.12, 1.16, 1.20, 1.25, 0.90, 1.30, 1.35)] if want else [least + 0.08 * i for i in range(26)]
     for n, z in enumerate(z for z in zs if z >= least):
         h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + 0.41 / z); x0, x1 = max(h, float(right.max()) - 0.49 / z), min(1 - h, float(left.min()) + 0.49 / z)
         if y0 > y1 or x0 > x1: continue
@@ -134,7 +162,7 @@ def fit(P, who, others, a, b, want, least=LEAST, most=CUT):
             for y in np.linspace(y0, y1, 11):
                 cost = 0.6 * n + 6 * abs(x - aim[0]) + 3 * abs(y - aim[1])
                 if best and cost >= best[0]: continue
-                cut = holds(P, who, others, a, b, (x, y, z), most)
+                cut = holds(P, who, others, a, b, (x, y, z), most, gone, loose)
                 if cut is not None and (best is None or cost + 3 * cut < best[0]): best = (cost + 3 * cut, (float(x), float(y), float(z)))
         if best and best[0] < 0.6 * (n + 1): break
     return best and best[1]
@@ -143,44 +171,53 @@ def fit(P, who, others, a, b, want, least=LEAST, most=CUT):
 def share(box, x, y, z):
     """how much of a hand's box (frames, 4: x0 x1 y0 y1) is in the picture"""
     import numpy as np
-    b = np.empty_like(box); b[:, :2] = (box[:, :2] - x) * z + 0.5; b[:, 2:] = (box[:, 2:] - y) * z + 0.5
+    x, y, z = (np.reshape(v, (-1, 1)) for v in (x, y, z)); b = np.empty_like(box); b[:, :2] = (box[:, :2] - x) * z + 0.5; b[:, 2:] = (box[:, 2:] - y) * z + 0.5
     return np.clip(np.minimum(b[:, 1], 1) - np.maximum(b[:, 0], 0), 0, None) * np.clip(np.minimum(b[:, 3], 1) - np.maximum(b[:, 2], 0), 0, None) / np.maximum(1e-9, (b[:, 1] - b[:, 0]) * (b[:, 3] - b[:, 2]))
 
 
 def views(P, steps, n, fps, first, spoken, who, style):
     """the shot's pictures from its steps: ([dict(at: its first frame from the shot's, long: the frames a move there takes, r: the picture,
-    on: who is meant to be in it, wide: the wider one it settles from, or None)], [what was done, in words])"""
+    on: who is meant to be in it, wide: the wider one it settles from, or None, gone: who is hidden in it)], [what was done, in words])"""
+    import numpy as np
     out, said = [], []; steps = [dict(m) for m in steps]; clock = lambda f: (first + f - 1) / fps; frame = lambda t: int(round(t * fps)) + 1 - first
-    def put(at, long, r, on, words, wide=None, creep=0.0):
-        if (out[-1]['r'] if out else FULL) != r or long: out.append(dict(at=at, long=long, r=r, on=list(on), wide=wide, creep=creep)); said.append(words)
+    def put(at, long, r, on, words, wide=None, creep=0.0, gone=()):
+        if (out[-1]['r'] if out else FULL) != r or long: out.append(dict(at=at, long=long, r=r, on=list(on), wide=wide, creep=creep, gone=list(gone))); said.append(words)
     for i, m in enumerate(steps):
         at, long = max(0, frame(m['t'])), round(m['s'] * fps); nxt = max(at + 1, frame(steps[i + 1]['t'])) if i + 1 < len(steps) else n
         if m['to'] is None: put(at, long, FULL, who, '%.2f %s to the whole shot%s' % (clock(at), 'move of %.1f s' % m['s'] if long else 'cut', ' on "%s"' % m['on'] if m['on'] else '')); continue
         whole = long > 0.9 * n; words = [frame(w['t0']) for w in spoken.get(m['to'], ())]; others = [x for x in who if x != m['to']]; r = None
-        for a in [at] + ([x for x in words if at < x <= at + 1.3 * fps and x < nxt - 0.8 * fps] if not long else []):                # on its word, else on a later one
+        ways = ([((), others)] if others and not long and not (i + 1 < len(steps) and steps[i + 1]['s']) else []) + [(others, ())]       # the other hidden, else all past the edge (a move from here would show it: not hidden)
+        for (near_by, gone), a in ((w, a) for w in ways for a in [at] + ([x for x in words if at < x <= at + 1.3 * fps and x < nxt - 0.8 * fps] if not long else [])):      # on its word, else on a later one
             lo, end = (0, n) if whole else (min(n - 1, a + long), max(a + long + 1, nxt))
-            for near in ((0.92 * m['closer'], LEAST) if m['closer'] else (LEAST,)):                                                   # rather as close and shorter than hardly closer
+            for near in ((0.92 * m['closer'], LEAST) if m['closer'] else (ALONE.get(style, ALONE['calm']), ALONE['calm'])):                                               # rather as close and shorter than hardly closer
                 for hi in [end] + ([] if whole else sorted((x for x in words if lo + 0.8 * fps <= x < end), reverse=True)):          # until the next change; else back on an earlier word
-                    r = fit(P, m['to'], others, lo, hi, m['closer'], max(LEAST, near))
+                    r = fit(P, m['to'], near_by, lo, hi, m['closer'], max(LEAST, near), gone=gone)
                     if r: break
                 if r: break
             if r: break
-        if r is None and m.get('asked'):                       # asked for by name: made all the same when it is a hand alone that does not fit
-            a, lo, hi = at, min(n - 1, at + long), max(at + long + 1, nxt); r = fit(P, m['to'], others, lo, hi, m['closer'], LEAST, 1.0)
-            if r: print('previz kit: WARN %.2fs: the camera_move() closer to %s cuts a hand by the edge' % (clock(at), m['to']))
+        if r is None and m.get('asked'):                       # asked for by name: made all the same when it is a hand, or a part of the other one, that does not fit
+            a, lo, hi = at, min(n - 1, at + long), max(at + long + 1, nxt); r = fit(P, m['to'], others, lo, hi, m['closer'], LEAST if m['closer'] else ALONE['calm'], 1.0, loose=True)
+            if r: print('previz kit: WARN %.2fs: the camera_move() closer to %s cuts %s by the edge' % (clock(at), m['to'], 'a hand' if not others or past(P[others[0]]['parts'][lo:hi], r) else 'a part of %s' % others[0]))
         if r is None:
             said.append('%.2f %s left out: no closer view of %s keeps the rules' % (m['t'], m['how'], m['to']))
             if out and out[-1]['r'] != FULL: put(at, 0, FULL, who, '%.2f cut to the whole shot' % clock(at))                        # (what is shown was found for as long as this)
             continue
-        wide = None
-        if others and not long and style in SETTLE:           # it starts as wide as one of two can be shown alone, and settles closer
-            nearer = fit(P, m['to'], others, lo, hi, r[2] * SETTLE[style][0], r[2] * 1.03)
-            if nearer: wide, r = r, nearer
-        put(a, long, r, [m['to']], '%.2f %s to %s x%.2f%s' % (clock(a), m['how'] if not long else 'move of %.1f s' % m['s'], m['to'], r[2], ' on "%s"' % m['on'] if m['on'] and a == at else ''), wide,
-            CREEP[style] if style in CREEP and not others and not whole and holds(P, m['to'], others, lo, hi, inside((r[0], r[1], r[2] / (1 + CREEP[style] * (hi - lo) / fps)))) is not None else 0.0)
+        v = dict(r=r, wide=None, creep=0.0)                    # held, it is not quite still, when the rules hold all the way: of two it starts as wide as this and settles closer, else it comes in a little
+        if others and not long and style in SETTLE:
+            nearer = fit(P, m['to'], near_by, lo, hi, r[2] * SETTLE[style][0], r[2] * 1.03, gone=gone); v = dict(v, r=nearer, wide=r) if nearer else v
+        elif style in CREEP and not others and not whole: v = dict(v, creep=CREEP[style])
+        if (v['wide'] or v['creep']) and holds(P, m['to'], near_by, lo, hi, tuple(np.array(k) for k in zip(*(held(v, f, hi - lo, style, fps) for f in range(hi - lo)))), gone=gone) is None: v = dict(r=r, wide=None, creep=0.0)
+        put(a, long, v['r'], [m['to']], '%.2f %s to %s x%.2f%s' % (clock(a), m['how'] if not long else 'move of %.1f s' % m['s'], m['to'], v['r'][2], ' on "%s"' % m['on'] if m['on'] and a == at else ''), v['wide'], v['creep'], gone)
         if not whole and hi < nxt <= hi + fps and i + 1 < len(steps) and not steps[i + 1]['s']: steps[i + 1]['t'] = clock(hi)          # (no glimpse of the whole shot before the next view)
         elif not whole and hi < min(nxt, n - round(0.5 * fps)): put(hi, 0, FULL, who, '%.2f cut to the whole shot' % clock(hi))
     return out, said
+
+
+def held(v, since, end, style, fps):
+    """the picture of a view that is held, since frames after it began, of end"""
+    r = v['r']
+    if v['wide']: over = SETTLE[style][1]; return between(v['wide'], r, ease(since / (over * fps if over else max(1, end - 1))))
+    return (r[0], r[1], r[2] / (1 + v['creep'] * (end - since) / fps))
 
 
 def track(shown, n, fps, first, style, shakes=()):
@@ -190,8 +227,7 @@ def track(shown, n, fps, first, style, shakes=()):
         while k < len(shown) and f >= shown[k]['at']: start, now = (out[-1] if out else FULL), shown[k]; k += 1
         since, end = f - now['at'], (shown[k]['at'] if k < len(shown) else n) - now['at']; r = now['r']
         if since < now['long']: r = between(start, r, ease((since + 1) / (now['long'] + 1)))
-        elif now['wide']: over = SETTLE[style][1]; r = between(now['wide'], r, ease(since / (over * fps if over else max(1, end - 1))))
-        elif now['creep']: r = (r[0], r[1], r[2] / (1 + now['creep'] * (end - since) / fps))              # held, it still comes in a little
+        else: r = held(now, since, end, style, fps)
         if style == 'calm' and r[2] > 1: t = (first + f) / fps; r = (r[0] + DRIFT[0] * math.sin(math.tau * t / 7.1), r[1] + DRIFT[1] * math.sin(math.tau * t / 5.3 + 1), r[2])
         out.append(inside(r))
     for t in shakes:
@@ -199,6 +235,11 @@ def track(shown, n, fps, first, style, shakes=()):
         for f in range(max(0, a), min(n, a + round(SHAKE[1] * fps))):
             u = (f - a) / fps; x, y, z = out[f]; z = max(1.02, z); d = SHAKE[0] * (1 - u / SHAKE[1]) ** 2 / z; out[f] = inside((x + d * math.sin(math.tau * SHAKE[2] * u), y + 0.7 * d * math.sin(math.tau * SHAKE[2] * 1.3 * u + 1), z))
     return out
+
+
+def away(shown, n):
+    """who is hidden from which of the shot's frames to which (that one no more): [(figure, from, to)]"""
+    return [(x, v['at'], b) for v, b in zip(shown, [v['at'] for v in shown[1:]] + [n]) for x in v['gone']]
 
 
 def stretches(shown, n, first, who):
@@ -211,26 +252,45 @@ def stretches(shown, n, first, who):
 
 # ---------------------------------------------------------------- on the cameras (inside Blender)
 def poses(s_, names):
-    """{figure: where its head and its hands are in the shot's own picture on every frame of it (0 to 1, from the top left)}"""
+    """{figure: where it is in the shot's own picture on every frame of it (0 to 1, from the top left): its head's top, chin, left and
+    right, its eyes, its hands, the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
     import numpy as np
     from . import talk as _; T = sys.modules['kit.talk']
     from .core import S, F, sec
-    from .cameras import project
+    from .cameras import project, cam_state, hfov, vfov
     from .figures import _fig, _body, _rig
     from mathutils import Vector
     out = {}; a = S.aspect[1] / S.aspect[0]
+    def onto(f, p):                                           # project(), for many points at once (..., 3)
+        pos, yaw, pitch, _, diag = cam_state(s_, sec(f)); y_, p_ = math.radians(yaw), math.radians(pitch); q = p - np.array(pos)
+        ahead = np.array((math.cos(p_) * math.cos(y_), math.cos(p_) * math.sin(y_), math.sin(p_))); right = np.array((math.sin(y_), -math.cos(y_), 0.0)); z = np.maximum(1e-6, q @ ahead)
+        return np.stack((0.5 + 0.5 * (q @ right) / (z * math.tan(math.radians(hfov(diag) / 2))), 0.5 - 0.5 * (q @ np.cross(right, ahead)) / (z * math.tan(math.radians(vfov(diag) / 2)))), -1), z
     for n in names:
         arm = _fig(n)[0]; B = _body(arm); pts = T._head_points(B); inv = arm.data.bones['head'].matrix_local.inverted(); rad = T.thick(B, 'hand') * arm.scale[0]; e_ = Vector((0, -B['eyes'][1], B['eyes'][0])) + Vector(T.body.bones(B)['head'][0])
-        q = {k: [] for k in ('top', 'chin', 'left', 'right', 'eye')}; hands = ([], [])
+        q = {k: [] for k in ('top', 'chin', 'left', 'right', 'eye', 'parts', 'shape', 'deep')}; hands = ([], []); solid = _solid(B); back = {b: np.array(arm.data.bones[b].matrix_local.inverted()) for b in solid}
         for f in range(F(s_['t0']), max(F(s_['t0']) + 1, F(s_['t1']))):
             e = _rig(arm, f); M = e.matrix_world @ e.pose.bones['head'].matrix @ inv; at = [(w, project(s_, sec(f), M @ Vector(p))) for w, p in pts]
             q['top'].append(min(v[1] for w, v in at if w == 'top')); q['chin'].append(max(v[1] for w, v in at if w == 'chin')); xs = [v[0] for w, v in at if w == 'side']; q['left'].append(min(xs)); q['right'].append(max(xs)); q['eye'].append(project(s_, sec(f), M @ e_)[1])
+            W = np.array(e.matrix_world); xy, z = onto(f, np.stack([(np.c_[solid[b], np.ones(len(solid[b]))] @ (W @ np.array(e.pose.bones[b].matrix) @ back[b]).T)[:, :3] for b in solid]))
+            q['parts'].append(np.stack((xy[..., 0].min(1), xy[..., 0].max(1), xy[..., 1].min(1), xy[..., 1].max(1)), -1)); q['shape'].append(shape(xy)); q['deep'].append(float(z[list(solid).index('spine')].mean()))
             for k, sd in enumerate('LR'):
                 b = e.pose.bones['hand.' + sd]; x, y = [], []
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
-        out[n] = dict({k: np.array(v) for k, v in q.items()}, hands=[np.array(h) for h in hands])
+        out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands])
     return out
+
+
+def _solid(P):
+    """{bone: the corners of the box round what hangs on it} (body coords, rest)"""
+    from . import body
+    import numpy as np
+    B = body.BODY; thin = dict(hips=B['pelvis'], spine=B['chest'], neck=(B['neck'],) * 3, head=(0.09, 0.1, 0.02), hand=(0.035,) * 3, foot=(0.05,) * 3); out = {}
+    for n, (h, t, _) in body.bones(P).items():
+        q = body.extent_corners(P, n)
+        if not q and not (P.get('extents') or {}).get(n): r = thin.get(n.split('.')[0]) or (B[n.split('.')[0]],) * 3; q = [tuple(v + d * k for v, d, k in zip(e, r, (x, y, z))) for e in (h, t) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        if q: out[n] = q if len(q) == 16 else q + q[-1:] * (16 - len(q))
+    return {n: np.array(q, float) for n, q in out.items()}
 
 
 def camera_style(style, *shots):
@@ -262,7 +322,7 @@ def follow():
 
 
 def _follow(s_, style, spoken, wanted):
-    from .core import S, F
+    from .core import S, F, sec
     who = list(s_['close_up']); first = F(s_['t0']); n = max(1, F(s_['t1']) - first)
     if style and not any(spoken.values()): print('previz kit: WARN shot %s: camera_style() found nobody who talk()s: it stands' % s_['id']); return
     for m in wanted:
@@ -271,6 +331,7 @@ def _follow(s_, style, spoken, wanted):
     steps, shakes = named(plan(style, s_['t0'], s_['t1'], spoken, who) if style else [], wanted, s_['t0'], s_['t1'], spoken, who)
     if style == 'punchy': shakes += [w['at'] for x in who for w in spoken.get(x, ()) if s_['t0'] <= w['at'] < s_['t1'] and w['end'] == '!']          # a shouted word
     shown, said = views(poses(s_, who), steps, n, S.fps, first, spoken, who, style); on = stretches(shown, n, first, who)
+    for x, a, b in away(shown, n): sys.modules['kit.talk']._out(x, sec(first + a), sec(first + b))
     s_['follow'] = dict(style=style or 'by name', first=first, rects=track(shown, n, S.fps, first, style, shakes), cuts=[first + v['at'] for v in shown if not v['long'] and v['at']], views=on,
                         moves=[dict(first=v['first'], last=v['last'], what='the camera moves to %s' % ' and '.join(v['on'])) for v in on if v['moving']] + [dict(first=first + int(round(t * S.fps)) + 1 - first, last=min(first + n - 1, int(round((t + SHAKE[1]) * S.fps)) + 1), what='the camera shakes') for t in shakes])
     print('previz kit: shot %s, camera %s: %s' % (s_['id'], style or 'by name', '; '.join(said + ['%.2f a shake' % t for t in shakes]) or 'nothing to do'))

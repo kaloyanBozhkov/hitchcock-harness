@@ -1,6 +1,6 @@
 """Offline tests of the camera that follows the speech, kit/speech.py's plain half: when each style moves (on the words, one at a time, with a
-rest between), the moves by name, and what a closer view may show: the head whole and in its place, the other one's whole or out, the hands
-too, never more than the shot itself.
+rest between), the moves by name, and what a closer view may show: the head whole and in its place, nothing of the other one (hidden, unless it
+covered too much of the one shown), the hands whole in or out, never more than the shot itself.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_speech.py [-v]
 No Blender: where heads and hands are comes from a made-up shot here, from the figures there (poses())."""
 import os, sys, unittest
@@ -16,18 +16,21 @@ ONE = {'ANNA': [w for x, t in (('Who left flour all over my counter? Not again.'
 TWO = {'ANNA': K.hear('Somebody ate all of my bread.', (0.5, 2.9)), 'BEN': K.hear('No. That is snow. It never stops snowing in here.', (4.0, 7.5))}
 
 
-def shot(n, two=False, hand=None):
-    """poses() of a shot of n frames: one head in the middle, or two side by side; hand: (x0, x1, y0, y1) of ANNA's left hand, else far below"""
-    def head(x, w, low=(2.0, 2.1, 2.0, 2.1)):
+def shot(n, two=False, hand=None, over=0.0):
+    """poses() of a shot of n frames: one head in the middle, or two side by side; hand: (x0, x1, y0, y1) of ANNA's left hand, else far below;
+    over: how far BEN's body, the nearer one, reaches across to her"""
+    def head(x, w, deep, reach=0.0, low=(2.0, 2.1, 2.0, 2.1)):
         sway = 0.01 * np.sin(np.arange(n) / 9); box = lambda b: np.tile(np.array(b, float), (n, 1)); half = np.full(n, w / 2)
-        return dict(top=0.25 + sway / 2, chin=0.52 + sway / 2, left=x - half + sway, right=x + half + sway, eye=np.full(n, 0.42), hands=[box(low), box((2.0, 2.1, 2.0, 2.1))])
-    return {'ANNA': head(0.26, 0.42, hand or (2.0, 2.1, 2.0, 2.1)), 'BEN': head(0.76, 0.40)} if two else {'ANNA': head(0.5, 0.5, hand or (2.0, 2.1, 2.0, 2.1))}
+        top, chin, l, r = 0.25 + sway / 2, 0.52 + sway / 2, x - half + sway, x + half + sway; body = np.stack((l + 0.02 - reach, r - 0.02, chin, np.full(n, 1.2)), -1); face = np.stack((l, r, top, chin), -1)
+        parts = np.stack((face, body), 1); corners = lambda q: np.array([[(x_, y_) for x_ in b[:2] for y_ in b[2:]] for b in q])
+        return dict(parts=parts, head=face[:, None], shape=np.array([C.shape(corners(q)) for q in parts]), deep=np.full(n, deep), top=0.25 + sway / 2, chin=0.52 + sway / 2, left=x - half + sway, right=x + half + sway, eye=np.full(n, 0.42), hands=[box(low), box((2.0, 2.1, 2.0, 2.1))])
+    return {'ANNA': head(0.26, 0.42, 3.2, low=hand or (2.0, 2.1, 2.0, 2.1)), 'BEN': head(0.76, 0.40, 3.0, over)} if two else {'ANNA': head(0.5, 0.5, 3.0, low=hand or (2.0, 2.1, 2.0, 2.1))}
 
 
-def run(style, spoken, who, t1, two=False, wanted=(), hand=None):
+def run(style, spoken, who, t1, two=False, wanted=(), hand=None, over=0.0):
     """(steps, what is shown, the picture on each frame) of a shot from 0 to t1"""
     steps, shakes = C.named(C.plan(style, 0.0, t1, spoken, who) if style else [], [dict(dict(to=None, shot=None, s=C.MOVES[m['name']]), **m) for m in wanted], 0.0, t1, spoken, who)
-    n = int(round(t1 * FPS)); shown, _ = C.views(shot(n, two, hand), steps, n, FPS, 1, spoken, who, style); return steps, shown, C.track(shown, n, FPS, 1, style, shakes)
+    n = int(round(t1 * FPS)); shown, _ = C.views(shot(n, two, hand, over), steps, n, FPS, 1, spoken, who, style); return steps, shown, C.track(shown, n, FPS, 1, style, shakes)
 
 
 class When(unittest.TestCase):
@@ -73,12 +76,31 @@ class What(unittest.TestCase):
             for f in range(v['at'] + v['long'], b):
                 x, y, z = rects[f]
                 for n in v['on']: q = P[n]; self.assertGreaterEqual((q['left'][f] - x) * z + 0.5, -0.006, (f, n)); self.assertLessEqual((q['right'][f] - x) * z + 0.5, 1.006); self.assertGreaterEqual((q['top'][f] - y) * z + 0.5, 0.075); self.assertLessEqual((q['chin'][f] - y) * z + 0.5, 0.655)
-                for n in set(P) - set(v['on']): q = P[n]; self.assertTrue((q['left'][f] - x) * z + 0.5 > 0.94 or (q['right'][f] - x) * z + 0.5 < 0.06, (f, n, 'the other head is out'))
+                for n in set(P) - set(v['on']) - set(v['gone']): self.assertTrue(C.past(P[n]['parts'][f:f + 1], rects[f]), (f, n, 'no part of the other one'))
 
     def test_every_frame_keeps_the_rules(self):
         for style in C.STYLES:
             for spoken, who, t1, two in ((ONE, ['ANNA'], 10.4, False), (TWO, ['ANNA', 'BEN'], 8.0, True)):
                 _, shown, rects = run(style, spoken, who, t1, two); self.assertTrue(shown, style); self.assertGreater(max(r[2] for r in rects), 1.09); self.check(rects, shot(len(rects), two), who, (), shown)
+
+    def test_the_other_one_is_hidden_in_a_view_of_one_and_back_after_it(self):
+        for style in C.STYLES:
+            _, shown, rects = run(style, TWO, ['ANNA', 'BEN'], 8.0, True); gone = C.away(shown, len(rects)); self.assertTrue(gone, style)
+            for v in shown: self.assertEqual(sorted(v['on'] + v['gone']), ['ANNA', 'BEN'], (style, 'nobody is half in a picture'))
+            for x, a, b in gone: self.assertTrue(all(rects[f][2] > 1.5 for f in range(a, b))); self.assertTrue(b == len(rects) or rects[b][2] == 1.0 or any(v['at'] == b for v in shown))
+
+    def test_one_who_stood_well_before_the_other_does_not_vanish(self):
+        for over, hides in ((0.05, True), (0.42, False), (0.50, False)):
+            _, shown, rects = run('lively', TWO, ['ANNA', 'BEN'], 8.0, True, over=over); P = shot(len(rects), True, over=over); hers = [v for v in shown if v['on'] == ['ANNA']]; self.check(rects, P, ['ANNA', 'BEN'], (), shown)
+            wide = C.under(P, 'ANNA', 'BEN', hers[0]['at'] if hers else 40, (0.33, 0.45, 1.6)); self.assertEqual(wide <= C.COVERED, hides, wide)
+            if hides: self.assertEqual(hers[0]['gone'], ['BEN'])
+            for v, b in zip(shown, [v['at'] for v in shown[1:]] + [len(rects)]):
+                for o in v['gone']: self.assertLessEqual(max(C.under(P, v['on'][0], o, f, rects[f]) for f in (v['at'], b - 1)), C.COVERED + 0.02)
+        self.assertEqual(C.under(P, 'BEN', 'ANNA', 40, (0.6, 0.45, 1.6)), 0.0, 'the one behind covers nothing')
+
+    def test_a_move_from_one_to_the_other_hides_nobody(self):
+        for name in ('pan', 'pull back', 'zoom'):
+            _, shown, _ = run(None, TWO, ['ANNA', 'BEN'], 8.0, True, wanted=[dict(name=name, t=4.5)]); self.assertTrue(shown); self.assertFalse(any(v['gone'] for v in shown), name)
 
     def test_a_hand_is_whole_in_or_out(self):
         for hand in ((0.02, 0.14, 0.66, 0.76), (0.80, 0.94, 0.70, 0.80), (0.05, 0.2, 0.88, 0.99)):
@@ -96,6 +118,13 @@ class What(unittest.TestCase):
     def test_a_view_of_one_of_two_settles_and_a_shake_dies(self):
         _, shown, rects = run('lively', TWO, ['ANNA', 'BEN'], 8.0, True); a = shown[0]['at']; self.assertLess(rects[a][2], shown[0]['r'][2]); self.assertAlmostEqual(rects[a + FPS][2], shown[0]['r'][2], 3)
         _, _, rects = run(None, ONE, ['ANNA'], 10.4, wanted=[dict(name='shake', t=3.0)]); off = [abs(r[0] - 0.5) for r in rects]; self.assertGreater(max(off[72:80]), 0.001); self.assertLess(max(off[:72] + off[85:]), 1e-9)
+
+    def test_a_view_that_would_cut_a_hand_as_it_settles_stands_still(self):
+        n = 8 * FPS
+        for hand in [(x, x + 0.08, y, y + 0.06) for x in (0.02, 0.05, 0.08) for y in (0.6, 0.7, 0.76)]:
+            _, shown, rects = run('lively', TWO, ['ANNA', 'BEN'], 8.0, True, hand=hand); box = np.array([hand], float)
+            for v, b in zip(shown, [v['at'] for v in shown[1:]] + [n]):
+                if v['on'] == ['ANNA']: cut = [f for f in range(v['at'], b) if 0.12 < C.share(box, *rects[f])[0] < 0.88 and abs(C.share(box, *rects[f])[0] - C.share(box, *C.FULL)[0]) > 0.05]; self.assertLessEqual(len(cut), C.CUT * (b - v['at']) + 1, (hand, v))
 
     def test_the_judge_is_told_who_is_in_it_on_every_frame(self):
         _, shown, rects = run('punchy', TWO, ['ANNA', 'BEN'], 8.0, True); on = C.stretches(shown, len(rects), 1, ['ANNA', 'BEN'])
