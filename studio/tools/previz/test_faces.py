@@ -251,6 +251,21 @@ class Keyed(dict):
         return before[-1][1]
 
 
+class Wear(unittest.TestCase):
+    def test_a_still_in_a_mood(self):
+        """the patches with every mood and never at rest; the lids or the laughing eyes, never both; one pose of the brows"""
+        face = {'moods': {m: {'mouth': m, 'open': m + '-open', 'eyes': 'up' if m == 'laugh' else 'open'} for m in ('sad', 'laugh')}}
+        class Mesh(dict):
+            def __init__(self, kind, keys=(), **props):
+                super().__init__(props, hh_face=kind); self.data = NS(shape_keys=NS(key_blocks=[NS(name=k, value=0.0) for k in keys], update_tag=lambda: None) if keys else None)
+            def update_tag(self): pass
+        M = {k: Mesh(k) for k in ('lids', 'smile', 'cover')}; M['mouth'] = Mesh('mouth', hh_images=['x', 'sad', 'sad-open', 'laugh', 'laugh-open']); M['brows'] = Mesh('brows', ('Basis', 'own', 'sad', 'laugh'))
+        def look(*a, **k): faces.wear(face, M.values(), *a, **k); return [M['mouth']['hh_mouth']] + [M[p]['hh_blink'] for p in ('lids', 'smile', 'cover')] + [[kb.name for kb in M['brows'].data.shape_keys.key_blocks if kb.value]]
+        for args, shut, seen in (((None,), False, [0, 0, 0, 0, []]), (('sad',), False, [1, 0, 0, 1, ['sad']]), (('sad', True), True, [2, 1, 0, 1, ['sad']]),
+                                 (('laugh',), True, [3, 0, 1, 1, ['laugh']]), ((None,), True, [0, 1, 0, 0, []])):
+            self.assertEqual(look(*args, shut=shut), seen, (args, shut))
+
+
 class Scene(Case):
     """apply(): what the whole scene shows on each frame, read back from the keys"""
     def figure(self, face):

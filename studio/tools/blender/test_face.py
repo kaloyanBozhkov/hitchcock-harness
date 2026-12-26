@@ -11,7 +11,7 @@ file's prefixed names), the mixes without the keys the mesh lacks, the blink key
 fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
-import json, os, random, shutil, sys, tempfile, unittest, unittest.mock
+import itertools, json, os, random, shutil, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -116,6 +116,10 @@ class TestFind(unittest.TestCase):
         hair = [(-0.1, 0.1, 0.157, 0.19, DARK), (-0.065, -0.025, 0.148, 0.157, DARK), (0.025, 0.065, 0.148, 0.157, DARK)]
         self.assertIsNone(brows(EYES + hair)[0])                                                # hair right down to them
         self.assertIsNone(brows(EYES + [(-0.065, -0.025, 0.15, 0.157, DARK)])[0])                 # one of them only
+        pair = EYES + [(-0.065, -0.025, 0.15, 0.157, DARK), (0.025, 0.065, 0.15, 0.157, DARK)]; self.assertEqual(brows(pair)[1], 'over')
+        self.assertIn('no pair', brows(pair[:3] + [(0.035, 0.055, 0.15, 0.157, DARK)])[1])          # half as wide as the other
+        self.assertIn('hair or a hat', brows(pair + [(-0.1, 0.1, 0.1625, 0.19, DARK)])[1])          # apart from it by a thread of skin
+        self.assertEqual(brows(pair + [(-0.1, 0.1, 0.172, 0.19, DARK)])[1], 'over')                 # and well clear of it
 
     def test_eyes_under_a_tall_hat(self):
         """Low in the head box, and one of them joined to shade painted on the skin: found by looking again, and said so"""
@@ -146,6 +150,10 @@ class TestFind(unittest.TestCase):
             self.assertTrue(is_right(found) or not is_right(first), i)
             right['first'] += is_right(first); right['find'] += is_right(found)
         self.assertGreater(right['find'], right['first'] + 20)
+
+    def test_a_speck_is_no_mouth(self):
+        speck = [(-0.0025, 0.0, 0.05, 0.0575, DARK)]
+        f = lambda w: face_find._find(*face_map(EYES + speck), XS, ZS, w, 0.2)['mouth']; self.assertIsNotNone(f(0.2)); self.assertIsNone(f(0.8))
 
     def test_specks_at_the_heads_edge(self):
         """no eyes when there is something better; kept when there is not. As small in the middle, they are eyes"""
@@ -732,6 +740,52 @@ class TestRules(unittest.TestCase):
             self.assertEqual(model.problems(record(face=f, checks=ok)), [])
             self.assertTrue(any('face.moods.happy.mouth: not in face.images' in p for p in model.problems(record(face=dict(f, images=names), checks=ok))))
         self.assertNotIn('moods', face.face_record('texture', shapes, names))
+
+    def test_every_mood_s_picture_is_its_own(self):
+        """no two alike; a smile bends up and a sad mouth down; the eye of a laugh curves up, a blink's down"""
+        ink = (0.2, 0.1, 0.1)
+        for st in (CUTE, BLOCKY):
+            art = face.art_of(st); shapes = st['face']['shapes']; moods = face.moods_of(st, art); names = [n for m in moods.values() for n in (m['mouth'], m['open'])]
+            px = {n: mouths.draw(n, art, SKIN, ink)[..., :3] for n in names + mouths.names(shapes)}
+            for a, b in itertools.combinations(names, 2): self.assertGreater(float(np.mean(np.abs(px[a] - px[b]).max(-1) > 0.1)), 0.01, (art, a, b))
+            for n in names: self.assertTrue(all(np.abs(px[n] - px[x]).max() > 0.1 for x in mouths.names(shapes)), (art, n))
+            def bend(image, skin=np.array(SKIN)):
+                """how much lower the drawing is in its middle than at its ends, rows"""
+                on = np.abs(image[..., :3] - skin).max(-1) > 0.1; cols = np.where(on.any(0))[0]; row = lambda c: np.where(on[:, c])[0].mean()
+                return np.mean([row(c) for c in cols[len(cols) * 2 // 5:len(cols) * 3 // 5]]) - (row(cols[0]) + row(cols[-1])) / 2
+            self.assertGreater(bend(px['happy']), 0, art); self.assertLess(bend(px['sad']), 0, art)
+            up, down = (bend(mouths.lid(art, SKIN, ink, (16, 8) if art == 'pixel' else (256, 256), up=u)) for u in (True, False)); self.assertLess(up, 0, art); self.assertGreaterEqual(down, 0, art)
+
+    def test_the_patch_over_a_brow(self):
+        """it covers the old brow with room to spare where it is opaque; it will not do when some of the brow shows, or it has no face behind it"""
+        for art in ('smooth', 'pixel'):
+            for w, h in ((0.05, 0.012), (0.03, 0.004), (0.02, 0.018)):
+                c = face.cover_box(dict(x=0.04, z=0.1, w=w, h=h), art); W, H = (face.LID_GROW * c[k] for k in 'wh')
+                self.assertGreaterEqual(float(mouths.backing_alpha(1.05 * w / W, 1.05 * h / H, art)), 0.99 if art == 'pixel' else face.OPAQUE, (art, w, h)); self.assertTrue(W > 1.1 * w and H > 1.1 * h)
+        near, far = ({p: d for p, _ in face.POSES} | {'limit': 0.003} for d in (0.001, 0.01))
+        self.assertIsNone(face.unlike_cover('pixel', near, 0, 0)); self.assertIsNone(face.unlike_cover('smooth', far, 0, 0))
+        for args, words in ((('pixel', far, 0, 0), '10.0 mm from the face'), (('smooth', near, 3, 0), '3 cells of them show'), (('smooth', near, 0, 2), 'no face behind')): self.assertIn(words, face.unlike_cover(*args))
+
+    def test_what_the_owner_is_told_of_the_moods(self):
+        moods = face.moods_of(BLOCKY, 'pixel'); every = {n for m in moods.values() for n in (m['mouth'], m['open'])}
+        self.assertEqual((face.moods_warnings(moods, {}, None, True), face.moods_warnings(moods, every | {'closed'}, None, True)), ([], []))
+        said, = face.moods_warnings(moods, every - {'sad', 'laugh-open'}, None, True); self.assertIn('--images has no sad.png, laugh-open.png', said)
+        for lids, where in ((True, 'in its mouth and eyes only: why'), (None, 'in its mouth only: why')):
+            said, = face.moods_warnings(moods, {}, 'why', lids); self.assertIn('its own eyebrows', said); self.assertIn(where, said)
+
+    def test_a_slit_s_lid(self):
+        """a tall narrow eye shuts to a line about as wide as it was tall, short of the other's; any other eye's lid is its own box"""
+        eye = lambda x, w, h: dict(x=x, z=0.1, w=w, h=h, x0=x - w / 2, x1=x + w / 2, z0=0.1 - h / 2, z1=0.1 + h / 2)
+        self.assertEqual(face.lid_box(eye(0.05, 0.034, 0.037)), eye(0.05, 0.034, 0.037))
+        self.assertAlmostEqual(face.lid_box(eye(-0.05, 0.01, 0.04))['w'], 0.036); self.assertAlmostEqual(face.lid_box(eye(-0.05, 0.01, 0.04))['x0'], -0.068)
+        self.assertLess(face.lid_box(eye(0.02, 0.01, 0.06))['w'] * face.LID_GROW / 2, 0.02)
+
+    def test_the_moods_look_over_the_eyes_in_use(self):
+        """the brows are looked for over the eyes given by hand, not those found"""
+        given = [dict(x=x) for x in (0.05, -0.05)]; fm = dict.fromkeys(('rgb', 'hit', 'xs', 'zs')); head = dict(base=0, y0=0, w=1, h=1)
+        with unittest.mock.patch.object(face.face_find, 'brows', return_value=(None, 'none here')) as looked:
+            info, made = face.put_moods(None, None, fm, dict(eyes=['found'], mask=None), None, given, None, CUTE, 'smooth', SKIN, head, {}, 0, (0, 0, 0), None, 1)
+        self.assertIs(looked.call_args.args[4]['eyes'], given); self.assertEqual((info['brows']['why'], made), ('none here', {}))
 
     def test_a_brow_s_points(self):
         """The same points in every pose; the first pose lies on the old brow; angry the inner end comes down, sad it goes up; a pixel brow moves by

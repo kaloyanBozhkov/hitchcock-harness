@@ -1401,16 +1401,17 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
 - **The moods** (#158): every texture face gets `happy`, `sad`, `angry` and `laugh`, with nothing made by hand. Its record says so in
   `face.moods`: each mood's two images, `mouth` (at rest) and `open`, and its `eyes`.
   - *Mouths*: two images a mood in `mouths.py`'s art sets, after the cues' own in `face.images`, on the same card. `--images` takes
-    the user's own (`happy.png`, `happy-open.png`).
+    the user's own (`happy.png`, `happy-open.png`); beside the user's other pictures, a WARN names those of the moods that are missing.
   - *Brows*: `face_find.brows()` looks over the eyes for a pair of pieces of their own, or for the broad top of the eyes' own pieces (a
     pixel face's brow and pupil are one). `<CID>-cover` lays plain skin over them, and `<CID>-brows` draws them in their old colours
     (`brows.py`): a shape key a mood, by the style's `face.moods`, and `own`, the old brow's place, tilt and outline, so a mood can start
     where the face was. Smooth brows are strokes; pixel ones are columns that move by whole cells of the mouth card. The look sinks a
     moulded brow under the patch as it sinks an eye under a lid, and lays both on the skin, under a brim or hair (`lay_brows()`).
-  - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`.
+  - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`. Every lid is at least 0.9 of its eye's height wide: a slit
+    would shut to a sliver.
   - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them.
   - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
-    `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only.
+    `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only (without lids in the mouth only).
   - `check/moods-sheet.png` shows them in the model's own materials, where a moulded brow still stands under its patch;
     `tools/previz/look_check.py --faces happy,laugh-open` shows them as a film will.
   - Not tried: skin nearly as dark as the drawing's ink, where neither eyes nor brows are found.
