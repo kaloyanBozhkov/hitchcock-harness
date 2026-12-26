@@ -43,7 +43,7 @@ four corners within 1 mm of where the head carries them, at the sheet's poses an
 texture mouth and no face mesh fails it); the lids are hidden at hh_blink 0 at those frames (face.lids_open: every
 vertex at one point) and show at 1 (face.lids_closed), so their driver came through the swap; closed, each lid's
 middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
-poses (face.lids_to_eyes). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
+poses (face.lids_to_eyes; straight out it may stand further, by the relief allowance face.py gave its gap). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
 correction (carry()), and the corners' places at rest are face.json's (the card's corners, the lids' hidden_at): the
 mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
 swapped body; face.keys_at_rest, those keys at 0 every 12 frames (a clip of the file's own on them would play over the
@@ -718,41 +718,42 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
     measure('face.follows_head', far if FACE and not lost_ else None, '<= 0.001 (its corners from where the head carries them)', bool(FACE) and not lost_ and far <= 0.001,
             'check/face.json does not say where %s was measured: run face.py again (--again)' % ', '.join(lost_) if lost_ else
             ('worst %s' % where if where else None) if FACE else 'the record has a texture mouth, but no face mesh was swapped in')
+    if SHY: measure('face.lids_open', spread, '<= 0.0001 (at rest: every vertex of the lids, and of what a mood brings, at one point inside the head)', spread <= 0.0001)
     if LIDS:
-        measure('face.lids_open', spread, '<= 0.0001 (at rest: every vertex of the lids, and of what a mood brings, at one point inside the head)', spread <= 0.0001)
         at(0.0)
         def blink(v):                # a property set from Python tags nothing: the lids and their keys tagged
             for o in LIDS: o['hh_blink'] = v; o.update_tag(); o.data.shape_keys.update_tag()
             bpy.context.view_layer.update()
         blink(1); shut_ = min(span(o) for o in LIDS); off_, where_ = 0.0, None
         if PAINTED and TO_BODY and PAINTED.get('points'):   # each closed lid's middle against its painted eye, both carried by the head
+            proud_ = ((faces.old_info(PINNED[2]).get('blink') or {}).get('gap_m') or {}).get('relief_allowance') or 0.0
             n_ = (faces.ROWS + 1) * (faces.COLS + 1); mid_ = faces.ROWS // 2 * (faces.COLS + 1) + faces.COLS // 2
             for pose, t_ in SHEET:
-                at(t_); head_ = carry()
+                at(t_); back_ = carry().inverted()
                 for o in LIDS:
                     co_ = rigs.posed_verts(o)
                     for i_, pt in enumerate(PAINTED['points']):
-                        d_ = (o.matrix_world @ Vector(co_[i_ * n_ + mid_]) - head_ @ (Vector(pt) * TO_BODY)).length
+                        d_ = faces.lid_off((back_ @ (o.matrix_world @ Vector(co_[i_ * n_ + mid_]))) / TO_BODY - Vector(pt), proud_)      # (metres, as the record)
                         if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
         blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
-        MOODED = {o['hh_face']: o for o in SHY if o not in LIDS}      # (#158) what a mood brings, shown and hidden again
-        if MOODED:
-            at(0.0); least = []
-            for o in MOODED.values():
-                keys_ = o.data.shape_keys.key_blocks[1:] if o['hh_face'] == 'brows' else [None]
-                for kb_ in keys_:
-                    if kb_ is None: o['hh_blink'] = 1
-                    else: kb_.value = 1.0
-                    o.update_tag(); o.data.shape_keys.update_tag(); bpy.context.view_layer.update(); least.append((span(o), o['hh_face'] + (' ' + kb_.name if kb_ else '')))
-                    if kb_ is None: o['hh_blink'] = 0
-                    else: kb_.value = 0.0
-                    o.update_tag(); o.data.shape_keys.update_tag()
-            bpy.context.view_layer.update()
-            measure('face.moods', min(least)[0], '>= 0.01 (the laughing eyes, the patches over the brows and each pose of the drawn ones show when asked)', min(least)[0] >= 0.01, 'least: %s' % min(least)[1])
         if where_:
-            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed)' % faces.LID_AT,
+            measure('face.lids_to_eyes', off_, '<= %g (each closed lid\'s middle from its painted eye, posed, but for how far the eye stands proud)' % faces.LID_AT,
                     off_ <= faces.LID_AT, 'worst the %s' % where_)
+    MOODED = {o['hh_face']: o for o in SHY if o not in LIDS}      # (#158) what a mood brings, shown and hidden again
+    if MOODED:
+        at(0.0); least = []
+        for o in MOODED.values():
+            keys_ = o.data.shape_keys.key_blocks[1:] if o['hh_face'] == 'brows' else [None]
+            for kb_ in keys_:
+                if kb_ is None: o['hh_blink'] = 1
+                else: kb_.value = 1.0
+                o.update_tag(); o.data.shape_keys.update_tag(); bpy.context.view_layer.update(); least.append((span(o), o['hh_face'] + (' ' + kb_.name if kb_ else '')))
+                if kb_ is None: o['hh_blink'] = 0
+                else: kb_.value = 0.0
+                o.update_tag(); o.data.shape_keys.update_tag()
+        bpy.context.view_layer.update()
+        measure('face.moods', min(least)[0], '>= 0.01 (the laughing eyes, the patches over the brows and each pose of the drawn ones show when asked)', min(least)[0] >= 0.01, 'least: %s' % min(least)[1])
 
 if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89): the keys came through the swap
     have_ = {kb.name for o in CHAR if o.data.shape_keys for kb in o.data.shape_keys.key_blocks}

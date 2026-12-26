@@ -327,7 +327,8 @@ talk(baker, LINES)                                              # the list run(l
   least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
   it, no feet, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the
   legs to hold the hands. A hand the frame would still cut rests a little off its place while the shot is on, its arm swung out,
-  back or forward, and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
+  back or forward (a rigid-parts body's never: its arms hang as `stand()` puts them, whole in the frame or cut by it, as a straight arm
+  that swings out looks like a scarecrow's), and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
   (a raw Tripo or Meshy one) shows its feet in every size, with a `WARN`. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
   such a shot is down when it starts. `talk()` checks the rule on every close-up and moves the camera back, 2 % at a time, when a
   head on its way would break it; what is left prints a `WARN` with the time.
