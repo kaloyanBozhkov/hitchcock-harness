@@ -2451,7 +2451,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 | `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
 | `nobody_moves`, `talks_still` | for how many frames no head and no hand moves; and only the speaker's, in their own line, whatever the others do | 24 frames or more (the take's last second aside) |
 | `looks` | how far a face is off the lens, off another one's eyes and off all that lies between | over 26 degrees alone, 30 with others |
-| `framing` | the chin's and the head's top's place in a close shot | chin under 65 % of the height, top over 8 %: a fault only when something is cut |
+| `framing` | the chin's and the head's top's place in a close shot, and how much of the head's width the side of the picture cuts off | chin under 65 % of the height, top over 8 %, more than 10 % of its width for 2 frames: a fault only when something is cut |
 | `mouth_cues` | for how many frames the mouth isn't the one its cue file asks for | over 2: a fault of the tools, told to the user, since a redo would repeat it |
 | `blown`, `edge` | the burnt share of the face's skin and how far the head stands off the background, on the middle frame of each shot (`kit/stills.py`) | as in `look_check.py` |
 

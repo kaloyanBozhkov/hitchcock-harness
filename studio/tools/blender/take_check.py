@@ -32,7 +32,8 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     talks_still     the same of the one who speaks, while they speak, whatever the others do
     looks           degrees the face is off the lens, off another one's eyes, and off all that lies between the two: the middle of a line's frames;
                     26 alone, 30 with others in the scene
-    framing         the lowest a chin stands (0.65 of the picture's height) and the highest a head's top (0.08), in a close shot
+    framing         the lowest a chin stands (0.65 of the picture's height) and the highest a head's top (0.08), in a close shot; and how much of the head's
+                    width, hat and hair and all, the side of the picture cuts off (0.1 of it: an ear or a hat's edge may go)
     mouth_cues      frames in a row in which the mouth isn't the one its cues ask for: 2. A fault of the tools, not of the scene
     blown, edge     one frame a shot of the clip: the burnt share of the face's skin, how far the head stands off what is behind it (kit/stills.py)
 A camera that follows the speech (a shot's `follow`, kit/speech.py) cuts and zooms inside a shot: the light is then measured in each of its views,
@@ -58,6 +59,7 @@ RESTING, NEAR = 0.03, 3               # m a hand moves against the body it lies 
 LEANS = 0.5                             # a shin that leans more than 60 degrees carries nobody: one who kneels, sits on the floor or lies
 STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; parts of the picture's height (judge_pack.py's)
 DIFFERS = 2                             # frames
+SIDE = 0.1                              # of a head's width
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
 COVERS, HELD, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
@@ -222,7 +224,7 @@ def main():
     # every frame, once
     covers, meant = {}, [(p['who'], p['t'], {t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) for p in T.get('movements') or ()]
     depths, props, twists, steps, heights, paths, tracks, heads, gaze, mouths = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-    held_out, arms_seen, hand_was = {}, {}, {}
+    held_out, arms_seen, hand_was, cut_side = {}, {}, {}, {}
     was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
     turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
     parts, own, on = views(shots, T.get('shots')); framed = lambda t, f: f not in on or t in on[f]; middle = {}
@@ -250,6 +252,8 @@ def main():
             # where the head is
             e, t, c, m = see(np.array([eyes, top, chin, mid]))
             if np.isfinite([*e, *t, *c]).all() and seen(np.array([e, m])).any(): heads.setdefault(w.tag, {})[f] = [round(float(x), 4) for x in (*e[:2], *m[:2], abs(t[1] - c[1]) * 1.15, t[1], c[1])]
+            x = q[w.on['head'], 0]; x = x[np.isfinite(x)]
+            if len(x) and x.max() > x.min(): cut_side.setdefault(w.tag, {})[f] = float((max(0.0, -x.min()) + max(0.0, x.max() - 1)) / (x.max() - x.min()))
             # what moves, through the camera that stands
             fixed = middle[label]; row = lambda k, pts: tracks.setdefault(w.tag, {}).setdefault(k, np.full((nf, len(pts), 2), np.nan)).__setitem__(f - 1, np.where(seen(see(pts))[:, None], fixed(pts)[:, :2] * [asp, 1], np.nan))
             if seen(see((eyes + top) / 2))[0] or not seen(see(chin))[0]: row('head', (eyes + top)[None] / 2)
@@ -312,8 +316,8 @@ def main():
             if w.tag in heads and f in heads[w.tag] and framed(w.tag, f):
                 face = eyes - mid; face /= np.linalg.norm(face); others = [(np.array(o.arm.matrix_world) @ np.array(o.arm.pose.bones['head'].matrix) @ np.array([0, *o.P['eyes'], 1.0]))[:3] for o in who.values() if o is not w]
                 gaze.setdefault(w.tag, {})[f] = measures.off(face, np.array(cam.matrix_world.translation) - eyes, [p - eyes for p in others])      # (one who isn't in the shot can still be looked at)
-            if w.mouth: mouths.setdefault(w.tag, []).append(list(w.mouth['hh_images'])[int(w.mouth['hh_mouth'])])
-            else: mouths.setdefault(w.tag, []).append({k.name: k.value for o in w.meshes if o.data.shape_keys for k in o.data.shape_keys.key_blocks})
+            if w.mouth: mouths.setdefault(w.tag, {})[f] = list(w.mouth['hh_images'])[int(w.mouth['hh_mouth'])]
+            else: mouths.setdefault(w.tag, {})[f] = {k.name: k.value for o in w.meshes if o.data.shape_keys for k in o.data.shape_keys.key_blocks}
     print(f'TAKE CHECK {nf} frames gone through in {time.time() - began:.0f} s')
 
     for p in T.get('movements') or ():
@@ -348,6 +352,7 @@ def main():
         close = [(h, f) for f, h in heads.get(t, {}).items() if h[4] >= CLOSE and framed(t, f)]
         if close:
             numbers.append(number('framing', t, 'cut-off', [(h[6], f, 'the chin') for h, f in close], 0.65, 'of the height'))
+            if any(f in cut_side.get(t, {}) for _, f in close): numbers.append(number('framing', t, 'cut-off', [(cut_side[t][f], f, 'the head\'s side') for _, f in close if f in cut_side[t]], SIDE, 'of its width', least=2))
             numbers.append(number('framing', t, 'cut-off', [(h[5], f, 'the head\'s top') for h, f in close], 0.08, 'of the height', ok=lambda v, lim: v >= lim, worst=min))
     whole = not any(o.get('character') and o['character'] not in who for o in sc.objects)      # (somebody who isn't measured may be the one who moves)
     still = still_parts(shots, tracks, nf - fps) if whole else []; most = max((s for s in still), key=lambda s: (not s['end'], s['last'] - s['first']), default=None)
@@ -373,7 +378,8 @@ def main():
 
 
 def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
-    """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py)"""
+    """whether each mouth shows what its cue file asks for, worked out again as the render did (kit/faces.py). mouths: {tag: {frame: what it shows}}, without the
+    frames in which the scene hides the character: nobody sees that mouth, and what is left out is said"""
     import model as models, style as styles
     from kit import beauty, faces as kf
     lip = T['beauty'].get('lipsync') or {}
@@ -390,11 +396,14 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     hold = styles.load(None, film=F)['face']['min_hold_frames']
     for t, m in M.items():
         face = m['data'].get('face') or {}
-        if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED or len(mouths[t]) != nf: continue
+        if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED: continue
+        gone = measures.runs(set(range(1, nf + 1)) - set(mouths[t]))
+        if gone: missing.append(f'{t}\'s mouth against its cues in frames {", ".join(f"{a} to {b}" for a, b in gone)}: hidden there')
         asked = kf.play(face, cues.get(t), fps, nf, hold)[1]
         if face['mouth'] == 'shape_keys':
-            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; shown = [at(d) for d in mouths[t]]; asked = [at(kf.mix(s)) for s in asked]
-        else: shown = mouths[t]
+            names = sorted({k for s in face['shapes'].values() for k in kf.mix(s)}); at = lambda d: [round(float(d.get(k, 0.0)), 2) for k in names]; asked = [at(kf.mix(s)) for s in asked]
+        else: at = lambda d: d
+        shown = [at(mouths[t][f]) if f in mouths[t] else x for f, x in enumerate(asked, 1)]
         bad = differs(shown, asked); v, f = max(bad, default=(0, 1))
         out.append(dict(name='mouth_cues', who=t, fault=None, value=v, limit=DIFFERS, unit='frames', ok=v <= DIFFERS, frame=f, frames=[[f, f + n - 1] for n, f in bad if n > DIFFERS], note='' if v <= DIFFERS else 'a fault of the tools, not of the scene: a redo would repeat it, tell the user'))
     return out
