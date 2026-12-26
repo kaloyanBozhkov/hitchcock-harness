@@ -45,7 +45,7 @@ vertex at one point) and show at 1 (face.lids_closed), so their driver came thro
 middle stays within face.LID_AT of its painted eye (face.json's eyes.points) carried by the head, at the sheet's
 poses (face.lids_to_eyes; straight out it may stand further, by the relief allowance face.py gave its gap). On path C (#106) the head is the rig's own (its bone map's), from where it stands at the rest
 correction (carry()), and the corners' places at rest are face.json's (the card's corners, the lids' hidden_at): the
-mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes and face.blink_key name on the
+mesh's own vertices are in the author's rest, so a face put on the rig wrongly fails face.follows_head. A shape-key face (#89): face.keys, every key its face.shapes, face.blink_key and face.moods name on the
 swapped body; face.keys_at_rest, those keys at 0 every 12 frames (a clip of the file's own on them would play over the
 cues); face.keys_move, cue D's mix (else the first cue that names keys) at its weights moves it MOVED or more.
 The eyes: eyes.ray_to_face (from the eyes along the head's centre to them, to the face) is held to 0.06 m, and to 0.02
@@ -758,7 +758,7 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
 if (PIN_FACE or {}).get('mouth') == 'shape_keys':     # the shape-key route (#89): the keys came through the swap
     have_ = {kb.name for o in CHAR if o.data.shape_keys for kb in o.data.shape_keys.key_blocks}
     miss_ = [k for k in faces.keys_named(PIN_FACE) if k not in have_]
-    measure('face.keys', len(miss_), '== 0 (every key face.shapes and face.blink_key name, on the swapped body)', not miss_,
+    measure('face.keys', len(miss_), '== 0 (every key face.shapes, face.blink_key and face.moods name, on the swapped body)', not miss_,
             'missing ' + ', '.join(miss_) if miss_ else None)
     named_ = set(faces.keys_named(PIN_FACE)); own_ = (0.0, None)
     for fr in range(F(0.0), F(T_END) + 1, EVERY):         # nothing plays them but the scene: a clip of the file's own would show here

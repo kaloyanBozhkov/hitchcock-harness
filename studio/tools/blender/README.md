@@ -72,7 +72,7 @@ from the studio folder with `.venv/bin/python`.
 - `face.py`: a rigged version's face, its mouth card and mouth images, or its own shape keys mapped (Models, Faces,
   below); a Blender script. `face_find.py` (the features on its face map) and `mouths.py` (the mouth art) are its numpy
   core, tested by `test_face.py` and the app's `scripts/blender-face-test.ts`; `facemaps/<id>.json` (`oculus`,
-  `vrchat`, `vroid`, `arkit`) are its shape-key maps.
+  `vrchat`, `vroid`, `arkit`) are its shape-key maps, `facemaps/moods/<id>.json` (`vroid`, `arkit`) those of its expressions.
 - `rig_meshy.py`: path D's paid step on fal.ai, `rig_meshy.py quote <film> --cid C01 [--version N] [--go "<words>"]`
   and, after the go, `rig_meshy.py run <film> --quote <QID>`; and the bone map's code (`bonemaps/meshy.json`). Tested
   by `test_rig_meshy.py` and the app's `scripts/blender-rig-meshy-test.ts`, on the fal stand-in.
@@ -1388,6 +1388,15 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   `figure_check.py` fails `eyes.to_painted`: read the eyes off `check/face-front.png` and run it again with `--again
   --eyes XL,ZL,XR,ZR` (and `--mouth X,Z --mouth-w W`).
 
+  **Its moods** (#158) are its own expressions, `face.moods`: for each, mixes of keys `{brows, lids, mouth, talk}` and `eyes`. They are found
+  by name, whatever map the mouth has: keys a model names for it, `mood_<mood>_<part>` (`mouth`: over the letters and in a pause;
+  `rest`: a pause's instead of it; `eyes`; `brows`; any may be missing), each in place of the same mood of the first of `facemaps/moods/`
+  whose `detect` keys are all there. A `mood_…` key that is no such name, a map that lacks a key or two of these, and what its mixes go
+  without are each a WARN. A mood that moves nothing, or whose keys the file drives, is left out with a WARN; a face with none gets a WARN, and
+  plays as before. `check/moods-sheet.png` shows each, in a pause and saying D. `kit/faces.py` (`key_tracks()`) lays them over the
+  letters as strong as the mood is, eased and with no threshold; `talk` is the smaller mouth under the letters, `lids` are off in a
+  blink, and with `eyes: up` no blink comes. Tried on pixiv's VRM sample; the `arkit` mixes are not tried on a real model.
+
   A `.vrm`'s unlit materials have no base colour the face map can read, so `--route texture` finds no painted face on one
   (the card goes at the head ratio, with the WARN): its own keys are its route.
 - **Finding the mouth**: a 160 x 160 grid of front rays over the head box (the head bone's span, the mesh's width above
@@ -1697,7 +1706,7 @@ One of each:
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
 | `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
 | `images` | a list of 1–48 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first, and the moods' after them |
-| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}` | `texture` only: the moods the face has: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked) |
+| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}` | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
 | `brows` | `none` \| `texture` | `texture`: it has the drawn brows and the patch over its old ones. `none` (the default): it keeps its own |
 | `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |

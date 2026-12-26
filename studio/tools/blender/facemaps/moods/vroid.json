@@ -1,0 +1,33 @@
+{
+ "_about": [
+  "A mood map: a family of expression keys onto the moods (tools/blender/style.py's MOODS), read by tools/blender/face.py (load_moods) for a shape-key face, whatever face map its mouth has (#158). Described in: tools/blender/README.md, Faces",
+  "detect: the keys that must all be on the meshes for it to apply (keys a model names itself, mood_<mood>_<part>, come first). moods: for each, mixes {key: weight 0 to 1}: brows (and what else of the face stays through a blink: the nose, the cheeks); lids, off in a blink; mouth, in a pause; talk, under the letters as it speaks (small, or they fight); eyes up: shut while it lasts, so no blink. A key the meshes lack is left out. strip (optional): as a face map's"
+ ],
+ "id": "vroid",
+ "about": "VRoid Studio (VRM 0.x and 1.0): the brow, eye and mouth keys its five expressions are made of",
+ "strip": "^.*(?=Fcl_)",
+ "detect": ["Fcl_BRW_Angry", "Fcl_BRW_Joy", "Fcl_BRW_Sorrow", "Fcl_MTH_Angry", "Fcl_MTH_Joy", "Fcl_MTH_Sorrow"],
+ "moods": {
+  "happy": {"brows": {"Fcl_BRW_Fun": 1},
+            "lids": {},
+            "mouth": {"Fcl_MTH_Fun": 1},
+            "talk": {"Fcl_MTH_Fun": 0.5}},
+  "sad": {"brows": {"Fcl_BRW_Sorrow": 1},
+          "lids": {"Fcl_EYE_Sorrow": 0.7},
+          "mouth": {"Fcl_MTH_Sorrow": 1},
+          "talk": {"Fcl_MTH_Sorrow": 0.4}},
+  "angry": {"brows": {"Fcl_BRW_Angry": 1},
+            "lids": {"Fcl_EYE_Angry": 1},
+            "mouth": {"Fcl_MTH_Angry": 1},
+            "talk": {"Fcl_MTH_Angry": 0.6}},
+  "laugh": {"brows": {"Fcl_BRW_Joy": 1},
+            "lids": {"Fcl_EYE_Joy": 1},
+            "mouth": {"Fcl_MTH_Joy": 1},
+            "talk": {"Fcl_MTH_Fun": 0.6},
+            "eyes": "up"},
+  "cry": {"brows": {"Fcl_BRW_Sorrow": 1},
+          "lids": {"Fcl_EYE_Sorrow": 1, "Fcl_EYE_Close": 0.12},
+          "mouth": {"Fcl_MTH_Sorrow": 1, "Fcl_MTH_A": 0.3},
+          "talk": {"Fcl_MTH_Sorrow": 0.5}}
+ }
+}

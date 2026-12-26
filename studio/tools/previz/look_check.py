@@ -116,7 +116,7 @@ def framed(n, people):
 def skin_of(tag, meshes):
     """what seen() needs of a character as it stands: its surfaces, its face's own skin colour, its mouth card and lids"""
     part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); skins = posed([o for o in meshes if not o.get('hh_face')])
-    rgb = complexion(tag, skins); return dict(skins=skins, rgb=rgb, white=white(rgb), mouth=part('mouth'), lids=part('lids'), parts=[o for o in meshes if o.get('hh_face')])
+    rgb = complexion(tag, skins); return dict(skins=skins, rgb=rgb, white=white(rgb), mouth=part('mouth'), lids=part('lids'), parts=list(meshes))
 
 
 def main():
@@ -159,7 +159,8 @@ def main():
                 if card: wide = next((x for x in ('open', 'd', 'c') if x in names), names[-1]); g = 'rest' if j else f; card['hh_mouth'] = names.index(wide if g == 'open' else g if g in names else names[0]); card.update_tag()
                 if lids: lids['hh_blink'] = int(f == 'blink'); lids.update_tag()
                 mood, _, wide = f.partition('-')
-                if one['face'].get('moods'):
+                if one['face'].get('mouth') == 'shape_keys': wear(one['face'], one['parts'], mood if mood in (one['face'].get('moods') or {}) else None, 'open' in (mood, wide) and not j, f == 'blink')
+                elif one['face'].get('moods'):
                     if mood in one['face']['moods']:
                         wear(one['face'], one['parts'], mood, wide == 'open')
                         if f in names: card['hh_mouth'] = names.index(f)                   # (one it talks with: happy-b)
