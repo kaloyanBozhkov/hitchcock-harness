@@ -301,7 +301,7 @@ def main():
         for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
 
     # the numbers
-    lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
+    lines = [dict(l, tag=film.tag(l.get('who', ''))) for l in T.get('lines') or []]
     for (a, b), each in sorted(depths.items()):
         strict = round(measures.scaled(measures.INSIDE, who[a].height), 4)
         for name, some, lim, more in zip(('hand_depth', 'hand_rests'), resting(each, lambda f: shot_of(f)[0]), (strict, measures.RESTS), ({}, dict(sure=strict))):

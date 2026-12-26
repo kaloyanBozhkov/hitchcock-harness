@@ -237,7 +237,7 @@ def script_lines(film):
         if h:
             scene = h.group(1)
             continue
-        s = re.match(r'^\*\*([A-Z][A-Z .\'’-]*?):?\*\*(?:\s*\*\([^)]*\)\*)?\s*:?\s*["“](.+)["”]\s*$', raw.strip())
+        s = re.match(r'^\*\*([^*:]+?):?\*\*(?:\s*\*\([^)]*\):?\*)?\s*:?\s*["“](.+)["”]\s*$', raw.strip())
         if s:
             out.append({'scene': scene, 'who': s.group(1).strip(), 'text': s.group(2)})
     return out

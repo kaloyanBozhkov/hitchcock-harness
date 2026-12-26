@@ -23,6 +23,7 @@
     "join-words": "tsx scripts/join-words.ts",
     "scene-names": "tsx scripts/scene-names.ts",
     "scene-names:test": "tsx scripts/scene-names-test.ts",
+    "names:test": "tsx scripts/names-test.ts",
     "join-words:test": "tsx scripts/join-words-test.ts",
     "tracks:test": "tsx scripts/tracks-test.ts",
     "sound:test": "tsx scripts/sound-test.ts",

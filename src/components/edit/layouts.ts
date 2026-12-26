@@ -13,6 +13,7 @@
 //   - the step that puts a layout in the film (`chooseLayout`);
 //   - every layout's takes at once, one block a layout (`layoutBlocks`).
 import type { Timeline, TimelineClip } from '@/server/types';
+import { personKey } from '@/lib/person';
 import { keepCleaned } from './cleaned';
 import { buildScene, type Pace, type PlanScene, type PrevizLine, type TakeIn } from './planned';
 
@@ -146,7 +147,7 @@ export const SAME_LINE = 0.6;
 function turns(lines: PrevizLine[]): { who: string; text: string }[] {
   const out: { who: string; text: string }[] = [];
   for (const l of [...lines].sort((a, b) => a.t[0] - b.t[0])) {
-    const who = l.who.trim().toUpperCase(), last = out[out.length - 1];
+    const who = personKey(l.who), last = out[out.length - 1];
     if (last && last.who === who) last.text = `${last.text} ${l.text}`; else out.push({ who, text: l.text });
   }
   return out;

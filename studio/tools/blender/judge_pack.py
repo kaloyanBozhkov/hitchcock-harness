@@ -90,7 +90,7 @@ def probe(clip):
     a, b = s['r_frame_rate'].split('/'); return s['width'], s['height'], float(a) / float(b)
 
 
-def plain(tag): return str(tag or '').replace('_', ' ').upper()
+def plain(tag): return ' '.join(str(tag or '').replace('_', ' ').upper().split())
 
 
 def read_take(film, gid, n):
@@ -137,9 +137,10 @@ def read_take(film, gid, n):
     heard = load(os.path.join(folder, 'stt.json'))
     if lines and heard is None:
         lacks.add('transcript'); missing.append('the transcript (Whisper): the words are spread over their lines, so they may be a few frames off')
-    tag_of = {c['cid']: t for t, c in (((plan or {}).get('beauty') or {}).get('cast') or {}).items()}
+    cast = ((plan or {}).get('beauty') or {}).get('cast') or {}; tag_of = {c['cid']: t for t, c in cast.items()}; film = Film(F)
+    tag = lambda l: next(t for t in (film.tag(l['who']) if film.tag(l['who']) in cast else None, tag_of.get(l['character']), film.tag(l['who'])) if t)
     return dict(F=F, G=G, take=n, clip=clip, name=stem(folder), size=(w, h), fps=fps, starts=starts, lines=lines, mouths=mouths, heard=heard,
-                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if s.get('move') or s.get('handheld')], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
+                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if s.get('move') or s.get('handheld')], who={l['character']: tag(l) for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
                 planned=(plan or {}).get('frames'), missing=missing, feels=(plan or {}).get('feels') or [])
 
 

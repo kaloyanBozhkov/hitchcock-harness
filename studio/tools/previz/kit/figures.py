@@ -43,7 +43,7 @@ def figure(name, height=None, build=None, proportions=None, own=False, size=None
     else the mannequin's; kit/cast.py has the order. With proportions, `height` scales the whole fitted body evenly.
     A pinned own rig (rig.kind own) is built by kit/clips.py: its own armature and mesh, playing its clips, (root, {}).
     own=True, size=(length, width, height) m: a stand-in from those bounds while no model is pinned (clips.stand_in)."""
-    key = str(name).upper(); cast = S.film.character(key)
+    key = str(name).strip().upper(); key = key if key in FIGS or key in S.film.cast else S.film.tag(name); cast = S.film.character(key)
     if key in FIGS:            # already there: loaded from the location's shared file (location()), never built twice
         f = FIGS[key]
         if height is not None and abs(float(height) - f['height']) > 0.005:
@@ -231,10 +231,16 @@ def focus_target(fig):
     return o
 def _fig(x):
     """(arm, T) from a figure name, an armature, or the (arm, T) tuple figure() returned"""
-    if isinstance(x, str): f = FIGS[x.upper()]; return f['arm'], f['T']
+    if isinstance(x, str): f = FIGS[fig_key(x)]; return f['arm'], f['T']
     if isinstance(x, tuple): return x
     return x, FIGS[x.name]['T']
 def fig_name(x): return _fig(x)[0].name
+def fig_key(x):
+    """the name FIGS, in_frame and focus know something by: a figure's tag, however its name is spelt; a prop's in capitals, _ for a space"""
+    k = str(x).strip().upper(); t = S.film.tag(x); return k if k in FIGS else t if t in FIGS or t in S.film.cast else k.replace(' ', '_')
+def speaker(who):
+    """the figure a line's `who` names: by the character's name first (one's name may be another's tag)"""
+    t = S.film.tag(who); return t if t in FIGS else fig_key(who)
 def hide_figure(fig, hidden=True):
     """hide/show a whole figure and the props it holds in every render (not keyed: checks and stills); what the beauty pass
     keeps hidden (beauty_hidden) stays hidden"""

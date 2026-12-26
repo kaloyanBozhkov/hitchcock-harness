@@ -9,7 +9,11 @@ assemble_film.py all use it.
 Fallbacks without film.json (or for a key it leaves out): the ratio from brief.md ("aspect ratio ... 9:16"), the title from
 brief.md's first heading, the prefix from the folder name's initials (my-new-film -> MNF), fps 24, res 540, no cast, no
 locations. `res` is the SHORT side of the draft frame in pixels (540 -> 540x960 at 9:16, 960x540 at 16:9)."""
-import json, os, re
+import json, os, re, sys
+
+_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'lib')
+if _LIB not in sys.path: sys.path.insert(0, _LIB)
+import person
 
 RATIOS = {'9:16': (9, 16), '16:9': (16, 9)}
 
@@ -46,7 +50,14 @@ class Film(object):
         return (s, long_) if self.portrait else (long_, s)
 
     def character(self, key):
-        return self.cast.get(str(key).upper(), {})
+        up = str(key).upper(); return self.cast.get(up if up in self.cast else self.tag(key), {})
+
+    def tag(self, who):
+        """the previz tag of the character a line's name means, however it is spelt ("lil bobby bob-bob", LIL BOBBY BOB-BOB, a tag): the
+        one of film.json's cast that has the name, else the one whose tag it is, else the tag its letters make, else it in capitals"""
+        up = '_'.join(str(who).upper().split())
+        return (person.find(who, {t: e.get('name') for t, e in self.cast.items()}) or (up if up in self.cast else None)
+                or person.find(who, {t: t for t in self.cast}) or person.tag(who) or up)
 
     def room_plan(self, key):
         """the plan dict of location `key` (inline in film.json, or a json path relative to the film folder)"""

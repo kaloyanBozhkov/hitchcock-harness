@@ -8,6 +8,7 @@
 // is the reverse (`boardsBack`). `bringUp` brings a cut up to date with the files as ONE step: it keeps every take in
 // place and every planned clip changed by hand, and fills or refreshes only what the files changed.
 import type { PlanKind, Timeline, TimelineClip, TimelineMarker, TimelineTrack } from '@/server/types';
+import { personKey } from '@/lib/person';
 import { keepCleaned } from './cleaned';
 
 /** Reading pace when the script names none: words a second, and the pause between two spoken lines (seconds). The
@@ -109,8 +110,8 @@ export interface SceneBuild {
 
 /** Words as compared: lower case, one kind of apostrophe, no punctuation. */
 const norm = (s: string) => s.toLowerCase().replace(/[’‘`´]/g, '\'').replace(/[^\p{L}\p{N}']+/gu, ' ').replace(/\s+/g, ' ').trim();
-/** A speaker as compared: "LAMP_BOY" and "Lamp boy" are one. */
-const whoKey = (s: string) => s.toUpperCase().replace(/[_\s]+/g, ' ').trim();
+/** A speaker as compared, and as the reason names them: "LAMP_BOY" and "Lamp boy" are one, and so are "BOB-BOB" and "BOB_BOB". */
+const whoKey = (s: string) => personKey(s).toUpperCase();
 interface Run<T> { who: string; xs: T[] }
 function runsOf<T extends { who: string }>(xs: T[]): Run<T>[] {
   const out: Run<T>[] = [];

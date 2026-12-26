@@ -18,6 +18,7 @@
 //     scene), else `right`. Words are matched to script lines loosely (lower case, no punctuation, a letter off) by the
 //     best alignment of each take's words to the lines, so a line reworded between takes is still the same line.
 import type { TimelineClip, TimelineTrack } from '@/server/types';
+import { samePerson } from '@/lib/person';
 import { CARRY_PAD_FRAMES, CLEAR_FRAMES, clipEnd, smpte, speedOf, wordDirsOf, type Word, type WordsOf } from '@/server/edit/cut-check';
 
 // ------------------------------------------------------------------------------------------------ shapes
@@ -444,7 +445,7 @@ export function checkSceneJoins(input: JoinInput, scene: string): SceneJoins {
       const f = input.inFrame(sc, sh);
       if (!f) continue;
       any = true;
-      if (f.some((x) => x.toUpperCase() === who.toUpperCase())) return true;
+      if (f.some((x) => samePerson(x, who))) return true;
     }
     return any ? false : undefined;
   };

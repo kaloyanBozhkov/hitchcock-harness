@@ -57,9 +57,9 @@ export function sceneShots(text: string): MomentShot[] {
     for (const raw of inShot.split('\n')) {
       const b = raw.replace(/^\s*-\s*/, '').trim();
       if (!b || /^HARD CUT|^CUT TO|^SMASH CUT/i.test(b)) continue;
-      const line = /^([A-Z][A-Z .'’-]{1,30})(?:\s*\([^)]*\))?\s*:\s*["“](.+?)["”]\s*$/.exec(b);
+      const line = /^([\p{L}\p{N}][\p{L}\p{M}\p{N} .'’_-]{0,60})(?:\s*\([^)]*\))?\s*:\s*["“](.+?)["”]\s*$/u.exec(b);
       if (line) lines.push({ who: line[1].trim(), text: line[2].trim() });
-      else if (raw.trim().startsWith('-')) what.push(b.replace(/\[([A-Z_ ]+)\]/g, (_, x: string) => x.toLowerCase().replace(/_/g, ' ')));
+      else if (raw.trim().startsWith('-')) what.push(b.replace(/\[([A-Z][A-Z0-9_ ]*)\]/g, (_, x: string) => x.toLowerCase().replace(/_/g, ' ')));
     }
     const title = m[2].replace(/\(CAM FACING:[^)]*\)/i, '').replace(/\(PANELS?[^)]*\)/i, '').trim();
     return { id: m[1].toLowerCase(), title, what: what.join(' ').replace(/\s+/g, ' ').slice(0, 420), lines };

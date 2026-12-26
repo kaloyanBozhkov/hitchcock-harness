@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { rememberBack } from '@/components/shell/BackLink';
 import type { CharacterRef, FilmState } from '@/server/types';
-import { clothingDone, faceDone, needs, speaks, voiceDone } from '@/components/lib/derive';
+import { clothingDone, faceDone, needs, speakerIs, speaks, voiceDone } from '@/components/lib/derive';
 import { fmtDate, repoPath } from '@/components/lib/format';
 import { Media } from '@/components/media/Media';
 import { PlayButton, PlayLine } from '@/components/media/Sound';
@@ -71,7 +71,8 @@ export function CharacterView({ s, c, base, onChip, faceRounds }: {
   const lines = castLines(c);
   const mark = (k: CastPart) => lines.find((l) => l.key === k)!.mark;
   const order = blockOrder(c);
-  const where = s.scenes.filter((sc) => s.script?.lines.some((l) => l.sceneId === sc.id && (l.speaker === c.name.replace(/^the /i, '').toUpperCase()))).map((sc) => sc.id);
+  const says = speakerIs(s, c);
+  const where = s.scenes.filter((sc) => s.script?.lines.some((l) => l.sceneId === sc.id && says(l.speaker))).map((sc) => sc.id);
   const faceRoundsAll = c.face?.rounds ?? [];
   const faceCount = faceRoundsAll.reduce((n, r) => n + r.candidates.filter((k) => k.path).length, 0);
   // a later clothing round names its looks from "look-a" again (rounds r2 and r3 can each have a look-a), so a look

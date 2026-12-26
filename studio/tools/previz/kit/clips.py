@@ -189,9 +189,9 @@ def _entry(fig):
 
 def is_own(fig):
     """whether a figure (its name, root or tuple) is an own rig or a stand-in"""
-    from .figures import FIGS
+    from .figures import FIGS, fig_key
     try:
-        n = fig.upper() if isinstance(fig, str) else (fig[0] if isinstance(fig, tuple) else fig).name
+        n = fig_key(fig) if isinstance(fig, str) else (fig[0] if isinstance(fig, tuple) else fig).name
     except (AttributeError, IndexError):
         return False
     return FIGS.get(n, {}).get('kind') == 'own'

@@ -8,6 +8,7 @@ import { takesReady } from '@/components/edit/takesReady';
 import { filmVideo, videoOf } from '@/lib/video';
 import { scriptCards } from '@/lib/script-cards';
 import { currentScriptText, sectionSpan, storyVersionOf } from '@/lib/script-edit';
+import { findPerson } from '@/lib/person';
 import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
 import { lockAskOf } from '@/components/feed/askMedia';
 import { oneApproval } from '@/lib/flow-version';
@@ -878,9 +879,21 @@ export function briefScenes(md: string | undefined, id: string): string | undefi
   return head ? /\b(S\d+(?:\.\d+)?(?:\s+(?:to|and)\s+S\d+(?:\.\d+)?)?)\b/.exec(head)?.[1] : undefined;
 }
 
+/** Whether a line's speaker is this character: the script writes the name in capitals, and two may be called alike. */
+export function speakerIs(s: FilmState, c: CharacterRef): (speaker?: string) => boolean {
+  const bare = (x: { name: string }) => x.name.replace(/^the /i, '');
+  const who = new Map<string, boolean>();
+  return (speaker) => {
+    if (!speaker) return false;
+    if (!who.has(speaker)) who.set(speaker, findPerson(speaker, s.characters, bare)?.id === c.id);
+    return who.get(speaker)!;
+  };
+}
+
 export function scenesWhere(s: FilmState, c: CharacterRef): string {
   const name = c.name.replace(/^the /, '').toUpperCase();
-  const ids = s.scenes.filter((sc) => s.script?.lines.some((l) => l.sceneId === sc.id && (l.speaker === name || l.text.includes(name)))).map((sc) => sc.id);
+  const says = speakerIs(s, c);
+  const ids = s.scenes.filter((sc) => s.script?.lines.some((l) => l.sceneId === sc.id && (says(l.speaker) || l.text.includes(name)))).map((sc) => sc.id);
   if (!ids.length) return '';
   if (ids.length === 1) return ids[0];
   return `${ids[0]} to ${ids[ids.length - 1]}`;
