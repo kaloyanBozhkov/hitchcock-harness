@@ -119,6 +119,9 @@ class Moving(unittest.TestCase):
         (N,), _ = ask(['x'] * 24); self.assertEqual((N['ok'], N['fault'], N['value'], N['frames']), (False, None, 24, [[1, 24]])); self.assertIn('a fault of the tools', N['note'])
         feels = [dict(who='ANNA', mood='sad', t=[0, 1], ease=[0, 0], much=[[0, 1]])]; sad = ['sad-open'] * 12 + ['a'] * 12       # what it feels is in the take's record
         self.assertEqual([ask(m, feels=f)[0][0]['ok'] for m, f in ((sad, feels), (right, feels), (sad, []))], [True, False, False])
+        face = dict(mouth='shape_keys', shapes=dict(dict.fromkeys('ABCEFGHX', {}), D='aa'), moods=dict(sad=dict(brows={}, lids={}, mouth={'aa': 0.2}, talk={'aa': 0.5}, eyes='open'))); quiet = [{'aa': 1.0}] * 12 + [{'aa': 0.0}] * 12
+        felt = [{'aa': 1.0}] * 12 + [{'aa': 0.5}] * 10 + [{'aa': 0.44}, {'aa': 0.4}]
+        self.assertEqual([ask(m, feels=f)[0][0]['ok'] for m, f in ((quiet, []), (quiet, feels), (felt, []))], [True, False, False]); self.assertLessEqual(ask(felt, feels=feels)[0][0]['value'], 2)       # its keys, and the mood's over them
         got, missing = ask(right, dict(cues_sha1={'gone.json': 'x'})); self.assertEqual(got, []); self.assertIn('gone.json was made again since', missing[0])       # another run's cues would call a right mouth wrong
 
 

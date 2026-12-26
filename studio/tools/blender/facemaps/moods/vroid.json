@@ -19,15 +19,15 @@
   "angry": {"brows": {"Fcl_BRW_Angry": 1},
             "lids": {"Fcl_EYE_Angry": 1},
             "mouth": {"Fcl_MTH_Angry": 1},
-            "talk": {"Fcl_MTH_Angry": 0.4}},
+            "talk": {"Fcl_MTH_Angry": 0.6}},
   "laugh": {"brows": {"Fcl_BRW_Joy": 1},
             "lids": {"Fcl_EYE_Joy": 1},
             "mouth": {"Fcl_MTH_Joy": 1},
             "talk": {"Fcl_MTH_Fun": 0.6},
             "eyes": "up"},
   "cry": {"brows": {"Fcl_BRW_Sorrow": 1},
-          "lids": {"Fcl_EYE_Sorrow": 1},
-          "mouth": {"Fcl_MTH_Sorrow": 1, "Fcl_MTH_Down": 0.6},
+          "lids": {"Fcl_EYE_Sorrow": 1, "Fcl_EYE_Close": 0.3},
+          "mouth": {"Fcl_MTH_Sorrow": 1, "Fcl_MTH_A": 0.3},
           "talk": {"Fcl_MTH_Sorrow": 0.5}}
  }
 }

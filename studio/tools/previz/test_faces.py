@@ -416,6 +416,26 @@ class Scene(Case):
         self.long(4); self.B.style = dict(self.B.style, materials={'texture_filter': 'Closest'}); self.B.models = {'BAKER': self.with_brows()}; self.play(feels=[moods.call('BAKER', 'sad', 1, 3, 1, 0.5)])
         self.assertEqual(set(self.shown(self.B.models['BAKER']['meshes'][6].data.shape_keys.key_blocks['sad'], 'value')), {0.0, 0.5, 1.0})
 
+    def test_a_mood_on_a_shape_key_face(self):
+        """its mixes over the letters, as strong as the mood: a smaller mouth under the talk, the eyes' off in a blink, none over 1; and no key twice"""
+        feels = {'sad': dict(brows={'brow': 1.0}, lids={'squint': 0.8}, mouth={'frown': 1.0, 'aa': 0.2}, talk={'frown': 0.4, 'aa': 0.5}, eyes='open'),
+                 'laugh': dict(brows={}, lids={'shutL': 1.0, 'shutR': 1.0}, mouth={'grin': 1.0}, talk={}, eyes='up')}
+        def model(face):
+            m = self.figure(face); ks = m['meshes'][0].data.shape_keys
+            for n in ('brow', 'squint', 'frown', 'grin'): ks.key_blocks[n] = Keyed(owner=ks, path=n + '.')
+            return m, ks.key_blocks
+        said = 'X' * 48 + 'D' * 24 + 'B' * 24 + 'X' * 144; self.B.frames = 240; self.B.lines = [dict(self.LINES[0], t=[2.0, 4.0])]; self.track.update(frames=240, lines=[self.line(self.B.lines[0], 'V01', 'C01')])
+        self.write('S1-dialogue.json', self.track); self.write('S1-mouth-C01.json', dict(cue_file(said, [(48, 96)]), wav_sha1=SOUND))
+        m, k = model(dict(KEYS, moods=feels)); self.B.models = {'BAKER': m}; self.play(feels=[moods.call('BAKER', 'sad', 0, 6, ease=0), moods.call('BAKER', 'laugh', 7, 9, ease=(0.5, 0))])
+        v = {n: self.shown(k[n], 'value') for n in ('aa', 'ee', 'brow', 'squint', 'frown', 'grin', 'shutL', 'shutR')}
+        self.assertEqual((v['brow'][:144], v['brow'][144:]), ([1.0] * 144, [0.0] * 96)); self.assertEqual((v['frown'][20], v['frown'][60], v['frown'][120], v['frown'][150]), (1.0, 0.4, 1.0, 0.0))
+        self.assertEqual((v['aa'][20], v['aa'][60], v['aa'][80], v['ee'][80]), (0.2, 1.0, 0.5, 1.0))                # the D's 1 and the mood's: 1; the B is an ee
+        turn = v['frown'][44:53]; self.assertEqual(turn, sorted(turn, reverse=True)); self.assertGreater(len(set(turn)), 3)       # gone over, not switched
+        laugh = v['shutL'][168:216]; self.assertEqual(laugh, sorted(laugh)); self.assertTrue(0 < laugh[4] < laugh[8] < 1); self.assertEqual(laugh[12:], [1.0] * 36); self.assertEqual(v['shutL'], v['shutR'])
+        blink = [f for f in range(168) if v['shutL'][f]]; self.assertTrue(blink); self.assertEqual({v['squint'][f] for f in blink if f < 144}, {0.0}); self.assertEqual({v['squint'][f] for f in range(144) if f not in blink}, {0.8})
+        plain, q = model(KEYS); self.B.models = {'BAKER': plain}; self.play(); bare = {n: self.shown(q[n], 'value') for n in ('aa', 'ee')}
+        m, k = model(dict(KEYS, moods=feels)); self.B.models = {'BAKER': m}; self.play(); self.assertEqual({n: self.shown(k[n], 'value') for n in bare}, bare); self.assertNotIn('brow.value', m['meshes'][0].data.shape_keys.keys_on)
+
     def test_the_brows_in_a_blink(self):
         """lids that come over the painted brows have the drawn ones on, for as long as they are shut; others change nothing"""
         self.long(); self.B.models = {'HIGH': self.with_brows(1.35), 'LOW': self.with_brows()}; self.play()

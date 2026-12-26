@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
 import brows, face, face_find, model, mouths
+from kit import faces as kfaces
 
 SKIN, DARK, PINK = (0.9, 0.7, 0.55), (0.15, 0.08, 0.05), (0.95, 0.6, 0.6)
 N = 80
@@ -524,6 +525,27 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.keys_named({'shapes': {'A': {}}, 'blink_key': ['l', 'r']}), ['l', 'r'])
         self.assertEqual(face.key_label({'mouthPucker': 0.8, 'jawOpen': 0.1}), 'mouthPucker 0.8 + jawOpen 0.1')
         self.assertEqual((face.key_label('viseme_aa'), face.key_label({})), ('viseme_aa', 'rest'))
+
+    def test_the_moods_of_a_shape_key_face(self):
+        """by the names a model gives them itself, else from the first mood map whose keys are there, by the mesh's own names; none is no fault"""
+        maps = face.load_moods(); ok = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}; self.assertEqual(list(maps), list(face.MOOD_ORDER))
+        shapes = face.key_face(face.load_maps()['oculus'], OCULUS)[0]
+        def holds(moods, keys, by):
+            f = face.face_record('shape_keys', shapes, preset='oculus', moods=moods); self.assertEqual(model.problems(record(face=f, checks=ok)), [], by); self.assertLessEqual(set(face.keys_named(f)), set(keys), by)
+        for i, m in maps.items():
+            self.assertEqual(list(m['moods']), list(model.styles.MOODS), i)
+            keys = OCULUS + sorted(set(m['detect']) | {k for v in m['moods'].values() for p in kfaces.PARTS for k in v[p]}); moods, by, lost = face.key_moods(keys, maps)
+            self.assertEqual((by, lost, moods['laugh']['eyes'], moods['sad']['eyes']), (i, [], 'up', 'open')); holds(moods, keys, i)
+            for v in moods.values(): self.assertTrue(v['mouth'] and v['talk'] and v['mouth'] != v['talk'])
+        moods, by, lost = face.key_moods(['Face.' + k for k in maps['vroid']['detect']], maps)                  # some missing, all prefixed
+        self.assertEqual((by, moods['angry']['brows'], moods['laugh']['lids'], moods['laugh']['eyes']), ('vroid', {'Face.Fcl_BRW_Angry': 1.0}, {}, 'open')); self.assertIn('Fcl_EYE_Joy', lost)
+        keys = OCULUS + ['mood_happy_mouth', 'mood_laugh_mouth', 'mood_laugh_rest', 'mood_laugh_eyes', 'mood_glad_mouth'] + maps['arkit']['detect']; moods, by, lost = face.key_moods(keys, maps)
+        self.assertEqual((by, list(moods), lost), ('own', ['happy', 'laugh'], [])); holds(moods, keys, 'own')
+        self.assertEqual((moods['happy']['mouth'], moods['happy']['talk'], moods['happy']['eyes']), ({'mood_happy_mouth': 1.0}, {'mood_happy_mouth': 1.0}, 'open'))
+        self.assertEqual((moods['laugh']['mouth'], moods['laugh']['talk'], moods['laugh']['eyes']), ({'mood_laugh_rest': 1.0}, {'mood_laugh_mouth': 1.0}, 'up'))
+        self.assertEqual(face.key_moods(OCULUS, maps), ({}, None, [])); self.assertNotIn('moods', face.face_record('shape_keys', shapes, preset='oculus', moods={}))
+        for bad in (dict(moods['happy'], brows='a'), {k: v for k, v in moods['happy'].items() if k != 'talk'}, dict(moods['happy'], eyes='shut'), dict(moods['happy'], lids={'a': 2})):
+            self.assertTrue(model.problems(record(face=face.face_record('shape_keys', shapes, preset='oculus', moods={'happy': bad}), checks=ok)), bad)
 
     def test_the_key_blink(self):
         maps = face.load_maps()
