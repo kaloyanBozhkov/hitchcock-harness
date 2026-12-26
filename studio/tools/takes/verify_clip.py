@@ -13,6 +13,7 @@ path is taken from --film, else from the working directory. The film is --film, 
   tools/stt/transcribe.py writes: stt.json for the 480p draft in its own take<N>/ folder (<id>-take<N>-480p.mp4 or
   take<N>-480p.mp4), <clip name>-stt.json for any other clip (a 1080p pass); otherwise Whisper runs and writes it
   there. --no-stt skips the words.
+- meant_cuts: where a Blender take's camera cuts closer or wider inside a shot, by its own record; one of `cuts` that is among them is no fault.
 - cuts: ffmpeg scene score > 0.18 (0.30 misses a real cut between two shots of one room) against the planned cuts, the
   shots' t1 in <G>-shots.json (the previz timings; prompts carry none), in seconds
 - the tail: seconds after the last word (0.45 s wanted, Flow v3.5 - 9 Edit, step 2) and the last second's mean loudness
@@ -128,6 +129,14 @@ if not A.no_stt:
 o = subprocess.run(['ffmpeg', '-v', 'info', '-i', vid, '-vf', f"select='gt(scene,{A.threshold})',showinfo", '-f', 'null', '-'], capture_output=True, text=True).stderr
 cuts = [round(float(x), 2) for x in re.findall(r'pts_time:([\d.]+)', o)]
 res.update(cuts=cuts, planned_cuts=planned, planned_last=planned_last)
+# a Blender take whose camera follows the speech cuts inside a shot too: its record says where (tools/previz/kit/speech.py), so they are meant
+run_p = os.path.join(os.path.dirname(vid), stem.removesuffix('-480p') + '-run.json')
+if os.path.exists(run_p):
+    try: record = json.load(open(os.path.join(F, os.path.splitext(json.load(open(run_p))['beauty'])[0] + '.json')))
+    except (OSError, ValueError, KeyError, TypeError): record = {}
+    try: inside = [round((f - 1) / fps, 2) for s in record.get('shots') or [] for f in (s.get('follow') or {}).get('cuts') or []]
+    except (AttributeError, TypeError): inside = []; res['meant_cuts_from'] = 'not known: the take\'s record of its camera can\'t be read'
+    if inside: res['meant_cuts'] = inside
 
 # --- 3. the last second
 o = subprocess.run(['ffmpeg', '-v', 'info', '-sseof', '-1', '-i', vid, '-af', 'volumedetect', '-f', 'null', '-'], capture_output=True, text=True).stderr
