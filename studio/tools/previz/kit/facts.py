@@ -8,7 +8,8 @@ For every cut, at its start, middle and end, and at every panel's time, for ever
   - each hand: in frame or not, covered or not, raised, holding a prop; a held prop's distance from the hand;
   - any body part inside the furniture (more than 3 cm in);
   - a figure cut by the frame's edge;
-and per shot the subject (the focus figure), the size (how many frame heights the subject's height makes), the lens, the
+and per shot the subject (the focus figure), the size (how many frame heights the subject's height makes; of one with a
+big head, how large its face is, `face`: body.shot_size()), the lens, the
 camera's place, yaw, pitch and move. Written to <OUTDIR>/<G>-facts.json by --check, --panels, the take and --facts (fast lane,
 no render); precheck.py reads it. The in-frame check prints the covered heads and hands as WARN lines."""
 import bpy, json, math, os, re, time
@@ -16,6 +17,7 @@ from mathutils import Vector
 from .core import S, F, sec
 from .figures import FIGS, fig_tag, _body
 from .beauty import out_dir
+from .body import big_head
 from .cameras import SHOTS, PLAN, cam_state, compass8, shot_size, fill_of, lens_ff, vfov, hfov, camera_line
 from .props import PROPS
 
@@ -122,6 +124,7 @@ class Facts(object):
         self._extent(d, cam, pts, pts[1])
         if d['tag'] != n: return d                    # a crowd figure: place, look and edges only
         d['fill'] = round(fill_of(FIGS[n]['height'], max(0.05, self.proj(cam, pts[1])[2]), self._diag), 2)
+        if big_head(P): d['face'] = round(d['head_px'] / self.res[1], 3)       # (how much of the frame's height: its shot's size goes by it)
         hands = {}
         for sd in ('L', 'R'):
             hb = pb['hand.' + sd]; palm = mw @ (hb.head + (hb.tail - hb.head) * 0.35); tip = mw @ hb.tail
@@ -309,10 +312,11 @@ def build_facts(panels, moves, lines):
         subj = subject_of(s_, moms)
         fills = [m['figures'][subj]['fill'] for m in moms if subj and subj in m['figures'] and m['figures'][subj].get('in_frame') and 'fill' in m['figures'][subj]]
         fill = round(sorted(fills)[len(fills) // 2], 2) if fills else None
-        s_['size'] = shot_size(fill) if fill is not None else None; s_['size_of'] = subj if fill is not None else None
+        faces = sorted(m['figures'][subj]['face'] for m in moms if subj in m['figures'] and m['figures'][subj].get('in_frame') and 'face' in m['figures'][subj]); face = faces[len(faces) // 2] if faces else None
+        s_['size'] = shot_size(fill, face) if fill is not None else None; s_['size_of'] = subj if fill is not None else None
         pos, yaw, pitch, fd, diag = cam_state(s_, t0)
         rec = dict(id=lab, t0=t0, t1=t1, in_frame=s_['in_frame'], subject=subj, focus=('%s (followed)' % s_['subject']) if s_.get('subject') else 'aim point',
-                   size=s_['size'], fill=fill, diag=s_['diag'], lens_ff_mm=round(lens_ff(s_['diag'])), cam=[round(v, 2) for v in pos],
+                   size=s_['size'], fill=fill, **({'face': face} if face else {}), diag=s_['diag'], lens_ff_mm=round(lens_ff(s_['diag'])), cam=[round(v, 2) for v in pos],
                    yaw=round(yaw % 360, 1), pitch=round(pitch, 1), facing=compass8(yaw), move=bool(s_['move']), handheld=bool(s_['handheld']),
                    board=camera_line(s_), moments=moms, panels=[n for n, t in ptimes.get(lab, [])])
         if s_['move']:

@@ -333,7 +333,8 @@ talk(baker, LINES)                                              # the list run(l
   such a shot is down when it starts. `talk()` checks the rule on every close-up and moves the camera back, 2 % at a time, when a
   head on its way would break it; what is left prints a `WARN` with the time.
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
-  look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
+  look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
+  of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
   stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front
@@ -476,7 +477,7 @@ from the ratio (`vfov`, `hfov`, `lens_mm`, `lens_ff`). `pt` lands at `(fx, fy)` 
 `--check` warns when a camera sees a figure the list leaves out (or never sees one it lists). `move=dict(pos=, pt=, fx=, fy=,
 focus=, diag=, t0=, t1=, ease='both'|'in'|'out'|'linear')` travels between t0 and t1. `handheld=True` breathes, `jolts=[t]` bump.
 `board=` overrides the storyboard camera line (default written from the scene: `CAM FACING E | close-up of Anna, 47° lens | 1.29 m | locked off`:
-the size from how many frame heights the subject's height makes, the lens apart). `focus=`: a world point, or a figure's name (the
+the size from how many frame heights the subject's height makes, or with a big head from how large the face is; the lens apart). `focus=`: a world point, or a figure's name (the
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
@@ -788,7 +789,7 @@ and scores, and the stage's totals; `--split` compares the runs before and after
 After every change, in this order (each takes seconds):
 1. `blender_run.py <script> -- --film $FILM --facts` (or the `--check` / `--panels` / take that is due: they write the facts too).
 2. `.venv/bin/python tools/previz/precheck.py $FILM <G> --write`: writes the kit's line into every shot of the scene file
-   (`*Previz numbers (kit, <time>): size of SUBJECT (n frame heights) · lens · camera place, height, distance, facing, tilt, move ·
+   (`*Previz numbers (kit, <time>): size of SUBJECT (n frame heights; of a big head, how much of the frame its face fills) · lens · camera place, height, distance, facing, tilt, move ·
    in frame: who, where · who looks where*`, replaced on every run; the builder writes only what numbers cannot say) and the
    board's camera lines, then prints the checks: `size` (the size against the scene file's word), `sight` (named faces and hands
    in use in frame, big enough, not covered; an unnamed figure cut by the edge), `lens` (a face under 5° off the lens the shot
