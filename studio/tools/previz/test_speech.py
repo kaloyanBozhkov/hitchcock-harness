@@ -85,6 +85,20 @@ class When(unittest.TestCase):
         steps, _, out = ask(('zoom', 2.0), ('zoom', 2.4)); self.assertEqual([m['t'] for m in steps], [2.0]); self.assertEqual([m['t'] for m, _ in out], [2.4]); self.assertEqual(len(ask(('quick zoom', 10.3))[2]), 1)
 
 
+class Asked(unittest.TestCase):
+    def test_a_move_that_is_made_is_not_missed_when_the_cameras_are_asked_for_again(self):
+        """run() makes the cameras twice; a move with no shot of its kind is named, once"""
+        import contextlib, io, types
+        shots = [dict(id='1', t0=0.0, t1=4.0, close_up=['ANNA'], obj=None), dict(id='2', t0=4.0, t1=8.0, obj=None)]; keep = sys.modules.get('kit.cameras'), C._follow; C._reset(); out = io.StringIO()
+        sys.modules['kit.cameras'] = types.SimpleNamespace(SHOTS=shots); C._follow = lambda s, *_: s.update(follow=True)
+        try:
+            C.camera_move('zoom', 1.0); C.camera_move('shake', 5.0)
+            with contextlib.redirect_stdout(out):
+                for _ in range(3): C.follow()
+        finally: C._reset(); sys.modules.pop('kit.cameras'); C._follow = keep[1]; keep[0] and sys.modules.update({'kit.cameras': keep[0]})
+        self.assertNotIn('zoom', out.getvalue()); self.assertEqual(out.getvalue().count("camera_move('shake') at 5.00s: no close_up()"), 1)
+
+
 class What(unittest.TestCase):
     def check(self, rects, P, who, others, shown):
         for f, (x, y, z) in enumerate(rects):

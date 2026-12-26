@@ -342,15 +342,17 @@ def follow():
     if not ASKED and not WANTED: return
     def say(words):
         if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)            # (once: cam() asks for the cameras too)
-    spoken = {n: [w for S_ in scores for l in S_['lines'] for w in l['words']] for n, scores in sys.modules['kit.talk'].SCORES.items()}; done = set()
+    spoken = {n: [w for S_ in scores for l in S_['lines'] for w in l['words']] for n, scores in sys.modules['kit.talk'].SCORES.items()}
     for s_ in SHOTS:
         style = next((st for st, ids in reversed(ASKED) if not ids or s_['id'] in ids), None); wanted = [m for m in WANTED if (m['shot'] or s_['id']) == s_['id'] and s_['t0'] <= m['t'] < s_['t1']]
-        if s_.get('close_up') and s_['obj'] is None and not s_.get('follow') and (style or wanted): _follow(s_, style, spoken, wanted); done |= {id(m) for m in wanted}
+        if s_.get('close_up') and s_['obj'] is None and not s_.get('follow') and (style or wanted):
+            _follow(s_, style, spoken, wanted)
+            for m in wanted: m['made'] = True                 # (kept: run() asks for the cameras twice)
     for style, ids in ASKED:
         plain = [i for i in ids if not any(s_['id'] == i and s_.get('close_up') for s_ in SHOTS)]
         if plain or not any(s_.get('close_up') for s_ in SHOTS): say('camera_style(%r%s): %s' % (style, ''.join(', %r' % i for i in ids), 'no close_up() or two_shot() is called %s' % ' or '.join(plain) if plain else 'the scene has no close_up() or two_shot(), and only those follow the speech'))
     for m in WANTED:
-        if id(m) not in done: say('camera_move(%r) at %.2fs: no close_up() or two_shot() is on then%s' % (m['name'], m['t'], ' (shot %s)' % m['shot'] if m['shot'] else ''))
+        if not m.get('made'): say('camera_move(%r) at %.2fs: no close_up() or two_shot() is on then%s' % (m['name'], m['t'], ' (shot %s)' % m['shot'] if m['shot'] else ''))
 
 
 def _follow(s_, style, spoken, wanted):
