@@ -41,6 +41,12 @@ def make(F, G, level):
     take.verify(F, folder); take.count(F, G, os.path.join(folder, f'{G}-take1-numbers.json'), '--take', '1')
 
 
+def marked(film):
+    try:
+        with open(os.path.join(film, 'brief.md'), encoding='utf-8') as fh: return MARK in fh.read()
+    except OSError: return False
+
+
 def folder_of(films, G): return os.path.join(films, table.CLIPS[G]['world'], 'generations', G, 'takes', 'take1')
 
 
@@ -57,7 +63,7 @@ def owner(films, folder):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='make.py', description='The judge\'s test clips.'); ap.add_argument('--films', required=True); ap.add_argument('--only'); ap.add_argument('--draft', action='store_true'); ap.add_argument('--owner')
     a = ap.parse_args(argv); films = os.path.abspath(a.films)
-    real = [w for w in table.NAMES if MARK not in (open(b, encoding='utf-8').read() if os.path.isfile(b := os.path.join(films, w, 'brief.md')) else '')]
+    real = [w for w in table.NAMES if not marked(os.path.join(films, w))]
     if real: print(f'make.py: {" and ".join(real)} in {films}: not a test film (no "{MARK}" in its brief.md), so nothing is made: its takes would be written over', file=sys.stderr); return 2
     if a.owner: owner(films, os.path.abspath(a.owner)); return 0
     only = a.only.split(',') if a.only else None; failed = []

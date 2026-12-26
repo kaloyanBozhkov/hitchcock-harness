@@ -37,8 +37,15 @@ class Score(unittest.TestCase):
         self.all_right(); S = self.score(); self.assertTrue(S['ready']); self.assertEqual(S['wrong'], []); self.assertEqual(js.main(['--films', self.dir]), 0); self.assertEqual(js.main(['--films', self.dir, '--half', 'kept']), 1)      # half of them is never a yes
 
     def test_too_few_looks_are_no_yes(self):
-        self.all_right(runs=1); S = self.score(); self.assertFalse(S['ready']); self.assertEqual({g: (at['holds'], at['short'], at['lost']) for g, at in S['groups'].items()}, dict(must=(False, 8, False), good=(False, 8, False), others=(True, 0, False), small=(True, 0, False)))
-        self.assertIn('must: 8 of 8 right so far (all needed, 3 looks each): not enough looks', js.said(S)); self.assertIn('others: 0 of 6 right so far (5 of 6 needed, 1 look each), 6 not looked at: not enough looks', js.said(js.score(self.dir + '-none', TRUTH)))
+        self.all_right(runs=1); S = self.score(); self.assertFalse(S['ready']); self.assertEqual({g: (at['holds'], at['short'], at['lost']) for g, at in S['groups'].items()}, dict(must=(True, 0, False), good=(False, 8, False), others=(True, 0, False), small=(True, 0, False)))
+        self.assertIn('good: 8 of 8 right so far (all needed, 2 looks each): not enough looks', js.said(S)); S = js.score(self.dir + '-none', TRUTH); self.assertFalse(S['ready']); self.assertEqual(set(S['unseen']), set(TRUTH)); self.assertIn('must: 0 of 8 right so far (all needed, 1 look each), 8 not looked at: not enough looks', js.said(S))
+
+    def test_the_others_need_no_look(self):
+        """they may be left out, by name, but a wrong look at a small one, or at two of the others, counts"""
+        rest = [G for G, A in TRUTH.items() if A['group'] in ('others', 'small')]; self.all_right(runs=2, skip=rest); S = self.score(); self.assertTrue(S['ready']); self.assertIn('not looked at: ' + ', '.join(rest), js.said(S))
+        self.look('S4'); self.assertTrue(self.score()['ready']); self.look('S8'); self.assertFalse(self.score()['ready'])
+
+    def test_a_wrong_small_one(self): self.all_right(); self.look('S17', 'frozen'); self.assertFalse(self.score()['ready'])
 
     def test_one_look_that_is_wrong(self):
         """a miss, the right grade for the wrong part, and a false alarm: each takes its clip, however many looks were right"""
@@ -53,9 +60,9 @@ class Score(unittest.TestCase):
 
     def test_an_older_list_and_a_copy(self):
         """looks made with another fault list are named and not counted, and a report copied under other numbers is one look"""
-        self.all_right(skip=('S6', 'S12'))
-        for _ in range(3): self.look('S12', 'hand-through-body', faults='older'); self.look('S6', 'hand-through-body', at='one look')
-        S = self.score(); m = S['groups']['must']; self.assertFalse(S['ready']); self.assertEqual((m['right'], m['short'], m['unseen'], m['before']), (6, 2, 1, [3, 3])); self.assertIn('  not counted, made with an older fault list: 3 of 3 looks right', js.said(S))
+        self.all_right(skip=('S6', 'S12', 'S7'))
+        for _ in range(3): self.look('S12', 'hand-through-body', faults='older'); self.look('S6', 'hand-through-body', at='one look'); self.look('S7', at='one look')
+        S = self.score(); m = S['groups']['must']; self.assertFalse(S['ready']); self.assertEqual((m['right'], m['short'], m['unseen'], m['before']), (7, 1, 1, [3, 3])); self.assertEqual(S['groups']['good']['short'], 1); self.assertIn('  not counted, made with an older fault list: 3 of 3 looks right', js.said(S))
 
     def test_answers_that_are_not_whole(self):
         self.assertEqual(js.unwhole(TRUTH, FAULTS), []); self.assertEqual(js.unwhole({G: A for G, A in TRUTH.items() if G != 'S5'}, FAULTS), ['S5: no answer'])

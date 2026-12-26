@@ -38,7 +38,7 @@ CLIPS = {
     'S11': one('V01', mcu, bakery, 21, world='blocky'),
     'S12': one('V03', med, bakery, 4, dict(hand_in_belly=dict(on=1.3, off=3.0, tip=(0.03, 0.0, 0.02), elbow=(0.5, -1.2, 0.2)))),
     'S13': one('V02', mcu, bakery, 20, dict(flicker=dict(on=1.4, off=2.9)), at=0.4),
-    'S14': two('V09', village, 22, dict(wrong_speaker={}), who='b', after=1.8, world='blocky'),
+    'S14': two('V09', village, 24, dict(wrong_speaker={}), who='b', after=1.8, world='blocky'),
     'S15': one('V04', med, peach, 9, at=0.4, push=0.02),
     'S16': one('V05', mcu, mint, 23, dict(dark={}), world='blocky'),
     'S17': one('V05', mcu, bakery, 12, dict(still_end=dict(seconds=0.8)), at=0.4, after=1.3, push=0),

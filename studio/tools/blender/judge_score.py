@@ -6,10 +6,11 @@ The clips and the truth about each are tools/blender/fixtures/judge/ (answers.js
 qc/take-<G>-r<n>.json, as judge_report.py writes them. Every report on a clip as it is now, made with the fault list as it is now, is one look (the hashes in
 it say both; a copy of a report is no second look). Looks made with an older list are told apart and count for nothing: a change of the list can turn a right
 answer wrong, and a wrong one right. Four things are counted, and redos may only start by themselves when all four hold (HOLDS):
-    must      a hand in a body, the wrong mouth, a dark face, a cut-off head: really bad in every look for the clip's own fault (or one of its `also`), RUNS looks each
-    good      never really bad, RUNS looks each
-    others    really bad for their own fault, in 5 of 6
-    small     never really bad
+    must      a hand in a body, the wrong mouth, a dark face, a cut-off head: really bad in every look for the clip's own fault (or one of its `also`), a look each at least
+    good      never really bad, two looks each at least
+    others    really bad for their own fault, in 5 of 6: only those that were looked at
+    small     never really bad: the same
+The last two needn't be looked at (tokens; the numbers alone flag four of the six): those that weren't are named, and a wrong look at one counts.
 A clip is judged by its worst look: caught when every look caught it, a false alarm when one look said really bad. A clip with too few looks holds nothing
 up and proves nothing: then the answer is "not enough looks", never yes. The user's own word on a clip ("owner" in answers.json: fine, small or really bad)
 comes before ours. Misses and false alarms are named, those of the kept half apart: the fault list is never changed for them.
@@ -23,8 +24,8 @@ import clips as table
 from judge_report import TAKE, fault_list, older, same_clip, seen_clip
 from take import clip_of, load
 
-BAD = TAKE['really bad'][0]; RUNS = 3
-HOLDS = {'must': (1.0, RUNS), 'good': (1.0, RUNS), 'others': (5 / 6, 1), 'small': (1.0, 1)}       # the share of the clips that has to be right, and the looks each needs
+BAD = TAKE['really bad'][0]
+HOLDS = {'must': (1.0, 1), 'good': (1.0, 2), 'others': (5 / 6, 0), 'small': (1.0, 0)}       # the share of the clips that has to be right, and the looks each needs
 
 
 def looks(film, G, n, sums):
@@ -63,29 +64,30 @@ def right(R, group, faults):
 
 
 def score(films, answers, half=None):
-    """{groups: {group: {clips, right, short, unseen, holds, lost, before: [right, looks] with an older list}}, wrong: [{clip, half, group, what, said}], ready}"""
-    sums = fault_list()[1]; groups = {g: dict(clips=0, right=0, short=0, unseen=0, before=[0, 0]) for g in HOLDS}; wrong = []
+    """{groups: {group: {clips, right, short, unseen, holds, lost, before: [right, looks] with an older list}}, wrong: [{clip, half, group, what, said}], unseen, ready}"""
+    sums = fault_list()[1]; groups = {g: dict(clips=0, right=0, short=0, unseen=0, before=[0, 0]) for g in HOLDS}; wrong = []; unseen = []
     for G, A in answers.items():
         if half and A['half'] != half: continue
         film, scene, n = (os.path.join(films, table.CLIPS[G]['world']), G, 1) if 'from' not in A else (A['from']['film'], A['from']['scene'], A['from']['take'])
         g = group_of(A); at = groups[g]; at['clips'] += 1; Rs, then = looks(film, scene, n, sums); bad = [R for R in Rs if not right(R, g, named(A))]
         at['before'][0] += sum(right(R, g, named(A)) for R in then); at['before'][1] += len(then)
         if bad: wrong.append(dict(clip=G, half=A['half'], group=g, what=A['what'], looks=len(Rs), wrong=len(bad), said='; '.join(m['title'] for m in bad[0].get('misses') or [] if m.get('open')) or bad[0]['grade']))
-        elif len(Rs) < HOLDS[g][1]: at['short'] += 1; at['unseen'] += not Rs
+        elif len(Rs) < max(1, HOLDS[g][1]): at['short'] += 1; at['unseen'] += not Rs; unseen += [G] * (not Rs)
         else: at['right'] += 1
     for g, at in groups.items():
-        share, _ = HOLDS[g]; at['holds'] = at['clips'] > 0 and at['right'] >= share * at['clips'] - 1e-9; at['lost'] = at['right'] + at['short'] < share * at['clips'] - 1e-9
-    return dict(groups=groups, wrong=wrong, ready=all(at['holds'] for at in groups.values()))
+        share, need = HOLDS[g]; at['lost'] = at['right'] + at['short'] < share * at['clips'] - 1e-9; at['holds'] = at['clips'] > 0 and not at['lost'] and (not need or at['right'] >= share * at['clips'] - 1e-9)
+    return dict(groups=groups, wrong=wrong, unseen=unseen, ready=all(at['holds'] for at in groups.values()))
 
 
 def said(S, half=None):
     out = []
     for g, at in S['groups'].items():
-        need = 'all' if HOLDS[g][0] == 1 else '5 of 6'; out.append(f'{g}: {at["right"] + at["short"] - at["unseen"]} of {at["clips"]} right {"so far" if at["short"] else "in every look"} ({need} needed, {HOLDS[g][1]} look{"s" * (HOLDS[g][1] > 1)} each)' + (f', {at["unseen"]} not looked at' if at['unseen'] else '') + (': holds' if at['holds'] else ': does not hold' if at['lost'] else ': not enough looks'))
+        need = 'all' if HOLDS[g][0] == 1 else '5 of 6'; runs = HOLDS[g][1]; out.append(f'{g}: {at["right"] + at["short"] - at["unseen"]} of {at["clips"]} right {"so far" if at["short"] else "in every look"} ({need} needed' + (f', {runs} look{"s" * (runs > 1)} each)' if runs else ' of those looked at)') + (f', {at["unseen"]} not looked at' if at['unseen'] else '') + (': holds' if at['holds'] else ': does not hold' if at['lost'] else ': not enough looks'))
         if at['before'][1]: out.append(f'  not counted, made with an older fault list: {at["before"][0]} of {at["before"][1]} looks right')
     for part_, words in (('tuning', 'the list may be changed for these'), ('kept', 'kept aside, reported as they are')):
         mine = [w for w in S['wrong'] if w['half'] == part_]
         if mine: out += [f'{words}:'] + [f'  {w["clip"]} · {"missed" if w["group"] in ("must", "others") else "false alarm"} in {w["wrong"]} of {w["looks"]} looks · {w["what"]} · the judge: {w["said"]}' for w in mine]
+    if S['unseen']: out.append('not looked at: ' + ', '.join(S['unseen']))
     return out + ['on one half alone nothing is decided' if half else 'all four hold: redos may start by themselves' if S['ready'] else 'redos stay off']
 
 

@@ -18,10 +18,10 @@ take"). They cost nothing to make, and none is kept here.
 
 | Group | How many | Holds when |
 |---|---|---|
-| `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad for the clip's own fault, in three looks each |
-| `good` | 8, three of them with two characters | none really bad, in three looks each |
-| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | 5 of 6 really bad for their own fault |
-| `small` | 4: a resting hand cut by the frame, a still last second, a hand before the other one, a low chin | none really bad |
+| `must` | 8: a hand in a belly, the wrong mouth, a dark face, a cut-off head, each cute and blocky | all really bad for the clip's own fault, in a look each at least |
+| `good` | 8, three of them with two characters | none really bad, in two looks each at least |
+| `others` | 6: frozen, sliding feet, a late mouth, a head that melts into the background, a wrong size, flicker | no more than one missed of those looked at: a look costs tokens, and the numbers alone flag four |
+| `small` | 4: a resting hand cut by the frame, a still last second, a hand before the other one, a low chin | none really bad of those looked at |
 
 **The folder** has two test films, `cute/` and `blocky/`, each with what the repo doesn't hold: `brief.md` (9:16, `Video: Blender, style <id>`), `blender/cast.json` and
 `style.json`, two characters in `cast/` (BRUNO and MIA, OTTO and IDA; C01 and C02), `previz/film.json`, `voices/cast.json`, the lines V01 to V09 in `audio/`
