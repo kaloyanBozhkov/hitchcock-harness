@@ -12,7 +12,8 @@ sys.dont_write_bytecode = True; sys.path[:0] = [HERE, TOOLS]
 import take  # noqa: E402  (it puts the folders of the next one on the path)
 import filehash
 import clips as table
-SCENE = os.path.join(HERE, 'scene.py'); MARK = 'made for the judge\'s test clips'      # in a test film's brief.md: takes are written over in no other film
+from judge_word import TESTS as MARK      # in a test film's brief.md: takes are written over in no other film
+SCENE = os.path.join(HERE, 'scene.py')
 OWNER = ('S2', 'S7', 'S10', 'S15', 'S21', 'S5', 'S17', 'S22', 'S3', 'S9', 'S12', 'S16')      # five good ones, three with a small thing, four bad ones; two of them with two characters, one blocky
 
 
