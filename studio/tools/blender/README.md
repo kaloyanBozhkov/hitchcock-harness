@@ -2384,6 +2384,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
+| `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
 | `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |
 | `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
@@ -2404,7 +2405,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
-- **Not measured, and said so:** an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
+- **Not measured, and said so:** an arm that is out of the picture, never hangs down (`arm_twist`) or never rests (`arm_out`), an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
 - **A redo for a fault that a number settles** has to bring that number within its limit on the judge's own frames in the 480p look, or no 1080p is rendered (Made again after
   the judge).
@@ -2421,6 +2422,9 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 - **It agrees with `talk_check.py`,** which uses the same functions: the same numbers as before on the cute baker and on a pair, in under half the time.
 - **An arm that looks broken:** the blocky baker's, 52 to 74 degrees while it rests in a medium close-up; 41 at most with the arm's fix, 37 as `stand()` leaves it. Other
   characters: 37 at most. A blocky arm that swings in a walk passes 52 for ten frames, which nobody sees: hence the 12 frames.
+- **An arm that stands out:** `stand()` leaves an upper arm 17 to 21 degrees out. Where a close shot would cut a resting hand, the kit swings the arm out of the frame, and that is what this
+  number finds: on 14 of the judge's test clips it is 36 to 48 degrees in the five blocky close shots, which look like a scarecrow, and 31 at most in the other blocky ones. A round arm at 36 was fine to the
+  user, hence two limits. Both are starting values.
 - **Feet:** in ten walks and runs a foot slides 0.03 m at most; a body moved without steps 0.60 m.
 - **Running** goes up and down with every step, so a hand's speed is taken against the hips'. There it changes by 0.046 m at most; the two hands that jump, by 0.08 to 0.14.
 - **A statue** beside one who moves: 60 frames of its line. The one frozen clip: 34 frames of its line in the first shot, and the second shot, 41 frames, which the

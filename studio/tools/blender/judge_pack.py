@@ -50,7 +50,7 @@ STILL = 12               # frames: a shorter stretch without a change is no stil
 CELL, CHANGED, FEW = 10, 1.0, 0.03     # still: under FEW of the picture's cells (CELL px of a 160 px picture) change by more than CHANGED of 255 from
                          # one frame to the next. A mouth that moves alone is under it, a breath or a sway is not (measured on 12 clips)
 STAYS = 0.005            # of the picture's height: a head or a hand that moves less stays where it is (a starting value: it rests on one frozen clip)
-ASKS = ('hand_depth', 'hand_rests', 'prop_depth', 'arm_twist', 'foot_slide', 'foot_height', 'jump', 'talks_still')      # the numbers past whose limit a movement strip shows the worst frame
+ASKS = ('hand_depth', 'hand_rests', 'prop_depth', 'arm_twist', 'arm_out', 'foot_slide', 'foot_height', 'jump', 'talks_still')      # the numbers past whose limit a movement strip shows the worst frame
 EARLY = 2                # frames of a mouth before its line and after it: whether it opens late or stays open
 MOUTH = (240, 148)       # px of a mouth's tile
 ROOM = 0.06              # of the head's height (its hat too): the room over and under every place the facts give for a face; at its sides twice that
