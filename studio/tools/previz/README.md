@@ -758,8 +758,8 @@ and its mouth cues first, made from its previz take:
   ```
   It is all there from `t0 + ease` to `t1 - ease` and gone outside; `ease` may be a pair, in and out. `much` is 0 to 1, or
   points in scene seconds, eased between them. Two that touch go from mood to mood, not by way of rest; where two overlap, the
-  later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too:
-  (a shape-key face's own expressions follow every strength, mouth and eyes too)
+  later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too
+  (on a shape-key face its own expressions follow every strength, all of them):
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
   `'cry'` has no tears yet; a face made before there was one looks sad for it. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
