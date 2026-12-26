@@ -293,7 +293,7 @@ class TestModel(Case):
             self.assertEqual(model.problems(record(face=f)), [], f)
         bad = [({'mouth': 'texture', 'shapes': shapes, 'images': ['closed', 'half']}, 'face.images: open not in it'),
                ({'mouth': 'texture', 'shapes': shapes, 'images': ['half', 'closed', 'open']}, 'face.images: the first is the X cue\'s'),
-               ({'mouth': 'texture', 'images': ['a', 'a']}, 'face.images: a list of 1 to 9 different'),
+               ({'mouth': 'texture', 'images': ['a', 'a']}, 'face.images: a list of 1 to 48 different'),
                ({'mouth': 'none', 'images': ['a']}, 'face.images: not with mouth none'),
                ({'mouth': 'texture', 'preset': 'arkit'}, 'face.preset: not with mouth texture'),
                ({'mouth': 'shape_keys', 'shapes': {c: {'jawOpen': 2} for c in 'ABCDEFGHX'}}, 'face.shapes.A: a shape-key name'),

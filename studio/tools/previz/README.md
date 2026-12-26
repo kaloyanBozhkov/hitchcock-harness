@@ -645,6 +645,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   character with hardly any white, or whose face has no colour to read, is left alone. A large correction is printed.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
+  A mood's patch over an old brow works the same way, with the drawn brows on it (`tools/blender/README.md`, Faces, The moods).
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round

@@ -53,6 +53,13 @@ def face_card(name, part, spots, size, on, atlas, body):
         o['hh_blink'] = 0; o.shape_key_add(name='Basis'); key = o.shape_key_add(name='closed'); hid = np.tile((co[0][0], on(0, 0) + 0.1, co[0][2]), (len(co), 1)).ravel(); me.shape_keys.key_blocks['Basis'].data.foreach_set('co', hid); me.vertices.foreach_set('co', hid)
         d = key.driver_add('value').driver; d.type = 'AVERAGE'; v = d.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, '["hh_blink"]'
     return o
+def brow_card(name, spots, on, body):
+    """two drawn brows as face.py's: hidden at the basis, a key a pose, laid where nothing of the look has been yet"""
+    poses = {'own': 0.0, 'happy': 0.004}; co = {k: [(x + s * 0.026, on(x, z) - 0.03, z + up + t * 0.004) for x, z in spots for t in (-1, 1) for s in (-1, 0, 1)] for k, up in poses.items()}; quads = [(6 * k + i, 6 * k + i + 1, 6 * k + i + 4, 6 * k + i + 3) for k in range(2) for i in range(2)]
+    me = bpy.data.meshes.new(name); hid = [(spots[0][0], on(*spots[0]) + 0.1, spots[0][1])] * 12; me.from_pydata(co['own'], [], quads); me.uv_layers.new(name='UVMap').data.foreach_set('uv', [v for q in quads for i in q for v in ((i % 3) / 2, (i % 6) // 3)]); me.materials.append(painted(name, picture('brown', 4, (0.4, 0.2, 0.1, 1))))
+    o = bpy.data.objects.new(name, me); S.sc.collection.objects.link(o); o['hh_face'], o['character'] = 'brows', body['character']; o.shape_key_add(name='Basis').data.foreach_set('co', np.ravel(hid)); me.vertices.foreach_set('co', np.ravel(hid))
+    for k, c in co.items(): o.shape_key_add(name=k).data.foreach_set('co', np.ravel(c))
+    return o
 def cutout(name, image):
     """a glTF's unlit cut-out as Blender brings it in: an emission mixed with a transparent shader by the image's alpha"""
     m = painted(name, image); nt = m.node_tree; nt.nodes.remove(nodes(m, 'BSDF_PRINCIPLED')[0]); em, tr, mx = (nt.nodes.new('ShaderNode' + n) for n in ('Emission', 'BsdfTransparent', 'MixShader')); t = nodes(m, 'TEX_IMAGE')[0]
@@ -77,8 +84,9 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
             for x_, z_ in T.eyes: bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=48, radius=1, matrix=Matrix.Translation((x_, on(x_, z_ + 0.032) - 0.012, z_ + 0.032)) @ Matrix.Diagonal((0.026, 0.02, 0.006, 1)))
             for f in list(bm.faces)[n:]: f.material_index = len(o.data.materials) - 1            # a finely made brow right over each eye, that stands out
             bm.to_mesh(o.data); bm.free()
-            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas('pixel' if face == 'pixel' else 'smooth'), o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
-    for o in (T.mouth, T.lids) if face == 'pixel' else (): nodes(o.material_slots[0].material, 'TEX_IMAGE')[0].interpolation = 'Closest'       # (as face.py makes a blocky character's)
+            T.mouth = face_card(tag + '-mouth', 'mouth', [(e.x, e.z - 0.06)], (0.05, 0.025), on, mouths_atlas('pixel' if face == 'pixel' else 'smooth'), o); T.cover = face_card(tag + '-cover', 'cover', [(x, z + 0.032) for x, z in T.eyes], (0.075, 0.03), lambda x, z: on(x, z) - 0.03, picture('cover', 32, (0.84, 0.63, 0.5, 1)), o); T.brows = brow_card(tag + '-brows', [(x, z + 0.032) for x, z in T.eyes], on, o); T.lids = face_card(tag + '-lids', 'lids', T.eyes, (0.043, 0.043), lambda x, z: on(x, z) - 0.009, picture('lids', 32, (0.84, 0.63, 0.5, 1)), o)
+            if face == 'slit': T.lids['hh_eye'] = [0.2, 0.2]            # lids five times as wide as their eyes
+    for o in (T.mouth, T.lids, T.cover) if face == 'pixel' else (): nodes(o.material_slots[0].material, 'TEX_IMAGE')[0].interpolation = 'Closest'       # (as face.py makes a blocky character's)
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
     models = {t: dict(cid='C01', version=1, rig='auto_weights', dir='', data=dict(height=1.6), meshes=[o for o in S.sc.objects if o.get('character') == t]) for t in ('ANNA', 'BEN')}
@@ -147,13 +155,16 @@ def nodes_of(nt, kind): return [n for n in nt.nodes if n.type == kind]
 def face(style, name):
     """the face's meshes, with a small mouth card and lids over two moulded eyes"""
     spots = []
-    for compass in (300.0, 240.0):
-        rec, T, figs = scene(style, light=dict(compass=compass), face=True); body = figs['ANNA']; m = body.material_slots[0].material; spots.append([tuple(round(x, 3) for x in n.inputs[1].default_value) for n in nodes(m, 'VECT_MATH') if n.operation == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'VECT_MATH'])
+    for compass, face in ((300.0, 'slit'), (300.0, True), (240.0, True)):
+        rec, T, figs = scene(style, light=dict(compass=compass), face=face); body = figs['ANNA']; m = body.material_slots[0].material; spots.append([tuple(round(x, 3) for x in n.inputs[1].default_value) for n in nodes(m, 'VECT_MATH') if n.operation == 'DOT_PRODUCT' and n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'VECT_MATH'])
+    slit = spots.pop(0); size = lambda at: float(np.linalg.norm(at)); check(name + ': a slit\'s light is as narrow as the eye, not as its lid', len(slit) == 4 and near([size(slit[0]) / size(spots[0][0]), size(slit[1]) / size(spots[0][1])], [5, 1], 0.05), (slit, spots[0]))
     check(name + ': a light in each eye, on the key\'s side', rec['characters']['ANNA']['glints'] == 2 and len(spots[0]) == 4 and near(np.array(spots[0])[::2, 0], -np.array(spots[1])[::2, 0]) and spots[0][0][0] > 0, spots)
-    for o in (T.mouth, T.lids): mt = o.material_slots[0].material; check(name + ': %s shaded with the skin\'s normals' % o['hh_face'], 'look_normal' in o.data.color_attributes and bool(nodes(mt, 'NORMAL_MAP')) and nodes(mt, 'BSDF_DIFFUSE')[0].inputs['Normal'].is_linked, 'not')
+    for o in (T.mouth, T.lids, T.cover, T.brows): mt = o.material_slots[0].material; check(name + ': %s shaded with the skin\'s normals' % o['hh_face'], 'look_normal' in o.data.color_attributes and bool(nodes(mt, 'NORMAL_MAP')) and nodes(mt, 'BSDF_DIFFUSE')[0].inputs['Normal'].is_linked, 'not')
     im = nodes(T.mouth.material_slots[0].material, 'TEX_IMAGE')[0].image; w, h = im.size; px = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(px); px = px.reshape(h, w, 4)
     tongue, teeth = (px[round(h * up), w * 3 // 4, :3] / was for up, was in ((0.17, mouths.TONGUE), (0.84, mouths.TEETH))); check(name + ': the tongue is as it was drawn, on a red chin too', near(tongue, teeth, 0.03) and tongue.min() > 0.8, (tongue.round(2), teeth.round(2)))
     check(name + ': the skin round them evened out', body.data.has_custom_normals, 'its normals were not set'); proud, light = [], []
+    front = [1000 * (T.on(p.co.x, p.co.z) - p.co.y) for kb in T.brows.data.shape_keys.key_blocks[1:] for p in kb.data]; flat = [1000 * (T.on(p.co.x, p.co.z) - p.co.y) for p in T.cover.data.shape_keys.key_blocks['closed'].data if math.hypot((p.co.x - min((x for x, _ in T.eyes), key=lambda x: abs(x - p.co.x))) / 0.0375, (p.co.z - T.eyes[0][1] - 0.032) / 0.015) < 0.9]
+    check(name + ': a mood\'s brows lie on the patch over the old ones, and that on the skin', max(flat) < 3 and max(flat) < min(front) + 1.5 and 0 < min(front) and max(front) < 6, 'the patch %.1f to %.1f mm out, the brows %.1f to %.1f' % (min(flat), max(flat), min(front), max(front)))
     off = [1000 * abs(p.co.y - T.on(p.co.x, p.co.z)) for p in T.lids.data.shape_keys.key_blocks['closed'].data]
     check(name + ': a closed lid lies on the skin, whatever stands out beside it', max(off) < 3, 'it stands up to %.1f mm off' % max(off))
     for blink in (0, 1):
