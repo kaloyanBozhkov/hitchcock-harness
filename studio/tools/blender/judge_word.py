@@ -25,7 +25,8 @@ from take import clip_of, film_and_scene, load, now, write
 
 BAD = 'really bad'
 TEN = 10                 # the last takes with the user's word on them that count
-NINE, THREE = 9, 3       # of them: agreed at least, and really bad by the judge and agreed at least; and no false alarm at all. Then its own redos may be switched on
+NINE = 9                 # of them agreed, at least, and none a false alarm
+FIVE = 5                 # and the last takes the judge called really bad, with the user's word on them: none a false alarm. Then its own redos may be switched on
 TWO = 2                  # false alarms among them switch the redos off again, and the ten are counted anew
 TESTS = 'made for the judge\'s test clips'       # in a film's brief.md: it is no real one
 ABOUT = 'What the user said about a take the judge has looked at (tools/blender/judge_word.py).'
@@ -99,17 +100,18 @@ def trust(takes):
     on, since = False, []; false = lambda x: any(apart(f) == 'false alarm' for f in x['word']['faults'])
     for x in takes:
         if not x['word']: continue
-        since.append(x); last = since[-TEN:]; yes = [y for y in last if y['word']['user'] == 'agreed']
+        since.append(x); last = since[-TEN:]; bad = [y for y in since if y['judge'] == TAKE[BAD][0]][-FIVE:]
         if on and sum(map(false, last)) >= TWO: on, since = False, []
-        elif not on: on = len(last) == TEN and not any(map(false, last)) and len(yes) >= NINE and sum(y['judge'] == TAKE[BAD][0] for y in yes) >= THREE
+        elif not on: on = len(last) == TEN and len(bad) == FIVE and not any(map(false, last + bad)) and sum(y['word']['user'] == 'agreed' for y in last) >= NINE
     return on, since
 
 
 def trusted(takes):
     """trust() in words: where it stands, and what it takes"""
-    on, since = trust(takes); last = since[-TEN:]; yes = [y for y in last if y['word']['user'] == 'agreed']; false = sum(any(apart(f) == 'false alarm' for f in y['word']['faults']) for y in last)
+    on, since = trust(takes); last = since[-TEN:]; bad = [y for y in since if y['judge'] == TAKE[BAD][0]][-FIVE:]; yes = sum(y['word']['user'] == 'agreed' for y in last)
+    false = sum(any(apart(f) == 'false alarm' for f in y['word']['faults']) for y in since if y in last or (y in bad and not on))
     if on: return f'the judge has earned it: of the last {TEN} takes with the user\'s word, {false} were false alarms. {TWO} take it away again'
-    return f'the judge has not earned it yet: {len(last)} of {TEN} takes with the user\'s word, {len(yes)} agreed ({NINE} needed), {sum(y["judge"] == TAKE[BAD][0] for y in yes)} of those really bad ({THREE} needed), {false} false alarm{"s" * (false != 1)} (none allowed)'
+    return f'the judge has not earned it yet: {len(last)} of {TEN} takes with the user\'s word, {yes} agreed ({NINE} needed); {len(bad)} of {FIVE} that it called really bad; {false} false alarm{"s" * (false != 1)} (none allowed)'
 
 
 def counted(takes):

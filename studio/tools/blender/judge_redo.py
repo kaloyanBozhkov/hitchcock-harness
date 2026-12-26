@@ -10,8 +10,8 @@ recipes/qc-critic.md, "A Blender take"). It reads files, writes two small ones a
 
 THE SWITCH. The judge makes a redo by itself only when both hold, and they are read from the files each time:
     1. the film's brief.md has the line "- Judge redos: on": the user's standing word, written there on their word only;
-    2. the judge has earned it on real takes (judge_word.py trust()): of the last ten takes the user said something about, nine agreed, three of
-       those really bad, and no false alarm. Two false alarms among the last ten take it away again, and the ten are counted anew.
+    2. the judge has earned it on real takes (judge_word.py trust()): of the last ten takes the user said something about, nine agreed and none was
+       a false alarm, nor any of the last five it called really bad. Two false alarms among the last ten take it away again, and the ten are counted anew.
 Off, nothing here starts or lets through a redo: next says propose, and a new take is the user's (take.py --user-asked).
 
 TWO HAVE TO AGREE. Also when it is on, one look is never enough: a redo needs, for the same fault, a number of the take's own (take_check.py) past its

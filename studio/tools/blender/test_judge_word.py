@@ -22,7 +22,7 @@ def agreed_on(root, *said):
         judge, user = {'yes': ('fine', 'fine'), 'bad': (jw.BAD,) * 2, 'false': (jw.BAD, 'fine'), 'missed': ('fine', jw.BAD)}[x]; at = f'2026-12-{i:02d}T00:00:00Z'; grade = jw.TAKE[judge][0]
         put(os.path.join(F, 'qc', f'take-S{i}-r1.json'), dict(take=1, grade=grade, at=at, inputs=[dict(sha1=str(i))], answers=[], misses=[]))
         put(jw.word_of(F, f'S{i}', 1), dict(clip_sha1=str(i), judge=grade, user='agreed' if judge == user else 'disagreed', faults=[dict(fault='frozen', judge=judge, user=user)], words=[dict(at=at, words=x)], at=at))
-EARNED = ('yes',) * 6 + ('bad',) * 4
+EARNED = ('yes',) * 5 + ('bad',) * 5
 
 
 class Word(unittest.TestCase):
@@ -66,8 +66,8 @@ class Word(unittest.TestCase):
 
     def test_what_earns_the_judge_its_own_redos_and_what_takes_them_away(self):
         def on(*said): agreed_on(self.root, *said); return jw.trust(jw.real(self.root))[0]
-        self.assertFalse(on()); self.assertTrue(on(*EARNED)); self.assertFalse(on(*EARNED[1:])); self.assertFalse(on(*('yes',) * 8, 'bad', 'bad'))         # ten of them, three really bad
-        self.assertTrue(on(*EARNED[1:], 'missed')); self.assertFalse(on(*EARNED[2:], 'missed', 'missed')); self.assertFalse(on('false', *EARNED[1:])); self.assertTrue(on('false', *EARNED))      # a false alarm: only once it lies ten back
+        self.assertFalse(on()); self.assertTrue(on(*EARNED)); self.assertFalse(on(*EARNED[1:])); self.assertFalse(on(*('yes',) * 8, *('bad',) * 4)); self.assertTrue(on(*('bad',) * 5, *('yes',) * 10))      # ten of them, and five really bad, however far back
+        self.assertTrue(on(*EARNED[1:], 'missed')); self.assertFalse(on(*EARNED[2:], 'missed', 'missed')); self.assertFalse(on('false', *EARNED[1:])); self.assertTrue(on('false', *EARNED)); self.assertFalse(on('false', 'bad', 'bad', *('yes',) * 10))      # a false alarm: only once it lies ten back, and five really bad ones
         self.assertTrue(on(*EARNED, 'false')); self.assertFalse(on(*EARNED, 'false', 'yes', 'false')); self.assertTrue(on(*EARNED, 'false', *('yes',) * 9, 'false'))                              # two in ten
         self.assertFalse(on(*EARNED, 'false', 'false', *EARNED[1:])); self.assertTrue(on(*EARNED, 'false', 'false', *EARNED))                                                           # …and counted anew
         agreed_on(self.root, 'yes', 'bad', 'false'); self.assertIn('its own redos: the judge has not earned it yet: 3 of 10 takes', jw.counted(jw.real(self.root))[-1])
