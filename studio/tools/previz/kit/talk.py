@@ -37,7 +37,7 @@ SNUG = 1.25                   # how much of the arm's thickness a hanging arm ke
 SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is smoothed over; how many times a second it is asked for
 BESIDE = 0.96                 # of how far the one beside it reaches, its hanging hands with it: how near a gesture comes to it (at 0.9 a forearm passed its upper arm by 1 cm)
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
-HAIR = 1.05                   # a head is at most this wide for its height; what goes past that where hair hangs below the chin is hair (two long tails: 1.34)
+HAIR = 1.0                    # a head is at most this wide for its height; what goes past that where hair hangs below the chin is hair (two long tails: 1.34)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
@@ -915,10 +915,10 @@ def _head_points(P):
     """points round the head (body coords, rest), for where it lands in a frame: [(what, point)]"""
     x, y, lo, hi = head_box(P); mx, my = (x[0] + x[1]) / 2, body.bones(P)['head'][0][1]; box = P.get('rigid')
     out = [('chin', (mx, y[0] + (0.0 if box else 0.3 * (my - y[0])), lo))]
-    if box: return out + [('top', (a, b, hi)) for a in x for b in y] + [('side', (a, y[0], (lo + hi) / 2)) for a in x]
-    for a in range(0, 360, 45):
-        for u in (0.0, 0.35, 0.6): out.append(('top', (mx + (x[1] - mx) * u * math.cos(math.radians(a)), my + (y[1] - my) * u * math.sin(math.radians(a)), lo + (hi - lo) * (0.5 + 0.5 * math.sqrt(1 - u * u)))))
-    return out + [('side', (a, my, (lo + hi) / 2)) for a in x]
+    if box: return out + [('top', (a, b, hi)) for a in x for b in y] + [('side', (a, b, c)) for a in x for b in y for c in (lo, hi)]        # (its back corners swing out as it turns)
+    turn = lambda a, u=1.0: (mx + (x[1] - mx) * u * math.cos(math.radians(a)), my + (y[1] - my if a < 180 else my - y[0]) * u * math.sin(math.radians(a)))
+    for u in (0.0, 0.35, 0.6): out += [('top', (*turn(a, u), lo + (hi - lo) * (0.5 + 0.5 * math.sqrt(1 - u * u)))) for a in range(0, 360, 45)]
+    return out + [('side', (*turn(a), lo + (hi - lo) * h)) for a in range(0, 360, 30) for h in (0.25, 0.5, 0.75)]        # all round: ears low, a hat or hair high, turned or tilted
 
 
 def framing(shot, fig=None, every=3, say=True):
