@@ -733,21 +733,27 @@ class TestRules(unittest.TestCase):
         """Each of the style's that the art (or the owner's own pictures) has both mouths for; laughing eyes need lids. The record passes model.py's
         check, and one that names a picture it has not does not"""
         for st in (CUTE, BLOCKY):
-            art = face.art_of(st); moods = face.moods_of(st, art)
+            art, shapes = face.art_of(st), st['face']['shapes']; moods = face.moods_of(st, art, shapes)
             self.assertEqual(list(moods), list(model.styles.MOODS))
-            self.assertEqual((moods['laugh']['eyes'], moods['sad']['eyes'], face.moods_of(st, art, lids=False)['laugh']['eyes']), ('up', 'open', 'open'))
-            shapes = st['face']['shapes']; names = mouths.names(shapes); every = names + [m for v in moods.values() for m in (v['mouth'], v['open'])]
+            self.assertEqual((moods['laugh']['eyes'], moods['sad']['eyes'], face.moods_of(st, art, shapes, lids=False)['laugh']['eyes']), ('up', 'open', 'open'))
+            names = mouths.names(shapes); every = names + face.mood_images(shapes, art); self.assertEqual(len(set(every)), len(every)); self.assertEqual(mouths.missing(every, art), [])
+            for m, v in moods.items():                                       # as it talks: open is its open mouth, no letter shows another mood's rest
+                self.assertEqual((v['shapes']['D'], list(v['shapes'])), (m + '-open', list('ABCDEFGH')))
+                self.assertGreaterEqual(sum(v['shapes'][c] != shapes[c] for c in 'ABCDEFGH'), 4, (art, m))
             f = face.face_record('texture', shapes, every, 'texture', moods=moods, brows='texture')
             ok = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
             self.assertEqual(model.problems(record(face=f, checks=ok)), [])
             self.assertTrue(any('face.moods.happy.mouth: not in face.images' in p for p in model.problems(record(face=dict(f, images=names), checks=ok))))
+            old = {m: {k: w for k, w in v.items() if k != 'shapes'} for m, v in moods.items() if m != 'cry'}       # a face made before moods had shapes
+            self.assertEqual(model.problems(record(face=dict(f, moods=old), checks=ok)), [])
+            for bad in (dict(moods['sad']['shapes'], B='gone'), {'A': 'sad'}): self.assertTrue(model.problems(record(face=dict(f, moods=dict(moods, sad=dict(moods['sad'], shapes=bad))), checks=ok)))
         self.assertNotIn('moods', face.face_record('texture', shapes, names))
 
     def test_every_mood_s_picture_is_its_own(self):
         """no two alike; a smile bends up and a sad mouth down; the eye of a laugh curves up, a blink's down"""
         ink = (0.2, 0.1, 0.1)
         for st in (CUTE, BLOCKY):
-            art = face.art_of(st); shapes = st['face']['shapes']; moods = face.moods_of(st, art); names = [n for m in moods.values() for n in (m['mouth'], m['open'])]
+            art = face.art_of(st); shapes = st['face']['shapes']; names = face.mood_images(shapes, art)
             px = {n: mouths.draw(n, art, SKIN, ink)[..., :3] for n in names + mouths.names(shapes)}
             for a, b in itertools.combinations(names, 2): self.assertGreater(float(np.mean(np.abs(px[a] - px[b]).max(-1) > 0.1)), 0.01, (art, a, b))
             for n in names: self.assertTrue(all(np.abs(px[n] - px[x]).max() > 0.1 for x in mouths.names(shapes)), (art, n))
@@ -756,7 +762,35 @@ class TestRules(unittest.TestCase):
                 on = np.abs(image[..., :3] - skin).max(-1) > 0.1; cols = np.where(on.any(0))[0]; row = lambda c: np.where(on[:, c])[0].mean()
                 return np.mean([row(c) for c in cols[len(cols) * 2 // 5:len(cols) * 3 // 5]]) - (row(cols[0]) + row(cols[-1])) / 2
             self.assertGreater(bend(px['happy']), 0, art); self.assertLess(bend(px['sad']), 0, art)
+            for c, n in shapes.items():                                    # and so are those it talks with
+                for m, way in (('happy', 1), ('sad', -1)):
+                    if mouths.said(art, m, n) not in (n, m): self.assertGreater(way * bend(px[mouths.said(art, m, n)]), 0, (art, m, c))
             up, down = (bend(mouths.lid(art, SKIN, ink, (16, 8) if art == 'pixel' else (256, 256), up=u)) for u in (True, False)); self.assertLess(up, 0, art); self.assertGreaterEqual(down, 0, art)
+
+    def test_a_mouth_is_solid_where_it_is_drawn(self):
+        """none reaches into the card's faded edge, whatever the picture's size; and the line grows with it"""
+        for art in ('smooth', 'pixel'):
+            for n in mouths.SHAPES[art]:
+                for k in (1, 4) if art == 'smooth' else (1,):
+                    w, h = (k * v for v in mouths.SIZE[art]); px = mouths.draw(n, art, SKIN, DARK, (w, h)); on = np.abs(px[..., :3] - SKIN).max(-1) > 0.1
+                    self.assertTrue(on.any()); self.assertGreaterEqual(float(px[on][:, 3].min()), 0.98, (art, n, k))
+        ink = (0.0, 0.0, 1.0); line = lambda k: np.mean(np.abs(mouths.draw('laugh-open', 'smooth', SKIN, ink, (256 * k, 128 * k))[..., :3] - ink).max(-1) < 0.1)
+        self.assertAlmostEqual(line(4) / line(1), 1.0, delta=0.15)
+
+    def test_what_each_mood_says_a_letter_with(self):
+        """an open letter is never the mouth of the pause; the wider the letter, the more it opens; each is its own letter's, bent; a cry trembles"""
+        dark = lambda art, n: float(np.mean(np.abs(mouths.draw(n, art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1))
+        for st in (CUTE, BLOCKY):
+            art = face.art_of(st); moods = face.moods_of(st, art, st['face']['shapes'])
+            for m, v in moods.items():
+                for c in 'CDH': self.assertNotEqual(v['shapes'][c], v['mouth'], (art, m, c))
+                self.assertGreater(dark(art, v['shapes']['D']), dark(art, v['shapes']['C']), (art, m))
+        for m in ('happy', 'sad', 'angry'):
+            for c in 'ceg': self.assertEqual(mouths.said('smooth', m, c), f'{m}-{c}')
+            self.assertGreater(mouths.FEEL[f'{m}-c'][0], 1.2 * mouths.FEEL[f'{m}-e'][0])                       # (C is broad, E round)
+        for art, turns in (('smooth', 3), ('pixel', 3)):
+            on = np.abs(mouths.draw('cry', art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1; cols = np.where(on.any(0))[0]; y = np.array([np.where(on[:, c])[0].mean() for c in cols])
+            way = np.sign(np.diff(y)); way = way[way != 0]; self.assertGreaterEqual(int(np.sum(way[1:] != way[:-1])), turns, art)
 
     def test_the_patch_over_a_brow(self):
         """it covers the old brow with room to spare where it is opaque; it will not do when some of the brow shows, or it has no face behind it"""
@@ -769,9 +803,9 @@ class TestRules(unittest.TestCase):
         for args, words in ((('pixel', far, 0, 0), '10.0 mm from the face'), (('smooth', near, 3, 0), '3 cells of them show'), (('smooth', near, 0, 2), 'no face behind')): self.assertIn(words, face.unlike_cover(*args))
 
     def test_what_the_owner_is_told_of_the_moods(self):
-        moods = face.moods_of(BLOCKY, 'pixel'); every = {n for m in moods.values() for n in (m['mouth'], m['open'])}
+        moods = face.moods_of(BLOCKY, 'pixel', BLOCKY['face']['shapes']); every = set(face.mood_images(BLOCKY['face']['shapes'], 'pixel'))
         self.assertEqual((face.moods_warnings(moods, {}, None, True), face.moods_warnings(moods, every | {'closed'}, None, True)), ([], []))
-        said, = face.moods_warnings(moods, every - {'sad', 'laugh-open'}, None, True); self.assertIn('--images has no sad.png, laugh-open.png', said)
+        said, = face.moods_warnings(moods, every - {'sad', 'laugh-open', 'happy-half'}, None, True); self.assertIn('--images has no happy-half.png, sad.png, laugh-open.png', said)
         for lids, where in ((True, 'in its mouth and eyes only: why'), (None, 'in its mouth only: why')):
             said, = face.moods_warnings(moods, {}, 'why', lids); self.assertIn('its own eyebrows', said); self.assertIn(where, said)
 
@@ -808,7 +842,7 @@ class TestRules(unittest.TestCase):
                     p = brows.posed(b, m, art, 0.005); self.assertEqual(p.shape, own.shape)
                     inner = p[:, 0] * way < b['x'] * way; ends[mood] = p[inner][:, 1].mean() - p[~inner][:, 1].mean()
                     if art == 'pixel': np.testing.assert_allclose((p[:, 1] - b['z1']) / 0.005, np.round((p[:, 1] - b['z1']) / 0.005), atol=1e-6)
-                self.assertLess(ends['angry'], -0.003); self.assertGreater(ends['sad'], 0.003)
+                self.assertLess(ends['angry'], -0.003); self.assertGreater(ends['sad'], 0.003); self.assertGreater(ends['cry'], 0.003)
 
     def test_the_eyes_into_the_proportions(self):
         self.assertEqual(face.eyes_point(0.004, -0.07, 0.8, 1.70), [0.004, -0.065, 0.8])

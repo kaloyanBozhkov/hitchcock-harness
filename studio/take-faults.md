@@ -95,7 +95,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: one or two words of a line are off.
 - Settled by: picture.
 - Redo: talking.
-- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Another's mouth says the line: that is `wrong-mouth`, and only that.
+- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Or a mood named over the tile asks for it: teeth in a pause of an angry or a laughing line. Another's mouth says the line: that is `wrong-mouth`, and only that.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-mouth · The wrong one speaks

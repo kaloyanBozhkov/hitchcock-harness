@@ -109,14 +109,16 @@ class Moving(unittest.TestCase):
 
     def test_a_mouth_that_is_not_its_cues(self):
         """named as the tools' fault: a redo would repeat it"""
-        face = dict(mouth='texture', shapes={c: c.lower() for c in 'ABCDEFGHX'}); cues = dict(lines=[dict(id='V01', sound=[0.0, 1.0], method='rhubarb')], cues=[dict(start=0.0, end=0.5, value='D'), dict(start=0.5, end=1.0, value='A')])
+        face = dict(mouth='texture', shapes={c: c.lower() for c in 'ABCDEFGHX'}, moods=dict(sad=dict(mouth='sad', open='sad-open', eyes='open'))); cues = dict(lines=[dict(id='V01', sound=[0.0, 1.0], method='rhubarb')], cues=[dict(start=0.0, end=0.5, value='D'), dict(start=0.5, end=1.0, value='A')])
         right = faces.play(face, cues, 24, 24, 2)[1]; self.assertEqual((right[0], right[-1]), ('d', 'a'))
-        def ask(shown, J={}):
+        def ask(shown, J={}, **more):
             missing = []
             with mock.patch('model.load', lambda p: dict(face=face)), mock.patch('model.version_file', lambda *a: 'x'), mock.patch('style.load', lambda *a, **k: dict(face=dict(min_hold_frames=2))), mock.patch.object(faces, 'spoken', lambda B, F: ({'ANNA': cues}, set())):
-                return tc.mouth_numbers('/film', 'S1', '/film/generations/S1', dict(lines=[dict(who='ANNA', t=[0, 1])], beauty=dict(cast={'ANNA': dict(cid='C01', version=1)}, lipsync=dict(mode='visemes'))), J, {'ANNA': 1}, {'ANNA': shown}, 24, 24, missing), missing
+                return tc.mouth_numbers('/film', 'S1', '/film/generations/S1', dict(lines=[dict(who='ANNA', t=[0, 1])], beauty=dict(cast={'ANNA': dict(cid='C01', version=1)}, lipsync=dict(mode='visemes')), **more), J, {'ANNA': 1}, {'ANNA': shown}, 24, 24, missing), missing
         (N,), _ = ask(right); self.assertTrue(N['ok']); late = right[:1] * 2 + right[:-2]; self.assertTrue(ask(late)[0][0]['ok'])
         (N,), _ = ask(['x'] * 24); self.assertEqual((N['ok'], N['fault'], N['value'], N['frames']), (False, None, 24, [[1, 24]])); self.assertIn('a fault of the tools', N['note'])
+        feels = [dict(who='ANNA', mood='sad', t=[0, 1], ease=[0, 0], much=[[0, 1]])]; sad = ['sad-open'] * 12 + ['a'] * 12       # what it feels is in the take's record
+        self.assertEqual([ask(m, feels=f)[0][0]['ok'] for m, f in ((sad, feels), (right, feels), (sad, []))], [True, False, False])
         got, missing = ask(right, dict(cues_sha1={'gone.json': 'x'})); self.assertEqual(got, []); self.assertIn('gone.json was made again since', missing[0])       # another run's cues would call a right mouth wrong
 
 
