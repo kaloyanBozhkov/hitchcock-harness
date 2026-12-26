@@ -47,9 +47,9 @@ GRADES = ('fine', 'small', 'really bad')
 TAKE = {'fine': ('fine', 'good', 'use'), 'small': ('small things', 'usable', 'use'), 'really bad': ('really bad', 'redo', 'fix')}
                                        # an answer's grade: the take's, findings.md's verdict, <G>-findings.json's
 SKIPPED, REASONS = 'not checked', ('missing', 'not in the picture')
-# what may be "not in the picture" of a take, of the app's own faults: the first four always, the last three when nobody speaks (or, for the
+# what may be "not in the picture" of a take, of the app's own faults: the first ones always, the last three when nobody speaks (or, for the
 # mouths, when no speaker is seen). A fault the user added may be, too
-ABSENT, SPOKEN = ('feet-slide-or-float', 'covers-the-other', 'wrong-size', 'jump-at-cut'), ('mouth-off-the-words', 'wrong-mouth', 'words-wrong')
+ABSENT, SPOKEN = ('feet-slide-or-float', 'covers-the-other', 'hand-over-face', 'wrong-size', 'jump-at-cut'), ('mouth-off-the-words', 'wrong-mouth', 'words-wrong')
 # what the pack has to lack for "missing". A mouth can be seen without letters and without a transcript
 NEEDS = {'mouth-off-the-words': {'who speaks when', 'mouth strips'}, 'wrong-mouth': {'who speaks when', 'mouth strips'}, 'words-wrong': {'who speaks when', 'transcript'}}
 STATUE = 24               # frames in which nobody moves: the entry "frozen" calls that really bad

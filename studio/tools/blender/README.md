@@ -9,6 +9,8 @@ from the studio folder with `.venv/bin/python`.
 - `style.py`: the styles (below). `style.py list [--json]`, `style.py check <id | path>`,
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
+- `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
+  `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
   `prompt.py <id | path> "<description>" [--kind character|creature|prop|backdrop] [--film <film>] [--json]`. A creature (a
   four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
@@ -329,6 +331,60 @@ Resolution and fps are not style keys: they come from the film and the take name
   `closed`; C, D `open`; B, E, F, G, H `half`. `visemes`: each letter its lower-case self (A `a` … X `x`).
 - The style's `face` is the default for its models; a model's own `model.json` may differ (a VRM with viseme keys uses
   `shape_keys` in a `cute` film).
+
+## Movements
+
+A movement (a wave, a jump) is a small JSON file that says where the hands, the body, the head and the feet go, measured on the body that plays it, so one
+file fits short arms, blocks and an adult. A scene plays it with `play()` (`tools/previz/README.md`, A movement by name).
+
+| Home | What |
+|---|---|
+| `movements/<name>/<name>.json` in this studio | shipped with the app, which is public: made here or CC0, nothing else |
+| `<library>/movements/<name>/v<n>/<name>.json` | your own; the newest version counts, and wins over a shipped one of the same name |
+| `$FILM/previz/movements/<name>.json` | the film's own copy, and movements made for this film. `play()` reads only here |
+
+`movement.py use wave --film $FILM` copies one in and notes in it where it came from (`copied`). The film keeps that copy: a later version changes nothing in
+it, and `use` refuses one that differs (`--replace` takes it; then render the previz again).
+
+```json
+{
+ "format": 1, "name": "wave", "version": 1, "words": ["hello", "bye"],
+ "length": 2.2, "loop": [0.6, 1.1], "in": 0.6, "out": 0.6, "body": "upper",
+ "moments": [
+  {"t": 0.6, "hand": {"at": [0.36, 0.22, 0.42], "elbow": [0.4, 0.1, -1], "palm": [0, 1, 0]}, "head": {"tilt": 4}},
+  {"t": 0.85, "hand": {"at": [0.08, 0.26, 0.48]}},
+  {"t": 1.1, "hand": {"at": [0.36, 0.22, 0.42]}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}
+```
+
+| Key | What it says |
+|---|---|
+| `format`, `version` | 1: the kind of file this is, which only the app changes; and the movement's own version |
+| `length`, `loop` | seconds; the stretch that may repeat, from one moment to another that leaves the body in the same place |
+| `in`, `out` | how long a part takes to its first moment and back at the end (0.25 and 0.35). A part starts that long before its first moment |
+| `body` | `upper`, `whole`, or `either`: a whole one that can also be played as its upper half |
+| `moments` | in order of time, what each part does then. A part goes smoothly through the moments that name it and stands still only where it turns; a key that is left out is as it was; a part no moment names is left to the scene; `null` lets go of one |
+| `short` | other moments, for a body that can't reach |
+| `holds` | `[{"hand": "hand", "from": 0.5, "to": 3.4}]`: when a hand takes the prop and lets it go; without `from` it has it already, without `to` it keeps it |
+| `air` | `[[0.5, 0.9]]`: when no foot is on the floor |
+| `partner` | what the second person does: its own `moments`, `short`, `holds`, `air` |
+| `needs` | `chair`, `table`, `prop`, `partner`, `floor` |
+| `provenance` | `built` (made here), or `asset` with a clip's title, author, link and licence, as in `model.json` |
+
+The parts of a moment. Left and right are written as *outward* (away from the middle, on that hand's own side), so a movement plays on either side. Angles are degrees.
+
+| Part | Keys |
+|---|---|
+| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the way the palm faces, `[outward, forward, up]`, as far as the hand turns on its arm (80 degrees); left out, it stays as the arm turns it. `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
+| `spine` | `lean` (+ forward), `turn` (+ toward the hand), `tilt` (+ toward the hand) |
+| `head` | `nod` (+ down), `turn`, `tilt`; `own`: true lets go of what the person looks at |
+| `hips` | `at` in leg lengths from where they were, and `lean`, `turn`, `tilt` of the whole body |
+| `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up); `turn` (+ the toes outward); `knee`: where the knee points, leg lengths from the hip |
+
+A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
+`play()` does `at`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
 
 ## Models
 
@@ -2387,6 +2443,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
+| `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |

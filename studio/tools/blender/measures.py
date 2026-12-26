@@ -151,6 +151,26 @@ def off(face, lens, others=()):
 
 # ---- over the frames
 
+def outline(q):
+    """the corners of the outline round points of the picture (n, 2), in order (their convex hull); None for fewer than three"""
+    pts = sorted(map(tuple, np.asarray(q)[np.isfinite(q).all(1)])); half = []
+    for row in (pts, pts[::-1]):
+        out = []
+        for p in row:
+            while len(out) > 1 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) <= (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]): out.pop()
+            out.append(p)
+        half += out[:-1]
+    return np.array(half) if len(half) > 2 else None
+
+
+def covered(what, by, n=48):
+    """the share of one outline that another one lies over"""
+    if what is None or by is None: return 0.0
+    x, y = (np.linspace(lo, hi, 2 * n + 1)[1::2] for lo, hi in zip(what.min(0), what.max(0))); g = np.stack(np.meshgrid(x, y), -1).reshape(-1, 2)
+    def within(o): d = np.roll(o, -1, 0) - o; return (d[:, 0] * (g[:, None, 1] - o[:, 1]) - d[:, 1] * (g[:, None, 0] - o[:, 0]) >= 0).all(1)
+    a = within(what); return float((a & within(by)).sum() / max(1, a.sum()))
+
+
 def runs(frames):
     out = []
     for f in sorted(frames):
