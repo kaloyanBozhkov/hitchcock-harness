@@ -324,12 +324,11 @@ talk(baker, LINES)                                              # the list run(l
   neck as it tilts, or a gap would open under the edge that rises. An own rig (an animal) plays its `talk` clip under each line, and is
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
-  least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
-  it, no feet, a slow push in (`push=0.06` of the distance). `'close-up'` is the face, for a punchline or a sad moment: about 55 % of
-  the frame's height, a cube head's 48 % (it is as wide as the frame then). A hat counts as head and stays whole: a model is one mesh, and nothing in it
-  tells the two apart. When the head sways or nods to an edge, the camera is set to where it goes before it steps back. On a big head
-  `medium close-up` and `medium` lie close together, and `medium` shows the legs to hold the hands. **A scene from before this nearer close-up** (26 Dec 2026)
-  gets it when it is rendered again; a take that is made keeps its picture. To keep the old size there, ask for `'medium close-up'`. A hand the frame would still cut rests a little off its place while the shot is on, its arm swung out,
+  least 8 % down, the chin at most 65 % (the subtitles sit under it), no feet, a slow push in (`push=0.06` of the distance). `'close-up'` is the face, for a punchline or a sad moment: about half of
+  the frame's height, for a head as wide as it is high fills the width then. A hat counts as head and stays whole: a model is one mesh, and nothing in it
+  tells the two apart. When the head sways or nods to an edge, the camera is set to where it goes before it steps back. `'medium close-up'` is the chest. In both, the arms
+  hang as they fall and the frame may cut a resting hand; a hand that gestures stays whole. `'medium'` holds the hands, on a big head with the legs. **A scene from before these nearer sizes** (26 Dec 2026)
+  gets them when it is rendered again; a take that is made keeps its picture. A hand a `medium` would still cut rests a little off its place while the shot is on, its arm swung out,
   back or forward (a rigid-parts body's never: its arms hang as `stand()` puts them, whole in the frame or cut by it, as a straight arm
   that swings out looks like a scarecrow's), and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
   (a raw Tripo or Meshy one) shows its feet in every size, with a `WARN`. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
