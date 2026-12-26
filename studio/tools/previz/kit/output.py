@@ -31,6 +31,7 @@ from .cameras import SHOTS, PLAN, make_cameras, shot_plan, cam, _shot, cam_state
 from .core import fcurve
 from . import beauty as _beauty
 from .talk import HEARD as _HEARD
+from .moods import record as _felt
 from .movements import NOTED as _NOTED
 
 
@@ -324,6 +325,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if own: data['clips'] = own              # an own rig's plays and its strips' and root keys' digests (#76)
     heard = json.loads(sc.get(_HEARD) or '[]')
     if heard: data['heard'] = heard          # the lines talk() acted, each with its sound then: take.py compares them
+    data.update(_felt(sc, B.models if B else None))
     played = json.loads(sc.get(_NOTED) or '[]')
     if played: data['movements'] = played    # who played which movement, from where, when (kit/movements.py record())
     if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
