@@ -12,6 +12,9 @@ stand_together(baker, guest, facing=270)                       # close, half tur
 area('key', (-1.6, -2.6, 2.6), (0, 0, 0.7), 90, size=1.6)
 area('fill', (2.2, -2.0, 1.6), (0, 0, 0.6), 35, size=1.8)
 
+for who, flag in ((baker, '--nametag'), (guest, '--nametag2')):
+    if arg(flag): nametag(who, arg(flag), second=arg('--group'), size=arg('--tag-size', 'normal'))   # a name over the head, before the shots: they leave it room
+
 LINES = [dict(who='BAKER', text='Somebody ate all of my bread. Every single one!', t=[0.5, 3.4]),
          dict(who='GUEST', text='That is terrible. Who would do such a thing?', t=[3.9, 6.5]),
          dict(who='BAKER', text='You have flour on your nose.', t=[7.2, 8.7]),

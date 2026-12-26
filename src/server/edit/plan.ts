@@ -8,6 +8,8 @@ import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { QC_LOCK_SCORE, type Timeline } from '../types';
 import { frameSize } from '@/lib/frame';
+import { findPerson } from '@/lib/person';
+import { characterNames } from '../films/read/script';
 import { bringUp, boardsBack, hasPlanned, READING_PACE, takeForBoards, type PlanPreviz, type PlanScene, type PlanShot, type PlanSource, type PrevizLine, type TakeIn } from '@/components/edit/planned';
 import { CutError, resolveSrc } from './timeline';
 import { ensureNow, historyNow, inFilmQueue, saveNow, stateNow, stepNow, WorkingError, type CutStore, type WorkingAnswer } from './working';
@@ -70,6 +72,10 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
   }
   // the names of the ID table, for "in frame": "MAREN" → "Maren", "the BOY" → "the boy"
   const names = new Map<string, string>();
+  // a character's whole, as the table spells it: "LIL_BOBBY_BOB_BOB" → "lil bobby bob-bob" (inFrameWords)
+  const cast = characterNames(md);
+  for (const name of cast) names.set(name, inSmallLetters(name));
+  for (const s of scenes) s.cast = cast;
   const ids = /^##\s+IDs\b[\s\S]*?(?=^##\s)/m.exec(md)?.[0] ?? /^##\s+IDs\b[\s\S]*$/m.exec(md)?.[0] ?? '';
   for (const m of `${ids}\n${md}`.matchAll(/(\bthe\s+)?\b([A-Z][A-Z'’]{2,})\b/g)) {
     const tag = m[2];
@@ -83,11 +89,15 @@ export function parseScript(md: string): { locked?: { version: string; date?: st
   };
 }
 
+/** A name the table has in capitals, as the captions spell it (tools/lib/script_md.py who_of): "MAREN" → "Maren", "AI" stays. */
+const inSmallLetters = (name: string): string => name !== name.toUpperCase() || name.replace(/ /g, '').length <= 2 ? name
+  : name.replace(/\p{L}+(?:['’]\p{L}(?!\p{L}))?/gu, (w) => w.charAt(0) + w.slice(1).toLowerCase());
+
 /** A shot file's `in_frame` tags in words: a character by its name, anything else as "the rope". */
 export function inFrameWords(tags: string[], names: Map<string, string>): string {
   return tags.map((t) => {
     const k = t.toUpperCase();
-    const n = names.get(k);
+    const n = names.get(k) ?? findPerson(t, [...names.values()], (x) => x) ?? findPerson(t, [...names.values()], (x) => x.replace(/^the /i, ''));
     if (n) return n;
     return `the ${t.toLowerCase().replace(/_/g, ' ')}`;
   }).join(', ');

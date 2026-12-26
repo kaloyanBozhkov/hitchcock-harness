@@ -18,6 +18,7 @@
 //     scene), else `right`. Words are matched to script lines loosely (lower case, no punctuation, a letter off) by the
 //     best alignment of each take's words to the lines, so a line reworded between takes is still the same line.
 import type { TimelineClip, TimelineTrack } from '@/server/types';
+import { findPerson, spelt } from '@/lib/person';
 import { CARRY_PAD_FRAMES, CLEAR_FRAMES, clipEnd, smpte, speedOf, wordDirsOf, type Word, type WordsOf } from '@/server/edit/cut-check';
 
 // ------------------------------------------------------------------------------------------------ shapes
@@ -383,6 +384,9 @@ export function checkFilmJoins(input: JoinInput): SceneJoins[] {
   return scenesOf(input.tracks, input.fps, input.wordsOf).map((s) => checkSceneJoins(input, s));
 }
 
+/** Whether a speaker is among a shot's `in_frame` tags (LIL_BOBBY_BOB_BOB is "LIL BOBBY BOB-BOB"); speakers: everyone who has a line, to tell two alike apart. */
+export const inShot = (who: string, tags: string[], speakers: string[]): boolean => tags.some((x) => spelt(findPerson(x, speakers, (n) => n) ?? x) === spelt(who));
+
 export function checkSceneJoins(input: JoinInput, scene: string): SceneJoins {
   const { fps, tracks, wordsOf } = input;
   const one = 1 / fps;
@@ -435,6 +439,7 @@ export function checkSceneJoins(input: JoinInput, scene: string): SceneJoins {
     return undefined;
   };
   for (const h of heard) { const s = shotAtFilm((h.s + h.e) / 2); if (s) h.shot = `${s.scene}:${s.shot}`; }
+  const speakers = [...new Set(input.lines.flatMap((l) => (l.who ? [l.who] : [])))];
   const onScreen = (who: string | undefined, hs: HeardWord[]): boolean | undefined => {
     if (!who || !input.inFrame) return undefined;
     let any = false;
@@ -444,7 +449,7 @@ export function checkSceneJoins(input: JoinInput, scene: string): SceneJoins {
       const f = input.inFrame(sc, sh);
       if (!f) continue;
       any = true;
-      if (f.some((x) => x.toUpperCase() === who.toUpperCase())) return true;
+      if (inShot(who, f, speakers)) return true;
     }
     return any ? false : undefined;
   };

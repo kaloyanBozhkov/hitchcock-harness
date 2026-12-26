@@ -154,6 +154,7 @@ OBJECTS = ('{cid}-mouth', '{cid}-lids', '{cid}-smile', '{cid}-cover', '{cid}-bro
 FWD = (0.0, 1.0, 0.0)           # the rays go from the front (-y) to the back
 MAPS = os.path.join(HERE, 'facemaps')   # the shape-key route's face maps (#89)
 MAP_ORDER = ('oculus', 'vrchat', 'vroid', 'arkit')   # tried in this order
+MOOD_ORDER = ('vroid', 'arkit')         # facemaps/moods/: the expressions a shape-key face's moods are mixed from (#158)
 MOVED = 0.001                   # the shape-key route: a cue's mix moves the mouth (a blink the eyes) this far (m), or more
 KEY_ORDER = 'XABCDEFGH'         # its sheet's columns: the rest first, as a texture mouth's image 0
 LABEL_CHARS = 24                # a label longer than this is drawn smaller, to fit its tile
@@ -290,6 +291,72 @@ def key_face(m, keys):
     return shapes, lost, next(([on[k] for k in b] for b in m['blink'] if all(k in on for k in b)), None)
 
 
+def load_moods(ids=MOOD_ORDER):
+    """facemaps/moods/<id>.json for each id, in that order, checked: {id: mood map}; ValueError naming what is wrong"""
+    out = {}
+    for i in ids:
+        try:
+            with open(os.path.join(MAPS, 'moods', f'{i}.json'), encoding='utf-8') as fh:
+                m = json.load(fh)
+        except (OSError, ValueError) as e:
+            raise ValueError(f'no mood map {i} ({e})')
+        probs = ([] if m.get('id') == i else [f'its id is not {i}']) + ([] if m.get('detect') else ['no detect keys'])
+        probs += [f'moods.{k}: not a mood' for k in m['moods'] if k not in models.styles.MOODS]
+        probs += [f'moods.{k}.{p}: a mix {{key: weight 0 to 1}}' for k, v in m['moods'].items() for p in kfaces.PARTS
+                  if not (isinstance(v.get(p), dict) and all(0 <= w <= 1 for w in v[p].values()))]
+        if probs:
+            raise ValueError(f'facemaps/moods/{i}.json: ' + '; '.join(probs))
+        out[i] = m
+    return out
+
+
+def key_moods(keys, maps):
+    """(face.moods of a shape-key face with these keys, by what, [what the owner is to know]): from the first mood map whose detect keys
+    are all there, and mood by mood in place of it the model's own, named mood_<mood>_<part> (OWN_MOOD; mouth: over the letters and
+    in a pause, rest: a pause's instead of it, eyes, brows). A mood with no key is left out. Said: an own name that isn't one, a
+    map that nearly fits, and the keys its mixes name that the mesh lacks"""
+    own = lambda mood, part: {f'mood_{mood}_{part}': 1.0} if f'mood_{mood}_{part}' in keys else {}
+    named = {mood: {'brows': own(mood, 'brows'), 'lids': own(mood, 'eyes'), 'mouth': own(mood, 'rest') or own(mood, 'mouth'), 'talk': own(mood, 'mouth'),
+                    'eyes': 'up' if mood == 'laugh' and own(mood, 'eyes') else 'open'} for mood in models.styles.MOODS}
+    named = {mood: m for mood, m in named.items() if any(m[p] for p in kfaces.PARTS)}
+    odd = sorted(k for k in keys if re.match(r'mood[\W_]', k, re.I) and k not in OWN_MOOD)
+    said = [f'its own mood keys {", ".join(odd)} are not understood: a name is mood_<mood>_<part>, the mood one of {", ".join(models.styles.MOODS)}, '
+            f'the part one of {", ".join(MOOD_PARTS)}'] if odd else []
+    m, out = next((m for m in maps.values() if not lacking(m, keys)), None), {}
+    if m:
+        on = bonemap.aliases(m, keys)
+        for mood, v in m['moods'].items():
+            got = {p: {on[k]: float(w) for k, w in v[p].items() if k in on} for p in kfaces.PARTS}
+            if any(got.values()):
+                out[mood] = dict(got, eyes='up' if v.get('eyes') == 'up' and got['lids'] else 'open')
+        lost = sorted({k for mood, v in m['moods'].items() if mood not in named for p in kfaces.PARTS for k in v[p]} - set(on))
+        said += [f'its moods go without {", ".join(lost)}, which the {m["id"]} mood map names and the mesh lacks'] if lost else []
+    else:
+        near = max(maps.values(), key=lambda m: len(m['detect']) - len(unlike(m, keys)))
+        if len(unlike(near, keys)) < len(near['detect']):
+            said.append(f'the {near["id"]} mood map nearly fits, but lacks {", ".join(lacking(near, keys))} by that name' + (', so only its own moods are there' if named else ''))
+    by = ' + '.join(([m['id']] if set(out) - set(named) else []) + (['own'] if named else [])) or None
+    return {mood: named.get(mood) or out[mood] for mood in models.styles.MOODS if mood in named or mood in out}, by, said
+
+
+MOOD_PARTS = ('mouth', 'rest', 'eyes', 'brows')
+OWN_MOOD = {f'mood_{mood}_{part}' for mood in models.styles.MOODS for part in MOOD_PARTS}
+
+
+def unlike(m, keys):
+    """The detect keys of mood map m the mesh has under no name like them: capitals, signs and Left for L aside (mouthSmile_L)"""
+    loose = lambda k: re.sub('left$', 'l', re.sub('right$', 'r', re.sub(r'[\W_]', '', k).lower()))
+    have = {loose(k) for k in bonemap.aliases(m, keys)}
+    return [k for k in m['detect'] if loose(k) not in have]
+
+
+def mood_faults(moods, far, driven):
+    """{mood: why it is left out, or None}: far, how far each moves the face (m); driven, the keys the file drives itself"""
+    named = lambda m: {k for p in kfaces.PARTS for k in m[p]}
+    return {mood: 'the file drives its keys itself' if named(m) & set(driven) else f'its keys move the face less than {MOVED * 1000:g} mm' if d < MOVED else None
+            for (mood, m), d in zip(moods.items(), far)}
+
+
 def key_clashes(m, keys):
     """A line for each of the mesh's keys that face map m's strip makes one with another (bonemap.clashes()), of those the
     map names: the one used is the one named so exactly, else the first on the mesh"""
@@ -306,9 +373,10 @@ def driven_reason(what, driven):
 
 
 def keys_named(face):
-    """Every shape key a shape-key face names (its shapes' and its blink_key's), sorted"""
+    """Every shape key a shape-key face names (its shapes', its blink_key's and its moods'), sorted"""
     b = face.get('blink_key') or []
-    return sorted({k for v in (face.get('shapes') or {}).values() for k in mix_of(v)} | set([b] if isinstance(b, str) else b))
+    return sorted({k for v in (face.get('shapes') or {}).values() for k in mix_of(v)} | set([b] if isinstance(b, str) else b)
+                  | {k for m in (face.get('moods') or {}).values() for p in kfaces.PARTS for k in m[p]})
 
 
 def key_label(v):
@@ -354,12 +422,12 @@ def images_refusal(names, art, own):
 
 def face_record(rt, shapes=None, names=None, blink='none', preset=None, blink_key=None, moods=None, brows='none'):
     """model.json's face for the route: texture's shapes, images and blink (texture with lids, else none); shape_keys'
-    face map, shapes and blink (shape_keys with its keys, else none); or none's"""
+    face map, shapes, blink (shape_keys with its keys, else none) and moods; or none's"""
     if rt == 'none':
         return {'mouth': 'none', 'blink': 'none'}
     if rt == 'shape_keys':
         f = {'mouth': 'shape_keys', 'preset': preset, 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'blink': blink}
-        return dict(f, blink_key=list(blink_key)) if blink == 'shape_keys' else f
+        return {**f, **({'blink_key': list(blink_key)} if blink == 'shape_keys' else {}), **({'moods': moods} if moods else {})}
     return {'mouth': 'texture', 'shapes': {c: shapes[c] for c in mouths.LETTERS}, 'images': list(names), 'blink': blink,
             **({'moods': moods, 'brows': brows} if moods else {})}
 
@@ -1478,10 +1546,16 @@ def corners(pts):
 
 
 def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
-    """mouth-sheet.png for the shape-key route (tiles()): pose k's keys keyed at frame k + 1, CONSTANT (as #22 keys
-    them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. The meshes' own clips are
-    off (rigs.silence(), stand_in()), so nothing is keyed into the author's action. mouth and eyes: the
+    """mouth-sheet.png for the shape-key route (key_tiles()). mouth and eyes: the
     world points of what the cues and the blink move. Returns ({k: the mouth's crop}, {k: the eyes' crop})"""
+    got = key_tiles(meshes, mapped, poses, labels, head, out, {'mouth': (corners(mouth), range(len(KEY_ORDER))), 'eyes': (corners(eyes), (0, len(KEY_ORDER)))})
+    return got['mouth'], got['eyes']
+
+
+def key_tiles(meshes, mapped, poses, labels, head, out, boxes):
+    """tiles() of a shape-key face: pose k's keys keyed at frame k + 1, CONSTANT (as #22 keys
+    them), the keys' animation removed after (their drivers kept) and every mapped key left at 0. The meshes' own clips are
+    off (rigs.silence(), stand_in()), so nothing is keyed into the author's action"""
     def key():
         for k, p in enumerate(poses):
             set_keys(meshes, mapped, p)
@@ -1492,7 +1566,7 @@ def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
     keyed = [o.data.shape_keys for o in meshes if o.data.shape_keys]
     had = [ks.animation_data is not None for ks in keyed]
     constant(key)
-    got = tiles(head, out, labels, {'mouth': (corners(mouth), range(len(KEY_ORDER))), 'eyes': (corners(eyes), (0, len(KEY_ORDER)))})
+    got = tiles(head, out, labels, boxes)
     for ks, own in zip(keyed, had):
         act = ks.animation_data.action if ks.animation_data else None
         if act is not None:
@@ -1501,7 +1575,7 @@ def key_sheet(meshes, mapped, poses, labels, head, out, mouth, eyes):
         if ks.animation_data and not own:                      # (a clip's place on it, and drivers, stay)
             ks.animation_data_clear()
     set_keys(meshes, mapped, {})
-    return got['mouth'], got['eyes']
+    return got
 
 
 # ---------------------------------------------------------------- the run
@@ -1764,6 +1838,25 @@ def run(A):
     return 0
 
 
+def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, info):
+    """a shape-key face's moods measured and shown: moods-sheet.png at out, each in a pause and saying the wide open letter.
+    Returns those that hold (a mood that moves nothing, or whose keys the file drives, is left out, and a WARN says so), and
+    writes what was found into info"""
+    lies = lambda m, talk: kfaces.over(m['brows'], m['lids'], m['talk' if talk else 'mouth'], mix_of(shapes['D' if talk else 'X']))
+    far, _ = key_moves(body, mapped, [lies(m, False) for m in moods.values()], [key_zone(head, rec, 'head')] * len(moods)) if moods else ([], [])
+    why = mood_faults(moods, far, driven)
+    info['moods'] = {'by': by, 'moves_m': dict(zip(moods, far))}
+    info['warnings'] += said + [f'no mood "{mood}": {w}' for mood, w in why.items() if w]
+    if not moods:
+        info['warnings'].append('no moods: none of its shape keys is an expression this knows (mood_happy_mouth and the like, or a mood map\'s: '
+                                'tools/blender/facemaps/moods/)')
+    held = {mood: m for mood, m in moods.items() if not why[mood]}
+    if held:
+        looks = [('rest', {})] + [(mood + (' talking' if talk else ''), lies(m, talk)) for mood, m in held.items() for talk in (False, True)]
+        key_tiles(body, mapped, [p for _, p in looks], [n for n, _ in looks], head, out, {})
+    return held
+
+
 def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info, t0):
     """The shape-key route (#89): the body's own keys mapped by face map fmap (key_face(): a key its mixes name that the
     mesh lacks dropped, with a WARN), the blink its blink keys (key_blink()); measured (key_moves(): each cue's mix and
@@ -1778,7 +1871,8 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
     blink = blink if mode == 'shape_keys' else None
-    mapped = set(keys_named({'shapes': shapes, 'blink_key': blink}))
+    moods, by, said = key_moods(keys, load_moods())
+    mapped = set(keys_named({'shapes': shapes, 'blink_key': blink, 'moods': moods}))
     if lost:
         info['warnings'].append(f'the {fmap["id"]} face map names keys the mesh lacks, left out of its mixes: {", ".join(lost)}')
     if warn:
@@ -1808,23 +1902,28 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
                 info['blink'].update(mode='none', why='the blink keys failed: ' + '; '.join(lid_failed))
         else:
             info['blink'], lid_failed = {'mode': 'none', 'why': why_b}, []
+        moods = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info)
         info['checks'] = {'mouth': 'fail' if failed else 'pass', 'blink': 'fail' if lid_failed else 'pass' if blink else None}
-        record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink),
+        record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink, moods=moods),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
         save(folder, A.cid, n, record, info, saved, {}, clips)
         check = os.path.join(folder, 'check')
         os.replace(os.path.join(tmp, 'mouth-sheet.png'), os.path.join(check, 'mouth-sheet.png'))
+        if moods:
+            os.replace(os.path.join(tmp, 'moods-sheet.png'), os.path.join(check, 'moods-sheet.png'))
+        elif os.path.isfile(os.path.join(check, 'moods-sheet.png')):
+            os.remove(os.path.join(check, 'moods-sheet.png'))
         if os.path.isfile(os.path.join(check, 'face-front.png')):   # --again after a texture face: no face map here
             os.remove(os.path.join(check, 'face-front.png'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
         print(f'FACE {A.cid} v{n} WARN {w_}')
-    for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'sheet', 'checks', 'seconds'):
+    for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'moods', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
-    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}')
+    print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}' + (f'; moods {" ".join(moods)}' if moods else '; no moods'))
     return 0
 
 
