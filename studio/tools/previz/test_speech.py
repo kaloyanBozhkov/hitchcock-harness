@@ -16,14 +16,14 @@ ONE = {'ANNA': [w for x, t in (('Who left flour all over my counter? Not again.'
 TWO = {'ANNA': K.hear('Somebody ate all of my bread.', (0.5, 2.9)), 'BEN': K.hear('No. That is snow. It never stops snowing in here.', (4.0, 7.5))}
 
 
-def shot(n, two=False, hand=None, over=0.0):
+def shot(n, two=False, hand=None, over=0.0, falls=None):
     """poses() of a shot of n frames: one head in the middle, or two side by side; hand: (x0, x1, y0, y1) of ANNA's left hand, else far below;
-    over: how far BEN's body, the nearer one, reaches across to her"""
+    over: how far BEN's body, the nearer one, reaches across to her; falls: from this frame on her left hand hangs as a cube body's"""
     def head(x, w, deep, reach=0.0, low=(2.0, 2.1, 2.0, 2.1)):
         sway = 0.01 * np.sin(np.arange(n) / 9); box = lambda b: np.tile(np.array(b, float), (n, 1)); half = np.full(n, w / 2)
         top, chin, l, r = 0.25 + sway / 2, 0.52 + sway / 2, x - half + sway, x + half + sway; body = np.stack((l + 0.02 - reach, r - 0.02, chin, np.full(n, 1.2)), -1); face = np.stack((l, r, top, chin), -1)
         parts = np.stack((face, body), 1); corners = lambda q: np.array([[(x_, y_) for x_ in b[:2] for y_ in b[2:]] for b in q])
-        return dict(parts=parts, head=face[:, None], shape=np.array([C.shape(corners(q)) for q in parts]), deep=np.full(n, deep), top=0.25 + sway / 2, chin=0.52 + sway / 2, left=x - half + sway, right=x + half + sway, eye=np.full(n, 0.42), hands=[box(low), box((2.0, 2.1, 2.0, 2.1))])
+        return dict(parts=parts, head=face[:, None], shape=np.array([C.shape(corners(q)) for q in parts]), deep=np.full(n, deep), top=0.25 + sway / 2, chin=0.52 + sway / 2, left=x - half + sway, right=x + half + sway, eye=np.full(n, 0.42), falls=[np.arange(n) >= (n if falls is None else falls), np.zeros(n, bool)], hands=[box(low), box((2.0, 2.1, 2.0, 2.1))])
     return {'ANNA': head(0.26, 0.42, 3.2, low=hand or (2.0, 2.1, 2.0, 2.1)), 'BEN': head(0.76, 0.40, 3.0, over)} if two else {'ANNA': head(0.5, 0.5, 3.0, low=hand or (2.0, 2.1, 2.0, 2.1))}
 
 
@@ -118,6 +118,10 @@ class What(unittest.TestCase):
     def test_a_view_of_one_of_two_settles_and_a_shake_dies(self):
         _, shown, rects = run('lively', TWO, ['ANNA', 'BEN'], 8.0, True); a = shown[0]['at']; self.assertLess(rects[a][2], shown[0]['r'][2]); self.assertAlmostEqual(rects[a + FPS][2], shown[0]['r'][2], 3)
         _, _, rects = run(None, ONE, ['ANNA'], 10.4, wanted=[dict(name='shake', t=3.0)]); off = [abs(r[0] - 0.5) for r in rects]; self.assertGreater(max(off[72:80]), 0.001); self.assertLess(max(off[:72] + off[85:]), 1e-9)
+
+    def test_a_cube_bodys_hanging_hand_may_be_cut_but_not_one_that_gestures(self):
+        hand = (0.0, 1.0, 0.3, 1.0); see = lambda falls, a, b: C.fit(shot(96, hand=hand, falls=falls), 'ANNA', (), a, b, 1.3)
+        self.assertIsNone(see(None, 0, 96)); self.assertIsNotNone(see(0, 0, 96)); self.assertIsNone(see(48, 0, 96)); self.assertIsNotNone(see(48, 48, 96))
 
     def test_a_view_that_would_cut_a_hand_as_it_settles_stands_still(self):
         n = 8 * FPS

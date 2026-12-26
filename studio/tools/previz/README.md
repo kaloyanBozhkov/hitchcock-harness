@@ -366,7 +366,8 @@ talk(baker, LINES)                                              # the list run(l
     `shake`; `to='GUEST'` says whom, `s=` how long, `shot=` which shot.
   - It is a real camera: a longer lens, turned a little, never more than the shot itself showed. So it stays sharp, and nothing past the
     backdrop's edge shows.
-  - The rules hold in every closer view: the head whole, its top and chin in place, the hands whole in or out, and nothing of the other one:
+  - The rules hold in every closer view: the head whole, its top and chin in place, the hands whole in or out (a rigid-parts body's
+    hanging ones may be cut, as in `close_up()`; one that gestures not), and nothing of the other one:
     in a view of one of two the other is hidden, as in a `close_up()`. Not where it stood before much of the one shown (`COVERED`), where the
     cut would show it: the view goes past that part or closer, else the shot stays on both.
     A view that can't keep them is made less close or shorter, else left out: the run says what it did, word by word. A move asked for by

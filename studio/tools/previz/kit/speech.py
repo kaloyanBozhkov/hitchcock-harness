@@ -116,15 +116,15 @@ def named(steps, wanted, t0, t1, spoken, who):
 # ---------------------------------------------------------------- what (P: poses()'s, in the shot's own picture)
 def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
     """whether the picture r of who keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
-    in it (loose: their heads are out), no hand cut by the edge for more than most of the time; gone: those hidden in it, who covered
+    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (a cube body's hanging one may be: `falls`); gone: those hidden in it, who covered
     little of who when they went and when they come back. r's x, y and z may be one number a frame each. Returns the share of the time a
     hand is cut, or None"""
     import numpy as np
     x, y, z = r; H = P[who]; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0
     if at(H['top'], y).min() < 0.085 or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < 0.005 or at(H['right'], x).max() > 0.995: return None
     if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
-    for hand in (h for n in (who, *others) for h in P[n]['hands']):
-        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05)).mean()))          # (one the shot itself cuts as much is not this view's)
+    for hand, falls in (h for n in (who, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
+        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b]).mean()))          # (one the shot itself cuts as much is not this view's)
     return worst if worst <= most else None
 
 
@@ -253,7 +253,7 @@ def stretches(shown, n, first, who):
 # ---------------------------------------------------------------- on the cameras (inside Blender)
 def poses(s_, names):
     """{figure: where it is in the shot's own picture on every frame of it (0 to 1, from the top left): its head's top, chin, left and
-    right, its eyes, its hands, the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
+    right, its eyes, its hands, on which frames each hangs as it falls (a cube body's, while it plays no gesture: talk.py never tucks it), the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
     import numpy as np
     from . import talk as _; T = sys.modules['kit.talk']
     from .core import S, F, sec
@@ -277,7 +277,8 @@ def poses(s_, names):
                 b = e.pose.bones['hand.' + sd]; x, y = [], []
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
-        out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands])
+        out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
+                      falls=[np.array([bool(B.get('rigid')) and not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
     return out
 
 
