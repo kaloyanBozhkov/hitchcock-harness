@@ -137,6 +137,11 @@ def twist(q, axis):
     a = 2 * math.degrees(math.atan2(sum(x * y for x, y in zip(q[1:], axis)), q[0])); return (a + 180) % 360 - 180
 
 
+def out(d, side):
+    """degrees an upper arm stands out to its own side (L the body's +x) from straight down, d its direction in the body's own space; under 0: across the body"""
+    return math.degrees(math.atan2(d[0] if side == 'L' else -d[0], -d[2]))
+
+
 def off(face, lens, others=()):
     """degrees a face looks past the lens and past the others: 0 toward one of them, or anywhere on the way from the lens to one"""
     unit = lambda v: np.asarray(v, float) / np.linalg.norm(v); f, l = unit(face), unit(lens)

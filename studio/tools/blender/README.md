@@ -2407,6 +2407,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
+| `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
 | `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |
 | `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
@@ -2427,7 +2428,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
-- **Not measured, and said so:** an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
+- **Not measured, and said so:** an arm that is out of the picture, never hangs down (`arm_twist`) or never rests (`arm_out`), an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
 - **A redo for a fault that a number settles** has to bring that number within its limit on the judge's own frames in the 480p look, or no 1080p is rendered (Made again after
   the judge).
@@ -2444,6 +2445,9 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 - **It agrees with `talk_check.py`,** which uses the same functions: the same numbers as before on the cute baker and on a pair, in under half the time.
 - **An arm that looks broken:** the blocky baker's, 52 to 74 degrees while it rests in a medium close-up; 41 at most with the arm's fix, 37 as `stand()` leaves it. Other
   characters: 37 at most. A blocky arm that swings in a walk passes 52 for ten frames, which nobody sees: hence the 12 frames.
+- **An arm that stands out:** `stand()` leaves an upper arm 17 to 21 degrees out. Where a close shot would cut a resting hand, the kit swings the arm out of the frame, and that is what this
+  number finds: on 14 of the judge's test clips it is 36 to 48 degrees in the five blocky close shots, which look like a scarecrow, and 31 at most in the other blocky ones. A round arm at 36 was fine to the
+  user, hence two limits. Both are starting values.
 - **Feet:** in ten walks and runs a foot slides 0.03 m at most; a body moved without steps 0.60 m.
 - **Running** goes up and down with every step, so a hand's speed is taken against the hips'. There it changes by 0.046 m at most; the two hands that jump, by 0.08 to 0.14.
 - **A statue** beside one who moves: 60 frames of its line. The one frozen clip: 34 frames of its line in the first shot, and the second shot, 41 frames, which the
@@ -2466,8 +2470,8 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 | Picture | What is on it |
 |---|---|
 | `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
-| `full-<frame>.jpg` | each shot's first and last frame as rendered, the two sides of every cut; the middles too while there are 12 at most |
-| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top as many as there are tokens for, each where no strip is yet |
+| `full-<frame>.jpg` | each shot's first and last frame at 720 x 1280, the two sides of every cut; the middles too while there are 12 at most |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top three across the longest stretches that are on none, or without the take's own numbers as many as there are tokens for |
 | `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
 | `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
 | `numbers.txt` | no picture: the take's own numbers in words, a line each, for after the pictures |
@@ -2500,21 +2504,25 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 **What it costs.** A picture costs a Claude model one token for each square of 28 pixels, width and height rounded up. Measured on
 25 Dec 2026:
 
-| Clip, 1080 x 1920 | Pictures | Picture tokens |
+| Clip, 1080 x 1920 | Picture tokens with the take's own numbers | Without them |
 |---|---|---|
-| 4 s, 2 shots, one character | 18 | 35,460 |
-| 14 s, 4 shots, two characters (a 480p clip made larger) | 46 | 98,052 |
-| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 47 | 99,694 |
-| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
-| 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
+| 4 s, 1 shot, one character | 22,854 | 26,286 |
+| 6 s, 2 shots, one character in each | 29,156 | 40,700 |
+| 15 s, 5 shots, two who never stop talking (worked out, not rendered) | 65,636 | 98,396 |
+| 30 s, 10 shots, the same | 93,896 | 93,896 |
+| 30 s, 15 shots, the same | 98,836, and ten shots without a movement strip | the same |
 
-- **What is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
+- **A take that was measured gets the small pack:** a strip a shot (six for 15 s), one across a still stretch, one at each number past its limit, and three across the longest
+  stretches that are on none. No fault with a number can hide between two strips. One without a number can (a torn body, a covered face): on the 26 test clips, 4 to 7 s long, a fault of half
+  a second lies on two neighbouring tiles in 91 % of the places it could be; without those three it was 44 %. The frames that blink and the next largest changes are still named.
+- **Without the numbers what is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
   the places it could be (31 to 36 % with six strips), one of a second in 99 %.
 - **Two real looks** (a judge on Opus 5.6), before those strips were added: the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
   added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
   about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
-  thinking and writing. Each look took two to three minutes.
-- **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
+  thinking and writing. Each look took two to three minutes. With the pack as it was on 25 Dec 2026 (34,000 picture tokens for a 4 s clip) a look comes to
+  about 100,000 tokens in all; with the small pack, before its three strips on top (7,500), eight looks took 62,000 to 86,000: most of a look isn't pictures.
+- **A look stops at 100,000 picture tokens.** Over that the listening mouths are shown every
   eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
   change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.
 
