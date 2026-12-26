@@ -284,6 +284,21 @@ class Pack(unittest.TestCase):
         self.scene(24); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 25)]); J = self.pack(); there = set(os.listdir(self.folder)); self.assertEqual((J['tries'], self.pack()['tries']), (1, 2))      # another clip; the same one again
         self.assertEqual(there, {p['file'] for p in J['pictures']} | {'pack.json', 'answers-r1.json'}); self.assertTrue(old - there)
 
+    def test_a_camera_that_cuts_inside_a_shot(self):
+        """each view has its two sides and no strip lies over the cut; the list says that it is meant"""
+        self.scene(96, starts=(0.0, 3.0), lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.pack(); self.assertNotIn('on purpose', self.out)
+        p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['shots'] = [dict(id='1', follow=dict(style='punchy', cuts=[31], views=[dict(first=1, last=30, on=['ANNA', 'BEN']), dict(first=31, last=72, on=['ANNA'])], moves=[dict(first=50, last=55, what='the camera shakes')])), dict(id='2')]; self.json(p, R); J = self.pack()
+        self.assertEqual([(s['shot'], s['first'], s['last']) for s in J['shots']], [('1a', 1, 30), ('1b', 31, 72), ('2', 73, 96)]); self.assertIn('the camera cuts inside a shot, on purpose, at frame 31', self.out); self.assertIn('frames 50 to 55, on purpose: the camera shakes', self.out)
+        self.assertTrue({30, 31} <= {t[0] for q in J['pictures'] if q['kind'] == 'full frame' for t in q['tiles']}); strips = [[t[0] for t in q['tiles']] for q in J['pictures'] if q['kind'] == 'movement']; self.assertTrue(all(fs[-1] <= 30 or fs[0] >= 31 for fs in strips), strips)
+        self.assertTrue(any(q['kind'] == 'speaks' for q in J['pictures']))                                                                    # (by the facts, which know shot 1 and no 1b)
+
+    def test_the_judge_is_told_of_a_line_drawn_anew(self):
+        """a picture whose lines change every third frame while nobody moves: told on purpose, and the still body is still found"""
+        self.scene(48); drawing = [np.kron(np.random.default_rng(k).integers(80, 176, (32, 18, 1)), np.ones((10, 10, 3))) for k in range(16)]; self.clip([drawing[(f - 1) // 3] for f in range(1, 49)])
+        J = self.pack(); self.assertEqual((J['redraw'], J['still']), (0, [])); self.assertNotIn('drawn anew', self.out)
+        p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['beauty']['look'] = dict(drawn=dict(uneven=0.8, redraw=3)); self.json(p, R); J = self.pack()
+        self.assertEqual([(s['first'], s['last']) for s in J['still']], [(1, 48)]); self.assertIn('drawn anew every 3 frames, on purpose', self.out)
+
     def test_the_camera_that_moves_is_named(self):
         self.scene(96, starts=(0.0, 2.0)); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.assertEqual(self.pack()['camera_moves'], []); self.assertNotIn('camera', self.out)
         p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['shots'] = [{'id': '1', 'move': None, 'handheld': 0.0}, {'id': '2', 'move': {'t0': 2.0}, 'handheld': 0.0}]; self.json(p, R)
@@ -317,6 +332,15 @@ class Pack(unittest.TestCase):
         mean = [1.0] * 100; mean[49] = 9.0; mean[69] = 5.0; self.assertEqual(jp.other_changes([('1', 1, 100)], mean, {50}), [70])
         shots = [('1', 1, 40), ('2', 41, 100)]; one = lambda kind, *fs: dict(kind=kind, tiles=[dict(frame=f) for f in fs])
         self.assertEqual(jp.left_out([one('full frame', 1), one('full frame', 40), one('full frame', 41), one('movement', 5, 7)], shots), ['shot 2: its last frame, a movement strip'])
+
+    def test_a_line_drawn_anew_hides_nothing(self):
+        """every third frame all lines change (outline.redraw 3), twice: frames 1 to 40, nobody moves; 41 to 80, a slow move with one jump, at 60"""
+        shots = [('1', 1, 40), ('2', 41, 80)]; new = [(f - 1) % 3 == 0 for f in range(1, 81)]
+        share = [0.3 * n + (0.1 if f > 40 else 0.0) for f, n in enumerate(new, 1)]; mean = [2.0 * n + (0.5 if f > 40 else 0.0) + (1.0 if f == 60 else 0.0) for f, n in enumerate(new, 1)]
+        self.assertEqual(jp.still_stretches(shots, share), []); got = [jp.without_redraws(shots, x, 3) for x in (mean, share)]
+        self.assertEqual(jp.still_stretches(shots, got[1]), [(1, 40)]); self.assertEqual(max(range(42, 81), key=lambda f: got[0][f - 1]), 60)
+        self.assertEqual([jp.without_redraws(shots, x, 0) for x in (mean, share)], [mean, share])
+        self.assertEqual(jp.without_redraws([('1', 3, 4)], [0.0, 0.0, 9.0, 5.0], 3), [0.0, 0.0, 9.0, 5.0])      # (two frames, the second a redraw: as it was measured)
 
     def test_the_extra_frames(self):
         self.assertEqual(self.run_it('--frames', '3')[0], 2)

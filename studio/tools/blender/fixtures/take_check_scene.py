@@ -9,7 +9,7 @@ CASES = [('stands', ()), ('a hand 6 cm in her chest', ('hand_rests',)), ('a hand
          ('a hand 5 cm in her side', ('hand_rests',)), ('a hand 6 cm in his chest', ('hand_rests',)), ('a hand 2 cm in front of his', ()), ('one leg glides, the other stands', ('foot_slide',)), ('kneels, her toes in the floor', ()),
          ('stands 5 cm in the floor', ('foot_height',)), ('floats', ('foot_height',)), ('her arm twisted', ('arm_twist',)), ('her arm held out', ('arm_out',)), ('a hand jumps', ('jump',)), ('she bounces along, hands and all', ()),
          ('a rod through her, in her hand', ('prop_depth',)), ('a rod before her', ()), ('a hand in her chest, behind BEN', ()),
-         ('a hand before her face', ('face_covered',)), ('a hand beside her head', ()), ('a hand that passes before her face', ()), ('a hand on her brow, as a movement asks', ()), ('a hand that stops 5 cm before her brow', ('touch_gap',)), ('a hand 5 cm in her brow', ('hand_rests',))]
+         ('a hand before her face', ('face_covered',)), ('a hand beside her head', ()), ('a hand that passes before her face', ()), ('a hand on her brow, as a movement asks', ()), ('a hand that stops 5 cm before her brow', ('touch_gap',)), ('a hand 5 cm in her brow', ('hand_rests',)), ('her arm out for 14 frames', ())]
 
 
 def main():
@@ -66,6 +66,8 @@ def main():
     hold('her arm twisted', 'elbow.L', (0.9, -0.5, 1.05))
     from kit.talk import swung
     for key, p in zip(('hand.L', 'elbow.L'), body.HANDS['side'](1)): hold('her arm held out', key, swung(P, 'L', p, 38))
+    for key, p in zip(('hand.L', 'elbow.L'), body.HANDS['side'](1)):
+        for k in range(24): FG.tgt(anna[1], key, F(at['her arm out for 14 frames']) + k, swung(P, 'L', p, 18 + 20 * (lambda u: u * u * (3 - 2 * u))(max(0.0, min(1.0, k / 5, (24 - k) / 5)))))
     c = 'a hand jumps'; hold(c, 'hand.L', (0.3, -0.35, 1.0)); FG.tgt(anna[1], 'hand.L', F(at[c]) + 12, (0.3, -0.35, 1.0)); FG.tgt(anna[1], 'hand.L', F(at[c]) + 13, (0.32, -0.32, 1.25)); FG.tgt(anna[1], 'hand.L', F(at[c] + 0.95), (0.32, -0.32, 1.25))
     for c, turn in (('a rod through her, in her hand', -90), ('a rod before her', 0)):          # (it lies along y, or stands)
         hold(c, 'hand.R', (-0.06, -0.3, 1.2)); hold(c, 'elbow.R', (-0.5, -0.5, 1.1)); p = 'rod-%d' % abs(turn); rod(p, 0.6, r=0.01, grip=0.1)
