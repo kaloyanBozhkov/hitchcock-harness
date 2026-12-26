@@ -767,6 +767,31 @@ class TestRules(unittest.TestCase):
                     if mouths.said(art, m, n) not in (n, m): self.assertGreater(way * bend(px[mouths.said(art, m, n)]), 0, (art, m, c))
             up, down = (bend(mouths.lid(art, SKIN, ink, (16, 8) if art == 'pixel' else (256, 256), up=u)) for u in (True, False)); self.assertLess(up, 0, art); self.assertGreaterEqual(down, 0, art)
 
+    def test_a_mouth_is_solid_where_it_is_drawn(self):
+        """none reaches into the card's faded edge, whatever the picture's size; and the line grows with it"""
+        for art in ('smooth', 'pixel'):
+            for n in mouths.SHAPES[art]:
+                for k in (1, 4) if art == 'smooth' else (1,):
+                    w, h = (k * v for v in mouths.SIZE[art]); px = mouths.draw(n, art, SKIN, DARK, (w, h)); on = np.abs(px[..., :3] - SKIN).max(-1) > 0.1
+                    self.assertTrue(on.any()); self.assertGreaterEqual(float(px[on][:, 3].min()), 0.98, (art, n, k))
+        ink = (0.0, 0.0, 1.0); line = lambda k: np.mean(np.abs(mouths.draw('laugh-open', 'smooth', SKIN, ink, (256 * k, 128 * k))[..., :3] - ink).max(-1) < 0.1)
+        self.assertAlmostEqual(line(4) / line(1), 1.0, delta=0.15)
+
+    def test_what_each_mood_says_a_letter_with(self):
+        """an open letter is never the mouth of the pause; the wider the letter, the more it opens; each is its own letter's, bent; a cry trembles"""
+        dark = lambda art, n: float(np.mean(np.abs(mouths.draw(n, art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1))
+        for st in (CUTE, BLOCKY):
+            art = face.art_of(st); moods = face.moods_of(st, art, st['face']['shapes'])
+            for m, v in moods.items():
+                for c in 'CDH': self.assertNotEqual(v['shapes'][c], v['mouth'], (art, m, c))
+                self.assertGreater(dark(art, v['shapes']['D']), dark(art, v['shapes']['C']), (art, m))
+        for m in ('happy', 'sad', 'angry'):
+            for c in 'ceg': self.assertEqual(mouths.said('smooth', m, c), f'{m}-{c}')
+            self.assertGreater(mouths.FEEL[f'{m}-c'][0], 1.2 * mouths.FEEL[f'{m}-e'][0])                       # (C is broad, E round)
+        for art, turns in (('smooth', 3), ('pixel', 3)):
+            on = np.abs(mouths.draw('cry', art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1; cols = np.where(on.any(0))[0]; y = np.array([np.where(on[:, c])[0].mean() for c in cols])
+            way = np.sign(np.diff(y)); way = way[way != 0]; self.assertGreaterEqual(int(np.sum(way[1:] != way[:-1])), turns, art)
+
     def test_the_patch_over_a_brow(self):
         """it covers the old brow with room to spare where it is opaque; it will not do when some of the brow shows, or it has no face behind it"""
         for art in ('smooth', 'pixel'):
@@ -817,7 +842,7 @@ class TestRules(unittest.TestCase):
                     p = brows.posed(b, m, art, 0.005); self.assertEqual(p.shape, own.shape)
                     inner = p[:, 0] * way < b['x'] * way; ends[mood] = p[inner][:, 1].mean() - p[~inner][:, 1].mean()
                     if art == 'pixel': np.testing.assert_allclose((p[:, 1] - b['z1']) / 0.005, np.round((p[:, 1] - b['z1']) / 0.005), atol=1e-6)
-                self.assertLess(ends['angry'], -0.003); self.assertGreater(ends['sad'], 0.003)
+                self.assertLess(ends['angry'], -0.003); self.assertGreater(ends['sad'], 0.003); self.assertGreater(ends['cry'], 0.003)
 
     def test_the_eyes_into_the_proportions(self):
         self.assertEqual(face.eyes_point(0.004, -0.07, 0.8, 1.70), [0.004, -0.065, 0.8])

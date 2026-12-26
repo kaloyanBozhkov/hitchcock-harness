@@ -37,7 +37,8 @@ DARK = 0.3                               # the mouth (pixel), the ink line witho
 TEETH = (0.95, 0.95, 0.9)
 INSIDE = (0.12, 0.03, 0.04)              # smooth: the inside of an open mouth (the spike's)
 TONGUE = (0.75, 0.25, 0.3)
-INK_PX = 5                               # smooth: the ink line's width (px at 256 x 128)
+INK_PX = 5                               # smooth: the ink line's width (px at 256 x 128, and with the picture's size)
+REACH = 0.82                             # smooth: a mood's mouth keeps this far from the card's middle, up and down: past it the card fades
 LID_W = {'pixel': 16, 'smooth': 256}     # a lid image's width (px); its height keeps the lid's shape
 LID_SPAN = 0.8                           # the lid's line spans this share of each half of the lid (the eye's box)
 LID_SAG = 0.4                            # smooth: the arc's middle this much (card units) below its ends
@@ -123,9 +124,9 @@ PIXEL.update({
     'happy': _rows('..##........##..', '...##########...'),
     'happy-open': _rows('..############..', '..#oooooooooo#..', '...##########...', '....########....'),
     'sad': _rows('....########....', '...##......##...'),
-    'sad-open': _rows('.....######.....', '....########....', '....##....##....'),
+    'sad-open': _rows('....########....', '...##########...', '...##########...', '...##......##...'),
     'angry': _rows('...##########...', '...#oo#oo#oo#...', '...##########...'),
-    'angry-open': _rows('....########....', '...#oooooooo#...', '...##########...', '...#oo####oo#...'),
+    'angry-open': _rows('....########....', '...#oooooooo#...', '...##########...', '...##########...', '...#oo####oo#...'),
     'laugh': _rows('..#oooooooooo#..', '..#oooooooooo#..', '...##########...'),
     'laugh-open': _rows('..############..', '..#oooooooooo#..', '..############..', '...##########...', '....########....'),
     'cry': _rows('....##....##....', '...#..####..#...'),
@@ -134,6 +135,7 @@ PIXEL.update({
     'happy-wide': _rows('..#oooooooooo#..', '...##########...', '....########....'),
     'sad-half': _rows('....########....', '...##########...', '...#........#...'),
     'sad-wide': _rows('....########....', '...#oooooooo#...', '...##......##...'),
+    'angry-wide': _rows('....########....', '...#oooooooo#...', '...##########...', '...#........#...'),
     'angry-half': _rows('...##########...', '...##########...', '...#........#...')})
 
 # what a mood shows for each of the set's images as it talks (said()); any other image (a round mouth) is said as ever
@@ -141,7 +143,7 @@ SAID = {'smooth': {mood: {'a': shut, 'closed': shut, 'b': wide, 'half': wide, 'c
                    for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-b'), ('sad', 'sad', 'sad', 'sad-b'), ('angry', 'angry', 'angry-a', 'angry'),
                                                 ('laugh', 'happy', 'happy', 'happy-b'), ('cry', 'sad', 'cry', 'sad-b'))},
         'pixel': {mood: {'closed': shut, 'half': f'{by}-half', 'wide': wide, 'open': f'{mood}-open'}
-                  for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-wide'), ('sad', 'sad', 'sad', 'sad-wide'), ('angry', 'angry', 'closed', 'angry'),
+                  for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-wide'), ('sad', 'sad', 'sad', 'sad-wide'), ('angry', 'angry', 'closed', 'angry-wide'),
                                                ('laugh', 'happy', 'happy', 'happy-wide'), ('cry', 'sad', 'cry', 'sad-wide'))}}
 
 
@@ -235,7 +237,7 @@ def _smooth(name, skin, ink, size):
         _paint(px, TEETH, inside * (my < -1 + 2 * teeth))
     if tongue:
         _paint(px, TONGUE, inside * (my > 1 - 2 * tongue))
-    _paint(px, ink, inside * np.clip(d + INK_PX + 0.5, 0.0, 1.0))
+    _paint(px, ink, inside * np.clip(d + INK_PX * w / SIZE['smooth'][0] + 0.5, 0.0, 1.0))
     return px
 
 
@@ -251,6 +253,8 @@ def _feel(name, skin, ink, size):
     if wave:
         mid, slope = mid - wave * h / 2 * np.cos(3 * np.pi * x), slope + 3 * np.pi * wave * h / 2 * np.sin(3 * np.pi * x) / hw
     top, low = mid + up * h / 2 * end, mid - down * h / 2 * end
+    on = np.abs(nx) * w / 2 <= hw; high, deep = top[on].max(), low[on].min(); edge = REACH * h / 2             # (one that reaches further is moved the other way)
+    y = y + max(0.0, high - edge) - max(0.0, -edge - deep)
     d = np.maximum(y - top, low - y) / np.hypot(1, slope)
     d = np.where(np.abs(nx) * w / 2 > hw, np.hypot(np.abs(nx) * w / 2 - hw, y - mid) + 0.5, d)
     if up + down < 0.1:                                     # a line: round at its ends
@@ -259,16 +263,16 @@ def _feel(name, skin, ink, size):
     inside = np.clip(0.5 - d, 0.0, 1.0)
     px = backing(size, skin, 'smooth')
     _paint(px, INSIDE, inside)
-    tall = (up + down) * h / 2
+    tall, line = (up + down) * h / 2, w / SIZE['smooth'][0]
     if teeth or grit:
         _paint(px, TEETH, inside * (1.0 if grit or teeth == 1 else np.clip(y - (top - teeth * tall) + 0.5, 0, 1)))
     if tongue:
         _paint(px, TONGUE, inside * np.clip(low + tongue * tall * end - y + 0.5, 0, 1))
     if grit or teeth == 1:                                  # the bite, and with gritted ones the gaps
-        _paint(px, ink, inside * np.clip(2.5 - np.abs(y - (mid if grit else mid - 0.35 * tall)), 0, 1))
+        _paint(px, ink, inside * np.clip(2.5 * line - np.abs(y - (mid if grit else mid - 0.35 * tall)), 0, 1))
         if grit:
-            _paint(px, ink, inside * np.clip(2.0 - np.abs((nx * w / 2 + hw) % (hw / 3) - hw / 6), 0, 1))
-    _paint(px, ink, inside * np.clip(d + INK_PX + 0.5, 0.0, 1.0))
+            _paint(px, ink, inside * np.clip(2.0 * line - np.abs((nx * w / 2 + hw) % (hw / 3) - hw / 6), 0, 1))
+    _paint(px, ink, inside * np.clip(d + INK_PX * w / SIZE['smooth'][0] + 0.5, 0.0, 1.0))
     return px
 
 

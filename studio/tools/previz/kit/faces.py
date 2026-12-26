@@ -288,11 +288,11 @@ def apply(B):
     """the beauty run's third call point (kit/beauty.py says what B is): the mouth and the blinks of every model in the scene"""
     from .core import F, S
     from .cameras import PLAN
-    cues, off = spoken(B, S.film_dir); st = B.style['face']; cuts = [F(p[2]) for p in PLAN[1:]]; taken, modes = set(), ['none']; calls = moods.written(S.sc)
+    cues, off = spoken(B, S.film_dir); st = B.style['face']; cuts = [F(p[2]) for p in PLAN[1:]]; taken, modes = set(), ['none']; calls = moods.record(S.sc, B.models).get(moods.FEELS, [])
     if off: print('previz kit: %s speak%s off screen: no model of theirs in the scene, so no mouth moves' % (', '.join(sorted(off)), 's' * (len(off) == 1)))
     for tag, m in B.models.items():
         face = m['data'].get('face') or {}; C = cues.get(tag); n = shut = 0; said = ['X'] * B.frames
-        felt = [{m: v for m, v in w.items() if m in (face.get('moods') or {})} for w in moods.frames_of(calls, tag, B.fps, B.frames)]
+        felt = moods.frames_of(calls, tag, B.fps, B.frames)
         up = [int(((face.get('moods') or {}).get(moods.shows(w)) or {}).get('eyes') == 'up') for w in felt]; closed = [0] * B.frames; gap = int(round(APART * B.fps))
         if face.get('mouth') in PLAYED:
             said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames'], [moods.shows(w) for w in felt]); key_mouth(face, m['meshes'], shown); n = len(changes(shown)) - 1

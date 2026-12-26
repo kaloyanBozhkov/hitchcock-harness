@@ -13,6 +13,7 @@ __all__ = ['feel']
 
 MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry')      # tools/blender/style.py's, one name on every kind of face
 FEELS = 'feels'                                # the scene's property
+LIKE = {'cry': 'sad'}                          # (a face made before there was a cry)
 SEEN = 0.5                                     # from this strength on a mood has the mouth and the eyes too; under it only the brows
 TOUCH = 0.05                                   # s between two moods that still follow each other: the first gives way as the next comes in
 CALLS, TOLD = [], set()
@@ -93,9 +94,10 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
     try: c = call(key, mood, t0, t1, much, ease)
     except ValueError as e: raise SystemExit('previz kit: feel(): %s: %s' % (key, e))
     CALLS.append(c); S.sc[FEELS] = json.dumps(CALLS)
-    pin = cast.pinned(S.film, key)
+    pin = cast.pinned(S.film, key); look = pin and shown(c['mood'], moods_of(pin))
     said = ('a grey figure has no face, so what it feels does not show' if not pin else
-            'WARN its model %s v%d has no "%s", so its face stays as it is (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood']) if c['mood'] not in moods_of(pin) else
+            'WARN its model %s v%d has no "%s", so its face stays as it is (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood']) if not look else
+            'its model %s v%d has no "%s" yet, so it looks %s (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood'], look) if look != c['mood'] else
             None if cast.beauty() else 'what it feels shows in the finished take, not on the grey figure')
     if said and (key, said) not in TOLD: TOLD.add((key, said)); print('previz kit: %s: %s' % (key, said))
 
@@ -105,10 +107,16 @@ def moods_of(model):
     return (model['data'].get('face') or {}).get('moods') or {}
 
 
+def shown(mood, has):
+    """the mood a face shows for one: itself, for want of it the nearest it has (LIKE), or None"""
+    return mood if mood in has else LIKE.get(mood) if LIKE.get(mood) in has else None
+
+
 def record(scene, models=None):
-    """a take's `feels`, for its JSON: the calls of feel(), in a beauty run (models: its B.models) those that show; {} for none.
-    take_check.py and judge_pack.py work out from them what each face is meant to look like"""
-    calls = [c for c in written(scene) if models is None or c['who'] in models and c['mood'] in moods_of(models[c['who']])]
+    """a take's `feels`, for its JSON: the calls of feel(), in a beauty run (models: its B.models) those that show, and
+    as what; {} for none. take_check.py and judge_pack.py work out from them what each face is meant to look like"""
+    calls = written(scene)
+    if models is not None: calls = [dict(c, mood=m) for c in calls if c['who'] in models for m in [shown(c['mood'], moods_of(models[c['who']]))] if m]
     return {FEELS: calls} if calls else {}
 
 

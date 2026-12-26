@@ -130,18 +130,18 @@ class Feels(unittest.TestCase):
 
     def test_feel_writes_down_what_the_take_keeps(self):
         """in the scene, and from there in the take's JSON: all of it in a previz, in a beauty run what shows. And what it says to whoever runs it"""
-        pin = lambda has: dict(cid='C01', version=4, data={'face': {'moods': dict.fromkeys(has)}} if has else {'face': None}); pins = {'BAKER': pin(('sad', 'angry')), 'ANNA': pin(())}
+        pin = lambda has: dict(cid='C01', version=4, data={'face': {'moods': dict.fromkeys(has)}} if has else {'face': None}); pins = {'BAKER': pin(('sad', 'angry')), 'ANNA': pin(())}      # (made before there was a cry)
         def run(level):
             scene = {}; out = io.StringIO(); core = NS(S=NS(sc=scene, film=None)); cast = NS(pinned=lambda film, who: pins.get(who), beauty=lambda: level); moods._reset()
             with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.figures': NS(fig_name=lambda who: who), 'kit.cast': cast}), mock.patch('kit.cast', cast, create=True), contextlib.redirect_stdout(out):
-                for who, mood in (('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry')): moods.feel(who, mood, 1, 2)
+                for who, mood in (('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry'), ('BAKER', 'cry')): moods.feel(who, mood, 1, 2)
                 with self.assertRaises(SystemExit): moods.feel('BAKER', 'glad', 1, 2)
             moods._reset(); return scene, out.getvalue().splitlines()
         (scene, said), (_, draft) = run(None), run('draft'); names = lambda R: [(c['who'], c['mood']) for c in R.get('feels', [])]
-        self.assertEqual(names(moods.record(scene)), [('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry')])
-        self.assertEqual(names(moods.record(scene, {k: pins[k] for k in pins})), [('BAKER', 'sad'), ('BAKER', 'angry')]); self.assertEqual(moods.record({}), {})
-        self.assertEqual([[w in l for w in ('finished take', 'WARN', 'grey figure has')] for l in said], [[True, False, False], [False, True, False], [False, True, False], [False, False, True]])
-        self.assertIn('C01 v4 has no "laugh"', said[1]); self.assertEqual(draft, said[1:])
+        self.assertEqual(names(moods.record(scene)), [('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry'), ('BAKER', 'cry')])
+        self.assertEqual(names(moods.record(scene, {k: pins[k] for k in pins})), [('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'sad')]); self.assertEqual(moods.record({}), {})
+        self.assertEqual([[w in l for w in ('finished take', 'WARN', 'grey figure has')] for l in said], [[True, False, False], [False, True, False], [False, True, False], [False, False, True], [False] * 3])
+        self.assertIn('has no "cry" yet, so it looks sad', said[-1]); self.assertIn('C01 v4 has no "laugh"', said[1]); self.assertEqual(draft, said[1:])
 
     def test_the_mouth(self):
         """the mood's own at rest and on the open letters, in every pause too; the hold and the rest of the letters as ever"""
