@@ -128,7 +128,7 @@ Then, in this order. A render of the scene is one command, its flag at the end:
 ```
 
 1. **`--check`:** stills of every shot, in `previz/S1/check/`. Put them on one sheet and look at it: `.venv/bin/python tools/previz/sheet.py $FILM/previz/S1/check $FILM/previz/S1/check.jpg`. Mend what the kit names in a `WARN` line.
-2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. Two of its warnings are false here: `size` (a big-headed character's close-up reads as medium or full, a shot of two as wide) and `timing` (the times are the recordings' own).
+2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. One of its warnings is false here: `timing` (the times are the recordings' own).
 3. **No flag:** the previz take, `S1-previz-take-1.mp4`, grey and silent.
 4. **`--panels --grey --version v1`:** the boards for the timeline, the next version each time. No storyboard pages.
 

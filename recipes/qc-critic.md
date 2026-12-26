@@ -105,7 +105,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 >
 > **1. Read** (paths from the film folder):
 > - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-owner.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
-> - what the scene should show: `<the scene's part of script.md, or its scene file>`;
+> - what the scene should show: `<the scene's part of script.md, or its scene file>`. A shot's size goes by how large the face is when the character has a big head (cute, blocky): its medium close-up may show the legs, and that is no fault;
 > - the list of your pictures, as the tool printed it, with the shots, the lines and what was missing: `<the printed list>`.
 >
 > Don't open the take's `check.json`, a `*-facts.json`, `pack.json` or an earlier report yet.
