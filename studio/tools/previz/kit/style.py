@@ -432,13 +432,13 @@ def posed(meshes):
 
 
 class Patches:
-    """a face mesh as face.py builds it: grids of quads, one for the mouth, one an eye or a brow. co: its points as it shows (the lids
+    """a face mesh as face.py builds it: grids of quads, one for the mouth or an eye's tears, one an eye or a brow. co: its points as it shows (the lids
     closed); grids: each one's vertices, rows from the bottom, (rows, across)"""
     def __init__(self, o):
         import numpy as np
         k = o.data.shape_keys; self.points = k.key_blocks['closed'].data if k and 'closed' in k.key_blocks else o.data.vertices
         co = np.empty(3 * len(self.points)); self.points.foreach_get('co', co); self.co = co.reshape(-1, 3)
-        q = o.data.polygons[0].vertices; self.across = q[3] - q[0]; n = len(o.data.vertices); cells = 1 if o['hh_face'] == 'mouth' else 2
+        q = o.data.polygons[0].vertices; self.across = q[3] - q[0]; n = len(o.data.vertices); cells = 2 if o['hh_face'] in ('lids', 'smile', 'cover') else 1
         self.grids = [np.arange(n)[i * n // cells:(i + 1) * n // cells].reshape(-1, self.across) for i in range(cells)]
     def frame(self, g):
         """grid g's middle, its half across, its half up and the way out of the face. face.py lays the grid evenly and then
@@ -598,6 +598,8 @@ def redraw(o, patches, skin, gains):
     import numpy as np
     m = o.material_slots[0].material; tex = next((n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image), None)
     if tex is None: return False
+    if o['hh_face'].startswith('tear'):                                  # (water alone, no skin behind it)
+        im = tex.image.copy(); px = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(px); px.reshape(-1, 4)[:, :3] *= [srgb(1 / g) for g in gains]; im.pixels.foreach_set(px); im.update(); im.pack(); tex.image = im; return tex.interpolation == 'Closest'
     w, h = tex.image.size; n = len(o['hh_images']) if o['hh_face'] == 'mouth' else len(patches.grids); cw = w // n
     px = np.empty(w * h * 4, np.float32); tex.image.pixels.foreach_get(px); px = px.reshape(h, w, 4); pixel = tex.interpolation == 'Closest'
     if pixel and o['hh_face'] == 'cover': return True                  # (its pixels are the skin already, and its own rows hold too much brow to tell)
@@ -829,9 +831,13 @@ def outline(style, meshes, height):
 
 
 def settle(m, card):
-    """a face mesh's own material, kept (principled), with sit()'s normals"""
+    """a face mesh's own material, kept (principled), with sit()'s normals; one that glows by its own picture, on a face without light, by that alone"""
     nt = m.node_tree; p = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-    if p is not None: nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
+    if p is None: return
+    nt.links.new(_card_normal(nt, card), p.inputs['Normal'])
+    if p.inputs['Emission Color'].links and p.inputs['Emission Strength'].default_value > 0:
+        for l in list(p.inputs['Base Color'].links): nt.links.remove(l)
+        p.inputs['Base Color'].default_value = (0, 0, 0, 1)
 
 
 def dress(style, L, tag, meshes, height):
@@ -857,9 +863,9 @@ def dress(style, L, tag, meshes, height):
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
             eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from'], o.get('hh_eye') or ()); home.add_rest_position_attribute = True
-        pixel = redraw(o, patches, skin, gains)
+        tear = o['hh_face'].startswith('tear'); pixel = redraw(o, patches, skin, gains)
         if pixel: eyes = []                                   # round lights on square pixels, over the brows drawn beside the eye: none
-        onto = shut(home, o, patches, skin) if o['hh_face'] != 'mouth' and not pixel else None
+        onto = shut(home, o, patches, skin) if o['hh_face'] != 'mouth' and not tear and not pixel else None
         sit(o, patches, skin)
         if o['hh_face'] in ('mouth', 'lids'): calm(home, patches, skin)          # (what a mood brings leaves the face at rest as it is)
         if o['hh_face'] == 'cover': laid = patches, onto, skin, pixel

@@ -3,7 +3,7 @@ the shortest hold and the closed mouth outside the lines' sound, on a texture fa
 what is refused before anything renders, and the keys apply() sets, read back from stand-ins for Blender's objects.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_faces.py [-v]
 Its folder, under the studio's scratch.nosync/, is removed after (no Blender, no network)."""
-import contextlib, hashlib, io, itertools, json, os, random, shutil, sys, tempfile, unittest
+import contextlib, hashlib, io, itertools, json, os, random, shutil, subprocess, sys, tempfile, unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 sys.dont_write_bytecode = True
@@ -320,7 +320,20 @@ class Blocks(dict):
     def __getitem__(self, i): return list(self.values())[i] if isinstance(i, slice) else super().__getitem__(i)
 
 
+class Part(dict):
+    """a mesh of a face: its marks, its shape keys"""
+    def __init__(self, keys=None, **marks): super().__init__(marks); self.data = NS(shape_keys=keys)
+    def update_tag(self): pass
+
+
 class Wear(unittest.TestCase):
+    def test_a_still_that_cries(self):
+        """its tears as they run, on either kind of face; gone with the mood"""
+        for face in ({'moods': {'cry': {'mouth': 'x', 'open': 'x', 'eyes': 'open', 'tears': True}, 'sad': {'mouth': 'x', 'open': 'x', 'eyes': 'open'}}},
+                     {'mouth': 'shape_keys', 'shapes': dict.fromkeys('ABCDEFGHX', {}), 'moods': {m: dict(brows={}, lids={}, mouth={}, talk={}, eyes='open', **t) for m, t in (('cry', {'tears': True}), ('sad', {}))}}):
+            parts = [Part(NS(key_blocks=[], update_tag=lambda: None), hh_face=k, hh_tear=0, hh_still=s) for k, s in (('tear-l', 54), ('tear-r', 45))]
+            for mood, seen in (('cry', [54, 45]), ('sad', [0, 0]), ('cry', [54, 45]), (None, [0, 0])): faces.wear(face, parts, mood); self.assertEqual([o['hh_tear'] for o in parts], seen, mood)
+
     def test_a_still_in_a_mood(self):
         """the patches with every mood and never at rest; the lids or the laughing eyes, never both; one pose of the brows"""
         face = {'moods': {m: {'mouth': m, 'open': m + '-open', 'eyes': 'up' if m == 'laugh' else 'open'} for m in ('sad', 'laugh')}}
@@ -419,9 +432,39 @@ class Scene(Case):
     def test_a_still_of_a_shape_key_face(self):
         """in a mood, saying the open letter with its talking mouth, eyes shut; and nothing of the mood before is left"""
         face = dict(KEYS, moods={'sad': dict(brows={'brow': 1.0}, lids={}, mouth={'frown': 1.0}, talk={'frown': 0.4}, eyes='open'), 'happy': dict(brows={}, lids={}, mouth={'grin': 1.0}, talk={'grin': 0.5}, eyes='open')})
-        ks = NS(key_blocks=[NS(name=n, value=0.0) for n in ('Basis', 'aa', 'ee', 'brow', 'frown', 'grin', 'shutL', 'shutR', 'other')], update_tag=lambda: None); o = NS(data=NS(shape_keys=ks), update_tag=lambda: None); ks.key_blocks[-1].value = 0.7
+        ks = NS(key_blocks=[NS(name=n, value=0.0) for n in ('Basis', 'aa', 'ee', 'brow', 'frown', 'grin', 'shutL', 'shutR', 'other')], update_tag=lambda: None); o = Part(ks); ks.key_blocks[-1].value = 0.7
         for args, on in (((None,), {}), (('sad',), dict(brow=1.0, frown=1.0)), (('sad', True), dict(aa=1.0, brow=1.0, frown=0.4)), (('happy',), dict(grin=1.0)), ((None, True, True), dict(aa=1.0, shutL=1.0, shutR=1.0)), ((None,), {})):
             faces.wear(face, [o], *args); self.assertEqual({k.name: k.value for k in ks.key_blocks if k.value}, dict(on, other=0.7), args)
+
+    def test_the_look_s_stills_of_a_shape_key_face(self):
+        """look_check.py sets it as a film does: a mood by its name, the open letter, the blink; and one who listens says nothing"""
+        r = subprocess.run([sys.executable, '-c', """import sys; from unittest import mock
+for m in ('bpy', 'bpy_extras', 'bpy_extras.object_utils', 'bmesh', 'mathutils', 'mathutils.bvhtree', 'mathutils.kdtree'): sys.modules[m] = mock.MagicMock()
+sys.path.insert(0, sys.argv[1]); import look_check as L
+for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('open', False), ('blink', False), ('rest', False)):
+    with mock.patch.object(L, 'wear') as wear: L.face_on(dict(face=dict(mouth='shape_keys', moods=dict(sad={})), mouth=None, lids=None, parts=['it']), f, listens); print('SET', *wear.call_args.args[2:])
+""", HERE], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1')); self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        self.assertEqual([l[4:] for l in r.stdout.splitlines() if l.startswith('SET')], ['sad False False', 'sad True False', 'sad False False', 'None True False', 'None False True', 'None False False'])
+
+    def test_who_cries_has_tears(self):
+        """on a drawn face and on one with keys of its own: from the mood's first frame till the last drop is down, the second eye behind the first; none
+        with another mood, or on a face made before there were any"""
+        for face in (dict(MOODY, moods=dict(MOODY['moods'], cry=dict(MOODY['moods']['sad'], tears=True))), dict(KEYS, moods={'cry': dict(brows={}, lids={}, mouth={'ee': 1.0}, talk={}, eyes='open', tears=True)})):
+            for tears in (True, False):
+                self.long(10); m = self.with_brows(); m['data'] = {'face': dict(face, moods={n: {k: v for k, v in d.items() if tears or k != 'tears'} for n, d in face['moods'].items()})}
+                m['meshes'] += [Keyed(hh_face=k, hh_tear=0, hh_steps=[8, 30, 30, 12]) for k in ('tear-l', 'tear-r')]; self.B.models = {'BAKER': m}
+                self.play(feels=[moods.call('BAKER', 'sad', 0, 2), moods.call('BAKER', 'cry', 2, 5, 1, 0)]); l, r = m['meshes'][-2:]
+                if not tears: self.assertEqual((l.keys_on, r.keys_on), ({}, {})); continue
+                l, r = (self.shown(o, '["hh_tear"]') for o in (l, r)); on = [i for i, v in enumerate(l) if v]; self.assertEqual((on, l[48:56], max(l)), (list(range(48, on[-1] + 1)), list(range(1, 9)), 80)); self.assertTrue(120 < on[-1] < 170)
+                self.assertTrue(48 + 12 < next(i for i, v in enumerate(r) if v) < 48 + 16)
+
+    def test_when_a_tear_falls(self):
+        w = lambda on, fps=24, late=0.0: faces.weeps(on, fps, (8, 30, 30, 12), late); steps = lambda v: {b - a for a, b in zip(v, v[1:])}
+        self.assertEqual(w([0] * 50), [0] * 50); one = w([0] * 5 + [1] * 20 + [0] * 100); self.assertEqual(one, [0] * 5 + list(range(1, 39)) + list(range(69, 81)) + [0] * 70)      # one drop, all the way, and it dries
+        long = w([0] + [1] * 200 + [0] * 100); self.assertEqual(steps(long), {1, -29, 0, -80}); self.assertEqual(long.count(0), long.index(1) + 301 - 1 - max(i for i, v in enumerate(long) if v))      # drop after drop, none stopped halfway
+        for late in (0.0, 0.55): self.assertTrue(all(39 <= v <= 68 for v in w([1] * 90, late=late)))                    # who cries on the first frame has done so for a while
+        self.assertEqual(w([0] + [1] * 20 + [0] * 25 + [1] * 60), w([0] + [1] * 105))                                   # crying again before it dried goes on
+        self.assertEqual(set(w([0] + [1] * 5 + [0] * 60, late=0.55)), {0}); self.assertEqual(w([0] + [1] * 600, fps=60)[95], w([0] + [1] * 600)[38])      # as fast at any rate
 
     def test_a_blink_by_keys_beside_another_mouth(self):
         """a face with no mouth, or a drawn one, whose blink is the model's own keys: they are keyed all the same"""

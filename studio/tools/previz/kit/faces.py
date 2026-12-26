@@ -18,7 +18,7 @@ lines; a speaker whose model has no mouth that can be played. A line whose chara
 screen, and one line says so.
 What a figure feels (feel(), kit/moods.py) lies over both: its mood's mouths, brows and eyes (key_moods()).
 apply() works in Blender; the rest is plain Python: tools/previz/test_faces.py."""
-import hashlib, json, os, random
+import hashlib, json, math, os, random
 from . import moods
 from .film import Film, person
 
@@ -36,6 +36,8 @@ OPEN = 'CDH'             # the letters a mood says with its open mouth on a face
 STRAIN = {'X': 0.0, 'wide': 4.0, 'speech': 1.0, 'cut': 4.0}     # what a frame of a blink costs there (blinks())
 PRESSED = 0.5            # held(): a heard m, b or p is the first a viewer misses, so a frame of it weighs the hold and this much more
 FORBIDDEN = 1e6
+WEPT = 24                                                       # pictures of tears a second (tears.py's FPS)
+LATE = {'tear-l': 0.0, 'tear-r': 0.55}                          # s: the two eyes' drops don't fall together
 PLAYED = ('texture', 'shape_keys')                              # the mouths this plays
 MODES = ('none', 'open_close', 'shapes', 'visemes')             # record_sent.py's, from the least to the most
 
@@ -227,8 +229,10 @@ def key_tracks(face, shown, felt, cues=None, fps=24, closed=None):
 # ---------------------------------------------------------------- the scene
 def wear(face, meshes, mood=None, open_=False, shut=False):
     """a face set as it stands, for a still: in a mood (one of its face.moods; None: at rest), its mouth open or not, its eyes shut
-    or not. meshes: its hh_face ones, others are passed over. At rest nothing of a mood is seen, but for the drawn brows in a blink that would
+    or not. meshes: its hh_face ones, others are passed over. One that cries has tears. At rest nothing of a mood is seen, but for the drawn brows in a blink that would
     hide the painted ones (under_lids()). A shape-key face: its keys, on whichever of the meshes has them"""
+    for o in meshes:
+        if o.get('hh_face') in LATE: o['hh_tear'] = o['hh_still'] if mood and face['moods'][mood].get('tears') else 0; o.update_tag(); o.data.shape_keys.update_tag()
     if face.get('mouth') == 'shape_keys':
         at = key_tracks(dict(face, moods={mood: dict(face['moods'][mood], mouth=face['moods'][mood]['talk' if open_ else 'mouth'])} if mood else {}), [face['shapes']['D' if open_ else 'X']], [{mood: 1.0} if mood else {}], closed=[int(shut)])
         for ks in [o.data.shape_keys for o in meshes if o.data.shape_keys]:
@@ -247,6 +251,24 @@ def wear(face, meshes, mood=None, open_=False, shut=False):
     for o in part.values():
         o.update_tag()
         if o.data.shape_keys: o.data.shape_keys.update_tag()
+
+
+def weeps(on, fps, steps, late=0.0):
+    """the picture of its tears an eye shows on each frame while on: it cries (tools/blender/tears.py: 0 none; then steps' lengths, WEPT a
+    second: the water gathers, the first drop runs, drop after drop, the last of it goes). late: s this eye is behind. Who cries on
+    the first frame has done so for a while. When the crying ends the drop under way runs down; crying again before it dried goes on"""
+    well, first, run, dry = steps; flows = well + first; out = [0] * len(on)
+    spans = [[f, next((g for g in range(f, len(on)) if not on[g]), len(on))] for f in range(len(on)) if on[f] and (f == 0 or not on[f - 1])]
+    while spans:
+        a, b = spans.pop(0); far = lambda f: (f - a) * WEPT / fps - late * WEPT + (0 if a else flows + run)            # in pictures
+        down = lambda: flows + run * max(0, math.ceil((far(b) - flows) / run)) if far(b) > 0 else 0
+        while spans and far(spans[0][0]) < down() + dry: b = spans.pop(0)[1]
+        for f in range(a, len(on)):
+            k = math.floor(far(f) + 1e-6)
+            if k < 0: continue
+            if f >= b and k >= down() + dry or f >= b and not down(): break
+            out[f] = 1 + (k if k < flows else flows + (k - flows) % run if f < b or k < down() else flows + run + k - down())
+    return out
 
 
 def key_values(idb, set_, path, values, owner=None):
@@ -331,6 +353,9 @@ def apply(B):
         elif face.get('blink') == 'shape_keys' and face.get('mouth') != 'shape_keys' and st['blink']:       # (with a shape-key mouth they are key_tracks()')
             for name in names_of(face['blink_key']): key_shape(m['meshes'], name, [float(v) for v in closed])
         if face.get('moods') and face['mouth'] == 'texture': key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
+        cries = [bool((face.get('moods') or {}).get(moods.shows(w) or '', {}).get('tears')) for w in felt]
+        for o in m['meshes'] if any(cries) else ():
+            if o.get('hh_face') in LATE: key_values(o, lambda v, o=o: o.__setitem__('hh_tear', v), '["hh_tear"]', weeps(cries, B.fps, list(o['hh_steps']), LATE[o['hh_face']]))
         most = list(dict.fromkeys(x for x in map(moods.shows, felt) if x))
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1), ', it feels ' + ', '.join(most) if most else ''))
     paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted({C['character'] for C in cues.values()})]

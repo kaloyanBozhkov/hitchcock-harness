@@ -1509,7 +1509,12 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
     moulded brow under the patch as it sinks an eye under a lid, and lays both on the skin, under a brim or hair (`lay_brows()`).
   - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`. Every lid is at least 0.9 of its eye's height wide: a slit
     would shut to a sliver.
-  - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them. One thing apart: where the closed lids
+  - *Tears* (`tears.py`): `<CID>-tear-l` and `<CID>-tear-r`, a narrow card from each lower lid down the cheek, as far as there is a face to run on, over the
+    lids and the mouth. Its pictures are drawn once for each art set, 24 a second, and `hh_tear` says which one shows (0: none, and the card is
+    inside the head). A mood with them says `tears: true` (`cry`). A shape-key face gets the same two cards, its eyes being where its blink moves
+    it most, and the water stands under the lower edge the blink brings up. Eyes that are dots (narrower than 0.08 of the head) get drops about as big as
+    themselves, and a style drawn by hand (`materials.outline.uneven`) draws the drops with its own line. No eyes found, or no cheek under one: no tears, a WARN, and `face.json`'s `moods.tears.why`.
+  - *At rest nothing changes*: all these meshes are inside the head until a mood asks for them. One thing apart: where the closed lids
     come over the painted brows, as blocky's do, the drawn ones stand in for them in a blink.
   - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
     `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only (without lids in the mouth only).
@@ -1727,7 +1732,7 @@ One of each:
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
 | `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
 | `images` | a list of 1–48 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first, and the moods' after them |
-| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}` | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
+| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}`; `tears: true` when it weeps | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
 | `brows` | `none` \| `texture` | `texture`: it has the drawn brows and the patch over its old ones. `none` (the default): it keeps its own |
 | `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
