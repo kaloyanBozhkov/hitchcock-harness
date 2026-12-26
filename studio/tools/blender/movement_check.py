@@ -31,7 +31,7 @@ OURS = os.path.join(HERE, 'test-bodies.nosync')
 OUT = os.path.join(styles.STUDIO, 'scratch.nosync', 'movement-check')
 OWN = ('hand_depth', 'hand_rests', 'prop_depth', 'touch_gap', 'arm_twist', 'arm_out', 'foot_slide', 'foot_height', 'jump')      # the numbers that speak of a movement; the others are of a film's shot
 SAME = 0.1                               # a value this share past the one without the movement on that frame, or less, is the body's own
-SWING = 6                                # frames: the same swing of a walking arm, which a movement lets go of a little earlier or later
+SWING = 6                                # frames: while a movement takes a hand or lets it go, a walking arm's own swing may be this much earlier or later; else a frame
 SIZE = ('--res', '240', '--samples', '8')
 MOST = 1800                              # s for one job
 
@@ -59,13 +59,14 @@ def keep(body, film, tag):
     os.replace(part, to); return f'{body}: {pin["data"].get("name") or tag} v{pin["version"]}, {pin["data"]["height"]:g} m, kept in {to}'
 
 
-def judged(A, bare, cases):
+def judged(A, bare, cases, fades=()):
     """[(the case, in words)]: what the numbers A of the scene hold against a movement: every frame past a limit, but one on which the same part of the body is as far
-    past it in the scene without the movement (bare), a quarter of a second (SWING) before or after at most. cases: [(name, its first frame)]"""
+    past it in the scene without the movement (bare), a frame before or after at most, or SWING frames in fades,
+    [(first, last)]: where the movement takes the hand or lets it go. cases: [(name, its first frame)]"""
     case = lambda f: next(n for n, a in reversed(cases) if f >= a); own = {}; found = {}
     for n, words, f, v in past(bare, True): own[kind(n['name']), words, f] = max(own.get((kind(n['name']), words, f), 0), v)
     for n, words, f, v in past(A):
-        before = max((own.get((kind(n['name']), words, g), 0) for g in range(f - SWING, f + SWING + 1)), default=0)
+        far = SWING if any(a <= f <= b for a, b in fades) else 1; before = max(own.get((kind(n['name']), words, g), 0) for g in range(f - far, f + far + 1))
         if v > before * (1 + SAME) + 1e-9: found.setdefault((case(f), n['name'], words), []).append((v, f, n))
     out = [(c, f'{name} {v:g} {n["unit"]} at frame {f} (limit {n["limit"]:g})' + (f': {words}' if words else '')) for (c, name, words), each in found.items() for v, f, n in [max(each, key=lambda e: e[0])]]
     for n in A['numbers']:                                    # (a take is a fault from half a second on; a movement of the library never)
@@ -85,10 +86,16 @@ def past(N, near=False):
 def kind(name): return 'hand' if name in ('hand_depth', 'hand_rests') else name      # (a hand that lies still in the body and then moves is the same fault)
 
 
-def answer(A, bare, cases, said, record):
+def fades(data, T):
+    """[(first, last)]: the frames on which a play of the take record T eases in or out"""
+    f = lambda t: round(t * T['fps']) + 1; each = [(p['t'], [data.get(k, movement.SCHEMA[k].default) / p['speed'] for k in ('in', 'out')]) for p in T['movements']]
+    return [s for (a, b), (i, o) in each for s in ((f(a), f(a + i)), (f(b - o), f(b)))]
+
+
+def answer(A, bare, cases, said, record, fades=()):
     """{answer, way, why: [...], notes: [...]} for one body. said: the lines of the build; record: the take record's movements"""
     warn = [re.sub(r'^previz kit: (WARN )?', '', l) for l in said if re.search(r'WARN .*(does not suit|too quick|its (left|right) hand )|slowed to', l)]
-    why = [f'{c}: {w}' for c, w in judged(A, bare, cases)] + [w for w in warn if 'slowed to' not in w]; way = 'short' if any(p.get('short') for p in record) else 'as written'
+    why = [f'{c}: {w}' for c, w in judged(A, bare, cases, fades)] + [w for w in warn if 'slowed to' not in w]; way = 'short' if any(p.get('short') for p in record) else 'as written'
     return dict(answer="doesn't suit" if why else 'suits in its short way' if way == 'short' else 'suits', way=way, why=why, notes=[w for w in warn if 'slowed to' in w])
 
 
@@ -115,7 +122,7 @@ def check(ref, bodies, clips=True):
                 with open(clip, 'w') as fh: fh.write('no clip')       # (take_check.py asks for one; it only reads its light, which says nothing here)
                 job(take.NUMBERS, '--film', film, '--id', 'S1', '--blend', blend, '--clip', clip, '--out', blend[:-6] + '-numbers.json'); got[k] = (take.load(blend[:-6] + '-numbers.json'), lines, take.load(blend[:-6] + '.json'))
             cases = [(m.group(2), int(m.group(1))) for l in got['with'][1] for m in [re.match(r'MOVEMENT CASE (\d+) (.+)', l)] if m]
-            r = A['bodies'][b] = answer(got['with'][0], got['without'][0], cases, got['with'][1], got['with'][2]['movements'])
+            r = A['bodies'][b] = answer(got['with'][0], got['without'][0], cases, got['with'][1], got['with'][2]['movements'], fades(data, got['with'][2]))
             if clips:
                 lines = job(SCENE, '--film', film, '--move', name, '--beauty', 'draft', '--clip', *SIZE); mp4 = next(l.split(' ', 1)[1] for l in lines if l.startswith('WROTE ')); shutil.copy2(mp4, os.path.join(out, b + '.mp4')); r['clip'] = b + '.mp4'
         finally: shutil.rmtree(film, True)       # (a stopped run leaves no body behind)

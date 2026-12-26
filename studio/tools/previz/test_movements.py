@@ -219,6 +219,19 @@ class InBlender(unittest.TestCase):
         for t, at in zip(h['t'], (0.75, 2.35)): self.assertAlmostEqual(t, 0.2 + at / p['speed'], delta=0.01)
         self.assertRegex(said, r'WARN far does not suit BAKER: its arm is \d+ cm too short for its hip'); self.assertNotIn('facepalm does not suit', said)
 
+    def test_a_hand_lands_on_the_models_own_skin(self):
+        """a model with a deep square body and head, 1.70 m: the places are on its boxes, not on the kit's rounded ones, and nothing of its file stays in the scene"""
+        v = os.path.join(self.film, 'cast', 'C01-box', 'model', 'v1'); os.makedirs(v); os.makedirs(os.path.join(self.film, 'blender')); blend = os.path.join(v, 'C01-model-v1.blend')
+        ok, said, _ = self.scene("import bpy", "me = bpy.data.meshes.new('boxes'); vs = [(x * a, y * b, z + k * c) for a, b, z, c in ((0.12, 0.2, 1.6, 0.13), (0.2, 0.25, 1.1, 0.3)) for x in (-1, 1) for y in (-1, 1) for k in (-1, 1)]",
+                                 "me.from_pydata(vs, [], [[q + 8 * i for q in f] for i in (0, 1) for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))]); o = bpy.data.objects.new('boxes', me)",
+                                 "for i, n in enumerate(('head', 'spine')): o.vertex_groups.new(name=n).add(range(8 * i, 8 * i + 8), 1.0, 'REPLACE')", "bpy.data.libraries.write(%r, {o})" % blend); self.assertTrue(ok, said[-900:])
+        with open(os.path.join(v, 'model.json'), 'w') as fh: json.dump(dict(id='C01', name='Box', kind='character', version=1, made='2026-12-26', height=1.7, style=dict(id='cute', version=1), provenance=dict(kind='built', by='alma'), rig=dict(kind='auto_weights', skinning='lbs'), proportions=body.mannequin_record()), fh)
+        with open(os.path.join(self.film, 'blender', 'cast.json'), 'w') as fh: json.dump(dict(cast=dict(BAKER=dict(cid='C01', version=1))), fh)
+        self.put(json.dumps(dict(SHIPPED['wave'], name='pats', loop=None, moments=[{'t': 0.6, 'hand': {'on': 'brow'}, 'other': {'on': 'belly'}}, {'t': 1.0, 'hand': {'on': 'hip'}}])), 'movements/pats.json')
+        ok, said, _ = self.scene("import bpy; n = len(bpy.data.objects); play(b, 0.5, 'pats', side='L'); print('LEFT', len(bpy.data.objects) - n, 'skin' in bpy.data.scenes, 'boxes' in bpy.data.meshes)", "print('TOUCHES', bpy.context.scene['movements'])"); self.assertTrue(ok, said[-900:])
+        self.assertIn('LEFT 0 False False', said); at = {t['on']: t['place'] for t in json.loads(next(l for l in said.splitlines() if l.startswith('TOUCHES')).split(' ', 1)[1])[0]['touches']}
+        self.assertAlmostEqual(at['brow'][1], -0.2, places=3); self.assertAlmostEqual(at['belly'][1], -0.25, places=3); self.assertLess(at['belly'][0], 0); self.assertAlmostEqual(at['hip'][0], 0.2, places=3)
+
     def test_what_is_written_in_the_wrong_order_or_place(self):
         for lines, words, stops in ((("play(b, 0.5, 'wave')", 'talk(b, LINES)'), 'swap them', True), (("play(b, 9.0, 'wave')",), 'outside the scene', True), (("play(b, 1.0, 'wave', size='big')",), 'size is a number', True),
                                     (("e = play(b, 0.5, 'wave')", "hands(b, e, 'hips')"), 'the pose shows for one frame', False), (("play(b, 2.5, 'wave')",), 'after the scene', False), (("talk(b, LINES)", "play(b, 0.5, 'wave')"), 'plays wave', False)):

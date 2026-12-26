@@ -401,7 +401,7 @@ A touch isn't said twice: a hand `on` a place with no `off` touches it, from the
 ```
 
 It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
-whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway within a quarter of a second isn't held against it. For each body it says `suits`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway on that frame isn't held against it, and while the movement takes a hand or lets it go, what it does within a quarter of a second. For each body it says `suits`,
 `suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
 It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
 
@@ -2510,7 +2510,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
-| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
+| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, 0.3 of the head's width on a small head, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
 | `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |

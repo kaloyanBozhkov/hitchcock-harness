@@ -14,7 +14,7 @@ def number(name, *spans, limit=0.02, value=0.0, frame=1, hand=None, **more):
     """take_check.py's number, past its limit in spans: (first, last, value). hand: which one's"""
     apart = {'apart': {f'the {hand} hand': [[f, v] for a, b, v in spans for f in range(a, b + 1)]}} if hand and spans else {}
     return dict(name=name, who='BODY', value=value, limit=limit, unit='m', ok=not spans, frame=frame, frames=[[a, b] for a, b, _ in spans], values=[[v] * (b - a + 1) for a, b, v in spans], **apart, **more)
-def said(*N, bare=(), lines=(), record=()): return C.answer(dict(numbers=list(N)), dict(numbers=list(bare)), CASES, lines, record)
+def said(*N, bare=(), lines=(), record=(), fades=()): return C.answer(dict(numbers=list(N)), dict(numbers=list(bare)), CASES, lines, record, fades)
 
 
 class Answers(unittest.TestCase):
@@ -34,6 +34,12 @@ class Answers(unittest.TestCase):
         """3 cm in the body holds for a hand at rest; the movement's last frames, on the way there, are measured by the stricter limit"""
         bare = [dict(number('hand_rests', limit=0.04), apart={'the right hand': [[f, 0.026] for f in range(289, 400)]})]
         self.assertEqual(said(number('hand_depth', (310, 312, 0.026), hand='right'), bare=bare)['answer'], 'suits'); self.assertEqual(said(number('hand_depth', (310, 312, 0.026), hand='left'), bare=bare)['answer'], "doesn't suit")
+
+    def test_the_swing_of_a_walking_arm(self):
+        """a hand let go of joins the walk's own swing a quarter of a second early or late, no more; while it is held only what is there on that frame counts"""
+        bare = [number('hand_depth', (356, 360, 0.05), hand='right')]; early = lambda n, **k: said(number('hand_depth', (356 - n, 356 - n, 0.05), hand='right'), bare=bare, **k)['answer']; out = dict(fades=[(340, 356)])
+        self.assertEqual([early(n, **out) for n in (1, 6, 7)], ['suits', 'suits', "doesn't suit"]); self.assertEqual([early(n) for n in (1, 2, 6)], ['suits', "doesn't suit", "doesn't suit"])
+        T = dict(fps=24, movements=[dict(t=[1.0, 3.0], speed=0.5), dict(t=[5.0, 6.0], speed=1.0)]); self.assertEqual(C.fades({'in': 0.25, 'out': 0.5}, T), [(25, 37), (49, 73), (121, 127), (133, 145)]); self.assertEqual(C.fades({}, T)[2], (121, 127), 'the format\'s own')
 
     def test_a_fault_of_the_bodys_own_excuses_no_other(self):
         """a walk that has one hand in the body hides neither the other hand nor the same one later"""

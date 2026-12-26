@@ -62,7 +62,7 @@ STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; par
 DIFFERS = 2                             # frames
 SIDE = 0.15                             # of a head's width: the kit lets a head in a shot of two past the side by 5 % of the picture (kit/talk.py _broken()), and such a head is a third of it wide
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
-AROUND = 0.06                           # m: the skin this near the middle of a place on the body is that place
+AROUND, OF_HEAD = 0.06, 0.3             # m: the skin this near the middle of a place on the body is that place; on a head no more than this much of its width
 COVERS, OVER, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
 Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
@@ -298,7 +298,7 @@ def main():
                 head_ = to['on'] in FACE; zones = [Z.index(z) for z in (('head',) if head_ else ('spine', 'hips'))]; part = w.tris[np.isin(w.zone, zones)[w.tris].all(1)]; hand_ = v[w.on['hand.' + to['hand']]]; hand_ = hand_[::max(1, len(hand_) // 150)]
                 if not len(hand_) or not len(part): continue
                 b_ = pb['head' if head_ else 'spine']; at_ = w.arm.matrix_world @ b_.matrix @ b_.bone.matrix_local.inverted() @ Vector(to.get('place') or place(w.P, to['hand'], to['on'])[0])
-                surface = BVHTree.FromPolygons(v.tolist(), part.tolist()); middle_ = surface.find_nearest(at_)[0]; far_ = max(up(AROUND), (middle_ - at_).length + up(measures.INSIDE))      # (the skin around the place, or what is nearest to it)
+                surface = BVHTree.FromPolygons(v.tolist(), part.tolist()); middle_ = surface.find_nearest(at_)[0]; near_ = min(up(AROUND), OF_HEAD * float(np.ptp(head_box(w.P)[0])) * w.arm.scale[0]) if head_ else up(AROUND); far_ = max(near_, (middle_ - at_).length + up(measures.INSIDE))      # (the skin around the place, or what is nearest to it)
                 gap = min([(q - Vector(p)).length for p in hand_ for q in surface.find_nearest(Vector(p))[:1] if (q - at_).length <= far_] + [float(np.linalg.norm(hand_ - np.array(middle_), axis=1).min())])
                 key = (w.tag, i, to['hand'], to['on']); gaps[key] = min(gaps.get(key, (9.0, f, '')), (gap, f, f"the {LEFT[to['hand']]} hand, to the {to['on']} ({name_})"))
             # hands and held things
