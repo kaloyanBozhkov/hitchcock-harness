@@ -13,7 +13,7 @@ figure's centre line), z above the head base.
                and at least UNDER_H times as tall), the pair under it ("eyes_rule": "under_brows"; face.py WARNs).
                When the best pair is kept but such a pair sits right under it, at least as far from the skin
                (median ΔE; blush is not), "eyes_rule" is "best_near_brows" and face.py WARNs: the best may be brows
-               a little too tall for BROW. No eyes so: again, EYES_LOW in the head and for what is DARK_E from the skin ("low ..." rules)
+               a little too tall for BROW. No eyes so, or only specks at the head's edge: again, EYES_LOW in the head and for what is DARK_E from the skin ("low ..." rules)
     the brows  brows(): over the eyes, a pair of their own or the broad top of the eyes' pieces, not grown into hair or a hat
     the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
                centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
