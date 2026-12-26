@@ -918,6 +918,12 @@ class TestRules(unittest.TestCase):
             self.assertAlmostEqual(low(dot), 0.3); self.assertAlmostEqual(low(lower), 0.2)
             with mock.patch.object(face.Skin, 'goes', lambda *a: np.array([(0, 0, -0.1)])): self.assertAlmostEqual(low(lower, skin), 0.3)
 
+    def test_the_skin_past_an_eye_and_over_its_hole(self):
+        """a dot that floats before the cheek is not the cheek, and where the skin has a hole the skin round it goes on"""
+        P = lambda x, y, z: type('P', (tuple,), dict(y=property(lambda p: p[1])))((x, y, z)); skin = face.Skin.__new__(face.Skin); skin.hole, skin.front = 0.01, NS(ray_cast=lambda *a: (P(0, -0.03, 1), 0, 0, 0))
+        with mock.patch.object(face, 'Vector', lambda v: P(*v), create=True):
+            for there, y in ((P(0, 0.001, 1), 0.001), (P(0, 0.2, 1), 0.0), (None, 0.0)): skin.tree = NS(ray_cast=lambda *a: (there, 'n', 4, 1), find_nearest=lambda p: (P(0.01, 0.0, 1), 'm', 5, 0)); self.assertEqual(skin.ray_cast((0, -1, 1), 0)[0][1], y)
+
     def test_a_tear_ends_above_the_mouth(self):
         """as high as it opens in any pose, on the way as it goes with the skin; what is over the first quarter is the eye"""
         tree = lambda *bands: NS(ray_cast=lambda p, _: (1, 1, next((m for lo, hi, m in bands if lo < p[2] < hi), 0), 1)); S = dict(src=[5, 7, 8], cheek=5, bvh=NS(ray_cast=lambda p, _: (p, 1, 0, 1)))
