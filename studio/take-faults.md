@@ -160,7 +160,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## cut-off · Something is cut off by the frame
 - Looks like: a head, or a hand that is making a gesture, is cut by the edge of the picture.
-- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*. Outside these limits with nothing cut: fine.
+- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*, or more than 15 % of the head's width past the side. Outside these limits with nothing cut: fine.
 - Really bad when: a face is cut, or a hand while its gesture is the point of the moment.
 - Small when: a good part of the hat or of the hair is cut, or a hand during a gesture that isn't the point of the moment.
 - Settled by: picture.

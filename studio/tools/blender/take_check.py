@@ -33,7 +33,7 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     looks           degrees the face is off the lens, off another one's eyes, and off all that lies between the two: the middle of a line's frames;
                     26 alone, 30 with others in the scene
     framing         the lowest a chin stands (0.65 of the picture's height) and the highest a head's top (0.08), in a close shot; and how much of the head's
-                    width, hat and hair and all, the side of the picture cuts off (0.1 of it: an ear or a hat's edge may go)
+                    width, hat and hair and all, the side of the picture cuts off (0.15 of it: an ear or a hat's edge may go)
     mouth_cues      frames in a row in which the mouth isn't the one its cues ask for: 2. A fault of the tools, not of the scene
     blown, edge     one frame a shot of the clip: the burnt share of the face's skin, how far the head stands off what is behind it (kit/stills.py)
 A camera that follows the speech (a shot's `follow`, kit/speech.py) cuts and zooms inside a shot: the light is then measured in each of its views,
@@ -59,9 +59,9 @@ RESTING, NEAR = 0.03, 3               # m a hand moves against the body it lies 
 LEANS = 0.5                             # a shin that leans more than 60 degrees carries nobody: one who kneels, sits on the floor or lies
 STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; parts of the picture's height (judge_pack.py's)
 DIFFERS = 2                             # frames
-SIDE = 0.1                              # of a head's width
+SIDE = 0.15                             # of a head's width: the kit lets a head in a shot of two past the side by 5 % of the picture (kit/talk.py _broken()), and such a head is a third of it wide
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
-COVERS, HELD, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
+COVERS, OVER, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
 Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
 LEFT = {'L': 'left', 'R': 'right'}
@@ -98,22 +98,38 @@ def resting(each, shot_of=lambda f: 0):
     return out
 
 
+def follow_of(shot):
+    """what a shot's record says of a camera that follows the speech, {} when it doesn't; None when that can't be read"""
+    W = shot.get('follow') if isinstance(shot, dict) else None; whole = lambda x: type(x) is int
+    if not W: return {}
+    rows = lambda k, *more: isinstance(W.get(k), list) and all(isinstance(v, dict) and whole(v.get('first')) and whole(v.get('last')) and all(isinstance(v.get(m), t) for m, t in more) for v in W[k])
+    ok = isinstance(W, dict) and isinstance(W.get('cuts'), list) and all(map(whole, W['cuts'])) and rows('views', ('on', list)) and rows('moves', ('what', str)) and all(isinstance(t, str) for v in W['views'] for t in v['on'])
+    return W if ok else None
+
+
+def unread(record):
+    """the shots whose record of a following camera can't be read, in words: they are looked at as one view"""
+    return [f'the views inside shot {s.get("id")}: the record of its camera can\'t be read, so its own cuts look like any other change' for s in (record if isinstance(record, list) else []) if follow_of(s) is None]
+
+
 def views(shots, record):
     """(the shots, cut again where their camera cuts inside one: [('1a', first, last), ('1b', ...)], {its label: the shot's own}, {frame: who is meant to be in
     the picture, where a record says so}). record: the take's `shots`, with `follow` {cuts: [frames], views: [{first, last, on}]} where the camera follows the speech"""
     out, own, on = [], {}, {}
     for label, a, b in shots:
-        W = next((s.get('follow') or {} for s in record or [] if str(s.get('id')) == label), {}); at = sorted({a, *(f for f in W.get('cuts') or [] if a < f <= b)})
-        for i, (x, y) in enumerate(zip(at, [f - 1 for f in at[1:]] + [b])): name = label + chr(97 + i) * (len(at) > 1); out.append((name, x, y)); own[name] = label
+        W = next((follow_of(s) or {} for s in (record if isinstance(record, list) else []) if isinstance(s, dict) and str(s.get('id')) == label), {}); at = sorted({a, *(f for f in W.get('cuts') or [] if a < f <= b)})
+        for i, (x, y) in enumerate(zip(at, [f - 1 for f in at[1:]] + [b])): name = label + (chr(96 + i // 26) * (i > 25) + chr(97 + i % 26)) * (len(at) > 1); out.append((name, x, y)); own[name] = label
         for v in W.get('views') or []: on.update({f: set(v['on']) for f in range(max(a, v['first']), min(b, v['last']) + 1)})
     return out, own, on
 
 
-def still_parts(shots, way, last):
+def still_parts(shots, way, last, cuts=()):
     """for each shot its longest stretch in which nobody moves: [{first, last, moved: {who: {head, hands}}}], those of STILL frames or more. way: {who:
-    {head | hands: (frames, points, 2), in parts of the picture's height, through a camera that stands}}"""
-    out = []
-    for _, a, b in shots:
+    {head | hands: (frames, points, 2), in parts of the picture's height, through a camera that stands}}. cuts: the first frames of the views inside a shot. One who waits and then another one,
+    each in a view of their own, are no stretch: it ends at such a cut unless somebody is seen on both sides of it"""
+    there = lambda parts, f: any(np.isfinite(w[f - 1]).any() for w in parts.values())
+    apart = {f for f in cuts if not any(there(parts, f - 1) and there(parts, f) for parts in way.values())}; out = []
+    for a, b in [(x, y) for _, a, b in shots for at in [sorted({a, *(f for f in apart if a < f <= b)})] for x, y in zip(at, [f - 1 for f in at[1:]] + [b])]:
         every = [w[a - 1:b] for parts in way.values() for w in parts.values() if np.isfinite(w[a - 1:b]).any()]
         got = measures.longest_still(np.concatenate(every, 1), STAYS) if every else None
         if got is None or got[1] - got[0] + 1 < STILL: continue
@@ -227,7 +243,7 @@ def main():
     held_out, arms_seen, hand_was, cut_side = {}, {}, {}, {}
     was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
     turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
-    parts, own, on = views(shots, T.get('shots')); framed = lambda t, f: f not in on or t in on[f]; middle = {}
+    missing += unread(T.get('shots')); parts, own, on = views(shots, T.get('shots')); framed = lambda t, f: f not in on or t in on[f]; middle = {}
     for l, a, b in shots:                                       # a camera that stands: the shot's own, at its middle; of one that cuts closer, at the middle of its widest view
         wide = []
         for p, x, y in parts:
@@ -282,7 +298,7 @@ def main():
                 in_view = len(arm_) and shows[arm_].mean() > 0.25
                 if in_view: arms_seen.setdefault((w.tag, sd), set()).add(f)
                 if in_view and not any(con.target is w.arm and con.subtarget == 'hand.' + sd and con.influence > 0.5 for _, con, _ in held):
-                    own = turn(w, 'spine').inverted(); way = lambda b: np.array(own @ (pb[b + '.' + sd].tail - pb[b + '.' + sd].head)); elbow, hand = (np.array(own @ (pb[b + '.' + sd].head - pb['spine'].head)) for b in ('farm', 'hand')); far = 1 if sd == 'L' else -1
+                    spine = turn(w, 'spine').inverted(); way = lambda b: np.array(spine @ (pb[b + '.' + sd].tail - pb[b + '.' + sd].head)); elbow, hand = (np.array(spine @ (pb[b + '.' + sd].head - pb['spine'].head)) for b in ('farm', 'hand')); far = 1 if sd == 'L' else -1
                     before, hand_was[w.tag, sd] = hand_was.get((w.tag, sd), (0, hand)), (f, hand)
                     if before[0] == f - 1 and np.linalg.norm(hand - before[1]) * w.arm.scale[0] <= up(KEPT) and far * hand[0] >= far * elbow[0] and measures.off(way('farm'), (0, 0, -1)) <= LOW:
                         held_out.setdefault(w.tag, []).append((measures.out(way('uarm'), sd), f, f'the {LEFT[sd]} arm'))
@@ -332,7 +348,7 @@ def main():
     for (a, b), each in sorted(props.items()): lim = round(measures.scaled(measures.INSIDE, who[a].height), 4); numbers.append(number('prop_depth', a if a == b else f'{a} and {b}', 'hand-through-body', each, lim, 'm'))
     for t, w in who.items():
         up = lambda limit: round(measures.scaled(limit, w.height), 4)
-        if t in covers: numbers.append(number('face_covered', t, 'hand-over-face', covers[t], COVERS, 'of the head', least=HELD))
+        if t in covers: numbers.append(number('face_covered', t, 'hand-over-face', covers[t], COVERS, 'of the head', least=OVER))
         if t in twists: numbers.append(number('arm_twist', t, 'arm-twisted', twists[t], TWIST, 'degrees', places=0, least=TURNED))
         if t in held_out: numbers.append(number('arm_out', t, 'arms-held-out', held_out[t], OUT[bool(w.P.get('rigid'))], 'degrees', places=0, least=HELD))
         for sd in 'LR':
@@ -355,7 +371,7 @@ def main():
             if any(f in cut_side.get(t, {}) for _, f in close): numbers.append(number('framing', t, 'cut-off', [(cut_side[t][f], f, 'the head\'s side') for _, f in close if f in cut_side[t]], SIDE, 'of its width', least=2))
             numbers.append(number('framing', t, 'cut-off', [(h[5], f, 'the head\'s top') for h, f in close], 0.08, 'of the height', ok=lambda v, lim: v >= lim, worst=min))
     whole = not any(o.get('character') and o['character'] not in who for o in sc.objects)      # (somebody who isn't measured may be the one who moves)
-    still = still_parts(shots, tracks, nf - fps) if whole else []; most = max((s for s in still), key=lambda s: (not s['end'], s['last'] - s['first']), default=None)
+    still = still_parts(shots, tracks, nf - fps, {x for _, x, _ in parts} - set(first)) if whole else []; most = max((s for s in still), key=lambda s: (not s['end'], s['last'] - s['first']), default=None)
     if tracks and whole:
         n = most and most['last'] - most['first'] + 1; v = n if most else 0
         numbers.append(dict(name='nobody_moves', who='everybody', fault='frozen', value=v, limit=STATUE - 1, unit='frames', ok=v < STATUE or most['end'], frame=most['first'] if most else 1, frames=[[s['first'], s['last']] for s in still if s['last'] - s['first'] + 1 >= STATUE and not s['end']], values=[s['last'] - s['first'] + 1 for s in still if s['last'] - s['first'] + 1 >= STATUE and not s['end']]))

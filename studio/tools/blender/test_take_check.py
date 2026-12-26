@@ -3,7 +3,7 @@ front of it, an arm turned about itself, who stands still and for how long, a bo
 a number says which frames are past its limit. And, where there is a Blender (BLENDER_BIN, the Mac's own, or one on the PATH), all of it on
 fixtures/take_check_scene.py: planted faults and good poses, a shot each, about 15 s; nothing is rendered.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_take_check.py [-v]"""
-import json, math, os, shutil, subprocess, sys, tempfile, unittest
+import ast, json, math, os, shutil, subprocess, sys, tempfile, unittest
 from types import SimpleNamespace
 from unittest import mock
 import numpy as np
@@ -106,10 +106,20 @@ class Moving(unittest.TestCase):
 
     def test_a_camera_that_cuts_inside_a_shot(self):
         """each view is a row of its own, with who is meant to be in it; and one the camera has left isn't still, nobody sees them"""
-        record = [dict(id='1', follow=dict(cuts=[21], views=[dict(first=1, last=20, on=['ANNA', 'BEN']), dict(first=21, last=40, on=['BEN'])])), dict(id='2')]
+        record = [dict(id='1', follow=dict(cuts=[21], moves=[], views=[dict(first=1, last=20, on=['ANNA', 'BEN']), dict(first=21, last=40, on=['BEN'])])), dict(id='2')]
         self.assertEqual(tc.views([('1', 1, 40), ('2', 41, 96)], record)[:2], ([('1a', 1, 20), ('1b', 21, 40), ('2', 41, 96)], {'1a': '1', '1b': '1', '2': '2'}))
         on = tc.views([('1', 1, 40), ('2', 41, 96)], record)[2]; self.assertEqual((on[20], on[21], 41 in on), ({'ANNA', 'BEN'}, {'BEN'}, False)); self.assertEqual(tc.views([('1', 1, 40)], None), ([('1', 1, 40)], {'1': '1'}, {}))
+        for odd in ('a word', dict(cuts=[21]), dict(cuts='21', views=[], moves=[]), dict(cuts=[21], views=[dict(first=1, last=20)], moves=[]), dict(cuts=[21], views=[], moves=[dict(first=1)])):
+            bad = [dict(id='1', follow=odd), dict(id='2')]; self.assertEqual((tc.views([('1', 1, 40)], bad)[0], len(tc.unread(bad))), ([('1', 1, 40)], 1), odd)                              # one that can't be read is none, and named
+        self.assertEqual((tc.unread(record), tc.unread(None), tc.views([('1', 1, 40)], 'x')[0]), ([], [], [('1', 1, 40)])); many = [dict(id='1', follow=dict(cuts=list(range(2, 30)), views=[], moves=[]))]; self.assertEqual([x[0] for x in tc.views([('1', 1, 40)], many)[0]][25:29], ['1z', '1aa', '1ab', '1ac'])
+        gone = lambda a, b: np.concatenate([np.full((a, 1, 2), np.nan), self.still(96)[a:b], np.full((96 - b, 1, 2), np.nan)]); ANNA, BEN, both = {'head': gone(0, 48)}, {'head': gone(48, 96)}, {'head': self.still(96)}; spans = lambda *a: [(s['first'], s['last']) for s in tc.still_parts([('1', 1, 96)], *a)]
+        self.assertEqual(spans({'ANNA': ANNA, 'BEN': BEN}, 72, {49}), [(1, 48), (49, 96)]); self.assertEqual(spans({'ANNA': both, 'BEN': BEN}, 72, {49}), [(1, 96)])                              # two who wait one after the other; a statue across the cut
         head = self.still(96); head[20:40] = np.nan; self.assertEqual(tc.talking_still([('1', 1, 96)], {'head': head}, [(5, 60, 'x')]), [(16, 5, 'x'), (20, 41, 'x')])
+
+    def test_no_limit_is_named_twice(self):
+        """a second one of the same name would take the first one's place without a word"""
+        with open(tc.__file__, encoding='utf-8') as fh: tree = ast.parse(fh.read())
+        names = [n.id for x in tree.body if isinstance(x, ast.Assign) for t in x.targets for n in (t.elts if isinstance(t, ast.Tuple) else [t]) if isinstance(n, ast.Name)]; self.assertEqual([n for n in names if names.count(n) > 1], [])
 
     def test_a_body_that_slides(self):
         self.assertEqual([(a, b, round(d, 3)) for a, b, d in m.slides({f: 0.01 if 10 <= f < 16 else 0.0002 for f in range(2, 40)})], [(10, 15, 0.06)]); self.assertAlmostEqual(m.slides({f: 0.002 for f in range(2, 42)})[0][2], 0.08)      # slowly, all the way

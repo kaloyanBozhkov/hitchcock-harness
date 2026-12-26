@@ -134,7 +134,8 @@ run_p = os.path.join(os.path.dirname(vid), stem.removesuffix('-480p') + '-run.js
 if os.path.exists(run_p):
     try: record = json.load(open(os.path.join(F, os.path.splitext(json.load(open(run_p))['beauty'])[0] + '.json')))
     except (OSError, ValueError, KeyError, TypeError): record = {}
-    inside = [round((f - 1) / fps, 2) for s in record.get('shots') or [] for f in (s.get('follow') or {}).get('cuts') or []]
+    try: inside = [round((f - 1) / fps, 2) for s in record.get('shots') or [] for f in (s.get('follow') or {}).get('cuts') or []]
+    except (AttributeError, TypeError): inside = []; res['meant_cuts_from'] = 'not known: the take\'s record of its camera can\'t be read'
     if inside: res['meant_cuts'] = inside
 
 # --- 3. the last second
