@@ -35,7 +35,7 @@ def main():
         t = float(i * D); last = t + D - 1 / S.fps
         if case == 'talking': talk(fig, [dict(who='BODY', text=SAID, t=[t + 0.4, last - 0.6])], t0=t + 1 / S.fps, t1=last)
         if not has('--bare'): play(fig, t + 0.6, name, **how)
-    if has('--clip'): run()
+    if has('--clip'): return run()
     make_cameras(); shot_plan(); FG.clear_probes(); cast.bake_all(); S.sc.frame_start, S.sc.frame_end = 1, S.nf; out = arg('--save'); os.makedirs(os.path.dirname(out), exist_ok=True); bpy.ops.wm.save_as_mainfile(filepath=out)
     with open(out[:-6] + '.json', 'w') as fh: json.dump(dict(fps=S.fps, frames=S.nf, lines=[], movements=json.loads(S.sc.get(V.NOTED) or '[]'), shot_plan=[dict(label=l, t0=a, t1=b) for l, _, a, b in PLAN], beauty=dict(cast={}, lipsync=None, blend=os.path.basename(out))), fh)
     print('SAVED', out)
