@@ -98,6 +98,10 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
+- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>-<hash>.json`: agreed, disagreed, or neither (small
+  things alone), each fault with the judge's grade and theirs, their words. Silence is written nowhere and is no yes. What counts is the studio's own list, `harness/judge-words.jsonl`: a line for each
+  remark, by the clip's hash, never changed and never in the repo, so that no copied film counts twice and nothing deleted takes a word back. `judge_score.py --real` counts it, prints the user's words on
+  every take, and names a word file or a line that can't be read. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
 - `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
   `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
   `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
@@ -2436,7 +2440,7 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 ## The judge's pictures
 
 A finished take can be looked at by a judge, a sub-agent that goes through the list of known faults (`take-faults.md` and
-`take-faults-owner.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
+`take-faults-mine.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
 `judge_pack.py` makes pictures for it, in `$FILM/scratch.nosync/judge/<G>-take<N>/`, in a few seconds and at no cost:
 
 ```bash
@@ -2539,6 +2543,18 @@ remembers:
   `take.py --redo-of` writes it (below).
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
+
+**The user's own list** is `studio/take-faults-mine.md`. It holds their words, so git ignores it (`studio/.gitignore`). The first tool that reads the fault list makes it from `studio/take-faults-owner.md`, the
+empty one that comes with the app, and one that is there is never touched. The empty one stays tracked, and its text is never changed again (a test holds its sum), because of what `git pull` does with a
+file that an update takes out of git, tried on 26 Dec 2026:
+
+| On that machine the file is | An update that removes or moves it | An update that leaves it as it is |
+|---|---|---|
+| as it came | is deleted | stays |
+| filled in, not committed | the update is refused; with `--autostash` the words land in the file it was moved to, which is tracked | stays, and the update goes through |
+| filled in and committed | the same: gone from its place, the words in the tracked file | stays |
+
+So nothing that somebody wrote is lost or moved by an update: their entries are copied into the user's own list the first time it is made, and `judge_report.py --faults` says that the tracked one still has them.
 
 ## Made again after the judge
 

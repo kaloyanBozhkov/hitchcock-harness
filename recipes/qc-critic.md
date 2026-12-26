@@ -89,7 +89,7 @@ A finished take made in Blender has its own part, "A Blender take", at the end: 
 
 ## A Blender take
 
-The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the list that comes with the app, and `take-faults-owner.md`, the user's own entries. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
+The judge: one critic that looks at a take Blender rendered (`generations/<G>/takes/take<N>/`, its `-sent.json` names the model `blender`) for the faults in `take-faults.md`, the list that comes with the app, and `take-faults-mine.md`, the user's own entries. A take made on Higgsfield is graded as above, never this way, and a 480p `--look` clip is never judged.
 
 **When.** On the user's ask, or as the flow allows. It looks and reports; it starts nothing. A redo, also a free one, is made on the user's word (the flow note 7 Takes, step 17), so after the report Alma says the grade, each fault with its second, and the one change she would make, and stops there.
 
@@ -104,7 +104,7 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 > **Film folder:** `<the full path of assets/films/<film>/>`  **Scene:** `<G>`  **Take:** `<N>`  **The clip:** `generations/<G>/takes/take<N>/<G>-take<N>-480p.mp4` (the name says 480p, the picture is 1080p).
 >
 > **1. Read** (paths from the film folder):
-> - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-owner.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
+> - the fault list: `<the studio's full path>/take-faults.md`, all of it, with its first lines, then `take-faults-mine.md` beside it, the user's own entries. **An entry there with the id of one in the first file takes its place, whole:** forget the first one. A new id is one more entry;
 > - what the scene should show: `<the scene's part of script.md, or its scene file>`;
 > - the list of your pictures, as the tool printed it, with the shots, the lines and what was missing: `<the printed list>`.
 >
@@ -177,9 +177,25 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
 4. Say it in one or two lines, with the change you propose, and wait for the user's word. **Small things alone aren't pushed:** the take is good to use, they stand on its card, and you propose no change for them (the user's marks on twelve clips, 25 Dec 2026: none of the small ones bothered them). **A flaw of the model** (`broken-body`) is said once for each character and version, with "ask for a new version in the Workshop"; when an earlier `qc/take-*.json` of the film has it for that character, it stands on the card and you don't say it again.
 
+### The user's word on a judged take
+
+Redos by the judge alone stay off until it is known how often the user agrees with it. So what they say about a judged take is written beside its report, in one line, from the studio folder: `.venv/bin/python tools/blender/judge_word.py --film <film> --id <G> --take <N> … --words "<their words>"`. **Never ask for it,** not even "do you agree?", and don't tell them that it is counted unless they ask. Write it in the turn in which they say it.
+
+| The user | Then |
+|---|---|
+| takes your proposed change, asks for a new take because of that fault, or names the same fault | `--agreed` |
+| says about a take without a really bad fault that it is good | `--agreed` |
+| says that a really bad fault is fine or doesn't bother them, or keeps the take with words about it | `--fault <id>=fine` (or `=small`), one for each fault they spoke of; `--agreed` beside it when they agree with the others |
+| names a fault the report calls fine or small, or doesn't have | the entry first when the list has none (below), then `--fault <id>="really bad"` (or `=small`, by how they say it) |
+| speaks only of small things on a take without a really bad fault, and doesn't say that it is good | `--fault <id>=small` (or `=fine`) alone: it is kept, and counts neither way |
+| says something later about the same take | the same line again: it is added to the first |
+| says nothing about it, uses or turns down the take without a word, or speaks of something else (the words, the story, another idea) | nothing. Silence is no yes |
+
+When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films and the user's words on every take, so that they can check what you wrote as a yes. When it names something as not whole, tell the user and mend nothing by yourself. Their words are kept in a list on their own machine: never copy it into the repo or anywhere public.
+
 ### The fault list grows
 
-`take-faults.md` comes with the app, and an update may change it: Alma never edits it. What the user says goes into `take-faults-owner.md` beside it, in the studio folder. She writes there on the user's word only; the judge and other sub-agents never do. Read both files again right before a change, and show the user the new text in the thread.
+`take-faults.md` comes with the app, and an update may change it: Alma never edits it. What the user says goes into `take-faults-mine.md` beside it, in the studio folder. She writes there on the user's word only; the judge and other sub-agents never do. The file holds their words, so git ignores it and it stays on their machine; `judge_report.py --faults` makes it when it isn't there yet. **Nothing is ever written into `take-faults-owner.md`,** the empty one it is made from: git tracks that, and a push would publish it. When `--faults` says that somebody did, tell the user. Read both files again right before a change, and show the user the new text in the thread.
 
 - **The user names a fault the judge missed.** Look through both files for the entry it belongs to first: two entries for one fault give two answers. None: a new entry with a new id. One in the owner's file: a sharper line there. One in the app's list: copy it whole into the owner's file under the same id and sharpen it there; it then takes the place of the app's.
 - **The user says a flagged thing is fine:** the same way, one more "Not a fault when" in that entry. Only when the user says that a fault should never count: copy it and write `never` for "Really bad when" and "Small when".
