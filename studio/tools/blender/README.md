@@ -2463,6 +2463,10 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 - **Never another scene's:** `take.py` notes the hash of the scene file in `-run.json` (`blend_sha1`), and a file that was changed since is refused.
 - **It holds nothing up for long.** On the Mac itself it doesn't wait for the renders, and after 10 minutes `take.py` stops it and says "not measured". From a
   sandbox it is a job of the Mac's runner, which stands in the renders' line like any other, within the same 10 minutes.
+- **A camera that follows the speech** (#179) cuts closer and zooms inside a shot; the render's record says where (`follow`). The pack then treats each view as a shot of its own, 1a and 1b, and
+  says that the cuts, zooms and shakes are meant. The light is measured in each view, the camera that stands is the shot's widest view, whom the camera has left is not called still while nobody sees
+  them, and one a view isn't meant for isn't asked about their place in it. Tried on a 14 s take of two with five such cuts: without this the one who was speaking off screen counted as a statue for 29
+  frames, with it for 13.
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.

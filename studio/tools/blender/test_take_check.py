@@ -104,6 +104,13 @@ class Moving(unittest.TestCase):
         slow = {'head': np.stack([np.linspace(0, 0.05, 96), np.zeros(96)], 1)[:, None]}; self.assertEqual(tc.still_parts([('1', 1, 96)], {'A': slow}, 72), [])           # slowly all the way is
         self.assertTrue(tc.still_parts([('1', 1, 96)], {'A': {'head': self.still(96, range(1, 76, 2))}}, 72)[0]['end'])
 
+    def test_a_camera_that_cuts_inside_a_shot(self):
+        """each view is a row of its own, with who is meant to be in it; and one the camera has left isn't still, nobody sees them"""
+        record = [dict(id='1', follow=dict(cuts=[21], views=[dict(first=1, last=20, on=['ANNA', 'BEN']), dict(first=21, last=40, on=['BEN'])])), dict(id='2')]
+        self.assertEqual(tc.views([('1', 1, 40), ('2', 41, 96)], record)[:2], ([('1a', 1, 20), ('1b', 21, 40), ('2', 41, 96)], {'1a': '1', '1b': '1', '2': '2'}))
+        on = tc.views([('1', 1, 40), ('2', 41, 96)], record)[2]; self.assertEqual((on[20], on[21], 41 in on), ({'ANNA', 'BEN'}, {'BEN'}, False)); self.assertEqual(tc.views([('1', 1, 40)], None), ([('1', 1, 40)], {'1': '1'}, {}))
+        head = self.still(96); head[20:40] = np.nan; self.assertEqual(tc.talking_still([('1', 1, 96)], {'head': head}, [(5, 60, 'x')]), [(16, 5, 'x'), (20, 41, 'x')])
+
     def test_a_body_that_slides(self):
         self.assertEqual([(a, b, round(d, 3)) for a, b, d in m.slides({f: 0.01 if 10 <= f < 16 else 0.0002 for f in range(2, 40)})], [(10, 15, 0.06)]); self.assertAlmostEqual(m.slides({f: 0.002 for f in range(2, 42)})[0][2], 0.08)      # slowly, all the way
 
