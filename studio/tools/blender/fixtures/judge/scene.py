@@ -53,6 +53,13 @@ if 'hand_in_belly' in plant:                                   # (from in front:
     q = plant['hand_in_belly']; P = _body(people[0]); z = 0.5 * (P['hip_h'] + P['shoulder_h'])
     for key, (x, y, up) in (('hand.L', q['tip']), ('elbow.L', q['elbow'])): pull(people[0], key, (x, y, z + up), q['on'], q['off'])
 if 'hand_before_other' in plant: P = _body(people[0]); pull(people[0], 'hand.L', (0.42, -0.40, 0.55 * (P['hip_h'] + P['shoulder_h'])), 1.2, 1.9)
+if 'arms_out' in plant:                                        # (hand and elbow both, as the kit swung them out of a close shot until it was mended: an arm held so all through, with no gesture)
+    from kit.talk import swung
+    P = _body(people[0])
+    for s_ in 'LR':
+        for key in (f'hand.{s_}', f'elbow.{s_}'):
+            o = fig[people[0]][1][key]; cs = [fcurve(o, 'location', i) for i in range(3)]; home = [c.evaluate(1) if c else o.location[i] for i, c in enumerate(cs)]; to = swung(P, s_, home, plant['arms_out']['by'])
+            for f in range(1, S.nf + 1): o.location = to; o.keyframe_insert('location', frame=f)
 if 'slides' in plant:
     arm = fig[people[0]][0]
     for t, x in ((0.0, -0.22), (dur, 0.22)): place(people[0], F(t), (x, 0.0, 0.0), (0, 0, 360))
