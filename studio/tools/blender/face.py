@@ -1303,8 +1303,11 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
 
 
 def eyes_from(pts):
-    """a shape-key face's eyes [left, right], boxes as face_find's in the points' own frame: where its blink moves it; [] when it has not two"""
-    out = []
+    """a shape-key face's eyes [left, right], boxes as face_find's in the points' own frame: where its blink moves it most; [] when it has not
+    two. pts: key_moves()'s, the points at rest, then the same ones shut"""
+    rest, shut = np.split(pts, 2)
+    far = np.linalg.norm(shut - rest, axis=1)
+    pts, out = np.vstack([p[far >= 0.3 * far.max(initial=0.0)] for p in (rest, shut)]), []
     for side in (1, -1):
         p = pts[pts[:, 0] * side > 0]
         if len(p) < 8:
@@ -1321,12 +1324,15 @@ def tear_card(S, e, base, y0, art, cell):
     top = e['z0'] + (cell / 2 if art == 'pixel' else 0.13 * w)
     if art == 'pixel':
         w = cell * max(3, 2 * int(round((w / cell - 1) / 2)) + 1)             # (odd: a drop has a middle to run down)
-    low = top
+    low, turned = top, 0
     for z in np.arange(top, TEAR_DOWN * e['z0'], -0.02 * e['z0']):
-        hits = [S['bvh'].ray_cast(Vector((e['x'] + k * w, y0, base + z)), Vector(FWD)) for k in (-0.4, 0, 0.4)]
-        if any(p is None or abs(n.y) < TEAR_STEEP for p, n, _, _ in hits):
+        hits = [S['bvh'].ray_cast(Vector((e['x'] + k * w, y0, base + z)), Vector(FWD)) for k in (-0.2, 0, 0.2)]
+        if any(p is None for p, *_ in hits):
             break
-        low = float(z)
+        turned = turned + 1 if any(abs(n.y) < TEAR_STEEP for _, n, *_ in hits) else 0      # (a moulded edge is run over, a chin is not)
+        if turned > 4:
+            break
+        low = low if turned else float(z)
     if art == 'pixel':
         h = cell * int((top - low) / cell)
         return ((e['x'], base + top - h / 2), (w, h)) if h > 3.5 * cell else None
