@@ -5,7 +5,12 @@ whose line, tag or model it is asks here, so "Bob" is never "Lil Bobby Bob-Bob" 
     same(a, b) -> bool             whether two spellings are one name: as written but for capitals, spaces and the shape of a hyphen or an
                                    apostrophe, or by their Latin letters and digits
     find(who, people) -> key|None  whose name `who` is among people ({key: its name, or a list of its names}): the one written so, else the
-                                   only one with the same letters; None for nobody, or when two fit alike
+                                   only one with the same letters; None for nobody, or when two names fit alike. Several keys with one name
+                                   (a character's looks: C01 Ines, C01a Ines) are one speaker: the first
+    whose(word, cast) -> [tag]     whom a word of a scene means in cast ({TAG: name or None}), one rule for figure(), a line's who and in_frame: a tag
+                                   as it is typed, a name as it is written, then either by its letters. [] for nobody, two when it is one's
+                                   tag and another's name ("Bobi" beside "Боби", BOBI): two() says so, and nothing is guessed
+    spelt(name) -> str             a name as it is written, but for capitals, spaces and the shape of a hyphen or an apostrophe: one name's key
     latin(s) -> str                a name's letters in the Latin alphabet, as the app writes them (src/lib/latin.ts, where the why is)
 Standard library only. The app's own is src/lib/person.ts. Tested by tools/blender/test_names.py."""
 import re, unicodedata
@@ -30,7 +35,7 @@ def latin(s):
     return ''.join(out)
 
 
-def _written(name):
+def spelt(name):
     """a name as it is written, but for capitals, spaces and the shape of a hyphen or an apostrophe"""
     return ' '.join(unicodedata.normalize('NFKC', str(name or '')).translate(_ALIKE).split()).casefold()
 
@@ -47,12 +52,29 @@ def tag(name):
 
 
 def same(a, b):
-    return bool(_written(a)) and (_written(a) == _written(b) or bool(_letters(a)) and _letters(a) == _letters(b))
+    return bool(spelt(a)) and (spelt(a) == spelt(b) or bool(_letters(a)) and _letters(a) == _letters(b))
 
 
 def find(who, people):
     of = {k: [n for n in (v if isinstance(v, (list, tuple, set)) else [v]) if n] for k, v in people.items()}
-    for spelt in (_written, _letters):
-        w = spelt(who); got = [k for k, names in of.items() if w and w in map(spelt, names)]
-        if got: return got[0] if len(got) == 1 else None
+    for by in (spelt, _letters):
+        w = by(who); got = [(k, n) for k, names in of.items() for n in names if w and by(n) == w]
+        if got: return got[0][0] if len({spelt(n) for _, n in got}) == 1 else None
     return None
+
+
+def whose(word, cast):
+    tagged = '_'.join(str(word or '').strip().upper().split()); w = spelt(word); names = [t for t, n in cast.items() if w and spelt(n) == w]
+    typed = next((t for t in (str(word or '').strip().upper(), tagged) if t in cast), None); plain = typed and ' ' not in str(word).strip()
+    if typed and ('_' in str(word) or typed in names or not names): return [typed]
+    if names: return ([typed] if plain else []) + names[:1]
+    w = _letters(word); by = {}
+    for t, n in cast.items():
+        if w and w in (_letters(n), _letters(t)): by.setdefault(spelt(n) or t, t)
+    return list(by.values())
+
+
+def two(word, tags, cast):
+    """what to say when whose() finds two: who they are, and what to write instead"""
+    a, b = ((cast.get(t) or t, t) for t in tags[:2])
+    return f'"{word}" can be {a[0]} ({a[1]}) or {b[0]} ({b[1]}): write {a[1] if a[1] != str(word).upper() else a[0]} or {b[1]}'

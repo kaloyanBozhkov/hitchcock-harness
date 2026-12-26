@@ -289,7 +289,7 @@ def check_all(film, G, opts):
             R.add('timing', '%s at %.1f-%.1f s' % (l['who'], l['t'][0], l['t'][1]), '%d words need %.1f s at %.1f words a second; the line has %.1f s' % (words, need, wps, have))
         if l['t'][1] > F_['duration'] + 0.01: R.add('timing', '%s at %.1f s' % (l['who'], l['t'][0]), 'the line runs past the end of the scene (%.1f s)' % F_['duration'])
     for mv in F_.get('moves') or []:
-        t = mv.get('t'); who = (mv.get('who') or '').upper(); who = who if who in F_.get('people', {}) else Film(film).tag(who)
+        t = mv.get('t'); who = (mv.get('who') or '').upper(); who = who if who in F_.get('people', {}) else (Film(film).fits(who) or [who])[0]
         if not t or t[1] - t[0] < 0.2 or who not in F_.get('people', {}) or mv.get('auto'): continue   # (an own rig's plays, the kit's: #93)
         on = 0.0
         for sh in shots:
@@ -317,7 +317,7 @@ def check_all(film, G, opts):
                     if os.path.exists(f): ims.append((p['n'], Image.open(f).convert('L').resize((54, 96))))
                 sh = next((x for x in shots if x['id'] == sid), None)
                 acts = [mv for mv in (F_.get('moves') or []) if sh and mv.get('t') and not mv.get('auto') and mv['t'][0] < sh['t1'] and mv['t'][1] > sh['t0']
-                        and Film(film).tag(mv.get('who') or '') in set(sh['in_frame'])]
+                        and set(Film(film).fits(mv.get('who') or '') or [(mv.get('who') or '').upper()]) & set(sh['in_frame'])]
                 for (n1, a), (n2, b) in zip(ims, ims[1:]):
                     d = sum(abs(x - y) for x, y in zip(a.getdata(), b.getdata())) / float(54 * 96)
                     if d < opts.get('alike', 0.6):

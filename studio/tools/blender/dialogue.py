@@ -73,13 +73,25 @@ def words(text):
 
 
 def tags(F):
-    """{cid: [what else the film calls that character]}: the previz tags blender/cast.json pins to it, and film.json's names for them"""
-    out, film = {}, Film(F)
-    try:
-        with open(os.path.join(F, 'blender', 'cast.json'), encoding='utf-8') as fh: pins = json.load(fh)['cast'].items()
-    except (OSError, ValueError, KeyError, AttributeError): return out
-    for t, p in pins: out.setdefault((p or {}).get('cid'), []).extend([t, film.cast.get(t, {}).get('name')])
-    return out
+    """{previz tag: (its character's id, its name in film.json)}, of those blender/cast.json pins"""
+    film = Film(F); return {t: (cid, film.cast.get(t, {}).get('name')) for t, cid in film.pins.items()}
+
+
+def speakers(records, cast, also):
+    """(said(line) -> [the recorded names it can mean], name(record) -> its own). One name is one speaker, however many ids carry it (a
+    character's looks: C01 Ines, C01a Ines); an id stands for a name only where there is none"""
+    told = lambda cid: (cast.get(cid) or {}).get('name')
+    name = lambda r: told(r.get('character')) or r.get('name') or str(r.get('character'))
+    heard = {r.get('character'): name(r) for r in reversed(records)}; people, means = {}, {}
+    def put(key, called, who):
+        if called and key not in people: people[key], means[key] = called, who
+    for who in [*filter(None, map(told, cast)), *map(name, records)]: put('\0' + who, who, who)            # (\0: a name, and nobody's tag)
+    for r in records: put('\0' + (r.get('name') or ''), r.get('name'), name(r))
+    for t, (cid, n) in (also or {}).items(): who = told(cid) or heard.get(cid) or n or t; put(t, n or who, who)
+    def said(l):
+        by_id = l.get('character') and (told(l['character']) or heard.get(l['character']))
+        return [by_id] if by_id else list({person.spelt(means[k]): means[k] for k in person.whose(l['who'], people)}.values())
+    return said, name
 
 
 def match(G, lines, records, cast, also=None):
@@ -92,10 +104,7 @@ def match(G, lines, records, cast, also=None):
                          ' build the lines again (tools/voices/record.py)')
     by_id = {r['id']: r for r in records}
     who = lambda r: ((cast.get(r.get('character')) or {}).get('name') or r.get('name') or '').upper()
-    whose = lambda r: r.get('character') or who(r)
-    called = {whose(r): [] for r in records}
-    for r in records: called[whose(r)] += [who(r), r.get('name')]
-    says = {l['who']: person.find(l['who'], called) or person.find(l['who'], also or {}) for l in lines}      # (a name first: one's may read as another's tag)
+    said, name = speakers(records, cast, also); says = [said(l) for l in lines]; theirs = lambda k, r: person.spelt(name(r)) in map(person.spelt, says[k])
     at = lambda l: f'{l["who"]} at {l["t"][0]:.2f} s "{l.get("text", "")}"'
 
     def miss(l, why=''):
@@ -110,13 +119,15 @@ def match(G, lines, records, cast, also=None):
         if id(r) in used:
             raise Refused(1, f'{G}: two previz lines name {l["id"]} (the second: {at(l)}): one recording is one line, give'
                              ' each its own id in the scene script')
-        if who(r) and says[l['who']] != whose(r):
+        if who(r) and not theirs(k, r):
             raise Refused(1, f'{G}: {at(l)} names {l["id"]}, which is {who(r)}\'s line: fix the id or the speaker in the scene script')
         found[k] = r; used.add(id(r))
     for k, l in enumerate(lines):
         if k in found: continue
         w = words(l.get('text'))
-        r = next((r for r in records if id(r) not in used and says[l['who']] == whose(r) and words(r.get('text')) == w), None)
+        if len(says[k]) > 1:
+            raise Refused(1, f'{G}: {at(l)}: {l["who"]} can be {says[k][0]} or {says[k][1]}, one\'s tag and the other\'s name: give the line its id (id: \'V03\') in the scene script')
+        r = next((r for r in records if id(r) not in used and theirs(k, r) and words(r.get('text')) == w), None)
         if r is None:
             raise miss(l)
         found[k] = r; used.add(id(r))

@@ -39,6 +39,10 @@ class Film(object):
         self.prefix = d.get('prefix') or ''.join(w[0] for w in re.split(r'[-_ ]+', os.path.basename(self.folder)) if w).upper() or 'FILM'
         self.cast = {k.upper(): dict(v) for k, v in (d.get('cast') or {}).items()}
         self.locations = dict(d.get('locations') or {})
+        self.pins = {}                                                # {tag: its character's id}, a Blender film's
+        try:
+            with open(os.path.join(self.folder, 'blender', 'cast.json'), encoding='utf-8') as fh: self.pins = {t: p['cid'] for t, p in json.load(fh)['cast'].items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
 
     @property
     def portrait(self): return self.aspect[0] < self.aspect[1]
@@ -50,14 +54,20 @@ class Film(object):
         return (s, long_) if self.portrait else (long_, s)
 
     def character(self, key):
-        up = str(key).upper(); return self.cast.get(up if up in self.cast else self.tag(key), {})
+        got = self.fits(key); return self.cast.get(got[0] if got else str(key).upper(), {})
 
-    def tag(self, who):
-        """the previz tag of the character a line's name means, however it is spelt ("lil bobby bob-bob", LIL BOBBY BOB-BOB, a tag): the
-        one of film.json's cast that has the name, else the one whose tag it is, else the tag its letters make, else it in capitals"""
-        up = '_'.join(str(who).upper().split())
-        return (person.find(who, {t: e.get('name') for t, e in self.cast.items()}) or (up if up in self.cast else None)
-                or person.find(who, {t: t for t in self.cast}) or person.tag(who) or up)
+    def fits(self, who, character=None):
+        """the previz tags a word of a scene can mean (lib/person.py whose()): a tag, or a character's name however it is spelt ("lil bobby
+        bob-bob", LIL BOBBY BOB-BOB). One; [] for someone the film's cast has not; two when it is one's tag and another's name, unless
+        character, the id the line gives, says which"""
+        got = person.whose(who, {t: self.cast.get(t, {}).get('name') for t in [*self.cast, *(t for t in self.pins if t not in self.cast)]})
+        return [t for t in got if len(got) > 1 and character and self.pins.get(t) == character][:1] or got
+
+    def tag(self, who, character=None):
+        """fits()'s one tag, else the word as a tag is written; ValueError, in words, when it can be two people"""
+        got = self.fits(who, character)
+        if len(got) > 1: raise ValueError(person.two(who, got, {t: self.cast.get(t, {}).get('name') for t in got}))
+        return got[0] if got else '_'.join(str(who).strip().upper().split())
 
     def room_plan(self, key):
         """the plan dict of location `key` (inline in film.json, or a json path relative to the film folder)"""

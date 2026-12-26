@@ -694,7 +694,7 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
     lines = _lines(lines); arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
-    tag = lambda l: speaker(l.get('who', ''))
+    tag = speaker
     all_ = [dict(l, name=l['who']) for l in lines if t0 <= float(l['t'][0]) < t1]; mine = [dict(l, who=key) for l in all_ if tag(l) == key]
     if to is None: others = list(dict.fromkeys(tag(l) for l in all_ if tag(l) != key and tag(l) in FIGS))
     elif str(to).upper() == 'LENS': others = []

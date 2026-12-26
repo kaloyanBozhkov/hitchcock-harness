@@ -150,10 +150,11 @@ def _sha1(path):
 
 
 def speaker(line, models, film):
-    """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (kit/film.py Film.tag()),
-    else the first with its character's model; None for one off screen. (Two tags may have one model, each with lines of its own)"""
-    tag = film.tag(line['who'])
-    return tag if tag in models else next((t for t, m in models.items() if m['cid'] == line['character']), None)
+    """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (kit/film.py Film.fits()), its
+    character deciding between two, else the first with its character's model; None for one off screen. (Two tags may have one model,
+    each with lines of its own)"""
+    of = [t for t, m in models.items() if m['cid'] == line['character']]; named = [t for t in film.fits(line['who']) if t in models]
+    return next((t for t in named if t in of), None) or (named[0] if len(named) == 1 else of[0] if of else None)
 
 
 def spoken(B, film):

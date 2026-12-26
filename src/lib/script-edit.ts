@@ -19,7 +19,7 @@
 // from. The rows are numbered again after the save as the kit numbers them (tools/lib/script_md.py): lines 1… and
 // directions 1… within each scene, the spoken lines L01… across the film. A whole scene is not added or cut here.
 
-import { samePerson } from './person';
+import { spelt } from './person';
 import { cardLineLabel, cardWordSpans, scriptCards, type ScriptCard } from './script-cards';
 
 export type RowKind = 'line' | 'action';
@@ -111,7 +111,7 @@ export function scriptSceneHeads(markdown: string): { scene: string; at: number 
  *  HARRIS" → HARRIS). A character marked "(no lines)" is not offered. */
 export function scriptSpeakers(markdown: string): string[] {
   const out: string[] = [];
-  const add = (n: string) => { const t = n.trim(); if (t && !out.some((x) => samePerson(x, t))) out.push(t); };
+  const add = (n: string) => { const t = n.trim(); if (t && !out.some((x) => spelt(x) === spelt(t))) out.push(t); };
   for (const r of scriptRows(markdown)) if (r.kind === 'line' && r.speaker) add(r.speaker);
   const lines = markdown.split('\n');
   const span = sectionSpan(lines, /^##\s+IDs\b/);
@@ -126,7 +126,7 @@ export function scriptSpeakers(markdown: string): string[] {
         const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)*)\b/.exec(cell)?.[1];
         if (name && name.replace(/[^A-Z]/g, '').length >= 2) add(name);
         // a name the table has in small letters, whole ("lil bobby bob-bob"), as the kit would write it
-        else { const whole = /^[^,(·;|]+/.exec(cell)?.[0].trim().toUpperCase(); if (whole && SPEAKER_RE.test(whole)) add(whole); }
+        else { const whole = /^[^,(·;|]+/.exec(cell)?.[0].trim() ?? ''; if (!/^(?:an?|the|some|several|two|three|\d+)\s/i.test(whole) && SPEAKER_RE.test(whole)) add(whole.toUpperCase()); }
       }
     }
   }

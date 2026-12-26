@@ -35,7 +35,7 @@ def who_of(name, names=None):
     if not name.isupper():
         return name
     cid = person.find(name, names or {})
-    if cid:
+    if cid and not names[cid].isupper():
         return names[cid]
     return re.sub(r"[^\W\d_]+(?:['’][^\W\d_](?![^\W\d_]))?", lambda m: m.group(0)[:1] + m.group(0)[1:].lower(), name) if len(name.replace(' ', '')) > 2 else name
 

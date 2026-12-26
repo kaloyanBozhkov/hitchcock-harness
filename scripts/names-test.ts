@@ -43,6 +43,7 @@ async function main(): Promise<void> {
     path.join(STUDIO, 'tools', 'lib'), JSON.stringify(names)], { encoding: 'utf8' });
   eq('the app and the tools take the same names for one', same, JSON.parse(theirs.stdout || 'null'));
   eq('the one written so comes before one with the same letters', ['JO-JO', 'JO JO', 'JO_JO', 'JOJO'].map((x) => findPerson(x, ['Jo-Jo', 'Jo Jo'], (p) => p)), ['Jo-Jo', 'Jo Jo', 'Jo Jo', undefined]);
+  eq('two alike, and neither written so: nobody', [findPerson("jo'jo", ['Jo-Jo', 'Jo Jo'], (p) => p), findPerson('jo‑jo', ['Jo Jo', 'Jo-Jo'], (p) => p)], [undefined, 'Jo-Jo']);
 
   const { readScriptText } = await import('../src/server/films/read/script');
   const { parseScript, inFrameWords } = await import('../src/server/edit/plan');
@@ -69,6 +70,26 @@ async function main(): Promise<void> {
     eq(`${a}: a scene file's line`, sceneShots(`### SHOT 1: THE SPOON\nIn shot:\n- ${a.toUpperCase()} (to the lens): "Who took my spoon?"\n`)[0].lines, [{ who: a.toUpperCase(), text: 'Who took my spoon?' }]);
     eq(`${a}: a listed line without its speaker`, holdLine(`${a}: Not me.`), 'Not me.');
   }
+  // two looks of one character: every line is hers, on each of her pages
+  const table = (cell: string, rows: string): string => `# x\n\n## IDs\n\n| what | IDs | this film |\n|---|---|---|\n| character | C01… | ${cell} |\n\n## Script\n\n### S1 · x · y\n\n${rows}\n`;
+  const people = (...xs: [string, string][]) => ({ characters: xs.map(([id, name]) => ({ id, name })) }) as unknown as Parameters<typeof speakerIs>[0];
+  const has = (s: ReturnType<typeof people>, said: string[]) => s.characters.map((c) => said.filter((x) => speakerIs(s, c)(x)).length);
+  eq('two looks of Ines', has(people(['C01', 'Ines'], ['C01a', 'Ines'], ['C02', 'Bruno']), ['INES', 'INES', 'INES', 'BRUNO']), [3, 3, 1]);
+  // two people with the same letters stay two, wherever the app compares a name
+  eq('Zoe and Zoë', has(people(['C01', 'Zoe'], ['C02', 'Zoë']), ['ZOE', 'ZOË', 'ZOË']), [1, 2]);
+  const twins = parseScript(table('C01 Zoe · C02 Zoë', '**ZOE:** "Yes."\n**ZOË:** "No."'))!.scenes[0], took = (x: string, y: string) => ({ take: 1, lines: [{ who: x, text: 'Yes.', t: [0, 1] as [number, number] }, { who: y, text: 'No.', t: [1, 2] as [number, number] }] });
+  eq('Zoe and Zoë: a take that has them swapped', ['parts' in previzParts(twins.items, took('ZOE', 'ZOË'), twins.cast), 'parts' in previzParts(twins.items, took('ZOË', 'ZOE'), twins.cast)], [true, false]);
+  const { inShot } = await import('../src/components/edit/joinWords');
+  eq('on screen: by the tag, and only the one', [inShot('LIL JIMMY JIM-JAM', ['LIL_JIMMY_JIM_JAM'], ['LIL JIMMY JIM-JAM', 'JIM']), inShot('JIM', ['LIL_JIMMY_JIM_JAM'], ['LIL JIMMY JIM-JAM', 'JIM']), inShot('ZOË', ['ZOE'], ['ZOE', 'ZOË'])], [true, false, false]);
+  const { sameLines } = await import('../src/components/edit/layouts');
+  eq('Zoe and Zoë: two takes, one with them swapped', sameLines({ n: 1, ...took('ZOE', 'ZOË') } as unknown as Parameters<typeof sameLines>[0], { n: 2, ...took('ZOË', 'ZOE') } as unknown as Parameters<typeof sameLines>[0]), false);
+  eq('Боби and Bobi can both say a new line', scriptSpeakers(table('C01 Боби · C02 Bobi', '**БОБИ:** "Yes."')), ['БОБИ', 'BOBI']);
+  eq('nobody called a crowd', scriptSpeakers(table('C01 MAREN · C02 a crowd of villagers', '')), ['MAREN']);
+  eq('in frame: "the ferryman (no lines)"', inFrameWords(['FERRYMAN', 'THE_FERRYMAN'], parseScript(table('C01 the ferryman (no lines)', ''))!.names), 'the ferryman, the ferryman');
+  const shot = (row: string, cast: string[] = []) => { const s = sceneShots(`### SHOT 1: X\nIn shot:\n- ${row}\n`, cast)[0]; return [s.lines.map((l) => l.who), s.what]; };
+  eq('a sign is no speaker', shot('The sign on the door reads: "Closed"', ['Zoe']), [[], 'The sign on the door reads: "Closed"']);
+  eq('a name of the cast in small letters is', [shot('lil jimmy jim-jam: "Hi"', ['lil jimmy jim-jam'])[0], shot('МАЯ: "Hi"')[0]], [['lil jimmy jim-jam'], ['МАЯ']]);
+
   const cn = script('小明', 'Jim'), who = { characters: [{ id: 'C01', name: '小明' }, { id: 'C02', name: 'Jim' }] } as unknown as Parameters<typeof speakerIs>[0];
   eq('小明: their lines', readScriptText(cn).lines.filter((l) => speakerIs(who, who.characters[0])(l.speaker)).length, 2);
   eq('小明: can say a new line', [scriptSpeakers(cn), SPEAKER_RE.test('小明')], [['小明', 'JIM'], true]);

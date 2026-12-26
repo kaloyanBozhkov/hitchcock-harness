@@ -8,7 +8,7 @@
 // is the reverse (`boardsBack`). `bringUp` brings a cut up to date with the files as ONE step: it keeps every take in
 // place and every planned clip changed by hand, and fills or refreshes only what the files changed.
 import type { PlanKind, Timeline, TimelineClip, TimelineMarker, TimelineTrack } from '@/server/types';
-import { personKey } from '@/lib/person';
+import { findPerson, spelt } from '@/lib/person';
 import { keepCleaned } from './cleaned';
 
 /** Reading pace when the script names none: words a second, and the pause between two spoken lines (seconds). The
@@ -43,6 +43,8 @@ export interface PlanScene {
   /** The script's own length for the scene ("≈ s"), used until the shot list gives one. */
   seconds?: number;
   items: PlanItem[];
+  /** The names of the film's characters (the script's ID table), to tell its speakers apart by. */
+  cast?: string[];
   /** The shot list (empty or absent until it is written). */
   shots?: PlanShot[];
   /** The newest previz take's lines, once the scene has one. */
@@ -110,13 +112,14 @@ export interface SceneBuild {
 
 /** Words as compared: lower case, one kind of apostrophe, no punctuation. */
 const norm = (s: string) => s.toLowerCase().replace(/[’‘`´]/g, '\'').replace(/[^\p{L}\p{N}']+/gu, ' ').replace(/\s+/g, ' ').trim();
-/** A speaker as compared, and as the reason names them: "LAMP_BOY" and "Lamp boy" are one, and so are "BOB-BOB" and "BOB_BOB". */
-const whoKey = (s: string) => personKey(s).toUpperCase();
+/** A speaker as compared, and as the reason names them: "LAMP_BOY" and "Lamp boy" are one, and so are "BOB-BOB" and "BOB_BOB" where the
+ *  film has one Bob-Bob (people: its cast's names, and those the scene's lines are said by). */
+const whoKey = (s: string, people: string[]) => spelt(findPerson(s, people, (x) => x) ?? s).toUpperCase();
 interface Run<T> { who: string; xs: T[] }
-function runsOf<T extends { who: string }>(xs: T[]): Run<T>[] {
+function runsOf<T extends { who: string }>(xs: T[], people: string[]): Run<T>[] {
   const out: Run<T>[] = [];
   for (const x of xs) {
-    const k = whoKey(x.who), last = out[out.length - 1];
+    const k = whoKey(x.who, people), last = out[out.length - 1];
     if (last && last.who === k) last.xs.push(x); else out.push({ who: k, xs: [x] });
   }
   return out;
@@ -166,11 +169,12 @@ export interface TimedPart { who: string; text: string; t0: number; t1: number; 
  *  and the take's parts fall into runs of one speaker, which must follow the same order; inside a run, by the words
  *  when they still agree (the take's own words), else one part for one line, or every part of the run for its one
  *  line (the script's words, shared over the parts). Anything else does not match up: the reason, in words. */
-export function previzParts(items: PlanItem[], pv: PlanPreviz): { parts: TimedPart[] } | { why: string } {
+export function previzParts(items: PlanItem[], pv: PlanPreviz, cast: string[] = []): { parts: TimedPart[] } | { why: string } {
   const lines = items.filter((x): x is PlanItem & { who: string } => !!x.who);
   const takeParts = [...pv.lines].filter((x) => x && typeof x.who === 'string' && Array.isArray(x.t)).sort((a, b) => a.t[0] - b.t[0]);
   const take = `previz take ${pv.take}`;
-  const lr = runsOf(lines), tr = runsOf(takeParts);
+  const people = [...cast, ...lines.map((l) => l.who)];
+  const lr = runsOf(lines, people), tr = runsOf(takeParts, people);
   const names = (rs: Run<unknown>[]) => rs.map((r) => r.who).join(', ') || 'no one';
   if (lr.length !== tr.length || lr.some((r, i) => r.who !== tr[i].who)) {
     return { why: `the speakers do not follow the same order (the script: ${names(lr)}; ${take}: ${names(tr)})` };
@@ -211,11 +215,11 @@ export function changedByHand(c: TimelineClip, sceneStart: number): boolean {
  *  seconds; a shot with a board is the board. */
 export function buildScene(s: PlanScene, pace: Pace, fps: number): SceneBuild {
   const shots = [...(s.shots ?? [])].filter((x) => x.t1 > x.t0).sort((a, b) => a.t0 - b.t0);
-  const pv = s.previz ? previzParts(s.items, s.previz) : undefined;
+  const pv = s.previz ? previzParts(s.items, s.previz, s.cast) : undefined;
   if (pv && 'parts' in pv) return timedScene(s, shots, pv.parts, s.previz!.take, fps);
   // a voice-over is in no previz take: when the voice-overs are all that differ, the lines stay at reading pace as
   // before, and there is nothing to report (S1 of a test film, 19 Nov: "previz take 3: no one" for a narrator's line)
-  const voOnly = !!pv && 'why' in pv && s.items.some((x) => x.vo) && 'parts' in previzParts(s.items.filter((x) => !x.vo), s.previz!);
+  const voOnly = !!pv && 'why' in pv && s.items.some((x) => x.vo) && 'parts' in previzParts(s.items.filter((x) => !x.vo), s.previz!, s.cast);
   const timing: SceneBuild['timing'] = pv && 'why' in pv && !voOnly ? { by: 'reading', take: s.previz!.take, why: `the script's lines do not match previz take ${s.previz!.take}: ${pv.why}` } : { by: 'reading' };
   const raw: { d: number; it?: PlanItem }[] = [];
   let prevLine = false;

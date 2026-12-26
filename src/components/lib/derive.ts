@@ -8,7 +8,7 @@ import { takesReady } from '@/components/edit/takesReady';
 import { filmVideo, videoOf } from '@/lib/video';
 import { scriptCards } from '@/lib/script-cards';
 import { currentScriptText, sectionSpan, storyVersionOf } from '@/lib/script-edit';
-import { findPerson } from '@/lib/person';
+import { findPerson, spelt } from '@/lib/person';
 import { asksLeft, asksRemoved, asksSettled, gateMark, isRemoved, isRemovedAnswer, releaseMark } from './remove';
 import { lockAskOf } from '@/components/feed/askMedia';
 import { oneApproval } from '@/lib/flow-version';
@@ -879,13 +879,14 @@ export function briefScenes(md: string | undefined, id: string): string | undefi
   return head ? /\b(S\d+(?:\.\d+)?(?:\s+(?:to|and)\s+S\d+(?:\.\d+)?)?)\b/.exec(head)?.[1] : undefined;
 }
 
-/** Whether a line's speaker is this character: the script writes the name in capitals, and two may be called alike. */
+/** Whether a line's speaker is this character: the script writes the name in capitals, two may be called alike, and a character's looks
+ *  (C01 Ines, C01a Ines) all have its lines. */
 export function speakerIs(s: FilmState, c: CharacterRef): (speaker?: string) => boolean {
   const bare = (x: { name: string }) => x.name.replace(/^the /i, '');
   const who = new Map<string, boolean>();
   return (speaker) => {
     if (!speaker) return false;
-    if (!who.has(speaker)) who.set(speaker, findPerson(speaker, s.characters, bare)?.id === c.id);
+    if (!who.has(speaker)) { const p = findPerson(speaker, s.characters, bare); who.set(speaker, !!p && spelt(bare(p)) === spelt(bare(c))); }
     return who.get(speaker)!;
   };
 }
