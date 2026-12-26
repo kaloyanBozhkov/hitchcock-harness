@@ -65,7 +65,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: a movement only starts or stops a little hard.
 - Settled by: picture.
 - Redo: movement.
-- Not a fault when: there is a cut between the two frames, or a quick gesture goes the whole way in even steps.
+- Not a fault when: there is a cut between the two frames, or a quick gesture goes the whole way in even steps, or only the outline changes, drawn anew every few frames as the list of pictures says, and the body under it moves evenly.
 - From: the user's list, 25 Dec 2026.
 
 ## arm-twisted · An arm is twisted
@@ -160,12 +160,12 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## cut-off · Something is cut off by the frame
 - Looks like: a head, or a hand that is making a gesture, is cut by the edge of the picture.
-- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*. Outside these limits with nothing cut: fine.
+- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*, or more than 15 % of the head's width past the side. Outside these limits with nothing cut: fine.
 - Really bad when: a face is cut, or a hand while its gesture is the point of the moment.
 - Small when: a good part of the hat or of the hair is cut, or a hand during a gesture that isn't the point of the moment.
 - Settled by: picture.
 - Redo: framing.
-- Not a fault when: arms or hands at rest leave the frame in a close or medium shot, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
+- Not a fault when: arms or hands at rest leave the frame or are cut by its edge in a close or medium shot, on any body, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-size · Something is the wrong size
@@ -195,7 +195,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: it is a thin edge, or a small spot in the background.
 - Settled by: picture.
 - Redo: look.
-- Not a fault when: the scene has a light that flickers (a fire, a broken lamp).
+- Not a fault when: the scene has a light that flickers (a fire, a broken lamp), or it is the outline, drawn anew every few frames as the list of pictures says.
 - From: the reel's first renders, 25 Dec 2026.
 
 ## stand-in-left · A stand-in is left in the picture

@@ -326,6 +326,8 @@ def apply(B):
             for name, values in key_tracks(face, shown, felt, C, B.fps, closed).items(): key_shape(m['meshes'], name, values)
         elif face.get('mouth') == 'texture': key_mouth(m['meshes'], shown)
         if face.get('blink') == 'texture' and st['blink']: key_blinks(m['meshes'], closed)
+        elif face.get('blink') == 'shape_keys' and face.get('mouth') != 'shape_keys' and st['blink']:       # (with a shape-key mouth they are key_tracks()')
+            for name in names_of(face['blink_key']): key_shape(m['meshes'], name, [float(v) for v in closed])
         if face.get('moods') and face['mouth'] == 'texture': key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
         most = list(dict.fromkeys(x for x in map(moods.shows, felt) if x))
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1), ', it feels ' + ', '.join(most) if most else ''))

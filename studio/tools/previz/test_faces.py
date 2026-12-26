@@ -416,6 +416,18 @@ class Scene(Case):
         self.long(4); self.B.style = dict(self.B.style, materials={'texture_filter': 'Closest'}); self.B.models = {'BAKER': self.with_brows()}; self.play(feels=[moods.call('BAKER', 'sad', 1, 3, 1, 0.5)])
         self.assertEqual(set(self.shown(self.B.models['BAKER']['meshes'][6].data.shape_keys.key_blocks['sad'], 'value')), {0.0, 0.5, 1.0})
 
+    def test_a_still_of_a_shape_key_face(self):
+        """in a mood, saying the open letter with its talking mouth, eyes shut; and nothing of the mood before is left"""
+        face = dict(KEYS, moods={'sad': dict(brows={'brow': 1.0}, lids={}, mouth={'frown': 1.0}, talk={'frown': 0.4}, eyes='open'), 'happy': dict(brows={}, lids={}, mouth={'grin': 1.0}, talk={'grin': 0.5}, eyes='open')})
+        ks = NS(key_blocks=[NS(name=n, value=0.0) for n in ('Basis', 'aa', 'ee', 'brow', 'frown', 'grin', 'shutL', 'shutR', 'other')], update_tag=lambda: None); o = NS(data=NS(shape_keys=ks), update_tag=lambda: None); ks.key_blocks[-1].value = 0.7
+        for args, on in (((None,), {}), (('sad',), dict(brow=1.0, frown=1.0)), (('sad', True), dict(aa=1.0, brow=1.0, frown=0.4)), (('happy',), dict(grin=1.0)), ((None, True, True), dict(aa=1.0, shutL=1.0, shutR=1.0)), ((None,), {})):
+            faces.wear(face, [o], *args); self.assertEqual({k.name: k.value for k in ks.key_blocks if k.value}, dict(on, other=0.7), args)
+
+    def test_a_blink_by_keys_beside_another_mouth(self):
+        """a face with no mouth, or a drawn one, whose blink is the model's own keys: they are keyed all the same"""
+        for face in ({'mouth': 'none', 'blink': 'shape_keys', 'blink_key': ['shutL']}, dict(CUTE, blink='shape_keys', blink_key=['shutL'])):
+            self.long(); m = self.figure(face); self.B.models = {'BAKER': m}; self.play(); shut = self.shown(m['meshes'][0].data.shape_keys.key_blocks['shutL'], 'value'); self.assertGreater(sum(shut), 8); self.assertEqual({n for v, n in runs(shut) if v}, {3})
+
     def test_a_mood_on_a_shape_key_face(self):
         """its mixes over the letters, as strong as the mood: a smaller mouth under the talk, the eyes' off in a blink, none over 1; and no key twice"""
         feels = {'sad': dict(brows={'brow': 1.0}, lids={'squint': 0.8}, mouth={'frown': 1.0, 'aa': 0.2}, talk={'frown': 0.4, 'aa': 0.5}, eyes='open'),

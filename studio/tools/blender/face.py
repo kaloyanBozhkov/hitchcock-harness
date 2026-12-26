@@ -311,24 +311,50 @@ def load_moods(ids=MOOD_ORDER):
 
 
 def key_moods(keys, maps):
-    """(face.moods of a shape-key face with these keys, by what, the keys its mixes name that the mesh lacks): the model's own, named
-    mood_<mood>_<part> (mouth: over the letters and in a pause, rest: a pause's instead of it, eyes, brows), else the first mood
-    map whose detect keys are all there; ({}, None, []) with none. A mood with no key left is left out"""
+    """(face.moods of a shape-key face with these keys, by what, [what the owner is to know]): from the first mood map whose detect keys
+    are all there, and mood by mood in place of it the model's own, named mood_<mood>_<part> (OWN_MOOD; mouth: over the letters and
+    in a pause, rest: a pause's instead of it, eyes, brows). A mood with no key is left out. Said: an own name that isn't one, a
+    map that nearly fits, and the keys its mixes name that the mesh lacks"""
     own = lambda mood, part: {f'mood_{mood}_{part}': 1.0} if f'mood_{mood}_{part}' in keys else {}
     named = {mood: {'brows': own(mood, 'brows'), 'lids': own(mood, 'eyes'), 'mouth': own(mood, 'rest') or own(mood, 'mouth'), 'talk': own(mood, 'mouth'),
                     'eyes': 'up' if mood == 'laugh' and own(mood, 'eyes') else 'open'} for mood in models.styles.MOODS}
     named = {mood: m for mood, m in named.items() if any(m[p] for p in kfaces.PARTS)}
-    if named:
-        return named, 'own', []
-    m = next((m for m in maps.values() if not lacking(m, keys)), None)
-    if not m:
-        return {}, None, []
-    on, out = bonemap.aliases(m, keys), {}
-    for mood, v in m['moods'].items():
-        got = {p: {on[k]: float(w) for k, w in v[p].items() if k in on} for p in kfaces.PARTS}
-        if any(got.values()):
-            out[mood] = dict(got, eyes='up' if v.get('eyes') == 'up' and got['lids'] else 'open')
-    return out, m['id'], sorted({k for v in m['moods'].values() for p in kfaces.PARTS for k in v[p]} - set(on))
+    odd = sorted(k for k in keys if re.match(r'mood[\W_]', k, re.I) and k not in OWN_MOOD)
+    said = [f'its own mood keys {", ".join(odd)} are not understood: a name is mood_<mood>_<part>, the mood one of {", ".join(models.styles.MOODS)}, '
+            f'the part one of {", ".join(MOOD_PARTS)}'] if odd else []
+    m, out = next((m for m in maps.values() if not lacking(m, keys)), None), {}
+    if m:
+        on = bonemap.aliases(m, keys)
+        for mood, v in m['moods'].items():
+            got = {p: {on[k]: float(w) for k, w in v[p].items() if k in on} for p in kfaces.PARTS}
+            if any(got.values()):
+                out[mood] = dict(got, eyes='up' if v.get('eyes') == 'up' and got['lids'] else 'open')
+        lost = sorted({k for mood, v in m['moods'].items() if mood not in named for p in kfaces.PARTS for k in v[p]} - set(on))
+        said += [f'its moods go without {", ".join(lost)}, which the {m["id"]} mood map names and the mesh lacks'] if lost else []
+    else:
+        near = max(maps.values(), key=lambda m: len(m['detect']) - len(unlike(m, keys)))
+        if len(unlike(near, keys)) < len(near['detect']):
+            said.append(f'the {near["id"]} mood map nearly fits, but lacks {", ".join(lacking(near, keys))} by that name' + (', so only its own moods are there' if named else ''))
+    by = ' + '.join(([m['id']] if set(out) - set(named) else []) + (['own'] if named else [])) or None
+    return {mood: named.get(mood) or out[mood] for mood in models.styles.MOODS if mood in named or mood in out}, by, said
+
+
+MOOD_PARTS = ('mouth', 'rest', 'eyes', 'brows')
+OWN_MOOD = {f'mood_{mood}_{part}' for mood in models.styles.MOODS for part in MOOD_PARTS}
+
+
+def unlike(m, keys):
+    """The detect keys of mood map m the mesh has under no name like them: capitals, signs and Left for L aside (mouthSmile_L)"""
+    loose = lambda k: re.sub('left$', 'l', re.sub('right$', 'r', re.sub(r'[\W_]', '', k).lower()))
+    have = {loose(k) for k in bonemap.aliases(m, keys)}
+    return [k for k in m['detect'] if loose(k) not in have]
+
+
+def mood_faults(moods, far, driven):
+    """{mood: why it is left out, or None}: far, how far each moves the face (m); driven, the keys the file drives itself"""
+    named = lambda m: {k for p in kfaces.PARTS for k in m[p]}
+    return {mood: 'the file drives its keys itself' if named(m) & set(driven) else f'its keys move the face less than {MOVED * 1000:g} mm' if d < MOVED else None
+            for (mood, m), d in zip(moods.items(), far)}
 
 
 def key_clashes(m, keys):
@@ -1812,17 +1838,15 @@ def run(A):
     return 0
 
 
-def show_moods(body, mapped, moods, by, lacks, shapes, head, rec, driven, out, info):
+def show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, out, info):
     """a shape-key face's moods measured and shown: moods-sheet.png at out, each in a pause and saying the wide open letter.
     Returns those that hold (a mood that moves nothing, or whose keys the file drives, is left out, and a WARN says so), and
     writes what was found into info"""
     lies = lambda m, talk: kfaces.over(m['brows'], m['lids'], m['talk' if talk else 'mouth'], mix_of(shapes['D' if talk else 'X']))
-    names = lambda m: {k for p in kfaces.PARTS for k in m[p]}
     far, _ = key_moves(body, mapped, [lies(m, False) for m in moods.values()], [key_zone(head, rec, 'head')] * len(moods)) if moods else ([], [])
-    why = {mood: 'the file drives its keys itself' if names(m) & driven else f'its keys move the face less than {MOVED * 1000:g} mm' if d < MOVED else None
-           for (mood, m), d in zip(moods.items(), far)}
-    info['moods'] = {'by': by, 'moves_m': dict(zip(moods, far)), 'lost': lacks}
-    info['warnings'] += [f'no mood "{mood}": {w}' for mood, w in why.items() if w]
+    why = mood_faults(moods, far, driven)
+    info['moods'] = {'by': by, 'moves_m': dict(zip(moods, far))}
+    info['warnings'] += said + [f'no mood "{mood}": {w}' for mood, w in why.items() if w]
     if not moods:
         info['warnings'].append('no moods: none of its shape keys is an expression this knows (mood_happy_mouth and the like, or a mood map\'s: '
                                 'tools/blender/facemaps/moods/)')
@@ -1847,7 +1871,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
     shapes, lost, blink = key_face(fmap, keys)
     mode, why_b, warn = key_blink(style, A.no_blink, blink, fmap)
     blink = blink if mode == 'shape_keys' else None
-    moods, by, less = key_moods(keys, load_moods())
+    moods, by, said = key_moods(keys, load_moods())
     mapped = set(keys_named({'shapes': shapes, 'blink_key': blink, 'moods': moods}))
     if lost:
         info['warnings'].append(f'the {fmap["id"]} face map names keys the mesh lacks, left out of its mixes: {", ".join(lost)}')
@@ -1878,7 +1902,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
                 info['blink'].update(mode='none', why='the blink keys failed: ' + '; '.join(lid_failed))
         else:
             info['blink'], lid_failed = {'mode': 'none', 'why': why_b}, []
-        moods = show_moods(body, mapped, moods, by, less, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info)
+        moods = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info)
         info['checks'] = {'mouth': 'fail' if failed else 'pass', 'blink': 'fail' if lid_failed else 'pass' if blink else None}
         record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink, moods=moods),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))

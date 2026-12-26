@@ -1,26 +1,26 @@
 {
  "_about": [
   "A mood map: a family of expression keys onto the moods (tools/blender/style.py's MOODS), read by tools/blender/face.py (load_moods) for a shape-key face, whatever face map its mouth has (#158). Described in: tools/blender/README.md, Faces",
-  "detect: the keys that must all be on the meshes for it to apply (keys a model names itself, mood_<mood>_<part>, come first). moods: for each, mixes {key: weight 0 to 1}: brows; lids, off in a blink; mouth, in a pause; talk, under the letters as it speaks (small, or they fight); eyes up: shut while it lasts, so no blink. A key the meshes lack is left out. strip (optional): as a face map's"
+  "detect: the keys that must all be on the meshes for it to apply (keys a model names itself, mood_<mood>_<part>, come first). moods: for each, mixes {key: weight 0 to 1}: brows (and what else of the face stays through a blink: the nose, the cheeks); lids, off in a blink; mouth, in a pause; talk, under the letters as it speaks (small, or they fight); eyes up: shut while it lasts, so no blink. A key the meshes lack is left out. strip (optional): as a face map's"
  ],
  "id": "arkit",
  "about": "Apple ARKit's 52 blendshapes (Ready Player Me and Character Creator have them beside their visemes): the expressions mixed",
  "detect": ["browInnerUp", "browDownLeft", "browDownRight", "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight"],
  "moods": {
-  "happy": {"brows": {"browInnerUp": 0.25, "browOuterUpLeft": 0.3, "browOuterUpRight": 0.3},
-            "lids": {"cheekSquintLeft": 0.4, "cheekSquintRight": 0.4},
+  "happy": {"brows": {"browInnerUp": 0.25, "browOuterUpLeft": 0.3, "browOuterUpRight": 0.3, "cheekSquintLeft": 0.4, "cheekSquintRight": 0.4},
+            "lids": {},
             "mouth": {"mouthSmileLeft": 0.8, "mouthSmileRight": 0.8},
             "talk": {"mouthSmileLeft": 0.5, "mouthSmileRight": 0.5}},
   "sad": {"brows": {"browInnerUp": 0.9},
           "lids": {"eyeSquintLeft": 0.3, "eyeSquintRight": 0.3},
           "mouth": {"mouthFrownLeft": 0.8, "mouthFrownRight": 0.8, "mouthShrugLower": 0.3},
           "talk": {"mouthFrownLeft": 0.5, "mouthFrownRight": 0.5}},
-  "angry": {"brows": {"browDownLeft": 1, "browDownRight": 1},
-            "lids": {"eyeSquintLeft": 0.6, "eyeSquintRight": 0.6, "noseSneerLeft": 0.5, "noseSneerRight": 0.5},
+  "angry": {"brows": {"browDownLeft": 1, "browDownRight": 1, "noseSneerLeft": 0.5, "noseSneerRight": 0.5},
+            "lids": {"eyeSquintLeft": 0.6, "eyeSquintRight": 0.6},
             "mouth": {"mouthFrownLeft": 0.5, "mouthFrownRight": 0.5, "mouthPressLeft": 0.6, "mouthPressRight": 0.6},
             "talk": {"mouthFrownLeft": 0.4, "mouthFrownRight": 0.4}},
-  "laugh": {"brows": {"browOuterUpLeft": 0.6, "browOuterUpRight": 0.6},
-            "lids": {"eyeBlinkLeft": 1, "eyeBlinkRight": 1, "cheekSquintLeft": 1, "cheekSquintRight": 1},
+  "laugh": {"brows": {"browOuterUpLeft": 0.6, "browOuterUpRight": 0.6, "cheekSquintLeft": 1, "cheekSquintRight": 1},
+            "lids": {"eyeBlinkLeft": 1, "eyeBlinkRight": 1},
             "mouth": {"mouthSmileLeft": 1, "mouthSmileRight": 1, "jawOpen": 0.3},
             "talk": {"mouthSmileLeft": 0.7, "mouthSmileRight": 0.7},
             "eyes": "up"},

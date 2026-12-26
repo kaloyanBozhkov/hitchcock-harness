@@ -266,8 +266,11 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
 | `outline.on` | boolean | `false` | Draw an ink outline |
-| `outline.width_px` | number 0.5–10 | `2` | Line width in pixels at a 1080 short side; a 480p draft scales it down |
+| `outline.width_px` | number 0.5–24 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
+| `outline.uneven` | number 0–1 | `0` | A line drawn by hand: wider here, thinner there. `0` is even; at `1` it goes from about half its width to one and a half |
+| `outline.redraw` | integer 0–24 | `0` | The hand-drawn line drawn anew every so many frames (`3` at 24 fps trembles like a cartoon on paper); `0` keeps one drawing. The same frame has the same line in every render. No effect without `uneven` |
+| `outline.of_height` | number 0–0.1 | `0` | Never wider than this share of the character's height, its widest places too, so a small figure far away isn't all line; `0` for no such limit. A modelled face wants one of about `0.005`: a wider line scratches it at the nose and the lids. A flat doodle can bear `0.018` |
 | `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
 | `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
@@ -1383,8 +1386,9 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
 
   **Its moods** (#158) are its own expressions, `face.moods`: for each, mixes of keys `{brows, lids, mouth, talk}` and `eyes`. They are found
   by name, whatever map the mouth has: keys a model names for it, `mood_<mood>_<part>` (`mouth`: over the letters and in a pause;
-  `rest`: a pause's instead of it; `eyes`; `brows`; any may be missing), else the first of `facemaps/moods/` whose `detect` keys are
-  all there. A mood that moves nothing, or whose keys the file drives, is left out with a WARN; a face with none gets a WARN, and
+  `rest`: a pause's instead of it; `eyes`; `brows`; any may be missing), each in place of the same mood of the first of `facemaps/moods/`
+  whose `detect` keys are all there. A `mood_…` key that is no such name, a map that lacks a key or two of these, and what its mixes go
+  without are each a WARN. A mood that moves nothing, or whose keys the file drives, is left out with a WARN; a face with none gets a WARN, and
   plays as before. `check/moods-sheet.png` shows each, in a pause and saying D. `kit/faces.py` (`key_tracks()`) lays them over the
   letters as strong as the mood is, eased and with no threshold; `talk` is the smaller mouth under the letters, `lids` are off in a
   blink, and with `eyes: up` no blink comes. Tried on pixiv's VRM sample; the `arkit` mixes are not tried on a real model.
@@ -2488,7 +2492,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 | `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
 | `nobody_moves`, `talks_still` | for how many frames no head and no hand moves; and only the speaker's, in their own line, whatever the others do | 24 frames or more (the take's last second aside) |
 | `looks` | how far a face is off the lens, off another one's eyes and off all that lies between | over 26 degrees alone, 30 with others |
-| `framing` | the chin's and the head's top's place in a close shot | chin under 65 % of the height, top over 8 %: a fault only when something is cut |
+| `framing` | the chin's and the head's top's place in a close shot, and how much of the head's width the side of the picture cuts off | chin under 65 % of the height, top over 8 %, more than 15 % of its width for 2 frames: a fault only when something is cut |
 | `mouth_cues` | for how many frames the mouth isn't the one its cue file asks for | over 2: a fault of the tools, told to the user, since a redo would repeat it |
 | `blown`, `edge` | the burnt share of the face's skin and how far the head stands off the background, on the middle frame of each shot (`kit/stills.py`) | as in `look_check.py` |
 
@@ -2500,6 +2504,12 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 - **Never another scene's:** `take.py` notes the hash of the scene file in `-run.json` (`blend_sha1`), and a file that was changed since is refused.
 - **It holds nothing up for long.** On the Mac itself it doesn't wait for the renders, and after 10 minutes `take.py` stops it and says "not measured". From a
   sandbox it is a job of the Mac's runner, which stands in the renders' line like any other, within the same 10 minutes.
+- **A resting hand cut by the frame's edge is no fault** on any body: in a close-up and a medium close-up the kit lets the arms hang as they fall. No number asks about it, and the entry `cut-off` says so.
+  One that makes a gesture is the picture's to judge, by the same entry.
+- **A camera that follows the speech** (#179) cuts closer and zooms inside a shot; the render's record says where (`follow`). The pack then treats each view as a shot of its own, 1a and 1b, and
+  says that the cuts, zooms and shakes are meant. The light is measured in each view, the camera that stands is the shot's widest view, whom the camera has left is not called still while nobody sees
+  them, and one a view isn't meant for isn't asked about their place in it. Tried on a 14 s take of two with five such cuts: without this the one who was speaking off screen counted as a statue for 29
+  frames, with it for 13.
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
@@ -2711,18 +2721,20 @@ So nothing that somebody wrote is lost or moved by an update: their entries are 
   3. a 480p look shows take N again on the fault's own frames: before the 1080p render. The look is then `blender/<G>/<G>-look-missed.mp4`, and
      `start` with other words says what is tried instead. After the second such look the user decides.
 - **How much is a change?** Both clips are made 160 px high and compared in cells of 10 px; the largest mean change of a cell, on the frames the
-  judge named and six on either side in the same shot, has to be 8 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
+  judge named and six on either side in the same shot, has to be 10 of 255 or more. Measured on the Mac on 25 Dec 2026, on one 4 s scene
   with the cute baker and with the blocky one, plain background:
 
   | Against the 1080p take | Largest cell, any frame |
   |---|---|
   | the same scene again at 1080p | 0.0, the same picture (an older pair of takes) |
   | its 480p look | 3.4 (cute), 3.3 (blocky) |
+  | its 480p look, thick black lines on white, the head filling the frame (26 Dec) | 6.5 with an even line, 8.3 with one drawn by hand |
+  | the same scene, that line drawn otherwise | 23.5 |
   | a 480p look in which only the mouth follows other cues | 47.5; 27 or more in any half second of the line |
 
   Measured in the sandbox's Blender, not on the Mac, with a very detailed, sharp background and the camera pushing in: the 480p look against the
   1080p take 3.8. And painted on real frames, only the mouth shut: 32 to 57 in a two-shot with small faces, 63 in a close shot. Not measured: a very
-  small character in a wide shot, where a change of the mouth alone may stay under 8.
+  small character in a wide shot, where a change of the mouth alone may stay under 10.
   A change that only moves the camera passes, whatever the fault was: the judge's next look has to catch that.
 - **When a number settles the fault** and was past its limit in take N (The take's own numbers, above), it is measured on the look's scene file too. Still past it on the judge's
   frames and six on either side, or worse elsewhere than in take N by more than a tenth: refused, and counted like a look that shows nothing new. A number that is past

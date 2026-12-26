@@ -1,7 +1,7 @@
 {
  "_about": [
   "A mood map: a family of expression keys onto the moods (tools/blender/style.py's MOODS), read by tools/blender/face.py (load_moods) for a shape-key face, whatever face map its mouth has (#158). Described in: tools/blender/README.md, Faces",
-  "detect: the keys that must all be on the meshes for it to apply (keys a model names itself, mood_<mood>_<part>, come first). moods: for each, mixes {key: weight 0 to 1}: brows; lids, off in a blink; mouth, in a pause; talk, under the letters as it speaks (small, or they fight); eyes up: shut while it lasts, so no blink. A key the meshes lack is left out. strip (optional): as a face map's"
+  "detect: the keys that must all be on the meshes for it to apply (keys a model names itself, mood_<mood>_<part>, come first). moods: for each, mixes {key: weight 0 to 1}: brows (and what else of the face stays through a blink: the nose, the cheeks); lids, off in a blink; mouth, in a pause; talk, under the letters as it speaks (small, or they fight); eyes up: shut while it lasts, so no blink. A key the meshes lack is left out. strip (optional): as a face map's"
  ],
  "id": "vroid",
  "about": "VRoid Studio (VRM 0.x and 1.0): the brow, eye and mouth keys its five expressions are made of",
