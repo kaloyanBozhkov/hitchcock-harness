@@ -33,7 +33,7 @@ GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in 
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
 MAX_YAW, MAX_PITCH = 60, 35   # deg: the farthest the head turns to a lens
-SNUG = (1.25, 0.8)            # how much of the arm's thickness a hanging arm keeps off the body (a cube body's hangs closer: its boxes' corners count)
+SNUG = 1.25                   # how much of the arm's thickness a hanging arm keeps off the body
 SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is smoothed over; how many times a second it is asked for
 BESIDE = 0.96                 # of how far the one beside it reaches, its hanging hands with it: how near a gesture comes to it (at 0.9 a forearm passed its upper arm by 1 cm)
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
@@ -318,15 +318,15 @@ def held(P, side, tip, pole, wrist, inside):
 
 def at_rest(P, rest):
     """(home, hang): the resting hands {side: (tip, pole)} as talk() holds them, and whether they hang. Hanging ones get a little
-    bend in the arm, a cube body's none: its parts stand right only as stand() puts them. An arm that hangs in a wide body is
-    swung out about its shoulder until it lies against it, SWING deg at most, so it still hangs; hands on a lap or a table stay there"""
-    A = P['arm']; cube = bool(P.get('rigid')); hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
-    if not hang: return dict(rest), False
+    bend in the arm, and one that hangs in a wide body is swung out about its shoulder until it lies against it, SWING deg at most, so
+    it still hangs; hands on a lap or a table stay there. A cube body's hang as stand() puts them, always: its parts stand right only so"""
+    A = P['arm']; hang = all(math.hypot(*_sub(rest[s][0], body.shoulder(P, s))[:2]) < 0.5 * A for s in 'LR')
+    if not hang or P.get('rigid'): return dict(rest), hang
     out = {}
     for s in 'LR':
-        tip, pole = rest[s] if cube else (reach(P, s, _add(rest[s][0], (0.0, -0.09 * A, 0.04 * A)), 0.97), rest[s][1])
+        tip, pole = reach(P, s, _add(rest[s][0], (0.0, -0.09 * A, 0.04 * A)), 0.97), rest[s][1]
         at = [(swung(P, s, tip, a), swung(P, s, pole, a)) if a else (tip, pole) for a in range(0, SWING + 1, 3)]
-        out[s] = next((q for q in at if within(P, s, *q, SNUG[cube]) < 1e-3), at[-1])
+        out[s] = next((q for q in at if within(P, s, *q, SNUG) < 1e-3), at[-1])
     return out, True
 
 
@@ -860,17 +860,17 @@ def shown(q, M, P, side, tip, pole, room=0.03):
 
 def _tuck(q, M, P, side, home, hang, over, inside):
     """where a hand rests in the shot q: home when that is whole in the frame or whole out of it; else its arm swung out
-    (45 degrees from straight down at most), back or forward as little as makes it so; else on its own front. A cube arm swings
-    out only, as stand() bends it: turned back or bent otherwise, its parts come apart. over: at home it would lie before the
-    figure beside it. None when nothing does"""
-    cube = bool(P.get('rigid')); at_home = shown(q, M, P, side, *home); aside = any(o[0] * home[0][0] > 0 for o in P.get('others', ()))
-    fold = lambda: None if inside is None or cube else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
+    (45 degrees from straight down at most), back or forward as little as makes it so; else on its own front. over: at home it would
+    lie before the figure beside it. None when nothing does. A cube body's rests at home always, cut by the edge or not: its whole
+    arm would go with it, straight, and stand out from the shoulder like a scarecrow's"""
+    if P.get('rigid'): return home
+    at_home = shown(q, M, P, side, *home); aside = any(o[0] * home[0][0] > 0 for o in P.get('others', ()))
+    fold = lambda: None if inside is None else (lambda g: g if g[0] and shown(q, M, P, side, *g) is not None else None)(aim(P, side, 'fold', inside=inside)[:2])
     if len(q.get('close_up', ())) > 1 and hang and not aside and not at_home and (got := fold()): return got      # (of two in a shot, an arm that the frame's side cuts off lies on its own front instead)
     if not over and at_home is not None: return home
     if not hang: return None
-    if over and P.get('rigid'): return home      # (a cube arm hangs, stand_together() left it the room)
     if over and (got := fold()): return got
-    for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in ((0,) if cube else range(-33, 43, 3))), key=lambda v: v[0] + 0.8 * abs(v[1])):
+    for a, b in sorted(((a, b) for a in range(0, 1 if aside else 43, 3) for b in range(-33, 43, 3)), key=lambda v: v[0] + 0.8 * abs(v[1])):
         got = swung(P, side, home[0], a, b), swung(P, side, home[1], a, b); d = _sub(got[0], body.shoulder(P, side))
         if (a or b) and abs(d[0]) <= max(-d[2], 0.0) + 1e-6 and shown(q, M, P, side, *got) is not None and within(P, side, *got, 0.6) < 0.01: return got
     return fold()
@@ -928,7 +928,7 @@ def _broken(s_, worst):
 
 def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, alone=True, **more):
     """a shot() of one figure talking to the lens, whatever its height and however big its head: the head clear of the frame's
-    top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it. size:
+    top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it (a cube body's as they fall). size:
     'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
     hands that hang there; nearer or farther than that where it would cut a resting hand or show the feet (a WARN says what a
     big head on a short body does not let it do; talk() then tucks the hands out of the frame). side: the camera this many degrees to the figure's left (- to its right); up: this many above its
@@ -973,11 +973,11 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     for f in sorted(clear or tries, key=lambda f: f['cost']):       # the one nearest to the size that has each hand whole in or out, as it hangs or with its arm tucked a little (past 30 degrees it looks held out)
         if got and f['cost'] >= got['cost']: break
         hands_ = [_tuck(f['q'], W, alone_, s, home[s], hang, False, None) for s in 'LR']; seen = [h and shown(f['q'], W, P, s, *h) for s, h in zip('LR', hands_)]
-        f.update(hands=seen, cost=f['cost'] + sum(1.0 if h is None else 0.6 * math.dist(h[0], home[s][0]) / P['arm'] + 0.5 * (abs(h[0][0]) - P['shoulder_x'] > 0.58 * (P['shoulder_h'] - h[0][2]) and h != home[s]) for s, h in zip('LR', hands_)) + (0.3 if size == 'medium' and hang and not all(seen) else 0.0) + 0.1 * (seen[0] != seen[1]))
+        f.update(hands=seen, cost=f['cost'] + sum(1.0 if h is None else 0.6 * math.dist(h[0], home[s][0]) / P['arm'] + 0.5 * (abs(h[0][0]) - P['shoulder_x'] > 0.58 * (P['shoulder_h'] - h[0][2]) and h != home[s]) for s, h in zip('LR', hands_)) + (0.3 if size == 'medium' and hang and not all(seen) else 0.0) + 0.1 * (seen[0] != seen[1]) + (0.1 * seen.count(None) if P.get('rigid') else 0.0))      # (a cube body's hang where they hang: a little nearer or farther when that alone spares a hand)
         if got is None or f['cost'] < got['cost']: got = f
     name = id if id is not None else str(len(SHOTS) + 1)
     if not clear: print('previz kit: WARN shot %s shows %s\'s feet: its head is too big for its body to leave them out of any close-up' % (name, arm.name))
-    elif size == 'medium' and hang and not all(got['hands']): print('previz kit: WARN shot %s: a medium of %s without its feet does not hold both its resting hands: talk() tucks %s out of the frame' % (name, arm.name, 'one' if any(got['hands']) else 'them'))
+    elif size == 'medium' and hang and not all(got['hands']) and not P.get('rigid'): print('previz kit: WARN shot %s: a medium of %s without its feet does not hold both its resting hands: talk() tucks %s out of the frame' % (name, arm.name, 'one' if any(got['hands']) else 'them'))
     q = got['q']; D = dist(got['high'])
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(name, t0, t1, diag, q['pos'], c, in_frame=more.pop('in_frame', [arm.name]), fy=q['fy'], focus=arm.name, fstop=stop, move=q['move'], **more)
