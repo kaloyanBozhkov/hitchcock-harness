@@ -328,6 +328,7 @@ class Pack(unittest.TestCase):
         with mock.patch('judge_redo.first_look', lambda *a: R), contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 0)
         with open(self.folder + '-b/pack.json', encoding='utf-8') as fh: B = json.load(fh)
         at = lambda J, kind: [[t[0] for t in p['tiles']] for p in J['pictures'] if p['kind'] == kind]; strip = next(fs for fs in at(B, 'movement') if fs[0] < 62 < fs[-1]); self.assertNotIn(62, strip); self.assertTrue({61, 63} <= set(strip))      # the moment, by its other frames
+        both = {f for fs in at(A, 'movement') for f in fs} & {f for fs in at(B, 'movement') for f in fs}; self.assertLess(len(both), len({f for fs in at(B, 'movement') for f in fs}) / 3); tiles = [f for fs in at(B, 'movement') for f in fs]; self.assertEqual(len(tiles), len(set(tiles)), 'a frame on two strips')
         self.assertFalse(set(at(A, 'overview')[0]) & set(at(B, 'overview')[0])); ends = {1, 96, 97, 168}; self.assertEqual({f for x in at(A, 'full frame') for f in x} & {f for x in at(B, 'full frame') for f in x}, ends)                              # (the sides of a cut are what they are)
         for word in ('first look', 'second', 'jerky', 'named'): self.assertNotIn(word, o.getvalue().lower().replace('24 a second', ''))
         self.assertEqual((B['tries'], self.pack()['pictures']), (1, A['pictures']))

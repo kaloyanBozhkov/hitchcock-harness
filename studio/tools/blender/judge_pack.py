@@ -245,9 +245,10 @@ def still_stretches(shots, share):
     return out
 
 
-def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must=()):
+def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must=None):
     """[(frames, why, how much changes there)] of the movement strips: one a shot at least, and more on top while there are frames on none. must: frames that have
-    to lie in a strip, between two of its tiles: a first look named them, and this one isn't told"""
+    to lie in a strip, between two of its tiles: a first look named them, and this one isn't told.
+    The others then stand a frame on, so that they show what the first look's didn't"""
     out = []; n = shots[-1][2]; most = max(most, len(shots)); fps = T['fps']
     want = min(most, max(len(shots), round(6 * n / fps / 15)))
     shot = lambda f: next(s for s in shots if s[1] <= f <= s[2])
@@ -258,7 +259,7 @@ def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must
         there = f and seen(f)
         if there: there[1] += '; ' * bool(there[1]) + why
         elif f and len(out) < most: out.append([strip_at(f, *shot(f)[1:]), why, mean[f - 1]])
-    for f in must:
+    for f in must or ():
         if not seen(f): a, b = shot(f)[1:]; fs = strip_at(f, a, b); on = 1 if fs[-1] < b else -1 if fs[0] > a else 0; out.append([[g + on * (f in fs) for g in fs], '', math.inf])
     for l, a, b in shots:
         f = peak(range(a, b + 1)); add(f or a, f'the largest change in shot {l}' + (f', at frame {f}' if f else ''))
@@ -283,6 +284,13 @@ def movement(T, shots, mean, share, most=MOVES, more=0, still=None, gaps=0, must
         free = {gap(f) for f in range(1, n + 1) if not seen(f)}; a, b = max(free, key=lambda g: (g[1] - g[0], -g[0]), default=(0, 0))
         if b - a < 2 * STEP - 1: break
         out.append([strip_at((a + b) // 2, a, b), f'frames {a} to {b} are on no other strip', 0.0])
+    kept = [s for s in out if s[2] == math.inf]; taken = {f for s in kept for f in s[0]}
+    for s in out if must is not None else ():
+        if any(s is k for k in kept): taken |= set(s[0]); continue
+        for on in (1, -1):
+            fs = [f + on for f in s[0]]
+            if shot(s[0][0])[1] <= fs[0] and fs[-1] <= shot(s[0][0])[2] and not taken & set(fs): s[0] = fs; break
+        taken |= set(s[0])
     for s in out: s[1] = s[1] or f'frames {s[0][0]} to {s[0][-1]} are on no other strip'
     return sorted(out, key=lambda s: s[0])
 
@@ -378,7 +386,7 @@ def plan(T, n, mean, share, save=(), more=0, gaps=0):
     for f in full_frames(shots, b_):
         size = smaller(*smaller(W, H, LONGEST), SHOWN * max(smaller(W, H, LONGEST)))
         out.append(dict(file=f'full-{f:04d}.jpg', kind='full frame', size=size, tiles=[tile(f)]))
-    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T), gaps, T.get('must') or ())):
+    for i, (fs, why, much) in enumerate(movement(T, shots, mean, share, S.get('moves', MOVES), more, stills(T), gaps, T.get('must'))):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
     boxes, tags = face_boxes(T, shots); off = []
     said = {plain(T['who'][c]): fs for c, fs in spoken_frames(T, n).items()} if boxes else {}

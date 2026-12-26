@@ -2574,7 +2574,7 @@ remembers:
 - **Two have to agree** on the same fault, by its id: the judge, and either a number that settles the entry (`Settled by: number`) and is past its limit on the judge's frames or six on either side, or
   a second look. `mouth_cues` speaks for no entry, so it confirms nothing. Faults that nobody confirmed are left out of the redo.
 - **The second look** is another judge's, who isn't told of the first. Pack b has a folder of its own (`<G>-take<N>-b`) and other frames of the same moments: the overview half a step on, the full frames a third
-  into each shot instead of the middle, and a strip through what the first look named, on the frames between, named like any other strip. The sides of a cut and every frame of a spoken line are the same, since
+  into each shot instead of the middle, a strip through what the first look named, on the frames between, named like any other strip, and the other strips a frame on. The sides of a cut and every frame of a spoken line are the same, since
   there are no others. Its report holds both looks (`look: 2`, `first`): really bad is what both call so, and what one alone calls so is small and says so.
 - **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
   background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
