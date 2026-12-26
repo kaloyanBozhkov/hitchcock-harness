@@ -55,7 +55,7 @@ function main(): void {
   writeFileSync(broken, JSON.stringify({ id: 'broken', version: 1, name: 'Broken', materials: { outline: { width: 2 } }, lighting: { key_power: '3' } }));
   const bad = run(STYLE, 'check', broken);
   check('check exits 1 and names materials.outline.width and lighting.key_power, one line each', bad.code === 1
-    && bad.out === `${broken}: materials.outline.width: not a style key (outline has on, width_px, color, uneven, redraw, of_height)\n${broken}: lighting.key_power: a number from 0.1 to 10 (got "3")\n`, bad);
+    && bad.out === `${broken}: materials.outline.width: not a style key (outline has on, width_px, color, uneven, redraw, of_height, fold)\n${broken}: lighting.key_power: a number from 0.1 to 10 (got "3")\n`, bad);
 
   console.log('\n== prompt.py');
   const baker = run(PROMPT, 'blocky', 'a grumpy baker in an apron');

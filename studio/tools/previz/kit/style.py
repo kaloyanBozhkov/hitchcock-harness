@@ -43,7 +43,6 @@ STEP, EDGE = 0.20, {'soft': 0.10, 'hard': 0.012}    # toon: the key's share wher
 GLINTS = ((0.24, 0.34, 0.27), (-0.28, -0.34, 0.13)) # a painted eye's lights: across (to the key), up, radius, in half eyes
 WIDER = 1.25            # shut(): the lid is made this much wider, its drawing as it was, so it covers the whole slope of the eye
 LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times this
-FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
 FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
 DRAWN = dict(size=8.0, detail=2.0, swing=6.0, most=0.6, stray=0.45)     # a line by hand: how many unevennesses over the character's height, the finer ones in them, the noise's own swing made -1 to 1; at uneven 1, the most its width changes, and how far a line part strays, in half widths
@@ -134,7 +133,7 @@ def unused(style):
     m, li = style['materials'], style['lighting']; out = []
     if m['shader'] != 'toon': out.append('materials.toon')
     if m['shader'] == 'principled': out += ['materials.saturation', 'materials.white_balance']
-    if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if m['outline'][k]]
+    if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if m['outline'][k]] + ['materials.outline.fold'] * (m['outline']['fold'] != 0.012)
     elif m['outline']['redraw'] and not m['outline']['uneven']: out.append('materials.outline.redraw')
     return out
 
@@ -763,7 +762,7 @@ def drawn_parts(o):
 
 def outline(style, meshes, height):
     """an ink line round each mesh: its shell as posed, pushed out by the line's width at its distance from the lens, its faces
-    turned in, so only the far side shows, past the body's edge. The shell also stands FOLD of the character's height further back, so a crease shallower than that draws
+    turned in, so only the far side shows, past the body's edge. The shell also stands outline.fold of the character's height further back, so a crease shallower than that draws
     no line. The see-through faces (clear_faces()) have none, or the shell would show through them as a dark pane.
     An object of its own: it casts no shadow on the body. outline.of_height: never wider than that share of the character's height, so a small figure far
     away is not all line. outline.uneven: drawn by hand (the module doc)"""
@@ -803,7 +802,7 @@ def outline(style, meshes, height):
         lines = node('GeometryNodeSetPosition', Geometry=apart.outputs['Selection'], Offset=node('ShaderNodeVectorMath', 'ADD', _0=way.outputs[0], _1=fat.outputs[0]).outputs[0]).outputs[0]
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=width)
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
-    away.inputs['Scale'].default_value = FOLD * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
+    away.inputs['Scale'].default_value = ink['fold'] * height; push = node('ShaderNodeVectorMath', 'ADD', _0=push.outputs[0], _1=away.outputs[0])        # straight back from the lens: the line stays where it is
     bare = node('GeometryNodeRemoveAttribute', Geometry=node('GeometryNodeSetPosition', Geometry=solid, Offset=push.outputs[0]).outputs[0]); bare.inputs['Pattern Mode'].default_value = 'Wildcard'; bare.inputs['Name'].default_value = '*'      # (the body's normals and UVs, a second time a frame, for nothing)
     shell = node('GeometryNodeFlipFaces', Mesh=bare.outputs[0]).outputs[0]
     if hand: both = new('GeometryNodeJoinGeometry'); link(lines, both.inputs[0]); link(shell, both.inputs[0]); shell = both.outputs[0]        # (the last one linked comes first)

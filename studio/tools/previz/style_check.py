@@ -189,8 +189,8 @@ def drawn(even, name):
     ink = even['materials']['outline']; ways = copy.deepcopy(even), copy.deepcopy(even); ways[0]['materials']['outline'].update(uneven=0.8, redraw=3); ways[1]['materials']['outline'].update(uneven=0.8, of_height=0.0005)
     def points(o, f):
         S.sc.frame_set(f); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); return co.reshape(-1, 3) if len(co) else np.zeros((0, 3))
-    def widths(o, shell):       # (the shell also stands straight back from the lens, by FOLD)
-        way = shell - o; sight = o - np.array(SHOTS[0]['obj'].matrix_world.translation); return np.linalg.norm(way - sight / np.linalg.norm(sight, axis=1)[:, None] * look.FOLD * 1.6, axis=1)
+    def widths(o, shell):       # (the shell also stands straight back from the lens, by outline.fold)
+        way = shell - o; sight = o - np.array(SHOTS[0]['obj'].matrix_world.translation); return np.linalg.norm(way - sight / np.linalg.norm(sight, axis=1)[:, None] * even['materials']['outline']['fold'] * 1.6, axis=1)
     rec, _, figs = scene(even, sticks=True); shell = bpy.data.objects['ANNA-body-ink']; plain_, still = points(shell, 1), points(shell, 4); body = points(figs['ANNA'], 1); was = widths(body, plain_)
     check(name + ': an even line is one drawing', np.array_equal(plain_, still) and 'drawn' not in rec, np.abs(plain_ - still).max()); check(name + ': an even line leaves a part\'s name alone', len(points(bpy.data.objects['ANNA-ink-ink'], 1)) > 0, 'no line round it')
     rec, _, figs = scene(ways[0], sticks=True); shell = bpy.data.objects['ANNA-body-ink']; at = {f: points(shell, f) for f in (1, 3, 4, 7)}; lens = np.array(SHOTS[0]['obj'].matrix_world.translation)
