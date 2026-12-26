@@ -157,13 +157,18 @@ class InBlender(unittest.TestCase):
             r = subprocess.run([BLENDER, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', script, '--', '--film', d, *more], env=dict(os.environ, PREVIZ_SLOT='1', PYTHONDONTWRITEBYTECODE='1'), capture_output=True, text=True); self.assertEqual(r.returncode, code, r.stdout[-2000:] + r.stderr[-2000:]); return r.stdout + r.stderr
         run(os.path.join(HERE, 'fixtures', 'take_check_scene.py'), '--save', at('x.blend'))
         with open(at('x.blend'), 'rb') as fh: before = fh.read()
+        put('previz/film.json', '{"cast": {"ANNA": {"name": "Анна"}, "BEN": {"name": "Anna"}}}'); put('blender/cast.json', '{"cast": {"ANNA": {"cid": "C01", "version": 1}, "BEN": {"cid": "C02", "version": 1}}}')      # (one's tag is the other's name)
+        with open(at('x.json')) as fh: T = json.load(fh)
+        put('x.json', json.dumps(dict(T, lines=[dict(who='АННА', text='Not me.', t=[0.0, 0.9]), dict(who='ANNA', character='C02', text='Then who?', t=[2.0, 2.9])])))
         run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--blend', at('x.blend'), '--clip', at('x.mp4'), '--out', at('x-numbers.json'))
         with open(at('x-numbers.json')) as fh: A = json.load(fh)
         with open(at('x.blend'), 'rb') as fh: self.assertEqual(before, fh.read())                                   # the scene file is as it was
         for i, (case, want) in enumerate(CASES):
             shot = range(24 * i + 1, 24 * i + 25); got = {n['name'] for n in A['numbers'] if n['name'] != 'nobody_moves' for a, b in n['frames'] if a in shot or b in shot}
             with self.subTest(case): self.assertEqual(got, set(want))
-        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['ANNA\'s left hand over the face from frame 553 to 577: it belongs there (facepalm)', 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
+        self.assertEqual({(n['who'], n['note'][13:-1]) for n in A['numbers'] if n['name'] in ('looks', 'talks_still')}, {('ANNA', 'Not me.'), ('BEN', 'Then who?')})
+        self.assertEqual((A['unseen'], A['not_measured']), (['hand-through-body'], ['ANNA\'s left hand over the face from frame 553 to 577: it belongs there (facepalm)',
+                                                                                       'the mouths against their cues: the scene has 2 lines and no dialogue track: run tools/blender/dialogue.py --id S1, then lipsync.py', 'the light on the faces: the clip can\'t be read']))              # the hand behind BEN
         put('generations/S1/takes/take1/S1-take1-run.json', json.dumps(dict(beauty='x.mp4', blend_sha1='of the file as it was')))
         self.assertIn('x.blend was changed since the take was rendered from it', run(os.path.join(HERE, 'take_check.py'), '--id', 'S1', '--take', '1', code=1))
 

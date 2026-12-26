@@ -641,9 +641,9 @@ def _recorded(lines):
     if not records: return {}
     spec = importlib.util.spec_from_file_location('previz_dialogue', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender', 'dialogue.py'))
     D = importlib.util.module_from_spec(spec); was = list(sys.path); spec.loader.exec_module(D); sys.path[:] = was
-    cast = _json(os.path.join(S.film_dir, 'voices', 'cast.json')) or {}; out = {}
+    cast = _json(os.path.join(S.film_dir, 'voices', 'cast.json')) or {}; out = {}; also = D.tags(S.film_dir); [reuse.asked(os.path.join(S.film_dir, *p)) for p in (('blender', 'cast.json'), ('previz', 'film.json'))]
     for i in sorted(range(len(lines)), key=lambda i: (not lines[i].get('id'), lines[i]['t'][0])):
-        try: r = D.match(S.gen, [dict(lines[i], who=lines[i]['name'])], records, cast)[0][1]
+        try: r = D.match(S.gen, [dict(lines[i], who=lines[i]['name'])], records, cast, also)[0][1]
         except D.Refused: continue
         path = D.voices.path_of(S.film_dir, r['file']); reuse.asked(path); out[i] = dict(r, path=path, sha1=D.filehash.sha1(path) if os.path.isfile(path) else None); records = [x for x in records if x is not r]
     return out
@@ -690,11 +690,11 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
     its talk clip under each line, when it has one. Returns the score (an own rig: None)"""
     from .core import S, F, sec, fcurve, fcurves
     from . import movements
-    from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name
+    from .figures import FIGS, _fig, _body, _loc_at, _clips, _world_at, eyes_world, fig_name, speaker
     from .cameras import SHOTS, cam_state, project
     from mathutils import Vector, Matrix, Euler, Quaternion
     lines = _lines(lines); arm, T = _fig(fig); key = arm.name; t1 = S.dur if t1 is None else float(t1); f0, f1 = F(t0), F(t1)
-    tag = lambda l: str(l.get('who', '')).upper().replace(' ', '_')
+    tag = speaker
     all_ = [dict(l, name=l['who']) for l in lines if t0 <= float(l['t'][0]) < t1]; mine = [dict(l, who=key) for l in all_ if tag(l) == key]
     if to is None: others = list(dict.fromkeys(tag(l) for l in all_ if tag(l) != key and tag(l) in FIGS))
     elif str(to).upper() == 'LENS': others = []

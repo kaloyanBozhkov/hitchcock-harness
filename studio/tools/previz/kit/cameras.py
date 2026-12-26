@@ -48,11 +48,12 @@ def shot(id, t0, t1, diag, pos, pt, in_frame=(), name=None, fx=0.0, fy=0.0, focu
     move t0 and t1 (default the shot's). exposure: this shot's EV (keyed at its cut). board: the storyboard camera line
     (default: written from the camera). Returns id."""
     from .backdrop import late
+    from .figures import fig_key
     late(id)
     SHOTS.append(dict(id=str(id), name=name or str(id), t0=float(t0), t1=float(t1), diag=float(diag), pos=Vector(pos), pt=Vector(pt), fx=fx, fy=fy,
                       focus=(Vector(focus) if focus is not None and not isinstance(focus, str) else Vector(pt)),
-                      focus_fig=(str(focus).upper() if isinstance(focus, str) else None), focus_auto=focus is None, handheld=float(handheld), move=move, fstop=fstop, jolts=list(jolts),
-                      in_frame=[str(x).strip().upper().replace(' ', '_') for x in in_frame], exposure=exposure, board=board,
+                      focus_fig=(fig_key(focus) if isinstance(focus, str) else None), focus_auto=focus is None, handheld=float(handheld), move=move, fstop=fstop, jolts=list(jolts),
+                      in_frame=[fig_key(x) for x in in_frame], exposure=exposure, board=board,
                       seed=seed if seed is not None else len(SHOTS) + 1, obj=None))
     return str(id)
 def _shot(x):

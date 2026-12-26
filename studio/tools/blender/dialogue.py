@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 for _d in ('lib', 'previz', 'voices'):
     sys.path.insert(0, os.path.join(TOOLS, _d))
-import filehash, filmpath, scene_id
+import filehash, filmpath, person, scene_id
 import film as voices                    # tools/voices/film.py: canon(), path_of(), lines.json, FFMPEG
 from kit.film import Film                # the previz kit's film config: generation_dir(), plain Python
 
@@ -72,15 +72,39 @@ def words(text):
     return voices.canon(spoken(text))
 
 
-def match(G, lines, records, cast):
+def tags(F):
+    """{previz tag: (its character's id, its name in film.json)}, of those blender/cast.json pins"""
+    film = Film(F); return {t: (cid, film.cast.get(t, {}).get('name')) for t, cid in film.pins.items()}
+
+
+def speakers(records, cast, also):
+    """(said(line) -> [the recorded names it can mean], name(record) -> its own). One name is one speaker, however many ids carry it (a
+    character's looks: C01 Ines, C01a Ines); an id stands for a name only where there is none"""
+    told = lambda cid: (cast.get(cid) or {}).get('name')
+    name = lambda r: told(r.get('character')) or r.get('name') or str(r.get('character'))
+    heard = {r.get('character'): name(r) for r in reversed(records)}; people, means = {}, {}
+    def put(key, called, who):
+        if called and key not in people: people[key], means[key] = called, who
+    for who in [*filter(None, map(told, cast)), *map(name, records)]: put('\0' + who, who, who)            # (\0: a name, and nobody's tag)
+    for r in records: put('\0' + (r.get('name') or ''), r.get('name'), name(r))
+    for t, (cid, n) in (also or {}).items(): who = told(cid) or heard.get(cid) or n or t; put(t, n or who, who)
+    def said(l):
+        by_id = l.get('character') and (told(l['character']) or heard.get(l['character']))
+        return [by_id] if by_id else list({person.spelt(means[k]): means[k] for k in person.whose(l['who'], people)}.values())
+    return said, name
+
+
+def match(G, lines, records, cast, also=None):
     """Each previz line's record in lines.json: the lines with an id first, then the rest by who and words, repeats in
-    order, never a record taken twice; Refused for a miss, a record named twice or by another speaker's line."""
+    order, never a record taken twice; Refused for a miss, a record named twice or by another speaker's line. A line's who is
+    the character's name in any spelling (lib/person.py), or what else the film calls it (also: tags())."""
     bad = next((r for r in records if not isinstance(r, dict) or not r.get('id') or not r.get('file')), None)
     if bad is not None:
         raise Refused(1, f'{G}: a record in audio/lines.json has no id or file ({json.dumps(bad, ensure_ascii=False)[:80]}):'
                          ' build the lines again (tools/voices/record.py)')
     by_id = {r['id']: r for r in records}
     who = lambda r: ((cast.get(r.get('character')) or {}).get('name') or r.get('name') or '').upper()
+    said, name = speakers(records, cast, also); says = [said(l) for l in lines]; theirs = lambda k, r: person.spelt(name(r)) in map(person.spelt, says[k])
     at = lambda l: f'{l["who"]} at {l["t"][0]:.2f} s "{l.get("text", "")}"'
 
     def miss(l, why=''):
@@ -95,13 +119,15 @@ def match(G, lines, records, cast):
         if id(r) in used:
             raise Refused(1, f'{G}: two previz lines name {l["id"]} (the second: {at(l)}): one recording is one line, give'
                              ' each its own id in the scene script')
-        if who(r) and who(r) != l['who']:
+        if who(r) and not theirs(k, r):
             raise Refused(1, f'{G}: {at(l)} names {l["id"]}, which is {who(r)}\'s line: fix the id or the speaker in the scene script')
         found[k] = r; used.add(id(r))
     for k, l in enumerate(lines):
         if k in found: continue
         w = words(l.get('text'))
-        r = next((r for r in records if id(r) not in used and who(r) == l['who'] and words(r.get('text')) == w), None)
+        if len(says[k]) > 1:
+            raise Refused(1, f'{G}: {at(l)}: {l["who"]} can be {says[k][0]} or {says[k][1]}, one\'s tag and the other\'s name: give the line its id (id: \'V03\') in the scene script')
+        r = next((r for r in records if id(r) not in used and theirs(k, r) and words(r.get('text')) == w), None)
         if r is None:
             raise miss(l)
         found[k] = r; used.add(id(r))
@@ -147,7 +173,7 @@ def build(F, G, take=None, src=None):
         cast = {}
         if os.path.exists(cp):
             with open(cp, encoding='utf-8') as fh: cast = json.load(fh)
-        pairs = match(G, lines, voices.load_lines(F), cast)
+        pairs = match(G, lines, voices.load_lines(F), cast, tags(F))
         for l, r in pairs:
             if not os.path.isfile(voices.path_of(F, r['file'])):
                 raise Refused(1, f'{G}: {r["id"]}\'s line file {r["file"]} is missing: build it again (tools/voices/record.py --redo {r["id"]})')

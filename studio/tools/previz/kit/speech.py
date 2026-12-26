@@ -332,7 +332,8 @@ def camera_move(name, t, to=None, shot=None, s=None):
     its id (default the one that is on); s: how long it takes (default MOVES')"""
     if name not in MOVES: sys.exit('previz kit: camera_move() has no move %r (%s)' % (name, ', '.join(MOVES)))
     if s is not None and float(s) < 0: sys.exit('previz kit: camera_move(%r): s=%s is no time' % (name, s))
-    WANTED.append(dict(name=name, t=float(t), to=str(to).strip().upper().replace(' ', '_') if to else None, shot=str(shot) if shot is not None else None, s=MOVES[name] if s is None else float(s)))
+    from .figures import fig_key
+    WANTED.append(dict(name=name, t=float(t), to=fig_key(to) if to else None, shot=str(shot) if shot is not None else None, s=MOVES[name] if s is None else float(s)))
 
 
 def follow():

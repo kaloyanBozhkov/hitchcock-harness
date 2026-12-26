@@ -19,6 +19,7 @@
 // from. The rows are numbered again after the save as the kit numbers them (tools/lib/script_md.py): lines 1… and
 // directions 1… within each scene, the spoken lines L01… across the film. A whole scene is not added or cut here.
 
+import { spelt } from './person';
 import { cardLineLabel, cardWordSpans, scriptCards, type ScriptCard } from './script-cards';
 
 export type RowKind = 'line' | 'action';
@@ -110,7 +111,7 @@ export function scriptSceneHeads(markdown: string): { scene: string; at: number 
  *  HARRIS" → HARRIS). A character marked "(no lines)" is not offered. */
 export function scriptSpeakers(markdown: string): string[] {
   const out: string[] = [];
-  const add = (n: string) => { const t = n.trim(); if (t && !out.some((x) => x.toUpperCase() === t.toUpperCase())) out.push(t); };
+  const add = (n: string) => { const t = n.trim(); if (t && !out.some((x) => spelt(x) === spelt(t))) out.push(t); };
   for (const r of scriptRows(markdown)) if (r.kind === 'line' && r.speaker) add(r.speaker);
   const lines = markdown.split('\n');
   const span = sectionSpan(lines, /^##\s+IDs\b/);
@@ -121,8 +122,11 @@ export function scriptSpeakers(markdown: string): string[] {
       // one cell per character ("| character | C02 | Captain HOLM, … |") or all of them in one ("C01 MAREN, … C02 Sergeant HOLM, …")
       for (const part of c.slice(1).join(' | ').split(/(?=\bC\d+[a-z]?\b)/)) {
         if (!/^C\d/.test(part) || /\(no lines?\b|\bno lines\b/i.test(part)) continue;
-        const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)?)\b/.exec(part.replace(/^C\d+[a-z]?\b[\s|,]*/, ''))?.[1];
+        const cell = part.replace(/^C\d+[a-z]?\b[\s|,]*/, '');
+        const name = /\b([A-Z][A-Z'’-]+(?: [A-Z][A-Z'’-]+)*)\b/.exec(cell)?.[1];
         if (name && name.replace(/[^A-Z]/g, '').length >= 2) add(name);
+        // a name the table has in small letters, whole ("lil bobby bob-bob"), as the kit would write it
+        else { const whole = /^[^,(·;|]+/.exec(cell)?.[0].trim() ?? ''; if (!/^(?:an?|the|some|several|two|three|\d+)\s/i.test(whole) && SPEAKER_RE.test(whole)) add(whole.toUpperCase()); }
       }
     }
   }
@@ -312,8 +316,8 @@ export function checkWords(e: ScriptEdit): string {
   return w;
 }
 
-/** A speaker the script can write for a new line: a name of letters, spaces, dots, hyphens and apostrophes. */
-export const SPEAKER_RE = /^[A-Za-z][A-Za-z'’ .-]{0,39}$/;
+/** A speaker the script can write for a new line: a name of letters (of any alphabet), digits, spaces, dots, hyphens and apostrophes. */
+export const SPEAKER_RE = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}'’ .-]{0,39}$/u;
 /** A new direction's seconds when none is given: Alma re-times it after the save. */
 export const NEW_DIRECTION_SECONDS = '2';
 

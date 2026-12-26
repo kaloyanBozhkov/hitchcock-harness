@@ -32,6 +32,7 @@ Times: the timeline is in whole frames at its fps; the frame helpers match the h
 """
 import argparse, copy, datetime, difflib, gzip, json, math, os, re, statistics, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib'))
+import person, script_md
 import scene_id   # S2 and S2.1 (a part) read whole; a lettered S2b is not read from a label, as before
 
 try:
@@ -231,14 +232,14 @@ def script_lines(film):
         text = f.read()
     m = re.search(r'^## Script\s*$(.*?)(?=^## |\Z)', text, re.M | re.S)
     sect = m.group(1) if m else text
-    scene, out = None, []
+    scene, out, names = None, [], script_md.names_in(text.splitlines())
     for raw in sect.splitlines():
         h = re.match(r'^###\s+(' + scene_id.SCENE_WORD + ')', raw)
         if h:
             scene = h.group(1)
             continue
-        s = re.match(r'^\*\*([A-Z][A-Z .\'’-]*?):?\*\*(?:\s*\*\([^)]*\)\*)?\s*:?\s*["“](.+)["”]\s*$', raw.strip())
-        if s:
+        s = re.match(r'^\*\*([^*:]+?):?\*\*(?:\s*\*\([^)]*\):?\*)?\s*:?\s*["“](.+)["”]\s*$', raw.strip())
+        if s and (s.group(1) == s.group(1).upper() or person.find(s.group(1), names)):      # ("**Title card:** …" is no one)
             out.append({'scene': scene, 'who': s.group(1).strip(), 'text': s.group(2)})
     return out
 

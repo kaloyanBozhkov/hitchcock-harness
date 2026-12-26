@@ -139,3 +139,8 @@ export function readScriptText(markdown: string, warn: { add: (file: string, wha
 
   return { versions, current, lines, markdown, names, roles };
 }
+
+/** The names of the film's characters, each once, as the ID table spells them ("the lamp boy (no lines)" is the lamp boy). */
+export function characterNames(markdown: string): string[] {
+  return [...new Set([...readScriptText(markdown).names].filter(([id]) => id.startsWith('C')).map(([, name]) => name.replace(/\s*\([^)]*\)\s*$/, '')))];
+}
