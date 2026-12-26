@@ -2438,7 +2438,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
-| `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays | over 0.01. It speaks for no entry of the fault list yet: a hand raised before the face may be meant |
+| `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
 | `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |

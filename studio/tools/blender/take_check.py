@@ -14,8 +14,8 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     hand_rests      the same while the hand lies still on that body for seven frames, on the hips, round somebody: 0.04, on a small body too.
                     Past hand_depth's limit (sure) it holds, but doesn't rule the fault out: a small hand can be sunk in a belly by then
     prop_depth      the same for a thing held in a hand
-    face_covered    the share of one's own head that a hand, wrist to fingertips, lies over in the picture: 0.01. A movement that brings a hand to the
-                    face (its touches in the take's json: mouth, brow, cheek) is left out while it plays
+    face_covered    the share of one's own head that a hand, wrist to fingertips, lies over in the picture: 0.01, for half a second or longer. A
+                    movement that brings a hand to the face (its touches in the take's json: mouth, brow, cheek) is left out while it plays, and said so
     arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
                     half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
                     41 at most where not
@@ -52,7 +52,7 @@ LEANS = 0.5                             # a shin that leans more than 60 degrees
 STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; parts of the picture's height (judge_pack.py's)
 DIFFERS = 2                             # frames
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
-COVERS, FACE = 0.01, ('mouth', 'brow', 'cheek')      # of the head; the places of a movement (movement.py) at which a hand belongs before it
+COVERS, HELD, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
 Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
 LEFT = {'L': 'left', 'R': 'right'}
@@ -282,6 +282,9 @@ def main():
             else: mouths.setdefault(w.tag, []).append({k.name: k.value for o in w.meshes if o.data.shape_keys for k in o.data.shape_keys.key_blocks})
     print(f'TAKE CHECK {nf} frames gone through in {time.time() - began:.0f} s')
 
+    for p in T.get('movements') or ():
+        for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
+
     # the numbers
     lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
     for (a, b), each in sorted(depths.items()):
@@ -291,7 +294,7 @@ def main():
     for (a, b), each in sorted(props.items()): lim = round(measures.scaled(measures.INSIDE, who[a].height), 4); numbers.append(number('prop_depth', a if a == b else f'{a} and {b}', 'hand-through-body', each, lim, 'm'))
     for t, w in who.items():
         up = lambda limit: round(measures.scaled(limit, w.height), 4)
-        if t in covers: numbers.append(number('face_covered', t, None, covers[t], COVERS, 'of the head'))
+        if t in covers: numbers.append(number('face_covered', t, 'hand-over-face', covers[t], COVERS, 'of the head', least=HELD))
         if t in twists: numbers.append(number('arm_twist', t, 'arm-twisted', twists[t], TWIST, 'degrees', places=0, least=TURNED))
         if t in heights: numbers.append(number('foot_height', t, 'feet-slide-or-float', heights[t], up(FLOAT), 'm', least=3, **({} if grounded else {'floor': 'the kit\'s own, at 0: the scene has none to be seen'})))
         if t in steps:
