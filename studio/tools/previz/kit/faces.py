@@ -20,6 +20,7 @@ What a figure feels (feel(), kit/moods.py) lies over both: its mood's mouths, br
 apply() works in Blender; the rest is plain Python: tools/previz/test_faces.py."""
 import hashlib, json, os, random
 from . import moods
+from .film import Film, person
 
 __all__ = []
 
@@ -155,11 +156,12 @@ def _sha1(path):
     except OSError: return None
 
 
-def speaker(line, models):
-    """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (CUTE BAKER is CUTE_BAKER),
-    else the first with its character's model; None for one off screen. (Two tags may have one model, each with lines of its own)"""
-    tag = line['who'].replace(' ', '_')
-    return tag if tag in models else next((t for t, m in models.items() if m['cid'] == line['character']), None)
+def speaker(line, models, film):
+    """The tag of the figure in the scene who says a line of the dialogue track: the one its who names (kit/film.py Film.fits()), its
+    character deciding between two, else the first with its character's model; None for one off screen. (Two tags may have one model,
+    each with lines of its own)"""
+    of = [t for t, m in models.items() if m['cid'] == line['character']]; named = [t for t in film.fits(line['who']) or person.whose(line['who'], dict.fromkeys(models)) if t in models]
+    return next((t for t in named if t in of), None) or (named[0] if len(named) == 1 else of[0] if of else None)
 
 
 def spoken(B, film):
@@ -177,7 +179,7 @@ def spoken(B, film):
         if _sha1(os.path.join(film, l['file'])) != l['sha1']: raise Refused('%s (%s) is not the recording the dialogue track was made from: %s' % (l['id'], l['file'], again))
     wav = _sha1(os.path.join(d, T['wav']))
     if wav is None: raise Refused('the dialogue track %s is missing: %s' % (T['wav'], again))
-    by = {l['id']: speaker(l, B.models) for l in T['lines']}; out = {}
+    F_ = Film(film); by = {l['id']: speaker(l, B.models, F_) for l in T['lines']}; out = {}
     for l in T['lines']:
         tag, cid = by[l['id']], l['character']
         if tag is None or tag in out: continue

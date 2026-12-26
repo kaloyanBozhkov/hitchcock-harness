@@ -129,7 +129,7 @@ from the studio folder with `.venv/bin/python`.
   `import_model.py`, `rig.py` and `face.py` (Faces, below). `--rig` puts it on a Mixamo-named armature, for path C, and
   `--clip` adds the file's only clip, on the face's keys, as a talking GLB has (#106). `fixtures/key_clips.py` prints the
   clips on a version's shape keys and their digest: the same before and after `face.py`.
-- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_lipsync.py`, `test_take.py`, `test_take_check.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
+- `test_style.py`, `test_build_guide.py`, `test_film_video.py`, `test_model.py`, `test_generate.py`, `test_rig_meshy.py`, `test_rig_hyper3d.py`, `test_dialogue.py`, `test_names.py`, `test_lipsync.py`, `test_take.py`, `test_take_check.py`, `test_judge_pack.py`, `test_judge_report.py`, `test_judge_redo.py`, `test_meshfit.py`, `test_face.py`, `test_review_sheet.py`: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_style.py`.
 
 ## Blender MCP: building scenes in the GUI Blender
 

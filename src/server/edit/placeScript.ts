@@ -5,6 +5,7 @@
 //   - the film's play order: the script's last "Play order:" sentence, else the working cut's order of scenes, else by id;
 //   - each scene's places in the plan's numbering (its shots file, else its newest prompt's SHOT ids, else 1 … n) with
 //     their planned text, lines and length (planOf), and the film's scenes in play order for the engine (filmScenesOf).
+import { findPerson } from '@/lib/person';
 import { placeTag } from '@/components/shots/stands';
 import type { PlacePlan } from './placeEngine';
 import { cleanLines, type FilmScene, type Word } from './placeEngineV2';
@@ -43,8 +44,8 @@ export interface MomentShot { id: string; title: string; what: string; lines: Mo
 export interface MomentScene { id: string; title: string; shots: MomentShot[] }
 
 /** A scene file's SHOT sections: id, heading, what happens (its "In shot" bullets without the lines), the lines (as
- *  tests/take-place/moments.ts). */
-export function sceneShots(text: string): MomentShot[] {
+ *  tests/take-place/moments.ts). A line's speaker is in capitals; in small letters only one of `cast`: `The sign reads: "Closed"` is no line. */
+export function sceneShots(text: string, cast: string[] = []): MomentShot[] {
   const heads = [...text.matchAll(/^###\s*SHOT\s+(\d+[A-Za-z]?)\s*[:.\-—]?\s*([^\n]*)$/gm)];
   return heads.map((m, k) => {
     const from = m.index! + m[0].length;
@@ -57,9 +58,10 @@ export function sceneShots(text: string): MomentShot[] {
     for (const raw of inShot.split('\n')) {
       const b = raw.replace(/^\s*-\s*/, '').trim();
       if (!b || /^HARD CUT|^CUT TO|^SMASH CUT/i.test(b)) continue;
-      const line = /^([A-Z][A-Z .'’-]{1,30})(?:\s*\([^)]*\))?\s*:\s*["“](.+?)["”]\s*$/.exec(b);
-      if (line) lines.push({ who: line[1].trim(), text: line[2].trim() });
-      else if (raw.trim().startsWith('-')) what.push(b.replace(/\[([A-Z_ ]+)\]/g, (_, x: string) => x.toLowerCase().replace(/_/g, ' ')));
+      const line = /^([\p{L}\p{N}][\p{L}\p{M}\p{N} .'’_-]{0,60})(?:\s*\([^)]*\))?\s*:\s*["“](.+?)["”]\s*$/u.exec(b);
+      const who = line?.[1].trim() ?? '';
+      if (line && /\p{L}/u.test(who) && (who === who.toUpperCase() || findPerson(who, cast, (x) => x))) lines.push({ who, text: line[2].trim() });
+      else if (raw.trim().startsWith('-')) what.push(b.replace(/\[([A-Z][A-Z0-9_ ]*)\]/g, (_, x: string) => x.toLowerCase().replace(/_/g, ' ')));
     }
     const title = m[2].replace(/\(CAM FACING:[^)]*\)/i, '').replace(/\(PANELS?[^)]*\)/i, '').trim();
     return { id: m[1].toLowerCase(), title, what: what.join(' ').replace(/\s+/g, ' ').slice(0, 420), lines };

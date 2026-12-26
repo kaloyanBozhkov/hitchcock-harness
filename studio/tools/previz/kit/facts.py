@@ -50,7 +50,7 @@ def _owner(o):
 def _skip(o):
     if o is None: return True
     if o.hide_render: return True
-    if o.get('previz_volume') or o.name.startswith(('haze', 'probe-')): return True
+    if o.get('previz_volume') or o.get('hh_tag') or o.name.startswith(('haze', 'probe-')): return True
     try:
         for m in o.data.materials:
             if m is not None and m.use_nodes:

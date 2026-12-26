@@ -228,11 +228,11 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
     Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s); an animal's None without until="""
     from .core import S, F, sec
-    from .figures import FIGS, _fig, _body, _clips
+    from .figures import FIGS, _fig, _body, _clips, fig_key
     from .cameras import SHOTS
     stop = lambda why: sys.exit('previz kit: play(): %s' % why)
     if isinstance(who, (tuple, list)) and not (len(who) == 2 and isinstance(who[1], dict)): stop('two people in one movement can\'t be played yet: one play() for each')
-    if isinstance(who, str) and who.upper() not in FIGS: stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
+    if isinstance(who, str) and fig_key(who) not in FIGS: stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
     for what, v in (('the start', t), ('size', size), ('speed', speed), ('until', until)):
         if not (v is None and what == 'until') and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)): stop('%s is a number (got %r)' % (what, v))
     if not 0 <= t < S.dur: stop('%s at %.2f s is outside the scene (0 to %.2f s)' % (name, t, S.dur))
