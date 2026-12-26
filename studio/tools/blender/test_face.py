@@ -898,11 +898,22 @@ class TestRules(unittest.TestCase):
                 with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1, w=0.2), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
+    def test_how_the_tears_are_drawn(self):
+        """thin and blue as they are; under a dot no wider than it needs; in a style drawn by hand with its line"""
+        look = lambda dot, **o: face.tear_look({'materials': {'outline': dict({'on': True, 'uneven': 0, 'of_height': 0, 'color': [0, 0, 0]}, **o)}}, 1.0, {'w': 0.03}, 0.06, dot)
+        self.assertEqual((look(False), look(False, on=False, uneven=0.8), look(True)), ({}, {}, {'pool_w': 0.65, 'end': 0.2})); self.assertEqual(look(False, uneven=0.8, of_height=0.018), {'ink': [0, 0, 0], 'line': 0.2 * 0.018 / 0.06 * 80 / 2.8}); self.assertEqual(look(False, uneven=0.8)['line'], 1.5)
+        k = 54; plain, pen, small = (tears.draw(k, 'smooth', (80, 200), **d) for d in ({}, {'ink': [0, 0, 0], 'line': 2.0}, {'pool_w': 0.4})); dark = lambda p: ((p[..., :3].max(2) < 0.1) & (p[..., 3] > 0.9)).sum()
+        self.assertEqual(dark(plain), 0); self.assertGreater(dark(pen), 200); np.testing.assert_allclose(plain[..., 3], pen[..., 3]); wide = lambda p: int((p[:12, :, 3] > 0.5).any(0).sum()); self.assertGreater(wide(plain), 1.7 * wide(small))
+
     def test_the_tears_of_a_shape_key_face(self):
         """under the lid that comes down, or a dot that shuts to a line; before the face as far out as it comes, in whichever pose"""
         e = {'x': 0.05, 'z': 0.2, 'w': 0.03, 'h': 0.01}
         for far, low, h in ((0.03, 0.185, 0.03), (0.004, 0.195, 0.01)): got, = face.lids_of([e], np.array([0.001, far])); self.assertAlmostEqual(got['z0'], low); self.assertAlmostEqual(got['h'], h); self.assertEqual(got['x'], 0.05)
         self.assertEqual(face.lids_of(None, np.array([])), [])
+        # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, the lowest it is as it cries; a lid that comes down onto a rim that stays says nothing more
+        lid = dict(e, z0=0.193); rest = np.array([(0.05, 0, 1.214), (0.05, 0, 1.186), (0.05, 0, 1.1), (-0.05, 0, 1.186)]); shut = rest + [(0, 0, -0.014), (0, 0, 0.014), (0, 0, 0.001), (0, 0, 0.014)]
+        self.assertAlmostEqual(face.rims([lid], rest, shut, [rest], 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, [rest, rest - (0, 0, 0.01)], 1.0)[0]['z0'], 0.176)
+        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), [rest], 1.0), [lid])
         hit = lambda d: NS(ray_cast=lambda at, way: (d, 'n', 7, d) if d else (None,) * 4)
         self.assertEqual([face.Front([hit(d) for d in ds]).ray_cast(0, 0)[0] for ds in ((0.3, 0.2, None), (None, 0.4), (None, None))], [0.2, 0.4, None])
 

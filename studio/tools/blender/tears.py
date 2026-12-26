@@ -15,6 +15,8 @@ WET = 0.65                                     # the smooth wet line's alpha
 FALL = (0.22, 0.90)                            # of its turn a drop gathers until the one, and is gone from the other on
 TOP, END = 0.28, 0.30                          # a drop's way starts and ends this far from the picture's top and foot, in its widths
 
+POOL = 0.84                                    # the water on the lid is this share of the picture's width
+
 
 def step(k):
     """picture k (1 on) as (its step's name, how far into it: 0 to 1)"""
@@ -51,8 +53,9 @@ def _lay(px, colour, cover):
     px[..., 3] = a
 
 
-def smooth(k, size):
-    """picture k (h, w, 4), rows from the top, for the smooth art"""
+def smooth(k, size, pool_w=POOL, end=END, ink=EDGE, line=1.0):
+    """picture k (h, w, 4), rows from the top, for the smooth art. pool_w: how wide the water on the lid is, of the picture; end: END;
+    ink, line: the drawn edge's colour, and how many times as thick as these thin ones"""
     w, h = size
     px = np.zeros((h, w, 4))
     px[..., :3] = WATER
@@ -61,7 +64,7 @@ def smooth(k, size):
     pool, (a, b), (at, big) = state(k)
     y, x = np.mgrid[0:h, 0:w] + 0.5
     x, u = x - w / 2, w / WIDE
-    down = lambda s: TOP * w + (h - (TOP + END) * w) * s
+    down = lambda s: TOP * w + (h - (TOP + end) * w) * s
     way = lambda s: 0.10 * w * np.sin(np.pi * np.clip(s, 0, 1) * 1.2)       # a cheek is round: down and a little out
     s = (y - down(0)) / (down(1) - down(0))
     if b > a:
@@ -72,12 +75,12 @@ def smooth(k, size):
         _lay(px, WATER, WET * np.clip(0.5 - d, 0, 1))
         _lay(px, GLINT, 0.55 * np.clip(0.5 - np.maximum(np.abs(x - way(s) + 1.5 * u) - 1.0 * u, ends), 0, 1))
     if pool:                                                          # a crescent on the lid, thick in the middle
-        across = np.clip(1 - (x / (0.42 * w)) ** 2, 0, None)
+        across = np.clip(1 - (x / (pool_w / 2 * w)) ** 2, 0, None)
         mid = w * (0.07 + 0.136 * across)
         d = np.abs(y - mid) - 8.0 * u * pool * np.sqrt(across)
         d = np.where(across > 0, d, 9.0)
-        _lay(px, EDGE, np.clip(0.5 - d, 0, 1) * min(1.0, 2 * pool))
-        _lay(px, WATER, np.clip(-2.2 * u + 0.5 - d, 0, 1))
+        _lay(px, ink, np.clip(0.5 - d, 0, 1) * min(1.0, 2 * pool))
+        _lay(px, WATER, np.clip(-2.2 * line * u + 0.5 - d, 0, 1))
         _lay(px, GLINT, np.clip(0.5 - np.hypot((x + 0.13 * w) / 2.2, y - mid + 1.5 * u) + 2.4 * u * pool, 0, 1) * (across > 0))
     if big:                                                           # a round drop, its tail up the way it came
         r = 15.5 * u * big
@@ -85,8 +88,8 @@ def smooth(k, size):
         cx = way(at)
         up = np.clip((cy - y) / (2.3 * r), 0, 1)
         d = np.where(y > cy, np.hypot(x - cx, y - cy) - r, np.maximum(np.abs(x - way(s) * up - cx * (1 - up)) - r * np.cos(up * np.pi / 2) ** 1.15, cy - y - 2.3 * r))
-        _lay(px, EDGE, np.clip(0.5 - d, 0, 1))
-        _lay(px, WATER, np.clip(-2.8 * u + 0.5 - d, 0, 1))
+        _lay(px, ink, np.clip(0.5 - d, 0, 1))
+        _lay(px, WATER, np.clip(-2.8 * line * u + 0.5 - d, 0, 1))
         _lay(px, GLINT, np.clip(0.5 - (np.hypot((x - cx + 0.36 * r) / 0.8, (y - cy + 0.15 * r) / 1.5) - 0.26 * r), 0, 1))
     return px
 
@@ -117,12 +120,12 @@ def pixel(k, size):
     return px
 
 
-def draw(k, art, size):
-    return pixel(k, size) if art == 'pixel' else smooth(k, size)
+def draw(k, art, size, **look):
+    return pixel(k, size) if art == 'pixel' else smooth(k, size, **look)
 
 
-def atlas(art, size):
-    """all the pictures in rows of PER_ROW, picture 0 at the top left"""
-    images = [draw(k, art, size) for k in range(COUNT)]
+def atlas(art, size, **look):
+    """all the pictures in rows of PER_ROW, picture 0 at the top left; look: smooth()'s"""
+    images = [draw(k, art, size, **look) for k in range(COUNT)]
     images += [np.zeros_like(images[0])] * (-COUNT % PER_ROW)
     return np.concatenate([np.concatenate(images[i:i + PER_ROW], axis=1) for i in range(0, len(images), PER_ROW)], axis=0)
