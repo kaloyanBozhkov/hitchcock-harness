@@ -282,6 +282,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
+| `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'` or `'cry'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
 | `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); returns when it ends |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
@@ -354,7 +355,31 @@ talk(baker, LINES)                                              # the list run(l
   stay above the subtitles. The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
-- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) and `g_two.py` (two); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
+- **A camera that follows the speech (#179: `kit/speech.py`).** One line after the last `talk()`; without it a shot pushes in slowly, as
+  its `push=` says:
+  ```python
+  camera_style('lively')                                        # every close_up() and two_shot(); camera_style('calm', '2') that shot alone
+  camera_move('pull back', 12.0)                                # one move by name, at 12.0 s, with a style or without
+  ```
+  | Style | One character | Two in a shot |
+  |---|---|---|
+  | `calm` | one slow move in over the shot, 10 % closer, a hint of drift | the same over both, no cuts; without room for it the shot's own slow push |
+  | `lively` | a cut 12 to 15 % closer on a strong word or a new sentence, back out on the next | a cut to the one who speaks, that settles softly when there is room, and back, or straight to the other when they speak within about a second |
+  | `punchy` | bigger cuts (about a third closer), a quick zoom on the last strong word, a small shake on a shouted one | a cut to the one who speaks, then to the other's face |
+
+  - The moves by name are `zoom`, `quick zoom`, `pan` (from one of two to the other), `pull back` (from close to the whole shot) and
+    `shake`; `to='GUEST'` says whom, `s=` how long, `shot=` which shot.
+  - It is a real camera: a longer lens, turned a little, never more than the shot itself showed. So it stays sharp, and nothing past the
+    backdrop's edge shows.
+  - The rules hold in every closer view: the head whole, its top and chin in place, a hand that gestures whole (a hanging one
+    may be cut), and nothing of the other one:
+    in a view of one of two the other is hidden, as in a `close_up()`. Not where it stood before much of the one shown (`COVERED`), where the
+    cut would show it: the view goes past that part or closer, else the shot stays on both.
+    A view that can't keep them is made less close or shorter, else left out: the run says what it did, word by word. A move asked for by
+    name is made even when it cuts a hand, or leaves a part of the other one at the edge (a move hides nobody), with a `WARN`.
+  - A cut closer is no new shot. The take JSON has it on its shot, as `follow` (`cuts`, `views`, `moves`, in frames); `shot_plan`, a take's
+    `cuts.json` and the app's edit stay the scene's own shots. The style and the moves are the same in the previz and in the take.
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) `g_two.py` (two; `--camera lively`) and `g_camera.py` (one shot of 10 s, `--camera`); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
   gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **A movement by name (#175: `kit/movements.py`).** A movement is a small file in the film, `$FILM/previz/movements/<name>.json`. Copy one in with
@@ -724,6 +749,24 @@ and its mouth cues first, made from its previz take:
   scene always blinks the same. A blink goes to a pause when there is one near, keeps off a wide-open vowel, a cut and the
   scene's first half second, and two characters never blink within a quarter of a second of each other. A scene of 3 s or
   more has one at least. `face.blink: false` in the style turns them off, and a model with `blink: none` has none.
+  Lids that come over the painted brows (a pixel face's brow stands on its eye) have the drawn ones on while they are shut, on a
+  face that has them (`face.brows`, `tools/blender/README.md`): else the brows would go with the eyes.
+- **What a figure feels** (`feel()`, `kit/moods.py`) shows on its own face, which got its moods from `face.py`
+  (`tools/blender/README.md`, Faces):
+  ```python
+  talk(baker, LINES)
+  feel(baker, 'angry', 0.0, 3.0, ease=(0, 0.25))                # there on the first frame
+  feel(baker, 'sad', 3.0, 8.0, much=[(3, 0.3), (6, 1)])         # a little at first, all of it at 6 s
+  ```
+  It is all there from `t0 + ease` to `t1 - ease` and gone outside; `ease` may be a pair, in and out. `much` is 0 to 1, or
+  points in scene seconds, eased between them. Two that touch go from mood to mood, not by way of rest; where two overlap, the
+  later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too:
+  its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
+  `'cry'` has no tears yet; a face made before there was one looks sad for it. It keys no body: that is `talk()`'s and the poses'.
+  In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
+  would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
+  A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the
+  film's recorded lines in each mood.
 - **To check a face on a new model,** `examples/beauty/g_face.py` has it say the film's recorded lines close up, then reads
   the mouth and the eyes back from the scene, frame by frame: `FACE CHECK ok`, or what is wrong. It makes a scene of its own:
   give it an `--id` the film doesn't use (`S99`), and delete `previz/S99` and `generations/S99` after.
@@ -744,7 +787,7 @@ and its mouth cues first, made from its previz take:
   covered or not and by what), its look (the angle between face and lens, screen left / right, whom it looks at), each hand (in
   frame, covered, raised, holding; a held prop's gap), body parts inside furniture, figures cut by the edge; per shot the subject,
   the size, the lens, the camera and its move; the lines, moves and panels; `built_from` (the hashes of what the scene was built
-  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `talk()` has `heard` in its take json: each line it acts,
+  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `feel()` has its calls in its take json, `feels`: `take_check.py` works the mouths out from them, and `judge_pack.py` names the mood over each mouth it shows. A scene with `talk()` has `heard` in its take json: each line it acts,
   and the sound it heard then.
 - **Shots file** `<G>-shots.json` in the generation's folder, found as the pre-submit check finds it: `generations/<G>` if it
   exists, else `blocks/<G>` if it exists, else a new folder under `generations/` (or `blocks/` when the film has no `generations/`):
