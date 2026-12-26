@@ -29,7 +29,7 @@ PREP, BACK = 0.48, 0.66       # s a hand takes to its gesture, and back to rest
 HOLD = (0.55, 2.0)            # s a gesture is held: at least, at most
 LONG = 3.0                    # a line past 6 s gets one more gesture for every LONG s
 CHEAT = (26, 30)              # deg: the farthest off the lens a figure looks at the one it talks to, alone in the shot and with others
-ASIDE = 9                     # deg: with others in the shot, one with a long head: farther round, its snout would take the width of the picture
+ASIDE = 14                    # deg: with others in the shot, one with a long head: farther round, its snout would take the width of the picture
 GLANCE = (17.0, 6.0)          # deg: how far aside, and up or down, a glance in a pause goes
 STEADY = 0.6                  # the head's share of the torso's sway it takes back, so the face stays on the lens
 NECK = 0.4                    # the neck's share of the head's turn (look_at's)
@@ -1056,7 +1056,7 @@ def stand_together(a, b, t=0.0, loc=(0.0, 0.0), facing=270, turn=18, front=None,
         stand(n, t, loc=(at.x, at.y, loc[2] if len(loc) > 2 else 0.0), facing=facing - x * turn, hands=hands)
 
 
-TURNED = 17                   # deg: how far a long head is turned in a shot of two at the most: ASIDE, and what its posture adds
+TURNED = 22                   # deg: how far a long head is turned in a shot of two at the most: ASIDE, and what its posture adds
 def _head_half(P):
     """half a head's width as an upright frame of two sees it, half turned (a cube shows its side too; of a long head the half toward the other)"""
     if long_head(P): return snout(P, TURNED)[0]
@@ -1088,9 +1088,10 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half' if (e > 0) == (h is left) else 'out'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
-        high = max((max(xs) - min(xs)) / (0.98 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+        high = max((max(xs) - min(xs)) / ((1.03 if any(h['long'] for h in H) else 0.98) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     low = max(eye + (h['shoe'] - eye) * q for h, q in zip(H, z))      # the picture ends on both's shins, just above the shoes: cut through them it reads as a mistake, and feet seen whole before a picture float
-    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, HIGH_UP, max(HIGH_UP, min(0.5 if any(h['long'] for h in H) else 0.36, 0.62 - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
+    up_, down_ = (0.5, 0.63) if any(h['long'] for h in H) else (0.36, 0.62)        # (long heads make the picture wide, and so high: they stand lower in it, or their feet would show)
+    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, HIGH_UP, max(HIGH_UP, min(up_, down_ - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
     small = min(math.sqrt((t_ - c_) * max(t_ - c_, h['long'] and (h['half'] + h['out']) * q)) / high for t_, c_, h, q in zip(tops, chins, H, z));      # (a long head is low and wide: as large as a square one of its area)
     c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:

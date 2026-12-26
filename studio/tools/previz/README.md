@@ -345,7 +345,7 @@ talk(baker, LINES)                                              # the list run(l
   close_up(guest, 'medium close-up', 3.6, 6.9, id='2')          # the guest alone: the baker is left out of this shot
   for who in (baker, guest): talk(who, LINES)
   ```
-  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot), so the faces stay
+  Each looks at whoever speaks, never far off the lens (`CHEAT`: 26 degrees alone, 30 in a shared shot, 14 there with a long head), so the faces stay
   readable and who looks left goes on looking left across a cut. The listener leans in, nods as the phrases end, draws back
   a little at a *no* and tilts its head at a question; one with no line only listens. Gestures go round the other's body.
   `to='GUEST'` picks whom it looks at, `to='LENS'` keeps it on the lens. The mouths and the blinks are the beauty run's.
@@ -355,6 +355,9 @@ talk(baker, LINES)                                              # the list run(l
   stay above the subtitles. The heads have a gap between them, and arms and gestures stay on their own side of the picture: `stand_together()`
   puts in front the one whose arms hang closer to its body (`front=` to choose). Two of very unlike heights do not fit (a 1 m baker beside a 1.8 m adult: the smaller head would be 10 % of the
   frame): a `WARN` says so; give each a `close_up()`. `close_up(alone=False)` keeps the others in a single.
+- **A long head** (a snout or a beak: deeper, nose to nape, than one and a half times its height, `long_head()`) is measured nose to nape, so it
+  stays whole when it looks aside: its sizes are a little farther off than a round head's. Two of them make a wide picture; they stand low in it, under
+  much sky, or their feet would show, and look less far aside. The chin is under the snout, not at the throat. Nothing about it needs asking for.
 - **A camera that follows the speech (#179: `kit/speech.py`).** One line after the last `talk()`; without it a shot pushes in slowly, as
   its `push=` says:
   ```python
