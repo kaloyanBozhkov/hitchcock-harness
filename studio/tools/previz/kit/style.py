@@ -222,6 +222,12 @@ def base(m):
     return None
 
 
+def shining(m):
+    """the emission colour's socket of a material that gives off its colour and takes no light (a black base: a flat white doodle); else None"""
+    p = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None); c = p and p.inputs['Base Color']
+    return p.inputs['Emission Color'] if p and glows(m) and not c.links and max(c.default_value[:3]) < 0.01 else None
+
+
 def _mixed(socket, shader):
     """the factors of the mixes with a transparent shader between a surface socket and a shader node, as base()'s alphas; None
     when the shader is not behind the socket. (A mix by the kind of ray is about light, not about alpha)"""
@@ -354,7 +360,7 @@ class Skin:
         me = body.data; me.calc_loop_triangles(); self.me, self.uv, self.turned = me, me.uv_layers.active, [n.vector.copy() for n in me.corner_normals]; self.place(Matrix())
         self.tris = [(tuple(t.vertices), tuple(t.loops), t.material_index) for t in me.loop_triangles]; self.co = [v.co.copy() for v in me.vertices]
         self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris]); c = me.attributes.get('look_clear'); self.clear = [c.data[t.polygon_index].value for t in me.loop_triangles] if c else None
-        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(f[0]) if f else None for f in found]
+        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(shining(s.material) or f[0]) if f else None for s, f in zip(body.material_slots, found)]
     def place(self, M): self.M, self.N = M, M.inverted().to_3x3(); return self
     def near(self, p):
         from mathutils import Vector

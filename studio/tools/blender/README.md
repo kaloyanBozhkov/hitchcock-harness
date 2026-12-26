@@ -1356,6 +1356,9 @@ mesh in the file, and the card rides the rig's head bone (on path C the rig's ow
   mix names keys moves the mouth 1 mm or more and its sheet tile differs from X's over what the cues move
   (`sheet.differs_from_rest`); a blink that moves the eyes less, or looks like the open eyes, is not kept (`blink:
   none`, `blink.why`). The sheet is a column per cue, X first, labelled with its keys (`D viseme_aa`), then `blink`.
+  **The eyes** are read off its own blink: where the blink moves the face most, on each side, and `proportions.eyes` goes to the
+  face between them, as after a painted face (`face.json`'s `eyes.found_by` `blink`; `none`, with the reason, without a blink on both
+  sides: they stay at the head's ratio). So a head with its eyes far out on a snout looks, and is looked at, from there.
   The `.blend` is saved with every key at 0. A clip of the file's own on those keys (a GLB that comes talking) is off
   while they are measured and keyed for the sheet, and saved as it was; the keys themselves are put to 0, on the texture
   route too, since what they hold may be a frame of the clip's (a card would be measured on an open mouth). A key the file drives itself (a driver) fails

@@ -210,6 +210,7 @@ class Stills(unittest.TestCase):
         self.assertIn('melts', self.still(self.HEAD, self.HEAD, ink=2.5)[1][0])
 
     def test_a_calm_background_is_never_too_busy(self):
+        self.assertEqual([stills.white(c) for c in ((1.0, 1.0, 1.0), (0.96, 0.97, 0.95), (1.0, 0.9, 0.8), None)], [True, True, False, False])
         n = dict(blown=0.0, edge=0.2, edge_light=0.2, side='left', detail=1.4, busy=0.0005, chin=0.6, top=0.1); self.assertEqual(stills.verdict(n, True), []); self.assertEqual(len(stills.verdict({**n, 'busy': 0.03}, True)), 1)
 
 

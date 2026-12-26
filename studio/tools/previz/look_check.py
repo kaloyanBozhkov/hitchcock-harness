@@ -26,7 +26,7 @@ from kit import beauty, cast
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
 from kit.faces import wear
-from kit.stills import LIMITS, measure, verdict, worst
+from kit.stills import LIMITS, measure, verdict, white, worst
 from kit.style import complexion, posed
 import numpy as np
 
@@ -116,7 +116,7 @@ def framed(n, people):
 def skin_of(tag, meshes):
     """what seen() needs of a character as it stands: its surfaces, its face's own skin colour, its mouth card and lids"""
     part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); skins = posed([o for o in meshes if not o.get('hh_face')])
-    return dict(skins=skins, rgb=complexion(tag, skins), mouth=part('mouth'), lids=part('lids'), parts=[o for o in meshes if o.get('hh_face')])
+    rgb = complexion(tag, skins); return dict(skins=skins, rgb=rgb, white=white(rgb), mouth=part('mouth'), lids=part('lids'), parts=[o for o in meshes if o.get('hh_face')])
 
 
 def main():
@@ -165,7 +165,7 @@ def main():
                         if f in names: card['hh_mouth'] = names.index(f)                   # (one it talks with: happy-b)
                     else: held = card['hh_mouth']; wear(one['face'], one['parts'], shut=f == 'blink'); card['hh_mouth'] = held
             bpy.context.view_layer.update(); p = os.path.join(od, '%s-%s-%s.png' % (name, n, f)); S.sc.render.filepath = p; t = time.time(); bpy.ops.render.render(write_still=True); t = time.time() - t
-            px = pixels(p); r = worst([measure(px, w) for w in what]); r['chin'] = round(max(project(SHOTS[i], i * D, (one['at'][0], one['at'][1], one['chin']))[1] for one in people.values()), 3); bad = verdict(r, n in ('close', 'turned', 'two')); ok = ok and not bad
+            px = pixels(p); r = worst([measure(px, w, one['white']) for w, one in zip(what, people.values())]); r['chin'] = round(max(project(SHOTS[i], i * D, (one['at'][0], one['at'][1], one['chin']))[1] for one in people.values()), 3); bad = verdict(r, n in ('close', 'turned', 'two')); ok = ok and not bad
             out.append(dict(shot=n, face=f, seconds=round(t, 2), holds=not bad, why=bad, **r)); row.append(px)
             print('LOOK %-7s %-5s blown %s  edge %s (light %s)  detail %s (%s)  chin %.2f  top %s  %.2f s  %s' % (n, f, *('%.4f' % r[k] if r[k] is not None else '-' for k in ('blown', 'edge', 'edge_light', 'detail', 'busy')), r['chin'], r['top'], t, ', '.join(bad) or 'ok'))
         rows.append(np.concatenate(row, 1))
