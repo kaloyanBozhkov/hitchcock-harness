@@ -24,6 +24,9 @@ from judge_report import GRADES, TAKE, fault_list, older, same_clip, seen_clip
 from take import clip_of, film_and_scene, load, now, write
 
 BAD = 'really bad'
+TEN = 10                 # the last takes with the user's word on them that count
+NINE, THREE = 9, 3       # of them: agreed at least, and really bad by the judge and agreed at least; and no false alarm at all. Then its own redos may be switched on
+TWO = 2                  # false alarms among them switch the redos off again, and the ten are counted anew
 TESTS = 'made for the judge\'s test clips'       # in a film's brief.md: it is no real one
 ABOUT = 'What the user said about a take the judge has looked at (tools/blender/judge_word.py).'
 
@@ -87,15 +90,33 @@ def real(root):
         for G in sorted({m.group(1) for x in glob.glob(os.path.join(glob.escape(F), 'qc', 'take-*.json')) for m in [re.fullmatch(r'take-(.+)-r\d+\.json', os.path.basename(x))] if m}):
             for (n, sha1), R in looked(F, G).items():
                 W = load(word_of(F, G, n)); W = W if isinstance(W, dict) and W.get('clip_sha1') == sha1 and W.get('user') in ('agreed', 'disagreed') else None
-                out.append(dict(film=os.path.basename(F), scene=G, take=n, judge=W['judge'] if W else R['grade'], word=W, at=(W or R).get('at') or ''))
+                out.append(dict(film=os.path.basename(F), scene=G, take=n, judge=W['judge'] if W else R['grade'], word=W, at=(W['words'][0] if W else R).get('at') or ''))
     return sorted(out, key=lambda x: x['at'])
+
+
+def trust(takes):
+    """(whether the judge has earned its own redos, [the takes with a word since it was last switched off]): worked out from the takes alone, oldest first"""
+    on, since = False, []; false = lambda x: any(apart(f) == 'false alarm' for f in x['word']['faults'])
+    for x in takes:
+        if not x['word']: continue
+        since.append(x); last = since[-TEN:]; yes = [y for y in last if y['word']['user'] == 'agreed']
+        if on and sum(map(false, last)) >= TWO: on, since = False, []
+        elif not on: on = len(last) == TEN and not any(map(false, last)) and len(yes) >= NINE and sum(y['judge'] == TAKE[BAD][0] for y in yes) >= THREE
+    return on, since
+
+
+def trusted(takes):
+    """trust() in words: where it stands, and what it takes"""
+    on, since = trust(takes); last = since[-TEN:]; yes = [y for y in last if y['word']['user'] == 'agreed']; false = sum(any(apart(f) == 'false alarm' for f in y['word']['faults']) for y in last)
+    if on: return f'the judge has earned it: of the last {TEN} takes with the user\'s word, {false} were false alarms. {TWO} take it away again'
+    return f'the judge has not earned it yet: {len(last)} of {TEN} takes with the user\'s word, {len(yes)} agreed ({NINE} needed), {sum(y["judge"] == TAKE[BAD][0] for y in yes)} of those really bad ({THREE} needed), {false} false alarm{"s" * (false != 1)} (none allowed)'
 
 
 def counted(takes):
     """real()'s takes in words: how many, how often the two agreed, and each time they didn't"""
     of = lambda xs, u: sum((x['word'] or {}).get('user') == u for x in xs); line = lambda xs: f'{of(xs, "agreed")} agreed, {of(xs, "disagreed")} disagreed, {sum(not x["word"] for x in xs)} without a word from the user'
     bad = [x for x in takes if x['judge'] == TAKE[BAD][0]]
-    return [f'{len(takes)} real takes looked at: {line(takes)}'] + ([f'  really bad by the judge, {len(bad)} of them: {line(bad)}'] if bad else []) + [f'  {x["film"]} {x["scene"]} take {x["take"]} · {told(x["word"])}' for x in takes if x['word'] and x['word']['user'] == 'disagreed']
+    return [f'{len(takes)} real takes looked at: {line(takes)}'] + ([f'  really bad by the judge, {len(bad)} of them: {line(bad)}'] if bad else []) + [f'  {x["film"]} {x["scene"]} take {x["take"]} · {told(x["word"])}' for x in takes if x['word'] and x['word']['user'] == 'disagreed'] + [f'  its own redos: {trusted(takes)}']
 
 
 def main(argv=None):

@@ -6,9 +6,22 @@ recipes/qc-critic.md, "A Blender take"). It reads files, writes two small ones a
     python tools/blender/judge_redo.py changed --film <film> --id <G>      right after the scene script was changed for the redo
     python tools/blender/judge_redo.py hold  --film <film> --id <G> --words "<the user's words>"
 
+    python tools/blender/judge_redo.py switch --film <film>      whether the judge's own redos are on for this film, and what it takes
+
+THE SWITCH. The judge makes a redo by itself only when both hold, and they are read from the files each time:
+    1. the film's brief.md has the line "- Judge redos: on": the user's standing word, written there on their word only;
+    2. the judge has earned it on real takes (judge_word.py trust()): of the last ten takes the user said something about, nine agreed, three of
+       those really bad, and no false alarm. Two false alarms among the last ten take it away again, and the ten are counted anew.
+Off, nothing here starts or lets through a redo: next says propose, and a new take is the user's (take.py --user-asked).
+
+TWO HAVE TO AGREE. Also when it is on, one look is never enough: a redo needs, for the same fault, a number of the take's own (take_check.py) past its
+limit on the judge's frames, or a second look by another judge on other frames, who isn't told of the first (judge_pack.py --pack b).
+
 next reads the files and gives one step, the same each time it is asked:
     judge     the scene's newest take has no report yet
-    redo      it is really bad, and one part of it can be changed for nothing: which one, and why
+    propose   it is really bad and the switch is off: say it, with the one change, and wait for the user's word
+    second look      it is on, and no number confirms the fault: another judge looks before anything is made again
+    redo      it is really bad, two agree, and one part of it can be changed for nothing: which one, and why
     ask       the user decides: two redos were made, two changes missed the fault, the fault can't be mended by a new take, it may cost something,
               the judge or the render failed twice, or the scene's records don't read
     nothing   the take is fine or has small things only, the judge is at it, or the user's own work comes first (stops())
@@ -28,7 +41,7 @@ import argparse, contextlib, fcntl, glob, hashlib, json, os, re, shutil, sys, ti
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE] + [os.path.join(os.path.dirname(HERE), d) for d in ('lib', 'previz')]
-import filehash, style as styles, take
+import filehash, judge_word, style as styles, take
 from dialogue import Refused
 from judge_report import STUDIO, TAKE, chain, fault_list, finished, older, redo_number, redo_of, same_clip, seen_clip
 from take import clip_of, here, journal_of, load, now, pinned, stem, takes, write
@@ -42,6 +55,7 @@ SAME = 8.0                               # of 255: under it two clips show the s
 ROUND = 6                                # frames on either side of the ones the judge named
 ORDER = ('set', 'placing', 'framing', 'movement', 'talking', 'look')      # what is changed first: the later ones depend on it
 BAD = TAKE['really bad'][0]
+SWITCH = re.compile(r'^\s*-\s*Judge redos:\s*on\b', re.I | re.M)      # the user's standing word, in brief.md
 ASKED = 'If the user asked for this take, run it again with --user-asked'      # (theirs is never refused for the judge's count)
 ABOUT = 'A take made again because the judge found it really bad (tools/blender/judge_redo.py).'
 
@@ -70,6 +84,33 @@ def report_on(F, G, n):
         if not isinstance(R, dict) or (R.get('grade') and not all(isinstance(R.get(k), list) for k in ('answers', 'misses'))): raise Refused(1, f'the report {rel} can\'t be read: look at the file, or have the take judged again')
         if R.get('take') == n and R.get('grade') and same_clip(seen_clip(R), clip): return R, rel
     return None, None
+
+
+def first_look(F, G, n):
+    """the one look that calls take n really bad, which a second may be put beside; None when there is none, or both were made"""
+    R = report_on(F, G, n)[0]
+    return R if R and R['grade'] == BAD and R.get('look') != 2 else None
+
+
+def switch(F):
+    """(whether the judge makes redos by itself in this film, why not or since when)"""
+    with open(os.path.join(F, 'brief.md'), encoding='utf-8') as fh: word = SWITCH.search(fh.read())
+    takes_ = judge_word.real(os.path.dirname(os.path.abspath(F))); earned = judge_word.trust(takes_)[0]
+    return bool(word) and earned, ('' if word else 'the film\'s brief.md has no line "- Judge redos: on" (the user\'s standing word); ') + judge_word.trusted(takes_)
+
+
+def confirmed(F, folder, R):
+    """{fault: by what} of the really bad ones that a second has confirmed: a number of the take's own that settles the fault and is past its limit on the
+    frames the judge named (a few on either side), or the second look. A number that is a fault of the tools speaks for no entry, so it never does"""
+    bad = [a for a in R['answers'] if a['grade'] == 'really bad']
+    if R.get('look') == 2: return {a['fault']: 'a second look' for a in bad}
+    N = load(os.path.join(folder, stem(folder) + '-numbers.json')) or {}
+    if not same_clip(N.get('clip_sha1'), clip_of(folder)): return {}
+    near = lambda fs: {g for f in fs for g in range(f - ROUND, f + ROUND + 1)} or None; out = {}
+    for a in bad:
+        got = past(N, [a['fault']], near(a['frames']))[0]
+        if got: (name, who), (v, f, lim) = next(iter(got.items())); out[a['fault']] = f'the number {name} of {who}, {v:g} at frame {f} (limit {lim:g})'
+    return out
 
 
 def rendering(F, G):
@@ -177,23 +218,24 @@ def stops(F, G, n, folder, P=None):
         rel = os.path.relpath(clip_of(all_[t]), F); it = 'it' if t == n else f'take {t}, which it was made from,'
         d = next((v.get('d') for k, v in said.items() if isinstance(v, dict) and (k == rel or k.endswith('/' + rel))), None)
         if d: return f'the user decided on {it} on the New takes page ({ {"used": "used", "later": "kept for later", "rejected": "turned down"}.get(d, d) })'
-        why = in_cut(F, G, t, all_[t], rel)
+        later = [os.path.relpath(clip_of(all_[x]), F) for x in line[:line.index(t)]]      # (one of them in its place is a swap, not a take thrown out)
+        why = in_cut(F, G, t, all_[t], rel, later)
         if why: return why
     return None
 
 
-def in_cut(F, G, n, folder, rel):
+def in_cut(F, G, n, folder, rel, later=()):
     """why take n in the cut shows the user's hand, or None: it was put in and is there no more, its clip is no longer as it was put in, or
     a step of the user's since it landed names the scene"""
     J = load(journal_of(folder)) or {}; W = load(os.path.join(F, 'cut', 'working.json')) or {}; its = f'{G} take {n}'
-    clips = [c for t in W.get('tracks') or [] for c in t.get('clips') or [] if str(c.get('src', '')).endswith('/' + rel) or c.get('src') == rel]
+    of = lambda rel: [c for t in W.get('tracks') or [] for c in t.get('clips') or [] if str(c.get('src', '')).endswith('/' + rel) or c.get('src') == rel]; clips = of(rel)
     steps = [s for s in (load(os.path.join(F, 'harness', 'cut-history.json')) or {}).get('steps') or [] if isinstance(s, dict)]
     if clips:
         T = load(os.path.join(F, str(J.get('beauty'))[:-4] + '.json')) or {}; fps = T.get('fps') or 24; near = 1.5 / fps
         whole = lambda c: abs(c.get('in', 0)) < near and ('frames' not in T or abs(c.get('out', 0) - T['frames'] / fps) < near) and c.get('speed') in (None, 1, 1.0) and not c.get('flip')
         if not all(whole(c) for c in clips) or len({round(c.get('at', 0), 3) for c in clips}) > 1:
             return f'the clip of {its} in the cut was trimmed, split, mirrored or moved'
-    else:                                  # (an undo writes no step of its own, and a clip deleted with its sound is not named: what was put in and isn't there was taken out)
+    elif not any(map(of, later)):          # (an undo writes no step of its own, and a clip deleted with its sound is not named: what was put in and isn't there was taken out)
         drops = [load(p) for p in glob.glob(os.path.join(glob.escape(F), 'cut', 'alma', '*.json')) if not p.endswith('.answer.json') and (load(p[:-5] + '.answer.json') or {}).get('taken')]
         named = re.compile(rf'(?<![\w.-]){re.escape(G)}\W+take {n}(?!\d)')
         if any(named.search(str(w)) for w in [s.get('words') for s in steps] + [(d or {}).get('note') for d in drops]): return f'{its} was in the cut and was taken out of it'
@@ -261,9 +303,18 @@ def step(F, G, gd):
     why = stops(F, G, n, folder, P)
     if why: return say('nothing', n, f'really bad, but {why}', report=path)
     if over: return say('ask', n, over, tried=tried, report=path)
+    on, off = switch(F)
+    if not on: return say('propose', n, told(misses), part=part, faults=ks, fix=[m['fix'] for m in misses], switch=off, tried=tried, report=path)
     if P: return say('redo', n, f'started: {P.get("change")}. ' + ('The 480p look showed that this misses the fault: start again with what is tried instead' if P.get('change') in (P.get('missed') or [])
                      else f'Change it in the scene script, then judge_redo.py changed, render its previz again, then take.py --redo-of {n}'), part=P.get('part'), faults=P.get('faults'), started=True, tried=tried, report=path)
-    return say('redo', n, told(misses), part=part, faults=ks, fix=[m['fix'] for m in misses], tried=tried, report=path)
+    sure = confirmed(F, folder, R)
+    if not sure:
+        pack = os.path.join(F, 'scratch.nosync', 'judge', stem(folder) + '-b', 'pack.json'); K = load(pack) or {}; tries = K.get('tries', 0) if same_clip(K.get('clip_sha1'), clip_of(folder)) else 0
+        if tries and time.time() - os.stat(pack).st_mtime < AT_IT: return say('nothing', n, 'it is being looked at a second time')
+        if tries >= TRIES: return say('ask', n, f'the second judge was started {tries} times and left no report: {told(misses)}', report=path)
+        return say('second look', n, f'one look calls it really bad and no number confirms it: {told(misses)}', faults=ks, report=path)
+    part, ks, misses = bad_part(dict(R, answers=[a for a in R['answers'] if a['fault'] in sure]), faults)
+    return say('redo', n, told(misses), part=part, faults=ks, confirmed={k: sure[k] for k in ks}, fix=[m['fix'] for m in misses], tried=tried, report=path)
 
 
 def step_or_ask(F, G, gd):
@@ -280,6 +331,8 @@ def ready(F, G, gd, n):
     all_ = takes(gd); there = done(gd); no = lambda why: Refused(1, f'{why}. {ASKED}')
     if n not in there: raise no(f'{G} has no take {n} with a clip')
     if max(there) != n: raise no(f'{G} take {n} is not the newest any more (take {max(there)} is): it is not made again')
+    on, off = switch(F)
+    if not on: raise no(f'the judge makes no redo of {G} take {n} by itself: {off}')
     P = started(F, G, n); over = enough(all_, n, P)
     if over: raise no(f'{G} take {n} is not made again: {over}. The user decides from here')
     if not P: raise no(f'the redo of {G} take {n} was not started: judge_redo.py start keeps its script first')
@@ -398,7 +451,7 @@ def start(F, G, gd, change):
     J = load(journal_of(folder)); script = here(F, J.get('script')) or J.get('script'); kept = os.path.join(folder, stem(folder) + '-scene.py')
     if not script or not os.path.isfile(script): raise Refused(1, f'{G}: the scene script of take {n} is not there ({J.get("script")}): its state can\'t be kept')
     if not os.path.exists(kept): shutil.copyfile(script, kept + '.part'); os.replace(kept + '.part', kept)
-    P = dict(P, change=change.strip(), at=now()) if P else dict(about=ABOUT, replaces=n, number=redo_number(all_, n) + 1, faults=S['faults'], part=S['part'], change=change.strip(), asked_by='judge',
+    P = dict(P, change=change.strip(), at=now()) if P else dict(about=ABOUT, replaces=n, number=redo_number(all_, n) + 1, faults=S['faults'], part=S['part'], change=change.strip(), asked_by='judge', confirmed=S['confirmed'],
                                                                 report=S['report'], at=now(), recordings=recordings(F, G, folder))
     write(pending_of(F, G), P)
     return P, script, kept
@@ -433,7 +486,7 @@ def scenes(F):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='judge_redo.py', description='What comes next for a judged Blender take; it starts nothing.')
-    ap.add_argument('what', choices=('next', 'start', 'changed', 'hold')); ap.add_argument('--film'); ap.add_argument('--id')
+    ap.add_argument('what', choices=('next', 'start', 'changed', 'hold', 'switch')); ap.add_argument('--film'); ap.add_argument('--id')
     ap.add_argument('--change', help='start: the one thing that will be different'); ap.add_argument('--words', help='hold: the user\'s words')
     ap.add_argument('--json', action='store_true', help='next: as JSON, a line a scene')
     a = ap.parse_args(argv)
@@ -447,10 +500,16 @@ def main(argv=None):
                 S = step_or_ask(*x)
                 if a.json: print(json.dumps(S, ensure_ascii=False)); continue
                 print(f'{S["id"]}: {S["step"]}' + (f' · take {S["take"]}' if S['take'] else '') + f' · {S["why"]}')
-                if S['step'] == 'redo' and not S.get('started'): print(f'  change the {S["part"]}: ' + ' / '.join(S['fix']))
+                if S['step'] in ('redo', 'propose') and not S.get('started'): print(f'  change the {S["part"]}: ' + ' / '.join(S['fix']))
+                if S.get('confirmed'): print('  two agree: ' + '; '.join(f'{k}, {by}' for k, by in S['confirmed'].items()))
+                if S['step'] == 'propose': print(f'  its own redos are off: {S["switch"]}')
                 for t in S.get('tried') or []: print(f'  tried · {t}')
             if not found: print('no scene of this film is on Blender')
             return 0
+        if a.what == 'switch':
+            try: on, why = switch(take.filmpath.film_dir(a.film, who='judge_redo.py'))
+            except SystemExit as e: raise Refused(2, re.sub(r'^judge_redo\.py: ', '', str(e.code)))
+            print(f'the judge\'s own redos are {"on" if on else "off"}: {why}'); return 0
         if not a.id: raise Refused(2, 'which scene? --id S1')
         x = take.film_and_scene(a.film, a.id)
         if a.what == 'changed': print(f'{x[1]}: written down as the redo\'s own change: {", ".join(own_change(*x))}. An edit after this stops it. Now its previz, then take.py')

@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import judge_redo as jr
+from test_judge_word import EARNED, agreed_on
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 FAULTS = jr.fault_list()[0]
 FPS, FRAMES = 24, 48
@@ -20,7 +21,7 @@ class Redo(unittest.TestCase):
         os.makedirs(SCRATCH, exist_ok=True)
         self.dir = tempfile.mkdtemp(prefix='judge-redo-', dir=SCRATCH); self.addCleanup(shutil.rmtree, self.dir, True); self.film = os.path.join(self.dir, 'the-film')
         p = mock.patch.dict(os.environ, HARNESS_DIR=os.path.join(self.dir, 'harness')); p.start(); self.addCleanup(p.stop)
-        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n'); shutil.copytree(os.path.join(STUDIO, 'styles', 'cute'), self.at('blender'))
+        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n- Judge redos: on ("yes, let it", 26 Dec)\n'); agreed_on(self.dir, *EARNED); shutil.copytree(os.path.join(STUDIO, 'styles', 'cute'), self.at('blender'))
         self.put('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 1}}}); self.put('previz/film.json', {'cast': {}}); self.put('previz/scenes/S1.py', '# the scene\n'); self.put('locations/L01/a.png', 'a picture'); self.say('the line')
         for x in ('mouth-C01.json', 'dialogue.wav'): self.put(f'generations/S1/blender/S1-{x}', x)
 
@@ -46,10 +47,10 @@ class Redo(unittest.TestCase):
         if clip: self.put(d + '-480p.mp4', clip if isinstance(clip, str) else f'clip {n}')
         if replaces: self.put(d + '-redo.json', dict(replaces=replaces, **redo))
 
-    def report(self, n, r=None, grade=None, **bad):
-        """the judge's report on take n: {fault: its grade}"""
+    def report(self, n, r=None, grade=None, look=2, **bad):
+        """the judge's report on take n: {fault: its grade}, of both looks unless it says otherwise"""
         misses = [dict(id=k.replace('_', '-'), fault=k.replace('_', '-'), where='shot 1, 1 s', title=f'What {k} is.', fix=f'mend {k}', open=True, severity=g) for k, g in bad.items()]
-        self.put(f'qc/take-S1-r{r or n}.json', dict(take=n, inputs=[dict(path=self.CLIP % (n, n), sha1=self.sha(self.CLIP % (n, n)))], grade=grade or ('really bad' if 'really bad' in bad.values() else 'small things' if bad else 'fine'), misses=misses,
+        self.put(f'qc/take-S1-r{r or n}.json', dict(take=n, look=look, inputs=[dict(path=self.CLIP % (n, n), sha1=self.sha(self.CLIP % (n, n)))], grade=grade or ('really bad' if 'really bad' in bad.values() else 'small things' if bad else 'fine'), misses=misses,
                  answers=[dict(fault=k, grade=bad.get(k.replace('-', '_'), 'fine'), frames=[5, 6] if k.replace('-', '_') in bad else []) for k in FAULTS]))
 
     def next(self):
@@ -82,6 +83,32 @@ class Redo(unittest.TestCase):
     def test_one_part_at_a_time_the_one_others_depend_on_first(self):
         self.take(1); self.report(1, face_dark='really bad', jerky='really bad', frozen='really bad', cut_off='really bad'); S = self.says('redo'); self.assertEqual((S['part'], S['faults']), ('framing', ['cut-off']))
         self.report(1, face_dark='really bad', jerky='really bad', frozen='really bad'); S = self.next(); self.assertEqual((S['part'], sorted(S['faults'])), ('movement', ['frozen', 'jerky']))
+
+    def test_off_unless_the_user_said_so_and_the_judge_has_earned_it(self):
+        self.bad(); self.says('redo'); brief = '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n'; self.start()
+        def off(*words):
+            S = self.says('propose', 'What frozen is'); self.assertEqual((S['part'], S['fix']), ('movement', ['mend frozen'])); [self.assertIn(w, S['switch']) for w in words]
+            self.refused('no redo now (propose)', self.start, 'x'); self.refused('makes no redo of S1 take 1 by itself', self.ready, 1)
+        for more in ('', '- Judge redos: off\n', '- Judge redos: ask me\n'): self.put('brief.md', brief + more); off('has no line "- Judge redos: on"')
+        self.put('brief.md', brief + '- judge redos: ON\n'); self.assertEqual(self.ready(1)['replaces'], 1); agreed_on(self.dir, *EARNED[1:]); off('9 of 10 takes'); agreed_on(self.dir, *EARNED, 'false', 'false'); off('0 of 10')
+        with contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jr.main(['switch', '--film', self.film]), 0)
+        self.assertIn('redos are off: the judge has not earned it yet', o.getvalue()); self.report(1); self.says('nothing', 'fine')
+
+    def test_two_have_to_agree(self):
+        """one look alone asks for a second; a number for the same fault on the judge's frames does as well, and nothing else"""
+        self.take(1); self.report(1, look=1, jerky='really bad'); S = self.says('second look', 'no number confirms it: What jerky is'); self.refused('no redo now (second look)', self.start)
+        N = lambda **more: self.put('generations/S1/takes/take1/S1-take1-numbers.json', dict(clip_sha1=self.sha(self.CLIP % (1, 1)), numbers=[dict(dict(name='hand_depth', who='ANNA', fault='hand-through-body', limit=0.02, ok=False, value=0.05, frames=[[8, 9]], values=[[0.05, 0.04]]), **more)]))
+        self.report(1, look=1, hand_through_body='really bad', cut_off='really bad'); self.says('second look'); N(); S = self.says('redo'); self.assertEqual((S['faults'], S['confirmed']), (['hand-through-body'], {'hand-through-body': 'the number hand_depth of ANNA, 0.05 at frame 8 (limit 0.02)'}))      # (cut-off would come first, and nobody confirms it)
+        self.start(); self.assertIn('hand_depth', self.ready(1)['confirmed']['hand-through-body']); os.remove(self.at('blender/S1/S1-redo.json'))
+        for more in (dict(ok=True), dict(frames=[[30, 31]]), dict(fault=None, name='mouth_cues'), dict(fault='arm-twisted')): N(**more); self.says('second look')                # it holds; elsewhere; a fault of the tools; another fault
+        N(); self.put('generations/S1/takes/take1/S1-take1-numbers.json', dict(jr.load(self.at('generations/S1/takes/take1/S1-take1-numbers.json')), clip_sha1='another')); self.says('second look')
+        for tries, step in ((1, 'second look'), (2, 'ask')): pack = 'scratch.nosync/judge/S1-take1-b/pack.json'; self.put(pack, dict(tries=tries, clip_sha1=self.sha(self.CLIP % (1, 1)))); self.says('nothing', 'a second time'); t = os.stat(self.at(pack)).st_mtime - 16 * 60; os.utime(self.at(pack), (t, t)); self.says(step)
+        self.report(1, 2, look=2, jerky='really bad'); self.assertEqual(self.says('redo')['confirmed'], {'jerky': 'a second look'}); self.report(1, 2, look=2, jerky='small'); self.says('nothing', 'small things')
+
+    def test_the_better_take_put_in_the_place_of_the_first(self):
+        """take 2 in the cut where take 1 was is a swap; no take of the scene there is the user's hand"""
+        self.bad(); self.take(2, 1, number=1); self.report(2, frozen='really bad'); words = 'S1 take 1 took the place of its planned shots (2.0 s)'; self.put('harness/cut-history.json', dict(at=1, steps=[dict(by='alma', at='2026-12-25T10:00:00Z', words=words)]))
+        cut = lambda *n: self.put('cut/working.json', dict(tracks=[dict(kind='video', clips=[{'src': 'assets/films/the-film/' + self.CLIP % (x, x), 'in': 0, 'out': 2.0, 'at': 0.0} for x in n])])); cut(2); self.says('redo'); cut(); self.says('nothing', 'S1 take 1 was in the cut and was taken out of it')
 
     def test_what_goes_to_the_user(self):
         self.take(1)
@@ -286,12 +313,12 @@ class Redo(unittest.TestCase):
     def test_no_way_to_a_paid_job(self):
         """what the two tools import and start, by name: records and free programs. A paid job would need another one here"""
         paid = {'generate', 'rig_meshy', 'rig_hyper3d', 'fal_tts', 'fal', 'requests', 'urllib', 'http', 'higgsfield'}; free = {'add_row', '_spend_table', 'NO_TABLE', 'FalError'}
-        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_pack.py', 'take_check.py', 'measures.py'):
+        for name in ('judge_redo.py', 'take.py', 'judge_report.py', 'judge_word.py', 'judge_pack.py', 'take_check.py', 'measures.py'):
             with open(os.path.join(HERE, name), encoding='utf-8') as fh: tree = ast.parse(fh.read())
             brought = {a.name.split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.Import) for a in x.names} | {(x.module or '').split('.')[0] for x in ast.walk(tree) if isinstance(x, ast.ImportFrom)}
             self.assertFalse(brought & paid, name); self.assertLessEqual({x.attr for x in ast.walk(tree) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == 'fallib'}, free, name)
             started = {x.value.split('/')[-1] for x in ast.walk(tree) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.endswith('.py') and ' ' not in x.value and '-' not in x.value}
-            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_pack.py', 'take.py', 'take_check.py'}, name)
+            self.assertLessEqual(started, {'dialogue.py', 'lipsync.py', 'blender_run.py', 'record_sent.py', 'verify_clip.py', 'land.py', '.py', 'judge_redo.py', 'judge_report.py', 'judge_word.py', 'judge_pack.py', 'take.py', 'take_check.py'}, name)
         with open(os.path.join(HERE, 'judge_redo.py'), encoding='utf-8') as fh: self.assertNotIn('subprocess', fh.read())
 
 

@@ -270,5 +270,20 @@ class Report(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as e: self.assertEqual(jr.main(['--film', self.film, '--id', 'S1', '--take', '9']), 2)
         self.assertTrue(e.getvalue().startswith('judge_report.py: '))
 
+    def test_a_second_look_beside_the_first(self):
+        """another judge on pictures of his own: really bad is what both call so, by the same entry, and what one alone says is small and says so"""
+        def two(first, second):
+            shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers(**first)); a, b = (os.path.join(self.film, 'scratch.nosync', 'judge', 'S1-take1' + x) for x in ('', '-b')); shutil.copytree(a, b, dirs_exist_ok=True)
+            self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers(**second)); R = jr.report(self.film, 'S1', 1, self.dir, b=True)[0]; return R, {m['fault']: m['severity'] for m in R['misses'] if m['open']}, {x['fault']: x for x in R['answers']}
+        bad = ('really bad', [1, 7]); R, open_, _ = two(dict(frozen=bad), dict(frozen=bad, cut_off=('small', [23]))); self.assertEqual((R['grade'], R['look'], R['first'], R['round'], open_), ('really bad', 2, 'qc/take-S1-r1.json', 2, {'frozen': 'really bad', 'cut-off': 'small'}))
+        R, open_, got = two(dict(frozen=bad), {}); self.assertEqual((R['grade'], R['score'], open_), ('small things', 9.4, {'frozen': 'small'})); self.assertEqual((got['frozen']['grade'], got['frozen']['frames']), ('small', [1, 7])); self.assertIn('Only one of two looks calls this really bad (the first)', got['frozen']['note']); self.assertIn("Two looks don't agree", R['next'])
+        R, open_, got = two(dict(frozen=bad), dict(stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('small things', {'frozen': 'small', 'stand-in-left': 'small'})); self.assertIn('(the second)', got['stand-in-left']['note'])             # each saw something else: nothing is sure
+        R, open_, _ = two(dict(frozen=bad, stand_in_left=bad), dict(frozen=('small', [1]), stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('really bad', {'frozen': 'small', 'stand-in-left': 'really bad'}))
+        for first in ({}, dict(frozen=bad)):                                                                                                          # nothing to be put together with: a good first look, and two that are in already
+            if first: two(first, first); self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers())
+            else: shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers()); self.put('scratch.nosync/judge/S1-take1-b/answers.json', self.answers())
+            with self.assertRaises(jr.Refused) as e: jr.report(self.film, 'S1', 1, self.dir, b=True)
+            self.assertIn('has no first look that calls it really bad', str(e.exception))
+
 
 if __name__ == '__main__': unittest.main()

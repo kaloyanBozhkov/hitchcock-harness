@@ -10,6 +10,21 @@ import judge_score, judge_word as jw
 KNOWN = ('frozen', 'jerky', 'arm-twisted')
 
 
+def agreed_on(root, *said):
+    """a film in root whose takes the user spoke of, one after the other: 'yes' and 'bad' (agreed; the judge called it good, really bad), 'false', 'missed'.
+    For the tests of what is only done once the judge has earned it"""
+    F = os.path.join(root, 'spoken-of')
+    def put(p, body):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as fh: fh.write(body if isinstance(body, str) else json.dumps(body))
+    shutil.rmtree(F, True); put(os.path.join(F, 'brief.md'), '# Spoken of\n')
+    for i, x in enumerate(said, 1):
+        judge, user = {'yes': ('fine', 'fine'), 'bad': (jw.BAD,) * 2, 'false': (jw.BAD, 'fine'), 'missed': ('fine', jw.BAD)}[x]; at = f'2026-12-{i:02d}T00:00:00Z'; grade = jw.TAKE[judge][0]
+        put(os.path.join(F, 'qc', f'take-S{i}-r1.json'), dict(take=1, grade=grade, at=at, inputs=[dict(sha1=str(i))], answers=[], misses=[]))
+        put(jw.word_of(F, f'S{i}', 1), dict(clip_sha1=str(i), judge=grade, user='agreed' if judge == user else 'disagreed', faults=[dict(fault='frozen', judge=judge, user=user)], words=[dict(at=at, words=x)], at=at))
+EARNED = ('yes',) * 6 + ('bad',) * 4
+
+
 class Word(unittest.TestCase):
     def setUp(self): self.root = tempfile.mkdtemp(prefix='judge-word-'); self.addCleanup(shutil.rmtree, self.root, True); self.film = self.new('one')
     def new(self, name, more=''): F = os.path.join(self.root, name); self.write(os.path.join(F, 'brief.md'), '# A film\n- Video: Blender, style cute\n' + more); return F
@@ -44,10 +59,18 @@ class Word(unittest.TestCase):
     def test_the_count_over_all_films(self):
         two, tests = self.new('two'), self.new('tests', '- ' + jw.TESTS); self.look(frozen='really bad'); self.put(agreed=True); self.look(2, frozen='really bad'); self.put(2, frozen='fine', words='he is meant to be still'); self.look(3)
         self.look(film=two, G='S4', jerky='really bad'); self.look(film=tests); self.put(film=tests, agreed=True); T = jw.real(self.root); self.assertEqual([(x['film'], x['scene'], x['take'], (x['word'] or {}).get('user')) for x in T if x['word'] is None], [('two', 'S4', 1, None), ('one', 'S1', 3, None)])
-        self.assertEqual(jw.counted(T), ['4 real takes looked at: 1 agreed, 1 disagreed, 2 without a word from the user', '  really bad by the judge, 3 of them: 1 agreed, 1 disagreed, 1 without a word from the user',
+        self.assertEqual(jw.counted(T)[:-1], ['4 real takes looked at: 1 agreed, 1 disagreed, 2 without a word from the user', '  really bad by the judge, 3 of them: 1 agreed, 1 disagreed, 1 without a word from the user',
                                          '  one S1 take 2 · false alarm: frozen (the judge: really bad, the user: fine) · "he is meant to be still"'])
         with contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(judge_score.main(['--real', '--films', self.root]), 0)
         self.assertIn('4 real takes looked at', o.getvalue()); self.look(clip='made again, the same number'); self.assertEqual(sum(bool(x['word']) for x in jw.real(self.root)), 1)
+
+    def test_what_earns_the_judge_its_own_redos_and_what_takes_them_away(self):
+        def on(*said): agreed_on(self.root, *said); return jw.trust(jw.real(self.root))[0]
+        self.assertFalse(on()); self.assertTrue(on(*EARNED)); self.assertFalse(on(*EARNED[1:])); self.assertFalse(on(*('yes',) * 8, 'bad', 'bad'))         # ten of them, three really bad
+        self.assertTrue(on(*EARNED[1:], 'missed')); self.assertFalse(on(*EARNED[2:], 'missed', 'missed')); self.assertFalse(on('false', *EARNED[1:])); self.assertTrue(on('false', *EARNED))      # a false alarm: only once it lies ten back
+        self.assertTrue(on(*EARNED, 'false')); self.assertFalse(on(*EARNED, 'false', 'yes', 'false')); self.assertTrue(on(*EARNED, 'false', *('yes',) * 9, 'false'))                              # two in ten
+        self.assertFalse(on(*EARNED, 'false', 'false', *EARNED[1:])); self.assertTrue(on(*EARNED, 'false', 'false', *EARNED))                                                           # …and counted anew
+        agreed_on(self.root, 'yes', 'bad', 'false'); self.assertIn('its own redos: the judge has not earned it yet: 3 of 10 takes', jw.counted(jw.real(self.root))[-1])
 
     def test_the_command(self):
         self.look(frozen='really bad')

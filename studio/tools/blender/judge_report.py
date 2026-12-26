@@ -2,6 +2,7 @@
 recipes/qc-critic.md, "A Blender take"):
 
     python tools/blender/judge_report.py --film <film> --id <G> --take <N>      from the judge's answers to its report
+    python tools/blender/judge_report.py --film <film> --id <G> --take <N> --pack b      a second look's answers, put together with the first look's report
     python tools/blender/judge_report.py --faults                               the fault list checked, nothing written
 
 The judge writes what it saw to <film>/scratch.nosync/judge/<G>-take<N>/answers.json, beside its pictures (judge_pack.py):
@@ -14,6 +15,8 @@ It decides nothing else. This tool works out the rest: the take's grade (its wor
 app, the part a new try would change (the list's), which look of this take it is, and what was open in the last report on
 this take, or on the one it was made again from, and is gone now. The grade comes from this take's own answers alone. It writes <film>/qc/take-<G>-r<n>.json, a new file each time, and prints what goes on the take's card.
 Answers that are not whole are refused with every reason, and nothing is written.
+A second look (judge_redo.py next asks for it) is another judge's, on its own pictures, who isn't told of the first. Its report holds both: really bad
+is only what both call so, by the same entry; what one of them alone calls really bad is a small thing, and says so.
 
 The faults are studio/take-faults.md (the app's) with studio/take-faults-owner.md (the user's own) on top: an entry there with an
 id of the first takes its place. Which look it is: a take that the judge had made again has <G>-take<N>-redo.json in its folder,
@@ -249,7 +252,19 @@ def ids(misses, past):
     return misses
 
 
-def report(film, gid, n, folder=STUDIO):
+def together(A, first, misses):
+    """(the answers, the misses that only the first look has) of two looks at one clip: A, the second's, against the first's report"""
+    bad = lambda answers: {a['fault'] for a in answers if a['grade'] == 'really bad'}; one, two = bad(first['answers']), bad(A); alone = one ^ two; was = {a['fault']: a for a in first['answers']}; out = []
+    for a in A:
+        k = a['fault']
+        if k in alone:
+            mine = k in one; a = dict(a, grade='small', frames=a.get('frames') or was[k].get('frames') or [], note=f'Only one of two looks calls this really bad{" (the first)" if mine else " (the second)"}. {a.get("note") or ""}'.strip())
+        out.append(a)
+    own = {m['fault'] for m in misses}
+    return out, [dict(m, severity='small', open=True) for m in first['misses'] if m['fault'] in one - two and m['fault'] not in own and m['open']]
+
+
+def report(film, gid, n, folder=STUDIO, b=False):
     """(the report written, its path, notes for Alma); Refused with everything that is wrong"""
     try: F = filmpath.film_dir(film, who='judge_report.py')
     except SystemExit as e: raise Refused(2, re.sub(r'^judge_report\.py: ', '', str(e.code)))
@@ -257,7 +272,7 @@ def report(film, gid, n, folder=STUDIO):
     if not G: raise Refused(2, f'{gid!r} is not a scene id (S3, S3b, S3.1)')
     folders = takes(Film(F).generation_dir(G)); clip = n in folders and clip_of(folders[n])
     if not clip or not os.path.isfile(clip): raise Refused(2, f'{G} has no take {n} with a clip')
-    name = stem(folders[n]); here = os.path.join(F, 'scratch.nosync', 'judge', name); pack = load(os.path.join(here, 'pack.json')); sha1 = filehash.sha1(clip)
+    name = stem(folders[n]) + '-b' * b; here = os.path.join(F, 'scratch.nosync', 'judge', name); pack = load(os.path.join(here, 'pack.json')); sha1 = filehash.sha1(clip)
     if not pack: raise Refused(2, f'{name} has no pack: run judge_pack.py first')
     if pack['clip_sha1'] != sha1: raise Refused(1, f'the pack shows another clip than {name} has now: run judge_pack.py again, and look again')
     faults, sums, _ = fault_list(folder)
@@ -275,10 +290,15 @@ def report(film, gid, n, folder=STUDIO):
         if not old.get('grade'): continue                       # (a check from before this judge)
         newest = max(newest, old['take'] if type(old.get('take')) is int else 0)
         if old.get('take') in [n] + was and same_clip(seen_clip(old), clip_of(folders[old['take']])): last = old
+    alone, more = [], {}
+    if b:
+        if not last or last.get('take') != n or last['grade'] != TAKE['really bad'][0] or last.get('look') == 2: raise Refused(1, f'{label} has no first look that calls it really bad: a second one has nothing to be put together with')
+        A['answers'], alone = together(A['answers'], last, A.get('misses') or []); got = {a['fault']: a for a in A['answers']}; more = dict(look=2, first=os.path.relpath(next(p for _, p in reversed(past) if load(p) == last), F))
+        if graded(A['answers'])[0] != 'really bad': A['next'] = 'Two looks don\'t agree on what is really bad here, so nothing is made again. You decide.'
     before = [m for m in (last or {}).get('misses') or [] if isinstance(m, dict) and m.get('fault') in faults and isinstance(m.get('id'), str) and 'open' in m]
     misses = ids([dict(fault=m['fault'], part=faults[m['fault']]['part'], severity=got[m['fault']]['grade'], category=PARTS[faults[m['fault']]['part']], sub=faults[m['fault']]['part'],
                        **{s: m[s].strip() for s in SAYS}, open=True, evidence=[dict(path=rel(e['path']), note=str(e.get('note') or '')) for e in m.get('evidence') or []])
-                  for m in sorted(A.get('misses') or [], key=lambda m: -GRADES.index(got[m['fault']]['grade']))], before)
+                  for m in sorted(A.get('misses') or [], key=lambda m: -GRADES.index(got[m['fault']]['grade']))], before) + alone
     for m in before:
         if m['id'] in {x['id'] for x in misses}: continue
         if m['open'] and got[m['fault']]['grade'] == SKIPPED: m = {**{k: v for k, v in m.items() if k != 'severity'}, 'unchecked': True, 'was': m.get('severity') or m.get('was')}      # no grade: nobody looked
@@ -291,7 +311,7 @@ def report(film, gid, n, folder=STUDIO):
     R = dict(stage='take', target=G, label=label, round=r, score=score, take=n, grade=TAKE[worst][0], redo=min(count, 2), faults=sums, model='opus',
              at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), inputs=[dict(path=os.path.relpath(clip, F), sha1=sha1)],
              answers=[dict(fault=k, name=faults[k]['title'], grade=got[k]['grade'], frames=got[k].get('frames') or [], **({'note': str(got[k]['note'])} if got[k].get('note') else {})) for k in faults],
-             misses=[dict(id=m['id'], **{k: v for k, v in m.items() if k != 'id'}) for m in misses], next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()))
+             misses=[dict(id=m['id'], **{k: v for k, v in m.items() if k != 'id'}) for m in misses], next=re.sub(r'^(?!Next:)', 'Next: ', A['next'].strip()), **more)
     write(path, R); os.replace(mine, os.path.join(here, f'answers-r{r}.json'))        # (handed in once)
     return R, os.path.relpath(path, F), notes
 
@@ -311,11 +331,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='judge_report.py', description='The report of the judge of a finished Blender take, checked and graded.')
     ap.add_argument('--film'); ap.add_argument('--id'); ap.add_argument('--take', type=int)
     ap.add_argument('--faults', action='store_true', help='check the fault list alone')
+    ap.add_argument('--pack', choices=('a', 'b'), default='a', help='b: a second look, by another judge')
     a = ap.parse_args(argv)
     try:
         if a.faults: print(f'{fault_list()[2]}, all whole'); return 0
         if not a.id or a.take is None: ap.error('--id and --take say which take (or --faults)')
-        print('\n'.join(said(*report(a.film, a.id, a.take))))
+        print('\n'.join(said(*report(a.film, a.id, a.take, b=a.pack == 'b'))))
     except Refused as e:
         print(f'judge_report.py: {e}', file=sys.stderr); return e.code
     return 0
