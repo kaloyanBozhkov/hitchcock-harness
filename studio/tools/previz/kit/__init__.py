@@ -17,7 +17,7 @@ if bpy is not None:
     from .output import *
     from .shared import location
     from .backdrop import *
-    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, moods as _moods
+    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, moods as _moods, nametag as _nametag
     from . import speech as _speech
     from .speech import camera_style, camera_move
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
@@ -25,7 +25,7 @@ if bpy is not None:
     from .nametag import nametag
     from .moods import feel
     from .film import Film
-    for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements, _speech, _moods):
+    for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements, _speech, _moods, _nametag):
         if _m._reset not in _core.RESET: _core.RESET.append(_m._reset)
     from mathutils import Vector, Matrix, Euler
     import math

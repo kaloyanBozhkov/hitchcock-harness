@@ -130,7 +130,7 @@ def heads(P, who):
     """where the head of who is, or the heads of both of them together"""
     import numpy as np
     if isinstance(who, str): return P[who]
-    pick = lambda k, f: f([P[n][k] for n in who], 0); return dict(top=pick('top', np.min), left=pick('left', np.min), eye=pick('eye', np.mean), chin=pick('chin', np.max), right=pick('right', np.max))
+    pick = lambda k, f: f([P[n][k] for n in who], 0); return dict(top=pick('top', np.min), left=pick('left', np.min), eye=pick('eye', np.mean), chin=pick('chin', np.max), right=pick('right', np.max), room=max(P[n].get('room', 0.0) for n in who))
 
 
 def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
@@ -140,7 +140,7 @@ def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
     hand is cut, or None"""
     import numpy as np
     x, y, z = r; H = heads(P, who); names = (who,) if isinstance(who, str) else who; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0; own = lambda room: max(-0.02, min(SIDE, float(room) * float(np.max(z))) - 1e-6)      # (a head the shot itself has at its edge can come no farther in)
-    if at(H['top'], y).min() < 0.085 or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < own(H['left'][a:b].min()) or at(H['right'], x).max() > 1 - own(1 - H['right'][a:b].max()): return None
+    if at(H['top'], y).min() < max(0.085, H.get('room', 0.0)) or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < own(H['left'][a:b].min()) or at(H['right'], x).max() > 1 - own(1 - H['right'][a:b].max()): return None
     if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
     for hand, falls in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
         s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b]).mean()))          # (one the shot itself cuts as much is not this view's)
@@ -174,7 +174,7 @@ def fit(P, who, others, a, b, want, least=LEAST, most=CUT, gone=(), loose=False)
     H = heads(P, who); top, chin, left, right = (H[k][a:b] for k in ('top', 'chin', 'left', 'right')); eye = float(H['eye'][a:b].mean()); best = None
     zs = [want * k for k in (1.0, 0.98, 1.03, 0.96, 1.06, 1.09, 0.93, 1.12, 1.16, 1.20, 1.25, 0.90, 1.30, 1.35)] if want else [least + 0.08 * i for i in range(26)]
     for n, z in enumerate(z for z in zs if z >= least):
-        h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + 0.41 / z); x0, x1 = min(1 - h, max(h, float(right.max()) - (0.5 - SIDE) / z)), max(h, min(1 - h, float(left.min()) + (0.5 - SIDE) / z))
+        h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + (0.495 - max(0.085, H.get('room', 0.0))) / z); x0, x1 = min(1 - h, max(h, float(right.max()) - (0.5 - SIDE) / z)), max(h, min(1 - h, float(left.min()) + (0.5 - SIDE) / z))
         if y0 > y1 or x0 > x1: continue
         aim = float((left.min() + right.max()) / 2), eye + (0.06 if want else 0.10) / z
         for x in np.linspace(x0, x1, 7):
@@ -282,6 +282,7 @@ def poses(s_, names):
     from .core import S, F, sec
     from .cameras import project, cam_state, hfov, vfov
     from .figures import _fig, _body, _rig
+    from .nametag import room_for
     from mathutils import Vector
     out = {}; a = S.aspect[1] / S.aspect[0]
     def onto(f, p):                                           # project(), for many points at once (..., 3)
@@ -302,6 +303,7 @@ def poses(s_, names):
                 hands[k].append((min(x), max(x), min(y), max(y)))
         out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
                       falls=[np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
+        up = room_for(n); out[n]['room'] = up if out[n]['top'].min() >= up else 0.0           # (its name tag's over the head, when the shot itself has it)
     return out
 
 

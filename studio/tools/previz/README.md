@@ -514,18 +514,20 @@ Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 ## A name over the head
 
 ```python
-nametag(baker, 'bruno', second='night shift')                   # after figure(), before the shots; colour='#00FF00', font='Comic Sans MS'
+nametag(baker, 'bruno', second='night shift')                   # after figure(), before the shots; size='large', colour='#00FF00', font='Comic Sans MS'
 ```
 A name floats above the character, as in an online game, with a smaller `<night shift>` under it (`kit/nametag.py`): bright letters with a
 dark edge, as large in every picture, turned to the lens, going softly with the head. It gives off its own colour, so the finished shot
 shows the one asked for; the previz has the same tag in its place, a little paler (its view of the colours is softer).
 
-- **Room.** Say it before the shots: `close_up()` and `two_shot()` then leave some over the head. A `'close-up'` is the face alone and has no
-  tag. In every other cut it is over the head from the first frame to the last, whole in the picture, on its own side of another
-  one's head, above the subtitles, before a hand that is raised across it, down to 62 % of its size when it has to be. Where that does not fit it is left out of the whole cut, and a
+- **Size.** `'small'`, `'normal'`, `'large'`, `'huge'`, or a number (1 is normal). The second line is two thirds of the first.
+- **Room.** Say it before the shots: `close_up()` and `two_shot()` then leave some over the head, but not a `'close-up'`: that is the face, and
+  the tag shows there only when the head happens to leave room. In every shot it is half a line clear of the head and the line drawn round it from the first frame to the last, whole in the picture, on its own side of another
+  one's head and tag, above the subtitles, before a hand that is raised across it, and smaller when it has to be (down to 0.62). A shot with
+  `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
-  place and a `NOTE` says so. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
+  place and a `NOTE` says so; letters a font lacks are named in a `WARN`. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
 
 ## Backgrounds
