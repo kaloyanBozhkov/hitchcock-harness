@@ -710,7 +710,9 @@ and its mouth cues first, made from its previz take:
   later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too:
   its mouth in the pauses and on the open letters (C, D and H; the others are said as ever), and in a laugh the shut eyes, where
   no blink comes. `'cry'` is `'sad'` until there are tears. It keys no body: that is `talk()`'s and the poses'.
-  A grey figure and a face without moods keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the
+  In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
+  would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
+  A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the
   film's recorded lines in each mood.
 - **To check a face on a new model,** `examples/beauty/g_face.py` has it say the film's recorded lines close up, then reads
   the mouth and the eyes back from the scene, frame by frame: `FACE CHECK ok`, or what is wrong. It makes a scene of its own:
@@ -732,7 +734,7 @@ and its mouth cues first, made from its previz take:
   covered or not and by what), its look (the angle between face and lens, screen left / right, whom it looks at), each hand (in
   frame, covered, raised, holding; a held prop's gap), body parts inside furniture, figures cut by the edge; per shot the subject,
   the size, the lens, the camera and its move; the lines, moves and panels; `built_from` (the hashes of what the scene was built
-  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `feel()` has its calls in its take json, `feels`: `take_check.py` works the mouths out from them. A scene with `talk()` has `heard` in its take json: each line it acts,
+  from). The take json and `storyboard/vN/built-from.json` keep `built_from` too, so a stale take is found. A scene with `feel()` has its calls in its take json, `feels`: `take_check.py` works the mouths out from them, and `judge_pack.py` names the mood over each mouth it shows. A scene with `talk()` has `heard` in its take json: each line it acts,
   and the sound it heard then.
 - **Shots file** `<G>-shots.json` in the generation's folder, found as the pre-submit check finds it: `generations/<G>` if it
   exists, else `blocks/<G>` if it exists, else a new folder under `generations/` (or `blocks/` when the film has no `generations/`):

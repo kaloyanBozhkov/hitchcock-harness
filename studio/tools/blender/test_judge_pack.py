@@ -100,6 +100,15 @@ class Pack(unittest.TestCase):
                 full = [p['tiles'][0][0] for p in J['pictures'] if p['kind'] == 'full frame']
                 self.assertEqual(full, [1, 23, 46, 47, 66, 86, 87, 103, 120])
 
+    def test_the_mood_a_face_is_asked_for(self):
+        """over its mouth from half strength on, talking and listening; nobody else's, and none in a take without moods"""
+        self.scene(120, lines=self.LINES); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 121)]); p = os.path.join(self.film, 'previz/S1/beauty/S1-beauty-1.json')
+        moods = lambda: {(q['who'], t[0]): t[6] for q in self.pack()['pictures'] if q['kind'] in ('speaks', 'listens') for t in q['tiles']}
+        self.assertEqual(set(moods().values()), {None})
+        with open(p) as fh: J = json.load(fh)
+        self.json('previz/S1/beauty/S1-beauty-1.json', dict(J, feels=[dict(who='ANNA', mood='angry', t=[1, 3], ease=[0, 0.5], much=[[1, 1]])]))
+        got = moods(); self.assertEqual({f for (w, f), m in got.items() if m}, {f for w, f in got if w == 'ANNA' and 25 <= f <= 67}); self.assertEqual({got['ANNA', f] for f in (25, 40)}, {'angry'})
+
     def test_every_frame_of_every_line_with_its_cue_and_word(self):
         self.scene(120, starts=(0.0, 1.905), lines=self.LINES); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 121)])
         J = self.pack(); rows = {w: [t for p in J['pictures'] if p['kind'] == 'speaks' and p['who'] == w for t in p['tiles']] for w in ('ANNA', 'BEN')}
@@ -281,7 +290,7 @@ class Pack(unittest.TestCase):
         R['shots'][0]['handheld'] = 0.4; self.json(p, R); self.assertEqual(self.pack()['camera_moves'], ['1', '2'])
 
     def test_what_stands_over_a_tile(self):
-        t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s'])
+        t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s']); self.assertEqual(jp.words_on(dict(kind='speaks'), dict(t, mood='angry'), FPS), '81 · D · flour · angry')
         self.assertEqual(jp.words_on(dict(kind='movement'), dict(frame=81), FPS), '81'); self.assertEqual(jp.words_on(dict(kind='speaks'), dict(t, word='хляб'), FPS), '81 · D')
 
     def test_how_far_a_head_and_a_hand_go_in_a_still_stretch(self):
