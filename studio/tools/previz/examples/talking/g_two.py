@@ -23,4 +23,5 @@ two_shot(baker, guest, 9.1, 14.0, id='4')
 if arg('--behind'):                                            # a place's picture in the film folder, or a colour (after the last shot)
     p = arg('--behind'); backdrop(**({'picture': os.path.relpath(p, S.film_dir) if os.path.isabs(p) else p} if '.' in p else {'colours': p}))
 for who in (baker, guest): talk(who, LINES, seed=int(arg('--seed', 1)))
+if arg('--camera'): camera_style(arg('--camera'))              # calm, lively or punchy: the camera follows the speech
 run(lines=LINES)

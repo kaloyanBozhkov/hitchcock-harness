@@ -260,15 +260,18 @@ LOOK = {
 }
 SIZE = {'length': number(REQUIRED, 0.01, 50), 'width': number(REQUIRED, 0.01, 50)}
 _KEY = lambda v: isinstance(v, str) and 1 <= len(v) <= NAME          # a shape key's name
+IMAGES = 48                         # the most images a mouth card holds: the cues' and the moods'
 FACE = {
     'mouth': one_of(REQUIRED, 'texture', 'shape_keys', 'bone', 'none'),
     'shapes': _block(None, 'the letters ' + ' '.join(styles.LETTERS)),
-    'images': Leaf(None, f'a list of 1 to {len(styles.LETTERS)} different mouth image names, the X cue\'s first',
-                   _is(list, lambda v: 1 <= len(v) <= len(styles.LETTERS) and len(set(map(str, v))) == len(v)
+    'images': Leaf(None, f'a list of 1 to {IMAGES} different mouth image names, the X cue\'s first',
+                   _is(list, lambda v: 1 <= len(v) <= IMAGES and len(set(map(str, v))) == len(v)
                        and all(isinstance(s, str) and styles.MOUTH_IMAGE.fullmatch(s) for s in v)), None),
     'preset': Leaf(None, 'a face-map id (lower case, digits and hyphens)', _is(str, SLUG.fullmatch), None),
     'jaw': text(None, NAME),
     'blink': one_of('none', 'none', 'texture', 'shape_keys'),
+    'brows': one_of('none', 'none', 'texture'),
+    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}'),
     'blink_key': Leaf(None, f'a shape-key name, or a list of them, each a string of 1 to {NAME} characters',
                       lambda v: _KEY(v) or (isinstance(v, list) and bool(v) and all(_KEY(k) for k in v)), None),
 }
@@ -417,6 +420,26 @@ def _mix(v):
     return isinstance(v, dict) and all(_KEY(k) and is_num(w) and 0 <= w <= 1 for k, w in v.items())
 
 
+def _moods(face, mouth, out):
+    """A texture face's moods (#158): each mood its two mouth images, at rest and open, its eyes, and (when made since story 4) the image for
+    each letter but X"""
+    moods = face.get('moods')
+    if not isinstance(moods, dict):
+        return
+    if mouth != 'texture':
+        out.append(f'face.moods: not with mouth {mouth} (only a texture face has them)')
+        return
+    for mood, m in moods.items():
+        if mood not in styles.MOODS:
+            out.append(f'face.moods.{mood}: not a mood ({", ".join(styles.MOODS)})')
+        elif not isinstance(m, dict) or set(m) - {'shapes'} != {'mouth', 'open', 'eyes'} or m['eyes'] not in ('open', 'up') \
+                or 'shapes' in m and (not isinstance(m['shapes'], dict) or set(m['shapes']) != set(styles.LETTERS) - {'X'}):
+            out.append(f'face.moods.{mood}: {{mouth, open: two of face.images, eyes: open or up, shapes: an image for each letter but X}} (got {got(m)})')
+        else:
+            given = {k: m[k] for k in ('mouth', 'open')} | {f'shapes.{c}': n for c, n in m.get('shapes', {}).items()}
+            out.extend(f'face.moods.{mood}.{k}: not in face.images (got {got(n)})' for k, n in given.items() if n not in (face.get('images') or []))
+
+
 def _face(face, out):
     walk(face, FACE, 'face.', 'face', out, 'face key', 'a face has its mouth')
     mouth, blink = valid(face, FACE, 'mouth'), valid(face, FACE, 'blink')
@@ -446,6 +469,7 @@ def _face(face, out):
                 out.append(f'face.images: {", ".join(lost)} not in it (every image face.shapes names is)')
             elif images[0] != shapes['X']:
                 out.append(f'face.images: the first is the X cue\'s, {shapes["X"]} (got {got(images[0])})')
+    _moods(face, mouth, out)
     if mouth not in (None, 'texture') and _given(face, FACE, 'images'):
         out.append(f'face.images: not with mouth {mouth} (only a texture mouth has images)')
     if mouth not in (None, 'shape_keys') and _given(face, FACE, 'preset'):

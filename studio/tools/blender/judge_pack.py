@@ -36,6 +36,7 @@ from PIL import Image, ImageDraw, ImageFont
 import filehash, filmpath, scene_id, take_check
 from dialogue import Refused
 from judge_report import fault_list, folder_for
+from kit import moods
 from kit.film import Film
 from take import clip_of, journal_of, load, stem, takes, write
 
@@ -138,8 +139,8 @@ def read_take(film, gid, n):
         lacks.add('transcript'); missing.append('the transcript (Whisper): the words are spread over their lines, so they may be a few frames off')
     tag_of = {c['cid']: t for t, c in (((plan or {}).get('beauty') or {}).get('cast') or {}).items()}
     return dict(record=(plan or {}).get('shots'), F=F, G=G, take=n, clip=clip, name=stem(folder), size=(w, h), fps=fps, starts=starts, lines=lines, mouths=mouths, heard=heard,
-                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if isinstance(s, dict) and s.get('move') or s.get('handheld')], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
-                planned=(plan or {}).get('frames'), missing=missing)
+                listens=track is not None and not other, facts=facts, camera=[str(s['id']) for s in (plan or facts or {}).get('shots') or [] if isinstance(s, dict) and (s.get('move') or s.get('handheld'))], who={l['character']: tag_of.get(l['character']) or l['who'] for l in lines}, moves=(plan or {}).get('moves') or [], lacks=lacks if facts or heads else lacks | {'mouth strips'}, counted=counted, heads=heads, clip_sha1=sha1,
+                planned=(plan or {}).get('frames'), missing=missing, feels=(plan or {}).get('feels') or [])
 
 
 def changes(clip, size):
@@ -396,7 +397,8 @@ def plan(T, n, mean, share, save=(), more=0, gaps=0):
         sheets(f'move-{i + 1}.jpg', 'movement', [tile(f) for f in fs], *((4, 2) if tall else (2, 4)), (round(1452 * S.get('strip', 1)), LONGEST), W / H, why=why, much=much)
     boxes, tags = face_boxes(T, shots); off = []
     said = {plain(T['who'][c]): fs for c, fs in spoken_frames(T, n).items()} if boxes else {}
-    mouth = lambda who, fs: [tile(f, box=boxes[f, who], **dict(zip(('line', 'cue', 'word'), said.get(who, {}).get(f) or ()))) for f in fs if (f, who) in boxes]
+    felt = {plain(c['who']): [moods.shows(w) for w in moods.frames_of(T['feels'], c['who'], T['fps'], n)] for c in T['feels']}      # as the render worked it out
+    mouth = lambda who, fs: [tile(f, box=boxes[f, who], mood=felt[who][f - 1] if who in felt else None, **dict(zip(('line', 'cue', 'word'), said.get(who, {}).get(f) or ()))) for f in fs if (f, who) in boxes]
     for who, fs in sorted(said.items()):
         sheets(f'mouth-{tags.get(who, who).replace(" ", "_")}-%d.jpg', 'speaks', mouth(who, sorted(fs)), 8, 3, (1948, LONGEST), MOUTH[0] / MOUTH[1], who=who)
         gone = [f for f in sorted(fs) if (f, who) not in boxes]
@@ -417,10 +419,10 @@ def label(d, x, y, text, width):
 
 
 def words_on(p, t, fps):
-    """what stands over a tile: its frame, with the second on the overview, the cue and the word on a mouth's"""
+    """what stands over a tile: its frame, with the second on the overview, the cue, the word and what the figure feels on a mouth's"""
     if p['kind'] == 'overview': return f'{t["frame"]} · {(t["frame"] - 1) / fps:.1f} s'
     word = t.get('word') or ''
-    return ' · '.join(x for x in (str(t['frame']), t.get('cue'), word if all(ord(c) < 0x250 or c in '’“”…' for c in word) else '') if x)    # (the font has Latin letters alone)
+    return ' · '.join(x for x in (str(t['frame']), t.get('cue'), word if all(ord(c) < 0x250 or c in '’“”…' for c in word) else '', t.get('mood')) if x)    # (the font has Latin letters alone)
 
 
 def cut_out(im, box, cell):
@@ -504,7 +506,7 @@ def pack(T):
     for p in was.get('pictures') or []:      # an older pack's; anything else there stays
         if os.path.isfile(os.path.join(folder, os.path.basename(p['file']))): os.remove(os.path.join(folder, os.path.basename(p['file'])))
     draw(T, pictures, folder)
-    row = lambda t: [t['frame'], round((t['frame'] - 1) / T['fps'], 3), t['shot']] + ([t.get('line'), t.get('cue'), t.get('word')] if 'box' in t else [])
+    row = lambda t: [t['frame'], round((t['frame'] - 1) / T['fps'], 3), t['shot']] + ([t.get('line'), t.get('cue'), t.get('word'), t.get('mood')] if 'box' in t else [])
     saved = {'listens': 'the listening mouths every eighth frame', 'moves': 'fewer movement strips', 'strip': 'movement strips smaller'}
     record = T.get('record') if isinstance(T.get('record'), list) else []; following = [W for s in record for W in [take_check.follow_of(s)] if W]; missing += take_check.unread(record)
     J = dict(about='The pictures of one look at a finished Blender take (tools/blender/judge_pack.py). Frames are counted from 1.', generation=T['G'], take=T['take'],
@@ -514,7 +516,7 @@ def pack(T):
              people=sorted({plain(t) for t in T.get('heads') or {}} | {plain(T['who'][l['character']]) for l in T['lines']} | set(face_boxes(T, shots)[1])),
              inside=[f for W in following for f in W['cuts']], camera_does=[dict(first=m['first'], last=m['last'], what=m['what']) for W in following for m in W['moves']],
              lines=[dict(id=l['id'], who=plain(T['who'][l['character']]), words=l['spoken'], first=math.floor(l['speech'][0] * T['fps'] + 1e-6) + 1, last=math.ceil(l['speech'][1] * T['fps'] - 1e-6)) for l in T['lines']],
-             tile=['frame', 'second', 'shot', 'line', 'cue', 'word'], extra=[],
+             tile=['frame', 'second', 'shot', 'line', 'cue', 'word', 'mood'], extra=[],
              pictures=[dict(file=p['file'], kind=p['kind'], **{x: p[x] for x in ('who', 'why') if x in p}, size=list(p['size']), tokens=p['tokens'], tiles=[row(t) for t in p['tiles']]) for p in pictures])
     p = os.path.join(folder, 'numbers.txt')
     if T['counted']: write(p, '\n'.join([take_check.said(x) for x in T['counted']['numbers']] + [f'not measured: {x}' for x in T['counted']['not_measured']]) + '\n')
