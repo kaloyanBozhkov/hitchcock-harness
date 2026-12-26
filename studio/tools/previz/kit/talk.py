@@ -37,6 +37,7 @@ SNUG = 1.25                   # how much of the arm's thickness a hanging arm ke
 SMOOTH, SETTLED = 0.2, 24     # s to each side a hand's way round the body is smoothed over; how many times a second it is asked for
 BESIDE = 0.96                 # of how far the one beside it reaches, its hanging hands with it: how near a gesture comes to it (at 0.9 a forearm passed its upper arm by 1 cm)
 NEAR_EDGE = 0.02              # of the frame's width: how far short of the other's body the one in front keeps its hand (its cuff and forearm are wider than its hand)
+HAIR = 1.05                   # a head is at most this wide for its height; what goes past that where hair hangs below the chin is hair (two long tails: 1.34)
 SWING = 39                    # deg: the farthest a resting arm is swung out to lie against a wide body, not in it
 WRIST = 30                    # deg: the hand bent back this far before the arm is solved, at a gesture's wrist 1
 IN_REACH = 0.92               # a gesture's fingertip within this much of the arm: the elbow keeps a bend
@@ -219,11 +220,12 @@ def regions(P):
 
 def head_box(P):
     """the head's box in the rest pose: ((x lo, x hi), (y front, y back), its chin's z, its top's z). Long hair hanging below
-    the head's joint is no chin: at most 0.15 of the head counts"""
+    the head's joint is no chin: at most 0.15 of the head counts, and of its sides no more than a head is wide, HAIR of its height"""
     h, t = body.bones(P)['head'][:2]; e = (P.get('extents') or {}).get('head'); L = P['head_len']
     if not e or not e['vertices']:
         r = 0.09 * L / 0.23; return (h[0] - r, h[0] + r), (h[1] - 1.25 * r, h[1] + 1.15 * r), h[2] - 0.02 * L / 0.23, max(P['head_top'], t[2])
-    return (h[0] - e['right'], h[0] + e['left']), (h[1] - e['front'], h[1] + e['back']), h[2] - min(e['past_head'], 0.15 * L), t[2] + e['past_tail']
+    lo, hi = h[2] - min(e['past_head'], 0.15 * L), t[2] + e['past_tail']; most = HAIR / 2 * (hi - lo) if e['past_head'] > 0.15 * L else math.inf
+    return (h[0] - min(e['right'], most), h[0] + min(e['left'], most)), (h[1] - e['front'], h[1] + e['back']), lo, hi
 
 
 def thick(P, bone):
@@ -830,9 +832,9 @@ def talk(fig, lines, t0=0.0, t1=None, energy=1.0, idle=None, seed=1, look=None, 
             pb['hips'].keyframe_insert('location', frame=f)
             if whole: pb['hips'].rotation_euler = H_; pb['hips'].keyframe_insert('rotation_euler', frame=f); pb['head'].location = B['head'].inverted() @ sunk; pb['head'].keyframe_insert('location', frame=f)
         return far
-    for again in range(9):                                    # a head that breaks the framing rule on its way: that shot steps back until it does not
-        S_ = score(); far = key_all(S_); out = [s_ for s_ in SHOTS if key in s_.get('close_up', ()) and _broken(s_, framing(s_, key, 2, False))]
-        if not out or again == 8 or not any([_back(s_, 1.02) for s_ in out]): break
+    for again in range(9):                                    # a head that breaks the framing rule on its way: that shot follows it, or steps back, until it does not
+        S_ = score(); far = key_all(S_); out = [(s_, w) for s_ in SHOTS if key in s_.get('close_up', ()) for w in [framing(s_, key, 2, False)] if _broken(s_, w)]
+        if not out or again == 8 or not any([_back(s_, 1.02) if len(s_['close_up']) > 1 else _hold(s_, w, 1.0 if again < 2 else 1.02) for s_, w in out]): break
     if far > 0: print('previz kit: WARN %s looks %.0f deg past its neck\'s turn: turn its body toward the camera or the one it talks to' % (key, far))
     TALKS.setdefault(key, []).append((t0, t1))
     print('previz kit: %s talks %.2f-%.2f s: %d line%s (%d heard, %d timed from the text), %d accents%s; %s' % (key, t0, t1, len(mine), 's' * (len(mine) != 1), by_ear, len(mine) - by_ear,
@@ -889,9 +891,25 @@ def _back(shot, k):
     return True
 
 
+def _hold(shot, w, least):
+    """a close-up's camera moved to where the head goes in it (w, framing()'s: the farthest it comes to each edge): in the middle from
+    side to side, between TOP and CHIN, and as much farther away as it needs for that, `least` times at least (another picture
+    can bring another gesture, and with it the head elsewhere). False as _back()"""
+    from .core import S, compass, heading
+    from .cameras import vfov
+    from mathutils import Vector
+    room = 0.004; k = max(least, (w['right'] - w['left']) / (1 - 2 * room), (w['chin'] - w['top']) / (CHIN - TOP - 2 * room))
+    if not _back(shot, k): return False
+    away = shot['pt'] - shot['pos']; high = 2 * away.length * math.tan(math.radians(vfov(shot['diag']) / 2)); y = lambda v: 0.5 + (v - 0.5) / k      # (where it is once the camera is back)
+    d = heading(compass(away) - 90) * ((w['left'] + w['right'] - 1) / 2 / k * high * S.aspect[0] / S.aspect[1]) - Vector((0, 0, (max(0.0, y(w['chin']) - CHIN + room) - max(0.0, TOP + room - y(w['top']))) * high))
+    for q in (shot, shot['move']) if shot['move'] else (shot,): q['pos'] = q['pos'] + d
+    shot['pt'] = shot['pt'] + d; return True
+
+
 # ---------------------------------------------------------------- the close-up
 CLOSE = {'close-up': 34, 'medium close-up': 38, 'medium': 44}      # the sizes and their lens (deg, the diagonal's)
 HEAD, WIDE = 0.45, 0.84       # the head's most of the frame's height (chin to top) and of its width
+FACE = (0.54, 0.97)           # and in a close-up: it is the face, as large as the framing rule lets it be (0.57 high, between TOP and CHIN, less what it moves)
 TOP, CHIN = 0.08, 0.65        # the framing rule: the head's top below, the chin above (from the frame's top); the subtitles go under it
 def _head_points(P):
     """points round the head (body coords, rest), for where it lands in a frame: [(what, point)]"""
@@ -951,7 +969,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     rest_ = [(n, _stands(n, t0)) for n in FIGS if n != arm.name] if alone else []
     if P.get('rigid'): tall, wide = tall + 0.12 * wide, wide + 0.32 * tall + (0.12 * (y[1] - y[0]) if rest_ else 0.0)   # a cube's corners swing out as it tilts, and as it looks at another
     # (body units) high: the frame's height at the head, when the shot ends; it shows the body down to hi - (1 - top) * high
-    down = lambda z: (hi - z) / (1 - top); tight = want = max(tall / HEAD, wide / (WIDE * ratio))
+    down = lambda z: (hi - z) / (1 - top); h_, w_ = FACE if size == 'close-up' else (HEAD, WIDE); tight = want = max(tall / h_, wide / (w_ * ratio))
     home, hang = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'}); r_ = 1.15 * thick(P, 'hand')
     low, high_ = min(v[0][2] for v in home.values()) - r_, max(v[0][2] for v in home.values()) + r_ + _len(_sub(*body.bones(P)['hand.L'][:2]))
     if size != 'close-up': want = max(1.05 * tight, min(down(hip + 0.35 * (P['shoulder_h'] - hip)), down(high_)))
@@ -969,7 +987,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     own = more.pop('move', None); W = _world_at(arm, F(t0)); feet = [e.matrix_world @ e.pose.bones['foot.' + s].head + Vector((0, 0, 1.6 * P['ankle_h'] * k)) for s in 'LR']
     def framed(high, more_top):
         """a camera for this height, the head this much lower than it usually sits: its record, and whether it shows a foot"""
-        top_ = min(0.17, 0.12 + 0.2 * max(0.0, HEAD - tall / high)) + more_top; by = top_ + (hi - eye) / high                    # where the eyes land, from the frame's top
+        top_ = min(0.17, 0.12 + 0.2 * max(0.0, HEAD - tall / high), max(TOP + 0.005, CHIN - 0.04 - tall / high)) + more_top; by = top_ + (hi - eye) / high                    # where the eyes land, from the frame's top
         q = dict(t0=float(t0), t1=float(t1), diag=float(diag), pos=at(dist(high) / (1 - push)), pt=c, fx=0.0, fy=1 - 2 * by, focus=c, move=own or (dict(pos=at(dist(high))) if push else None))
         return dict(high=high, q=q, chin=top_ + tall / high, feet=any(project(q, t, p)[1] < 1.01 for t in (t0, t1) for p in feet), cost=abs(math.log(high / want)) + 2 * more_top)
     tries = [f for high in [want] + [tight * 1.03 ** i for i in range(40)] for j in range(8) for f in [framed(high, 0.02 * j)] if j == 0 or f['chin'] <= CHIN - 0.03]
