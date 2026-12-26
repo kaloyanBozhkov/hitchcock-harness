@@ -266,8 +266,11 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
 | `outline.on` | boolean | `false` | Draw an ink outline |
-| `outline.width_px` | number 0.5–10 | `2` | Line width in pixels at a 1080 short side; a 480p draft scales it down |
+| `outline.width_px` | number 0.5–24 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
+| `outline.uneven` | number 0–1 | `0` | A line drawn by hand: wider here, thinner there. `0` is even; at `1` it goes from about half its width to one and a half |
+| `outline.redraw` | integer 0–24 | `0` | The hand-drawn line drawn anew every so many frames (`3` at 24 fps trembles like a cartoon on paper); `0` keeps one drawing. The same frame has the same line in every render. No effect without `uneven` |
+| `outline.of_height` | number 0–0.1 | `0` | Never wider than this share of the character's height (`0.012`), so a small figure far away isn't all line; `0` for no such limit |
 | `texture_filter` | `Closest` \| `Linear` | `Linear` | Image-texture interpolation; `Closest` keeps pixel art crisp. In a beauty run a texture wider than 1024 px is `Linear` all the same: its own pixels are finer than the art's, and show as teeth |
 | `saturation` | number 0–2 | `1.0` | Multiplies the saturation of base colours; 1 leaves them as they are |
 | `white_balance` | number 0–1 | `0` | How far a character's cream whites go to white, its other colours with them: it takes out the warm light a generator paints into a texture. 0 leaves the texture as it is |
