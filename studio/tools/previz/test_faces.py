@@ -443,8 +443,11 @@ for m in ('bpy', 'bpy_extras', 'bpy_extras.object_utils', 'bmesh', 'mathutils', 
 sys.path.insert(0, sys.argv[1]); import look_check as L
 for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('open', False), ('blink', False), ('rest', False)):
     with mock.patch.object(L, 'wear') as wear: L.face_on(dict(face=dict(mouth='shape_keys', moods=dict(sad={})), mouth=None, lids=None, parts=['it']), f, listens); print('SET', *wear.call_args.args[2:])
+L.Vector = lambda v: v
+for box in (((-0.1, -0.1, 1.0), (0.1, 0.1, 1.2)), ((-0.17, -0.43, 1.0), (0.17, 0.0, 1.23))): size, mid, az = L.around_head(box, *L.SHOTS_['mood']); print('BOX', round(size, 2), round(mid[2] - size / 2, 2), az)
 """, HERE], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1')); self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertEqual([l[4:] for l in r.stdout.splitlines() if l.startswith('SET')], ['sad False False', 'sad True False', 'sad False False', 'None True False', 'None False True', 'None False False'])
+        self.assertEqual([l[4:] for l in r.stdout.splitlines() if l.startswith('BOX')], ['0.32 0.94 -14', '0.55 0.85 0'])      # the review sheet's: the head whole, a snout from the front
 
     def test_who_cries_has_tears(self):
         """on a drawn face and on one with keys of its own: from the mood's first frame till the last drop is down, the second eye behind the first; none

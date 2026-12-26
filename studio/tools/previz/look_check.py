@@ -106,11 +106,11 @@ def person(tag):
 
 
 def around_head(box, heads, chin, az):
-    """(the frame's height, the point at its middle) that has the whole head in the middle square (review_sheet.py's pictures), a snout that
-    comes at the lens too. box: the head's two corners in the world; heads: how many heads high, at the least"""
-    (x0, y0, low), (x1, y1, top) = box; r = math.radians(az); at = [(x * math.cos(r) + y * math.sin(r), x * math.sin(r) - y * math.cos(r)) for x in (x0, x1) for y in (y0, y1)]      # (across, to the lens)
+    """(the frame's height, the point at its middle, degrees round) that has the whole head in the middle square (review_sheet.py's pictures), a snout that
+    comes at the lens too: one is seen from the front, or it would hide an eye. box: the head's two corners in the world; heads: how many heads high, at the least"""
+    (x0, y0, low), (x1, y1, top) = box; az = 0 if y1 - y0 > 1.5 * (top - low) else az; r = math.radians(az); at = [(x * math.cos(r) + y * math.sin(r), x * math.sin(r) - y * math.cos(r)) for x in (x0, x1) for y in (y0, y1)]      # (across, to the lens)
     a, b = min(p[0] for p in at), max(p[0] for p in at); size = max(heads * (top - low), (b - a) / 0.9 + 0.4 * max(0.0, *(p[1] for p in at))); mid = (a + b) / 2
-    return size, Vector((mid * math.cos(r), mid * math.sin(r), low + (chin - 0.5) * size))
+    return size, Vector((mid * math.cos(r), mid * math.sin(r), low + min(chin - 0.5, 0.02 + (top - low) / size / 2) * size)), az
 
 
 def framed(n, people):
@@ -118,7 +118,7 @@ def framed(n, people):
     its width. Two stand side by side, turned a little to each other, their outer arms cut by the frame"""
     tallest = S.aspect[1] / S.aspect[0]; one = next(iter(people.values()))
     if n != 'two':
-        if n == 'mood': return (*around_head(one['box'], *SHOTS_[n]), SHOTS_[n][2])
+        if n == 'mood': return around_head(one['box'], *SHOTS_[n])
         size, chin, az = SHOTS_[n]; r = math.radians(az); wide = 2 * max((abs(v.x * math.cos(r) + v.y * math.sin(r)) for v in one['head']), default=0.0); size *= one['tall']
         if n != 'face': size = max(size, wide / 0.94 * tallest)
         return size, Vector((0, 0, one['chin'] + (chin - 0.5) * size)), az
