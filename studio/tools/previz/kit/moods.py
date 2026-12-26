@@ -11,8 +11,7 @@ import json
 
 __all__ = ['feel']
 
-MOODS = ('happy', 'sad', 'angry', 'laugh')     # tools/blender/style.py's, one name on every kind of face
-ALSO = {'cry': 'sad'}                          # (its tears are to come)
+MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry')      # tools/blender/style.py's, one name on every kind of face
 FEELS = 'feels'                                # the scene's property
 SEEN = 0.5                                     # from this strength on a mood has the mouth and the eyes too; under it only the brows
 TOUCH = 0.05                                   # s between two moods that still follow each other: the first gives way as the next comes in
@@ -28,8 +27,7 @@ def smooth(x):
 
 def call(who, mood, t0, t1, much=1.0, ease=0.25):
     """feel()'s words as they are written down; ValueError for what it cannot mean"""
-    mood = ALSO.get(mood, mood)
-    if mood not in MOODS: raise ValueError('"%s" is no mood: %s' % (mood, ', '.join((*MOODS, *ALSO))))
+    if mood not in MOODS: raise ValueError('"%s" is no mood: %s' % (mood, ', '.join(MOODS)))
     t0, t1 = float(t0), float(t1); a, b = (float(e) for e in (ease if isinstance(ease, (list, tuple)) else (ease, ease)))
     if t1 <= t0: raise ValueError('it ends (%.2f s) before it starts (%.2f s)' % (t1, t0))
     if min(a, b) < 0: raise ValueError('ease is seconds, 0 or more')
@@ -74,7 +72,7 @@ def shows(felt):
 
 
 def feel(who, mood, t0, t1, much=1.0, ease=0.25):
-    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry' or 'laugh' ('cry' is sad until there are tears), at rest outside.
+    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry', 'laugh' or 'cry' (its tears are to come), at rest outside.
     much: 0 to 1, or a list of (second, 0 to 1) it goes through. ease: the seconds it takes to come and to go, or a pair of them.
     Where two overlap the later call wins. The brows follow every strength; the mouth and the eyes change at half. Shown in a beauty run,
     on a face with moods; any other figure keeps the face it has"""

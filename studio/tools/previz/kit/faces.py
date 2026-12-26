@@ -29,7 +29,7 @@ EDGE = (0.5, 0.25)       # s with no blink at the scene's start (its first frame
 LEAST = 3.0              # s: a scene this long has a blink, whatever the spacing drew
 APART = 0.25             # s between two characters' blinks, at least
 WIDE = 'CD'              # the wide-open vowels' cues: where a word is stressed
-OPEN = 'CDH'             # the letters a mood says with its own open mouth
+OPEN = 'CDH'             # the letters a mood says with its open mouth on a face made before its moods had shapes of their own
 STRAIN = {'X': 0.0, 'wide': 4.0, 'speech': 1.0, 'cut': 4.0}     # what a frame of a blink costs there (blinks())
 PRESSED = 0.5            # held(): a heard m, b or p is the first a viewer misses, so a frame of it weighs the hold and this much more
 FORBIDDEN = 1e6
@@ -189,13 +189,15 @@ def spoken(B, film):
 def play(face, cues, fps, frames, hold, feels=None):
     """(the letter each frame asks for, the shape it shows: an image's name or a mix) for a face and its cue file's data (None:
     it does not speak). feels: the mood that has the mouth on each frame (moods.shows()), None for none: its mouth where the face
-    is at rest and its open one on the open letters; between them the face talks as it always does"""
+    is at rest, and as it talks its own shapes"""
     lines = cues['lines'] if cues else []; may = sounding([l['sound'] for l in lines], fps, frames)
     heard = sounding([l['sound'] for l in lines if l['method'] != 'loudness'], fps, frames)           # (a loudness A is any quiet moment)
     said = [c if m else 'X' for c, m in zip(letters(cues['cues'], fps), may)] if cues else ['X'] * frames
     key = lambda v: json.dumps(v, sort_keys=True)                                     # a mix is no dict's key: its words are
     def shape(c, mood):
-        m = (face.get('moods') or {}).get(mood); return key(m['mouth'] if m and c == 'X' else m['open'] if m and c in OPEN else face['shapes'][c])
+        m = (face.get('moods') or {}).get(mood)
+        if not m: return key(face['shapes'][c])
+        return key(m['mouth'] if c == 'X' else m['shapes'][c] if 'shapes' in m else m['open'] if c in OPEN else face['shapes'][c])
     feels = feels or [None] * frames
     return said, [json.loads(k) for k in held([shape(*w) for w in zip(said, feels)], [shape('X', m) for m in feels], may, hold, [hold + PRESSED if h and c == 'A' else 1.0 for c, h in zip(said, heard)])]
 

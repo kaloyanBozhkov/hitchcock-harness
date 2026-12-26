@@ -282,7 +282,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
-| `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'` or `'laugh'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
+| `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'` or `'cry'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -707,8 +707,8 @@ and its mouth cues first, made from its previz take:
   It is all there from `t0 + ease` to `t1 - ease` and gone outside; `ease` may be a pair, in and out. `much` is 0 to 1, or
   points in scene seconds, eased between them. Two that touch go from mood to mood, not by way of rest; where two overlap, the
   later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too:
-  its mouth in the pauses and on the open letters (C, D and H; the others are said as ever), and in a laugh the shut eyes, where
-  no blink comes. `'cry'` is `'sad'` until there are tears. It keys no body: that is `talk()`'s and the poses'.
+  its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
+  `'cry'` has no tears yet. It keys no body: that is `talk()`'s and the poses'.
   A grey figure and a face without moods keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the
   film's recorded lines in each mood.
 - **To check a face on a new model,** `examples/beauty/g_face.py` has it say the film's recorded lines close up, then reads

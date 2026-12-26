@@ -16,6 +16,7 @@ SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 CUTE = {'mouth': 'texture', 'blink': 'texture', 'shapes': {c: c.lower() for c in 'ABCDEFGHX'}}
 BLOCKY = {'mouth': 'texture', 'blink': 'texture', 'shapes': dict(dict.fromkeys('BEFGH', 'half'), A='closed', X='closed', C='open', D='open')}
 MOODY = dict(CUTE, moods={m: {'mouth': m, 'open': m + '-open', 'eyes': 'up' if m == 'laugh' else 'open'} for m in moods.MOODS})
+TALKS = dict(MOODY, moods=dict(MOODY['moods'], sad=dict(MOODY['moods']['sad'], shapes=dict({c: c.lower() for c in 'BEFGH'}, A='sad', B='sad-b', C='sad-c', D='sad-open'))))
 KEYS = {'mouth': 'shape_keys', 'blink': 'shape_keys', 'blink_key': ['shutL', 'shutR'],
         'shapes': {'A': {}, 'B': 'ee', 'C': {'aa': 0.6}, 'D': 'aa', 'E': 'oh', 'F': 'ou', 'G': {'ee': 0.2, 'ou': 0.1}, 'H': 'ee', 'X': {}}}
 
@@ -109,7 +110,6 @@ class Feels(unittest.TestCase):
     def test_how_much(self):
         grows = ('sad', 0, 10, [(2, 0.2), (4, 1.0)], 0)
         self.assertEqual([self.at(t, grows)['sad'] for t in (0, 2, 3, 4, 9)], [0.2, 0.2, 0.6, 1.0, 1.0])
-        self.assertEqual(self.at(5, ('cry', 0, 10, 0.4)), {'sad': 0.4})                     # until there are tears
 
     def test_from_one_to_the_next(self):
         """no way back through rest between two that touch, in whichever order they are called"""
@@ -132,6 +132,8 @@ class Feels(unittest.TestCase):
         said = 'XXXXDDDDEEEEXXXXAADDDDXXXX'; n = len(said); C = cue_file(said, [(4, 22)])
         _, shown = faces.play(MOODY, C, 24, n, 2, ['sad'] * n)
         self.assertEqual(shown, [{'X': 'sad', 'D': 'sad-open'}.get(c, c.lower()) for c in said])
+        said_ = 'XXXXDDDDBBBBAACCCCEEEEXXXX'; _, shown = faces.play(TALKS, cue_file(said_, [(4, 22)]), 24, n, 2, ['sad'] * n)            # the letters it has a shape of its own for
+        self.assertEqual(shown, [{'X': 'sad', 'A': 'sad', 'B': 'sad-b', 'C': 'sad-c', 'D': 'sad-open'}.get(c, c.lower()) for c in said_])
         _, shown = faces.play(MOODY, C, 24, n, 2, ['happy'] * 6 + [None] * (n - 6))
         self.assertEqual(shown, ['happy'] * 4 + ['happy-open'] * 2 + [c.lower() for c in said[6:]])
         self.assertEqual(faces.play(CUTE, C, 24, n, 2, ['sad'] * n), faces.play(CUTE, C, 24, n, 2))        # a face without moods

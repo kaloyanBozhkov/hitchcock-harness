@@ -723,14 +723,20 @@ class TestRules(unittest.TestCase):
         """Each of the style's that the art (or the owner's own pictures) has both mouths for; laughing eyes need lids. The record passes model.py's
         check, and one that names a picture it has not does not"""
         for st in (CUTE, BLOCKY):
-            art = face.art_of(st); moods = face.moods_of(st, art)
+            art, shapes = face.art_of(st), st['face']['shapes']; moods = face.moods_of(st, art, shapes)
             self.assertEqual(list(moods), list(model.styles.MOODS))
-            self.assertEqual((moods['laugh']['eyes'], moods['sad']['eyes'], face.moods_of(st, art, lids=False)['laugh']['eyes']), ('up', 'open', 'open'))
-            shapes = st['face']['shapes']; names = mouths.names(shapes); every = names + [m for v in moods.values() for m in (v['mouth'], v['open'])]
+            self.assertEqual((moods['laugh']['eyes'], moods['sad']['eyes'], face.moods_of(st, art, shapes, lids=False)['laugh']['eyes']), ('up', 'open', 'open'))
+            names = mouths.names(shapes); every = names + face.mood_images(shapes, art); self.assertEqual(len(set(every)), len(every)); self.assertEqual(mouths.missing(every, art), [])
+            for m, v in moods.items():                                       # as it talks: open is its open mouth, no letter shows another mood's rest
+                self.assertEqual((v['shapes']['D'], list(v['shapes'])), (m + '-open', list('ABCDEFGH')))
+                self.assertGreaterEqual(sum(v['shapes'][c] != shapes[c] for c in 'ABCDEFGH'), 4, (art, m))
             f = face.face_record('texture', shapes, every, 'texture', moods=moods, brows='texture')
             ok = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
             self.assertEqual(model.problems(record(face=f, checks=ok)), [])
             self.assertTrue(any('face.moods.happy.mouth: not in face.images' in p for p in model.problems(record(face=dict(f, images=names), checks=ok))))
+            old = {m: {k: w for k, w in v.items() if k != 'shapes'} for m, v in moods.items() if m != 'cry'}       # a face made before moods had shapes
+            self.assertEqual(model.problems(record(face=dict(f, moods=old), checks=ok)), [])
+            for bad in (dict(moods['sad']['shapes'], B='gone'), {'A': 'sad'}): self.assertTrue(model.problems(record(face=dict(f, moods=dict(moods, sad=dict(moods['sad'], shapes=bad))), checks=ok)))
         self.assertNotIn('moods', face.face_record('texture', shapes, names))
 
     def test_a_brow_s_points(self):

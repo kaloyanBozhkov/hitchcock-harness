@@ -271,7 +271,7 @@ FACE = {
     'jaw': text(None, NAME),
     'blink': one_of('none', 'none', 'texture', 'shape_keys'),
     'brows': one_of('none', 'none', 'texture'),
-    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes}'),
+    'moods': _block(None, 'an object of moods, ' + ', '.join(styles.MOODS) + ', each {mouth, open, eyes, shapes}'),
     'blink_key': Leaf(None, f'a shape-key name, or a list of them, each a string of 1 to {NAME} characters',
                       lambda v: _KEY(v) or (isinstance(v, list) and bool(v) and all(_KEY(k) for k in v)), None),
 }
@@ -421,7 +421,8 @@ def _mix(v):
 
 
 def _moods(face, mouth, out):
-    """A texture face's moods (#158): each mood its two mouth images, at rest and open, and its eyes"""
+    """A texture face's moods (#158): each mood its two mouth images, at rest and open, its eyes, and (when made since story 4) the image for
+    each letter but X"""
     moods = face.get('moods')
     if not isinstance(moods, dict):
         return
@@ -431,10 +432,12 @@ def _moods(face, mouth, out):
     for mood, m in moods.items():
         if mood not in styles.MOODS:
             out.append(f'face.moods.{mood}: not a mood ({", ".join(styles.MOODS)})')
-        elif not isinstance(m, dict) or set(m) != {'mouth', 'open', 'eyes'} or m['eyes'] not in ('open', 'up'):
-            out.append(f'face.moods.{mood}: {{mouth, open: two of face.images, eyes: open or up}} (got {got(m)})')
+        elif not isinstance(m, dict) or set(m) - {'shapes'} != {'mouth', 'open', 'eyes'} or m['eyes'] not in ('open', 'up') \
+                or 'shapes' in m and (not isinstance(m['shapes'], dict) or set(m['shapes']) != set(styles.LETTERS) - {'X'}):
+            out.append(f'face.moods.{mood}: {{mouth, open: two of face.images, eyes: open or up, shapes: an image for each letter but X}} (got {got(m)})')
         else:
-            out.extend(f'face.moods.{mood}.{k}: not in face.images (got {got(m[k])})' for k in ('mouth', 'open') if m[k] not in (face.get('images') or []))
+            given = {k: m[k] for k in ('mouth', 'open')} | {f'shapes.{c}': n for c, n in m.get('shapes', {}).items()}
+            out.extend(f'face.moods.{mood}.{k}: not in face.images (got {got(n)})' for k, n in given.items() if n not in (face.get('images') or []))
 
 
 def _face(face, out):

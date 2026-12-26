@@ -6,7 +6,8 @@ The art set follows the style's materials.texture_filter (ART): Closest draws "p
             teeth, round a small ring's shape without any
     smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
             its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
-A mood has two mouths in each set (#158): happy, sad, angry and laugh, at rest, and <mood>-open (smooth: FEEL).
+A mood has its own mouths in each set (#158): happy, sad, angry, laugh and cry, at rest, <mood>-open, and those it talks with between
+the two, like happy-b (smooth: FEEL; SAID: which of them stands for which of the set's).
 Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
 sampled around the mouth, or (smooth art) the face's own texture behind the card with the mouth's cells filled with it: opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
 of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
@@ -16,6 +17,7 @@ its middle (the skin x 0.3), smooth art a downward arc in the ink colour.
     ART, PIXEL, SMOOTH, FEATHER, ASPECT, SIZE  the art sets, their shapes, the feather, a card's width to height, each set's image size
     names(shapes) -> [name]               the images a shapes map needs, the X cue's first, then in cue order (each once)
     labels(shapes, names) -> [str]        each image's letters, "C D -> open"
+    said(art, mood, name) -> name         what a face in a mood shows for one of the set's images: its own, or that one
     missing(names, art, own) -> [name]    the names the art set cannot draw and no own image gives
     backing_alpha(nx, ny, art) -> array   the backing's alpha at card coordinates -1..1 (x across, y up)
     draw(name, art, skin, ink, size=None) -> (h, w, 4)   one image, rows from the top, colours 0..1 as the texture stores them
@@ -94,13 +96,20 @@ SMOOTH = {'closed': (0.7, 0.10, 0, 0, 0), 'half': (0.65, 0.35, 0, 0, 0), 'open':
           'h': (0.55, 0.6, 0.15, 0.45, 1)}
 SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
 
-# the moods' mouths (#158, a trial), at rest and open. smooth: (width, bend, up, down, teeth, tongue, gritted): the width a share of the
+# the moods' mouths (#158), at rest, open and talking. smooth: (width, bend, up, down, teeth, tongue, gritted, and for some a wave): the width a share of the
 # card; the middle line's ends bent up (more: a smile) by this share of the card's half height; the opening above and below that
-# line, in the same; teeth and tongue shares of the opening; gritted: teeth all through, shut
+# line, in the same; teeth and tongue shares of the opening; gritted: teeth all through, shut; wave: a trembling line, this far up and down
 FEEL = {'happy': (0.52, 0.34, 0.045, 0.045, 0, 0, 0), 'happy-open': (0.66, 0.34, 0.10, 0.62, 0.24, 0.32, 0),
         'sad': (0.50, -0.36, 0.045, 0.045, 0, 0, 0), 'sad-open': (0.50, -0.34, 0.44, 0.14, 0, 0.25, 0),
         'angry': (0.56, -0.12, 0.20, 0.20, 0, 0, 1), 'angry-open': (0.68, -0.24, 0.42, 0.36, 0.2, 0.22, 0),
-        'laugh': (0.70, 0.30, 0.10, 0.48, 1, 0, 0), 'laugh-open': (0.76, 0.26, 0.20, 0.80, 0.2, 0.42, 0)}
+        'laugh': (0.70, 0.30, 0.10, 0.48, 1, 0, 0), 'laugh-open': (0.76, 0.26, 0.20, 0.80, 0.2, 0.42, 0),
+        'cry': (0.56, -0.22, 0.045, 0.045, 0, 0, 0, 0.09), 'cry-open': (0.66, -0.34, 0.72, 0.24, 0, 0.34, 0),
+        'happy-b': (0.62, 0.30, 0.12, 0.26, 0.55, 0, 0), 'happy-c': (0.58, 0.30, 0.10, 0.42, 0.26, 0.26, 0),
+        'happy-e': (0.40, 0.16, 0.24, 0.40, 0, 0.22, 0), 'happy-g': (0.56, 0.26, 0.12, 0.20, 0.7, 0, 0),
+        'sad-b': (0.50, -0.28, 0.24, 0.12, 0.5, 0, 0), 'sad-c': (0.46, -0.30, 0.32, 0.12, 0, 0.22, 0),
+        'sad-e': (0.36, -0.20, 0.42, 0.18, 0, 0.22, 0), 'sad-g': (0.46, -0.26, 0.18, 0.12, 0.7, 0, 0),
+        'angry-a': (0.48, -0.14, 0.045, 0.045, 0, 0, 0), 'angry-c': (0.60, -0.20, 0.28, 0.26, 0.3, 0.16, 0),
+        'angry-e': (0.44, -0.16, 0.36, 0.30, 0, 0.2, 0), 'angry-g': (0.54, -0.16, 0.16, 0.18, 0.7, 0, 0)}
 SHAPES['smooth'] = {**SMOOTH, **FEEL}
 
 
@@ -118,7 +127,27 @@ PIXEL.update({
     'angry': _rows('...##########...', '...#oo#oo#oo#...', '...##########...'),
     'angry-open': _rows('....########....', '...#oooooooo#...', '...##########...', '...#oo####oo#...'),
     'laugh': _rows('..#oooooooooo#..', '..#oooooooooo#..', '...##########...'),
-    'laugh-open': _rows('..############..', '..#oooooooooo#..', '..############..', '...##########...', '....########....')})
+    'laugh-open': _rows('..############..', '..#oooooooooo#..', '..############..', '...##########...', '....########....'),
+    'cry': _rows('....##....##....', '...#..####..#...'),
+    'cry-open': _rows('.....######.....', '....########....', '...##########...', '...##########...', '...##......##...'),
+    'happy-half': _rows('...#........#...', '...##########...', '....########....'),
+    'happy-wide': _rows('..#oooooooooo#..', '...##########...', '....########....'),
+    'sad-half': _rows('....########....', '...##########...', '...#........#...'),
+    'sad-wide': _rows('....########....', '...#oooooooo#...', '...##......##...'),
+    'angry-half': _rows('...##########...', '...##########...', '...#........#...')})
+
+# what a mood shows for each of the set's images as it talks (said()); any other image (a round mouth) is said as ever
+SAID = {'smooth': {mood: {'a': shut, 'closed': shut, 'b': wide, 'half': wide, 'c': f'{by}-c', 'h': f'{by}-c', 'd': f'{mood}-open', 'open': f'{mood}-open', 'e': f'{by}-e', 'g': f'{by}-g'}
+                   for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-b'), ('sad', 'sad', 'sad', 'sad-b'), ('angry', 'angry', 'angry-a', 'angry'),
+                                                ('laugh', 'happy', 'happy', 'happy-b'), ('cry', 'sad', 'cry', 'sad-b'))},
+        'pixel': {mood: {'closed': shut, 'half': f'{by}-half', 'wide': wide, 'open': f'{mood}-open'}
+                  for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-wide'), ('sad', 'sad', 'sad', 'sad-wide'), ('angry', 'angry', 'closed', 'angry'),
+                                               ('laugh', 'happy', 'happy', 'happy-wide'), ('cry', 'sad', 'cry', 'sad-wide'))}}
+
+
+def said(art, mood, name):
+    """The image a face in a mood shows where it would show name: the mood's own, or name itself when it has none for it"""
+    return SAID[art].get(mood, {}).get(name, name)
 
 
 def names(shapes):
@@ -212,13 +241,15 @@ def _smooth(name, skin, ink, size):
 
 def _feel(name, skin, ink, size):
     """A mood's mouth (FEEL): what lies between two curves over a bent middle line, inked all round"""
-    mw, bend, up, down, teeth, tongue, grit = FEEL[name]
+    mw, bend, up, down, teeth, tongue, grit, wave = (*FEEL[name], 0)[:8]
     w, h = size
     nx, ny = _grid(size)
     hw, y = mw * w / 2, ny * h / 2
     x = np.clip(nx * w / 2 / hw, -1, 1)
     end = (1 - np.abs(x) ** 2.6) ** (1 / 2.6)
     mid, slope = bend * h / 2 * (x * x - 0.5), 2 * bend * h / 2 * x / hw
+    if wave:
+        mid, slope = mid - wave * h / 2 * np.cos(3 * np.pi * x), slope + 3 * np.pi * wave * h / 2 * np.sin(3 * np.pi * x) / hw
     top, low = mid + up * h / 2 * end, mid - down * h / 2 * end
     d = np.maximum(y - top, low - y) / np.hypot(1, slope)
     d = np.where(np.abs(nx) * w / 2 > hw, np.hypot(np.abs(nx) * w / 2 - hw, y - mid) + 0.5, d)
