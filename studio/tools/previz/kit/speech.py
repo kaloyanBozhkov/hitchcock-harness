@@ -135,15 +135,15 @@ def heads(P, who):
 
 def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
     """whether the picture r of who (one, or both) keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
-    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (one that hangs may be: `falls`); gone: those hidden in it, who covered
+    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (one that hangs may be: `falls`; one in a movement stays in: `plays`); gone: those hidden in it, who covered
     little of who when they went and when they come back. r's x, y and z may be one number a frame each. Returns the share of the time a
     hand is cut, or None"""
     import numpy as np
     x, y, z = r; H = heads(P, who); names = (who,) if isinstance(who, str) else who; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0; own = lambda room: max(-0.02, min(SIDE, float(room) * float(np.max(z))) - 1e-6)      # (a head the shot itself has at its edge can come no farther in)
     if at(H['top'], y).min() < max(0.085, H.get('room', 0.0)) or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < own(H['left'][a:b].min()) or at(H['right'], x).max() > 1 - own(1 - H['right'][a:b].max()): return None
     if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
-    for hand, falls in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
-        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b]).mean()))          # (one the shot itself cuts as much is not this view's)
+    for hand, falls, plays in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'], P[n]['plays'])):
+        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b] | plays[a:b] & (s < was - 0.05)).mean()))          # (one the shot itself cuts as much is not this view's; one that plays a movement is seen as well as in the shot, a wave past the edge says nothing)
     return worst if worst <= most else None
 
 
@@ -276,15 +276,18 @@ def stretches(shown, n, first, who):
 # ---------------------------------------------------------------- on the cameras (inside Blender)
 def poses(s_, names):
     """{figure: where it is in the shot's own picture on every frame of it (0 to 1, from the top left): its head's top, chin, left and
-    right, its eyes, its hands, on which frames each hangs as it falls (while it plays no gesture; a closer view is a medium close-up at least, where it may be cut), the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
+    right, its eyes, its hands, on which frames each hangs as it falls (while it plays no gesture and no movement; a closer view is a medium close-up at least, where it may be cut) or plays a movement, the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
     import numpy as np
     from . import talk as _; T = sys.modules['kit.talk']
     from .core import S, F, sec
     from .cameras import project, cam_state, hfov, vfov
     from .figures import _fig, _body, _rig
+    from .movements import PLAYED
     from .nametag import room_for
     from mathutils import Vector
     out = {}; a = S.aspect[1] / S.aspect[0]
+    plays = lambda n, sd, f: any(sd in p['hands'] and p['frames'][0] <= f <= p['frames'][1] for p in PLAYED.get(n, ()))
+    gestures = lambda n, sd, f: any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures'])
     def onto(f, p):                                           # project(), for many points at once (..., 3)
         pos, yaw, pitch, _, diag = cam_state(s_, sec(f)); y_, p_ = math.radians(yaw), math.radians(pitch); q = p - np.array(pos)
         ahead = np.array((math.cos(p_) * math.cos(y_), math.cos(p_) * math.sin(y_), math.sin(p_))); right = np.array((math.sin(y_), -math.cos(y_), 0.0)); z = np.maximum(1e-6, q @ ahead)
@@ -302,7 +305,7 @@ def poses(s_, names):
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
         out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
-                      falls=[np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
+                      **{k: [np.array([what(sd, f) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'] for k, what in (('plays', lambda sd, f: plays(n, sd, f)), ('falls', lambda sd, f: not plays(n, sd, f) and not gestures(n, sd, f)))})
         up = room_for(n); out[n]['room'] = up if out[n]['top'].min() >= up else 0.0           # (its name tag's over the head, when the shot itself has it)
     return out
 
