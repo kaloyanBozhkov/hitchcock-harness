@@ -117,7 +117,7 @@ run(lines=LINES)
 ```
 
 - **The times are the recordings'.** `t` is from the first word to the last: start it where you want it, and end it `speech_end - speech_start` later (`audio/lines.json`). About 0.5 s from one speaker to the next, longer where the script has a beat, half a second before the first line and one after the last. The scene is whole seconds.
-- **Cuts:** three to five shots in 15 s. Open on both, go to whoever says the line that counts, or to the one who hears it, and close on both. Cut in the pause, a little before the next line. `close_up()` has the sizes `close-up`, `medium close-up` and `medium`; `side=` turns the camera round them.
+- **Cuts:** three to five shots in 15 s. Open on both, go to whoever says the line that counts, or to the one who hears it, and close on both. Cut in the pause, a little before the next line. `close_up()` has the sizes `close-up` (the face alone: a punchline, a sad moment; one or two in a film), `medium close-up` (the chest: most lines) and `medium`; `side=` turns the camera round them.
 - **Gestures** come by themselves on the words that carry the line. Ask for one where it matters: `gestures={'nose': 'point'}` (`open`, `up`, `point`, `chest`, `shrug`). `energy=` 0.5 is calm, 1.5 is excited; `seed=` gives another performance.
 - **A movement by name,** in place of a gesture, where the script says one ("she waves"): once `.venv/bin/python tools/blender/movement.py use wave --film $FILM`, and in the script `play(baker, 0.4, 'wave')`, below every `talk()`. There is one so far, `wave`. One or two a scene are enough. Give it a `medium` or a wider `shot()`; a `WARN` names the size when the hand is cut. One the library lacks is written as `$FILM/previz/movements/<name>.json` (`tools/blender/README.md`, Movements) and played the same way. They don't reach a face, a prop or another person yet, and the feet stay where they are.
 - **Three or more:** `stand_together()` for the two who talk most. A third stands a metre and a half to the right of them, turned to them, `stand(third, 0.0, loc=(1.7, 0.0), facing=225)`, and has `close_up()` shots alone.
@@ -129,7 +129,7 @@ Then, in this order. A render of the scene is one command, its flag at the end:
 ```
 
 1. **`--check`:** stills of every shot, in `previz/S1/check/`. Put them on one sheet and look at it: `.venv/bin/python tools/previz/sheet.py $FILM/previz/S1/check $FILM/previz/S1/check.jpg`. Mend what the kit names in a `WARN` line.
-2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. Two of its warnings are false here: `size` (a big-headed character's close-up reads as medium or full, a shot of two as wide) and `timing` (the times are the recordings' own).
+2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. One of its warnings is false here: `timing` (the times are the recordings' own).
 3. **No flag:** the previz take, `S1-previz-take-1.mp4`, grey and silent.
 4. **`--panels --grey --version v1`:** the boards for the timeline, the next version each time. No storyboard pages.
 

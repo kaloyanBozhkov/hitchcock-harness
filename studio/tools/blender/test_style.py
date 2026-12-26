@@ -145,7 +145,7 @@ class Check(Case):
         self.assertEqual({k: r[k] for k in MINIMAL}, MINIMAL)
         self.assertEqual({k: v for k, v in r.items() if k not in MINIMAL}, {**style.DEFAULTS, 'face': {
             **style.DEFAULTS['face'], 'shapes': style.DEFAULT_SHAPES['open_close']}})
-        self.assertEqual(list(r['face']), ['lipsync', 'mouth', 'shapes', 'mouth_width', 'min_hold_frames', 'blink'])
+        self.assertEqual(list(r['face']), ['lipsync', 'mouth', 'shapes', 'mouth_width', 'min_hold_frames', 'blink', 'moods'])
         self.assertEqual(style.load(p), r)
         template = json.loads(read(TEMPLATE))
         self.assertEqual(style.resolve(template), {**r, 'id': 'my-style', 'name': 'My style'})

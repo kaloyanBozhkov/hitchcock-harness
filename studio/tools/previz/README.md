@@ -324,16 +324,19 @@ talk(baker, LINES)                                              # the list run(l
   neck as it tilts, or a gap would open under the edge that rises. An own rig (an animal) plays its `talk` clip under each line, and is
   refused without one.
 - **`close_up()`** works out the lens, the place, the focus and the aperture for any height and head: the head's top at
-  least 8 % down, the chin at most 65 % (the subtitles sit under it), the resting hands whole in the frame or whole out of
-  it, no feet, a slow push in (`push=0.06` of the distance). On a big head the sizes lie closer together, and `medium` shows the
-  legs to hold the hands. A hand the frame would still cut rests a little off its place while the shot is on, its arm swung out,
+  least 8 % down, the chin at most 65 % (the subtitles sit under it), no feet, a slow push in (`push=0.06` of the distance). `'close-up'` is the face, for a punchline or a sad moment: about half of
+  the frame's height, for a head as wide as it is high fills the width then. A hat counts as head and stays whole: a model is one mesh, and nothing in it
+  tells the two apart. When the head sways or nods to an edge, the camera is set to where it goes before it steps back. `'medium close-up'` is the chest. In both, the arms
+  hang as they fall and the frame may cut a resting hand; a hand that gestures stays whole. `'medium'` holds the hands, on a big head with the legs. **A scene from before these nearer sizes** (26 Dec 2026)
+  gets them when it is rendered again; a take that is made keeps its picture. A hand a `medium` would still cut rests a little off its place while the shot is on, its arm swung out,
   back or forward (a rigid-parts body's never: its arms hang as `stand()` puts them, whole in the frame or cut by it, as a straight arm
   that swings out looks like a scarecrow's), and where `medium` holds no hands without the feet, a `WARN` says they are out. Only a body that is half head
   (a raw Tripo or Meshy one) shows its feet in every size, with a `WARN`. A gesture the shot cannot hold whole is played by the body and head alone; a hand still up at a cut to
   such a shot is down when it starts. `talk()` checks the rule on every close-up and moves the camera back, 2 % at a time, when a
   head on its way would break it; what is left prints a `WARN` with the time.
 - **Say it in the scene file:** the shot's text must say the character looks *into the lens*, or `precheck.py` warns about the
-  look. Its size words go by an adult's body, so a big-headed character's close-up may read there as `medium` or `full`.
+  look. Its size words go by how large the face is when the head is a fifth of the height or more (`body.shot_size()`): a `medium close-up`
+  of a cute or a blocky character may show it down to the thighs. An adult's go by how much of the body the frame holds.
 - **Two who talk to each other.** Stand them together, make the shots, then `talk()` for each with the scene's whole list:
   ```python
   stand_together(baker, guest, facing=270)                      # close, turned to each other, one a step in front
@@ -478,7 +481,7 @@ from the ratio (`vfov`, `hfov`, `lens_mm`, `lens_ff`). `pt` lands at `(fx, fy)` 
 `--check` warns when a camera sees a figure the list leaves out (or never sees one it lists). `move=dict(pos=, pt=, fx=, fy=,
 focus=, diag=, t0=, t1=, ease='both'|'in'|'out'|'linear')` travels between t0 and t1. `handheld=True` breathes, `jolts=[t]` bump.
 `board=` overrides the storyboard camera line (default written from the scene: `CAM FACING E | close-up of Anna, 47° lens | 1.29 m | locked off`:
-the size from how many frame heights the subject's height makes, the lens apart). `focus=`: a world point, or a figure's name (the
+the size from how many frame heights the subject's height makes, or with a big head from how large the face is; the lens apart). `focus=`: a world point, or a figure's name (the
 point between its eyes, followed as it moves); left out, the camera focuses on the nearest face in frame turned toward the lens
 among the shot's `in_frame` figures, else the nearest head, else `pt`.
 The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot id, t0, t1), ...])` reuses a camera.
@@ -646,6 +649,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   character with hardly any white, or whose face has no colour to read, is left alone. A large correction is printed.
 - **Faces:** the mouth card and the lids take the skin's colour and its shading, with no outline. On a blink a moulded eye
   sinks behind the skin (the body's shape key `look_shut`, driven by the lids' `hh_blink`) and the lid lies flat on the face.
+  A mood's patch over an old brow works the same way, with the drawn brows on it (`tools/blender/README.md`, Faces, The moods).
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
 - **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
@@ -790,7 +794,7 @@ and scores, and the stage's totals; `--split` compares the runs before and after
 After every change, in this order (each takes seconds):
 1. `blender_run.py <script> -- --film $FILM --facts` (or the `--check` / `--panels` / take that is due: they write the facts too).
 2. `.venv/bin/python tools/previz/precheck.py $FILM <G> --write`: writes the kit's line into every shot of the scene file
-   (`*Previz numbers (kit, <time>): size of SUBJECT (n frame heights) · lens · camera place, height, distance, facing, tilt, move ·
+   (`*Previz numbers (kit, <time>): size of SUBJECT (n frame heights; of a big head, how much of the frame its face fills) · lens · camera place, height, distance, facing, tilt, move ·
    in frame: who, where · who looks where*`, replaced on every run; the builder writes only what numbers cannot say) and the
    board's camera lines, then prints the checks: `size` (the size against the scene file's word), `sight` (named faces and hands
    in use in frame, big enough, not covered; an unnamed figure cut by the edge), `lens` (a face under 5° off the lens the shot

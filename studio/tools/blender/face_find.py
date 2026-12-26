@@ -13,7 +13,8 @@ figure's centre line), z above the head base.
                and at least UNDER_H times as tall), the pair under it ("eyes_rule": "under_brows"; face.py WARNs).
                When the best pair is kept but such a pair sits right under it, at least as far from the skin
                (median ΔE; blush is not), "eyes_rule" is "best_near_brows" and face.py WARNs: the best may be brows
-               a little too tall for BROW
+               a little too tall for BROW. No eyes so, or only specks at the head's edge: again, EYES_LOW in the head and for what is DARK_E from the skin ("low ..." rules)
+    the brows  brows(): over the eyes, a pair of their own or the broad top of the eyes' pieces, not grown into hair or a hat
     the mouth  the largest component below the eyes (below MOUTH_UP of the head without them) that is in no pair, its
                centre within MOUTH_X of the head width of the centre line (an off-centre mouth too), no wider than
                MOUTH_W of it
@@ -27,6 +28,7 @@ cute), "found_by": "ratio"; face.py prints a WARN.
     components(mask) -> [[(row, col)]]   4-connected, the largest first
     box(cells, xs, zs) -> {x0, x1, z0, z1, x, z, w, h}   a component's box in head-local metres (cell edges)
     find(rgb, hit, xs, zs, head_w, head_h) -> {skin, eyes, mouth, ...}   the features, each with how it was found
+    brows(rgb, hit, xs, zs, found, head_w, head_h) -> ([left, right], how) | (None, why)   the brows over the eyes
     ring(rgb, hit, mask, b, xs, zs, grow=0.5) -> [r, g, b]   the skin around a box (the backing's colour)
     mouth_depth(depth, hit, mask, xs, zs, b) -> m | None     the painted mouth's relief against the face's own shape
     behind(mask, xs, zs, centre, size) -> bool   the features whole behind a card, which its backing fills with skin
@@ -38,16 +40,21 @@ import numpy as np
 
 DELTA_E = 18.0
 EYES_UP = 0.35          # the eyes are in the upper 65 % of the head box
+EYES_LOW, DARK_E = 0.15, 36.0    # no eyes so (a tall hat makes the head box high, and shade painted on the skin joins the eyes to it): again
+                        # with the eyes this low and only what is this far from the skin
 MIRROR = 0.15           # the eyes mirrored about x = 0 within this share of the head width
 EYES_DZ = 0.1           # and at the same height within this share of its height
 EYES_SIZE = 0.4         # the smaller eye at least this share of the larger's cells
 EYE_W = 0.35            # an eye no wider than this share of the head width
+SPECK, FAR = 0.03, 0.35  # a pair smaller than SPECK both ways and farther than FAR off the centre line (shares of the head width) is specks at
+                        # the head's edge: looked for again, and kept when there is nothing better. The second look takes neither
 SIDE = 0.05             # each of a pair at least this share of the head width off the centre line
 BROW = 0.35             # a pair this thin (height to width) with an eye-like pair right under it is the brows
 BROW_GAP = 0.1          # that pair at most this share of the head's height under them
 UNDER_H = 2.0           # and each of it at least this many times as tall as the brows (almond eyes over blush stay)
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
+MOUTH_LEAST = 0.01      # nor smaller than this both ways: a speck
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
 NOSE = 0.01             # a moulded nose stands this share of the head width in front of the cheeks beside it, or more
 MIN_CELLS = 3           # a feature has at least this many cells
@@ -69,10 +76,10 @@ def skin(rgb, hit):
     return np.median(np.asarray(rgb, float)[hit], axis=0).tolist()
 
 
-def features(rgb, hit, skin_):
-    """The hits more than DELTA_E from the skin"""
+def features(rgb, hit, skin_, far=DELTA_E):
+    """The hits more than far from the skin"""
     d = np.linalg.norm(lab(rgb) - lab(np.asarray(skin_, float)), axis=-1)
-    return hit & (d > DELTA_E)
+    return hit & (d > far)
 
 
 def components(mask):
@@ -133,31 +140,62 @@ def _thin(pair):
     return all(b['h'] <= BROW * b['w'] for b in pair)
 
 
-def _under(top, low, head_h):
+def _under(top, low, head_h, least):
     """Pair low is the eyes under the brows top: each box over its side's in x, wholly below it, within BROW_GAP of the
     head's height, reaching into the upper head (its top at EYES_UP or above: cute-v2's eyes' middles are just under
     it), not thin, and at least UNDER_H times as tall as the brows"""
     return not _thin(low) and all(
         b['x0'] < a['x1'] and a['x0'] < b['x1'] and b['z1'] <= a['z0'] and a['z0'] - b['z1'] <= BROW_GAP * head_h
-        and b['z1'] >= EYES_UP * head_h and b['h'] >= UNDER_H * max(t['h'] for t in top) for a, b in zip(top, low))
+        and b['z1'] >= least * head_h and b['h'] >= UNDER_H * max(t['h'] for t in top) for a, b in zip(top, low))
 
 
-def _eyes(pairs, head_w, head_h):
+def _specks(pair, head_w):
+    return any(max(b['w'], b['h']) < SPECK * head_w and abs(b['x']) > FAR * head_w for b in pair)
+
+
+def _eyes(pairs, head_w, head_h, least=EYES_UP, cell=0.0):
     """The best pair in the upper head, no wider than EYE_W of it each, or the eyes right under it when it is the
     brows (_thin, _under): ([left, right], score, the rule: best | under_brows | best_near_brows) or (None, 0, None)"""
     narrow = [p for p in pairs if all(b['w'] <= EYE_W * head_w for b in p[0])]
-    up = [p for p in narrow if all(b['z'] >= EYES_UP * head_h for b in p[0])]
+    up = [p for p in narrow if all(b['z'] >= least * head_h for b in p[0]) and (least == EYES_UP or all(max(b['w'], b['h']) >= SPECK * head_w and abs(b['x']) <= FAR * head_w for b in p[0]))]
     if not up:
         return None, 0.0, None
-    best = up[0]
-    under = [p for p in narrow if _under(best[0], p[0], head_h)] if _thin(best[0]) else []
+    fill = lambda p: min(b['cells'] * cell / (b['w'] * b['h']) for b in p[0])
+    best = max(up, key=fill) if least < EYES_UP else up[0]    # (looking again: the pair that fills its boxes best, round eyes and no locks of hair)
+    under = [p for p in narrow if _under(best[0], p[0], head_h, least)] if _thin(best[0]) else []
     if under:
         return max(under, key=lambda p: min(b['z1'] for b in p[0])) + ('under_brows',)
-    near = [p for p in narrow if _under(best[0], p[0], head_h) and all(b['de'] >= a['de'] for a, b in zip(best[0], p[0]))]
+    near = [p for p in narrow if _under(best[0], p[0], head_h, least) and all(b['de'] >= a['de'] for a, b in zip(best[0], p[0]))]
     return best + ('best_near_brows' if near else 'best',)
 
 
 def find(rgb, hit, xs, zs, head_w, head_h):
+    """_find(), and when it finds no eyes, or only specks at the head's edge, again for eyes lower in the head and darker (EYES_LOW, DARK_E): that, when it finds some,
+    with "low" before its eyes_rule, for face.py to WARN of"""
+    found = _find(rgb, hit, xs, zs, head_w, head_h)
+    if found['skin'] is None or found['eyes'] and not _specks(found['eyes'], head_w):
+        return found
+    again = _find(rgb, hit, xs, zs, head_w, head_h, DARK_E, EYES_LOW)
+    if not again['eyes']:
+        return found
+    mask, (X, Z) = again['mask'].copy(), np.meshgrid(np.asarray(xs, float), np.asarray(zs, float))
+
+    def whole(b, w, h, under=np.inf):                                     # a feature with its paler rim: what is no skin right round it, by the first look
+        pieces = components((found['mask'] | mask) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) & (Z < under))
+        cells = [c for p in pieces if len(p) >= MIN_CELLS or len(p) == len(pieces[0]) for c in p]
+        rim = (np.abs(X - b['x']) >= w - 1.5 * _step(xs)) & (np.abs(X - b['x']) < w) & (np.abs(Z - b['z']) < h) | (np.abs(Z - b['z']) >= h - 1.5 * _step(zs)) & (np.abs(Z - b['z']) < h) & (np.abs(X - b['x']) < w)
+        if not cells or sum(rim[c] for c in cells) > 0.2 * rim.sum():
+            return b                                        # (it runs on past there: shade on the skin, no rim)
+        mask[tuple(np.array(cells).T)] = True
+        return dict(b, **box(cells, xs, zs))
+    eyes = [whole(e, 0.65 * e['w'], 0.65 * e['h']) for e in again['eyes']]
+    mouth = again['mouth'] and whole(again['mouth'], again['mouth']['w'] + 0.03 * head_w, again['mouth']['h'] / 2 + 0.03 * head_h, min(e['z0'] for e in eyes))
+    if mouth and max(mouth['w'], mouth['h']) < MOUTH_LEAST * head_w:
+        mouth = None
+    return dict(again, eyes=eyes, mouth=mouth, mask=mask, eyes_rule='low ' + again['eyes_rule'])
+
+
+def _find(rgb, hit, xs, zs, head_w, head_h, far=None, least=EYES_UP):
     """The skin, the eyes and the mouth on a face map (rgb (rows, cols, 3), hit (rows, cols); xs the columns' x, zs
     the rows' z, head-local metres; each box also gives de, its cells' median ΔE from the skin). Returns {skin,
     features (cells), eyes [left, right] | None, eyes_score, eyes_rule, mouth box |
@@ -166,19 +204,81 @@ def find(rgb, hit, xs, zs, head_w, head_h):
     if not hit.any():
         return {'skin': None, 'features': 0, 'eyes': None, 'eyes_score': 0.0, 'eyes_rule': None, 'mouth': None, 'below': None, 'mask': hit}
     sk = skin(rgb, hit)
-    mask = features(rgb, hit, sk)
+    mask = features(rgb, hit, sk, far or DELTA_E)
     comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
     de = np.linalg.norm(lab(rgb) - lab(np.asarray(sk, float)), axis=-1)
     boxes = [dict(box(c, xs, zs), de=round(float(np.median([de[r, k] for r, k in c])), 2)) for c in comps]
     pairs = _pairs(boxes, head_w, head_h)
-    eyes, score, rule = _eyes(pairs, head_w, head_h)
+    eyes, score, rule = _eyes(pairs, head_w, head_h, least, _step(xs) * _step(zs))
     paired = {id(b) for p, _ in pairs for b in p}            # eyes, brows, cheeks: a mouth has no twin
     below = min(e['z0'] for e in eyes) if eyes else MOUTH_UP * head_h
-    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w
+    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w and max(b['w'], b['h']) >= MOUTH_LEAST * head_w
               and id(b) not in paired]
     mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
     return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score, 'eyes_rule': rule,
             'mouth': mouth, 'below': round(float(below), 5), 'mask': mask}
+
+
+def brows(rgb, hit, xs, zs, found, head_w, head_h):
+    """The brows over find()'s eyes ([left, right], how): each {box keys, tilt (degrees, more: its inner end lower), thick (m), rgb,
+    cells}; how "over": a pair of features of their own right over the eyes, or "joined": the broad top of the eyes' own
+    pieces (a pixel face's brow and pupil are one). The eyes may be given ones, no box of a piece. (None, why) when there are none to find"""
+    eyes = found.get('eyes')
+    if not eyes:
+        return None, 'no eyes to look over'
+    rgb, mask = np.asarray(rgb, float), np.asarray(found['mask'], bool)
+    comps = [c for c in components(mask) if len(c) >= MIN_CELLS]
+    boxed = [(c, box(c, xs, zs)) for c in comps]
+    out, how = [], None
+    for e in eyes:
+        near = [(c, b) for c, b in boxed if b['z'] > e['z1'] - 0.25 * e['h'] and b['z0'] - e['z1'] <= BROW_GAP * head_h
+                and b['x0'] < e['x1'] and e['x0'] < b['x1'] and b['x'] * e['x'] > 0 and 0.45 * e['w'] <= b['w'] <= EYE_W * head_w and b['h'] <= 0.8 * b['w']]
+        if near:
+            c, way = max(near, key=lambda cb: len(cb[0]))[0], 'over'
+        else:
+            on = lambda c: sum(e['x0'] < xs[k] < e['x1'] and e['z0'] < zs[r] < e['z1'] for r, k in c)                       # (its cells in the eye's box)
+            c, way = _broad_top(max((c for c, b in boxed if b['w'] <= EYE_W * head_w), key=on, default=[])), 'joined'
+        if not c or how not in (None, way):
+            return None, 'nothing over the eyes that looks like a pair of eyebrows'
+        if _grown(c, features(rgb, np.asarray(hit, bool), found['skin']), np.asarray(hit, bool)) > 0.3:
+            return None, 'what is over the eyes is grown together with hair or a hat'
+        out, how = out + [_brow(c, rgb, xs, zs, e['x'])], way
+    a, b = out
+    if min(a['w'], b['w']) < 0.6 * max(a['w'], b['w']) or abs(a['z'] - b['z']) > max(a['h'], b['h']) or np.linalg.norm(np.subtract(a['rgb'], b['rgb'])) > 0.3:
+        return None, 'what is over the two eyes is no pair of eyebrows (one may be grown together with its eye, or lie under hair)'
+    return out, how
+
+
+def _grown(cells, mask, hit):
+    """The share of a piece's columns with no skin right over them: it runs on into hair or a hat"""
+    top = {}
+    for r, c in cells:
+        top[c] = min(r, top.get(c, r))
+    return float(np.mean([r < 3 or mask[r - 3:r, c].any() or not hit[r - 3:r, c].all() for c, r in top.items()]))
+
+
+def _broad_top(cells):
+    """The rows at the top of a piece that are clearly broader than those under them: its brow; [] when it has none"""
+    if not cells:
+        return []
+    rows = {}
+    for r, c in cells:
+        rows.setdefault(r, []).append(c)
+    order = sorted(rows)
+    n = [len(rows[r]) for r in order]
+    top = next(i for i, m in enumerate(n) if m >= 0.7 * max(n))                        # (a ragged first row or two)
+    for k in range(top + max(1, len(n) // 10), int(0.6 * len(n))):
+        if min(n[top:k]) >= 0.7 * max(n) and max(n[k + 1:]) <= 0.75 * float(np.median(n[top:k])):
+            return [(r, c) for r in order[:k] for c in rows[r]]
+    return []
+
+
+def _brow(cells, rgb, xs, zs, side):
+    b = box(cells, xs, zs)
+    x, z = np.array([xs[c] for _, c in cells], float), np.array([zs[r] for r, _ in cells], float)
+    slope = np.polyfit(x, z, 1)[0] if len(set(x.tolist())) > 2 else 0.0
+    return dict(b, tilt=round(float(np.degrees(np.arctan(slope)) * np.sign(side)), 1), thick=round(len(cells) * _step(xs) * _step(zs) / b['w'], 5),
+                rgb=np.median([rgb[r, c] for r, c in cells], axis=0).round(4).tolist(), mask=cells)
 
 
 def ring(rgb, hit, mask, b, xs, zs, grow=0.5):

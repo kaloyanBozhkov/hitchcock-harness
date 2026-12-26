@@ -176,6 +176,21 @@ class Body(unittest.TestCase):
                     sh = body.shoulder(Q, s); a, b = ([v - u for u, v in zip(sh, p)] for p in (rest[s][0], tip)); cos = sum(u * v for u, v in zip(a, b)) / math.hypot(*a) / math.hypot(*b)
                     self.assertLess(math.degrees(math.acos(min(1.0, cos))), 45, (n, wide)); self.assertLess(tip[2], sh[2] - 0.6 * math.dist(tip, sh), (n, wide))
 
+    def test_the_framing_rule_measures_a_head_all_round(self):
+        """turned, tilted or both, no part of the head is farther to a side or higher than the points it is measured by"""
+        for n, P in BODIES.items():
+            x, y, lo, hi = K.head_box(P); mx, my = (x[0] + x[1]) / 2, body.bones(P)['head'][0][1]; at = K._head_points(P); cube = P.get('rigid'); self.assertEqual(bool(cube), n == 'blocky')
+            real = [(a, b, c) for a in x for b in y for c in (lo, hi)] if cube else [(mx + (x[1] - mx) * math.cos(a), my + (y[1] - my if math.sin(a) > 0 else my - y[0]) * math.sin(a), lo + (hi - lo) * h) for a in (i * math.tau / 40 for i in range(40)) for h in (0.3, 0.5, 0.7)]
+            for yaw in (-40, 0, 25, 40):
+                for tilt in (-10, 0, 10):
+                    c, s, ct, st = (f(math.radians(v)) for v in (yaw, tilt) for f in (math.cos, math.sin)); across = lambda p: ((p[0] - mx) * c - (p[1] - my) * s) * ct + (p[2] - lo) * st
+                    for sign in (-1, 1): self.assertGreaterEqual(max(sign * across(p) for w, p in at if w == 'side'), max(sign * across(p) for p in real) - 0.02 * (x[1] - x[0]), (n, yaw, tilt, sign))
+
+    def test_hair_that_hangs_beside_is_no_head(self):
+        P = BODIES['cute']; E = P['extents']; tails = dict(P, extents=dict(E, head=dict(E['head'], left=2 * E['head']['left'], right=2 * E['head']['right'])))
+        self.assertAlmostEqual(K.head_box(tails)[0][1] - K.head_box(tails)[0][0], 2 * (K.head_box(P)[0][1] - K.head_box(P)[0][0]))      # a wide head is one, with nothing below its chin
+        tails['extents']['head']['past_head'] = P['head_len']; x, _, lo, hi = K.head_box(tails); self.assertAlmostEqual(x[1] - x[0], K.HAIR * (hi - lo))
+
     def test_the_whole_way_is_clear_and_smooth(self):
         for n, P in BODIES.items():
             torso, _, head = K.regions(P); r = 0.6 * K.thick(P, 'hand')

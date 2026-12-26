@@ -31,7 +31,7 @@ The measures (world metres; a limit times height / 1.70 where it says so):
                        take_check.py's arm_twist sees an upper arm turned about its own length, not this)
   lens                 how far the face is from its shot's lens in the close-ups, the middle of the frames without a glance: <= 9 degrees
   hands.*              the frames of a close_up() size with a resting or a held-up hand cut by its edge (its box 12 to 88 %
-                       in the frame): 0; of a rigid-parts body the held-up one alone (its arms hang where they hang)
+                       in the frame): 0; nearer than a medium, and of a rigid-parts body, the held-up one alone (arms hang where they hang)
   feet.*               where the highest foot is in it: >= 1 (below the picture), but for a body whose head is too big (its WARN)
   frame.*              the framing rule on a close_up() size (talk.framing()): top >= 0.08, chin <= 0.65, the head's sides in frame
 --only seeds: that one alone.
@@ -245,7 +245,7 @@ for fr in range(1, S.nf + 1):
         for sd in 'LR': b = arm.pose.bones; moved = max(moved, (math.degrees((b['hand.' + sd].tail - b['uarm.' + sd].head).angle(given[sd])), '%s arm at %.2fs' % (sd, t)))
     if sh:
         if not any(g['on'] < t < g['back'] + 0.3 for g in score['glances']): lens.append(off_lens(sh, t, arm)[0])
-        cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR' if not P.get('rigid') or w > 0.95 and any(sd in g['hands'] and g['on'] <= t <= g['off'] for g in score['gestures'])) if w < 0.03 or w > 0.95 else 0
+        cut_[sh['id']] += sum(0.12 < hand_box(sh, t, arm, P, sd) < 0.88 for sd in 'LR' if not (P.get('rigid') or sh.get('close_size') in K.NEARER) or w > 0.95 and any(sd in g['hands'] and g['on'] <= t <= g['off'] for g in score['gestures'])) if w < 0.03 or w > 0.95 else 0
         feet[sh['id']] = min([feet[sh['id']]] + [project(sh, t, arm.matrix_world @ arm.pose.bones['foot.' + sd].head)[1] for sd in 'LR'])
     v = measures.points(body_); solid = measures.solid(v, BODY)
     if waist: opened = max(opened, (max(float(np.linalg.norm(v[a] - v[b])) for a, b in waist), 'at %.2fs' % t))
