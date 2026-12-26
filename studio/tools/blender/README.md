@@ -98,6 +98,8 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
+- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>.json`: agreed or disagreed, each fault with the judge's grade and theirs, their words. Silence is
+  written nowhere and is no yes. `judge_score.py --real` counts it over the studio's films. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
 - `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
   `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
   `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.

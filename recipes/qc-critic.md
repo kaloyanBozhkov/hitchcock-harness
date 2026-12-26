@@ -177,6 +177,21 @@ The judge: one critic that looks at a take Blender rendered (`generations/<G>/ta
 3. No report, or one the tool refused to the end: start the judge once more, then tell the user. It never leads to a redo.
 4. Say it in one or two lines, with the change you propose, and wait for the user's word. **Small things alone aren't pushed:** the take is good to use, they stand on its card, and you propose no change for them (the user's marks on twelve clips, 25 Dec 2026: none of the small ones bothered them). **A flaw of the model** (`broken-body`) is said once for each character and version, with "ask for a new version in the Workshop"; when an earlier `qc/take-*.json` of the film has it for that character, it stands on the card and you don't say it again.
 
+### The user's word on a judged take
+
+Redos by the judge alone stay off until it is known how often the user agrees with it. So what they say about a judged take is written beside its report, in one line, from the studio folder: `.venv/bin/python tools/blender/judge_word.py --film <film> --id <G> --take <N> … --words "<their words>"`. **Never ask for it,** not even "do you agree?", and don't tell them that it is counted unless they ask. Write it in the turn in which they say it.
+
+| The user | Then |
+|---|---|
+| takes your proposed change, asks for a new take because of that fault, or names the same fault | `--agreed` |
+| says about a take without a really bad fault that it is good | `--agreed` |
+| says that a really bad fault is fine or doesn't bother them, or keeps the take with words about it | `--fault <id>=fine` (or `=small`), one for each fault they spoke of; `--agreed` beside it when they agree with the others |
+| names a fault the report calls fine or small, or doesn't have | the entry first when the list has none (below), then `--fault <id>="really bad"` (or `=small`, by how they say it) |
+| says something later about the same take | the same line again: it is added to the first |
+| says nothing about it, uses or turns down the take without a word, or speaks of something else (the words, the story, another idea) | nothing. Silence is no yes |
+
+When it isn't clear what they mean, write nothing. `.venv/bin/python tools/blender/judge_score.py --real` prints the count over all films: agreed, disagreed (false alarms and missed faults, with their words) and without a word.
+
 ### The fault list grows
 
 `take-faults.md` comes with the app, and an update may change it: Alma never edits it. What the user says goes into `take-faults-owner.md` beside it, in the studio folder. She writes there on the user's word only; the judge and other sub-agents never do. Read both files again right before a change, and show the user the new text in the thread.

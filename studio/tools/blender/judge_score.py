@@ -1,6 +1,7 @@
 """How good the judge of a finished Blender take is (#155 J4): its reports on the test clips against what is wrong in them.
 
     python tools/blender/judge_score.py --films <the folder of the test films> [--half tuning|kept] [--json]
+    python tools/blender/judge_score.py --real [--films <folder>]      the real takes: how often the user agreed (judge_word.py), in the studio's own films
 
 The clips and the truth about each are tools/blender/fixtures/judge/ (answers.json; make.py makes them); the reports are the test films' own,
 qc/take-<G>-r<n>.json, as judge_report.py writes them. Every report on a clip as it is now, made with the fault list as it is now, is one look (the hashes in
@@ -21,7 +22,8 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); JUDGE = os.path.join(HERE, 'fixtures', 'judge')
 sys.path[:0] = [HERE, JUDGE]
 import clips as table
-from judge_report import TAKE, fault_list, older, same_clip, seen_clip
+import judge_word
+from judge_report import STUDIO, TAKE, fault_list, older, same_clip, seen_clip
 from take import clip_of, load
 
 BAD = TAKE['really bad'][0]
@@ -93,12 +95,15 @@ def said(S, half=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='judge_score.py', description='The judge\'s reports on the test clips against what is wrong in them.')
-    ap.add_argument('--films', required=True); ap.add_argument('--half', choices=('tuning', 'kept')); ap.add_argument('--json', action='store_true'); a = ap.parse_args(argv)
+    ap.add_argument('--films'); ap.add_argument('--real', action='store_true', help='the user\'s word on real takes, not the test clips'); ap.add_argument('--half', choices=('tuning', 'kept')); ap.add_argument('--json', action='store_true'); a = ap.parse_args(argv)
+    films = a.films or (os.path.join(STUDIO, 'assets', 'films') if a.real else '')
+    if not os.path.isdir(films): print('judge_score.py: ' + (f'no folder {films}' if films else '--films says where the test films are'), file=sys.stderr); return 2
+    if a.real: T = judge_word.real(films); print(json.dumps(T, ensure_ascii=False) if a.json else '\n'.join(judge_word.counted(T))); return 0
     A = (load(os.path.join(JUDGE, 'answers.json')) or {}).get('clips')
-    if not A or not os.path.isdir(a.films): print('judge_score.py: ' + ('no answers.json' if not A else f'no folder {a.films}'), file=sys.stderr); return 2
+    if not A: print('judge_score.py: no answers.json', file=sys.stderr); return 2
     odd = unwhole(A, fault_list()[0])
     if odd: print('judge_score.py: the answers are not whole:\n  ' + '\n  '.join(odd), file=sys.stderr); return 2
-    S = score(os.path.abspath(a.films), A, a.half); print(json.dumps(S, ensure_ascii=False) if a.json else '\n'.join(said(S, a.half))); return 0 if S['ready'] and not a.half else 1
+    S = score(os.path.abspath(films), A, a.half); print(json.dumps(S, ensure_ascii=False) if a.json else '\n'.join(said(S, a.half))); return 0 if S['ready'] and not a.half else 1
 
 
 if __name__ == '__main__': sys.exit(main())
