@@ -49,7 +49,7 @@ CLIPS = {
     'S22': one('V01', med, village, 11, dict(hand_cut=dict(by=0.1))),
     'S23': one('V03', mcu, village, 30, dict(head_cut=dict(by=0.27)), world='blocky'),
     'S24': two('V07', village, 13, dict(hand_before_other={}), who='b', after=1.6),
-    'S25': one('V04', mcu, mint, 27, dict(arms_out=dict(by=11)), at=0.4, world='blocky', side=-14),
+    'S25': one('V04', mcu, mint, 27, dict(arms_out=dict(by=15)), at=0.4, world='blocky', side=-14),
     'S27': one('V01', mcu, village, 27, world='blocky'),
     'S28': one('V04', mcu, bakery, 28, at=0.4, world='blocky', side=-14),
     'S26': one('V08', mcu, dict(colours=['#e6b08e', '#dea583', '#ecb998']), 18, dict(plain={}), who='b', world='blocky'),
