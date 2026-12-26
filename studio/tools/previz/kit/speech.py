@@ -4,9 +4,9 @@ after its talk()s, the timing taken from the voice (the words, their stress and 
     for who in (baker, guest): talk(who, LINES)
     camera_style('lively')                    every close_up() and two_shot() of the scene; camera_style('calm', '2') that shot alone
 
-    calm     one slow move in over the shot, a hint of drift; of two, a cut to the one who speaks a while, and slowly closer when there is room
+    calm     one slow move in over the shot, a hint of drift; of two, the same over both, no cuts
     lively   a small cut closer on a strong word, back out on the next thought; of two, a cut to the one who speaks that settles
-             softly, and back
+             softly, and back, or straight to the other when that one speaks next
     punchy   more and bigger cuts closer, a quick zoom on the last strong word, a small shake on a shouted one; of two, cuts to the
              one who speaks and to the other's face as it ends
 
@@ -32,15 +32,19 @@ __all__ = ['camera_style', 'camera_move']
 STYLES = ('calm', 'lively', 'punchy')
 MOVES = {'zoom': 1.2, 'quick zoom': 0.2, 'pan': 0.8, 'pull back': 2.0, 'shake': 0.0}         # by name, and how long each takes (s)
 ASKED, WANTED = [], []  # [(style, shot ids or ())], [dict(name, t, to, shot, s)]
-def _reset(): ASKED.clear(); WANTED.clear()
+SAID = []               # the WARNs given
+def _reset(): ASKED.clear(); WANTED.clear(); SAID.clear()
 
 STRONG = 0.60           # a word said this strongly may take a cut closer (talk.py: s, 0 to 1)
 CLOSER = dict(calm=(1.10,), lively=(1.15, 1.12), punchy=(1.36, 1.24))      # how much closer, in turn
-ALONE = dict(calm=1.6, lively=1.68, punchy=2.0)                              # of two, how much closer the view of one is (a move by name: calm's)
+ALONE = {'lively': 1.68, 'punchy': 2.0, None: 1.6}                             # of two, how much closer the view of one is (None: a move by name)
 REST = dict(calm=1.0, lively=1.3, punchy=0.75)                               # s between two changes at least
 QUICK = 0.2             # s punchy's quick zoom takes
-SETTLE = dict(calm=(1.12, None), lively=(1.14, 0.9))                         # of two, the view of one: it settles this much closer, over so long (None: while it is held)
+SETTLE = dict(lively=(1.14, 0.9))                                            # of two, the view of one: it settles this much closer, over so long
+BOTH = 1.08, 1.03       # calm, of two: this much closer on both by the end, or less, down to this; with less room the shot's own slow push stays
+SHORT = 1.0             # s: of two, the picture of both between two views of one lasts this long at least; else it goes straight to the next speaker
 CREEP = dict(lively=0.010)                                                   # how much closer a second, while a view of one alone is held (when the start of it keeps the rules too)
+SIDE = 0.01             # how far a head stays from the sides of a closer view, of its width (calm's drift and a shake take some of it)
 CUT = 0.10              # a hand may be cut by the edge for this share of a closer view, on its way in or out
 COVERED = 0.35          # of two, the other is hidden in a view of one when it covers no more than this of what shows of that one (an arm, the side of the body; measured by its boxes, so a little more than is true): with more, the cut reads as a jump
 GRID = 72, 40           # how fine a figure's shape is taken for that: rows and columns over the shot's picture
@@ -74,24 +78,26 @@ def turns(spoken, who, t0, t1):
 
 
 def plan(style, t0, t1, spoken, who):
-    """what the camera does in a shot from t0 to t1: [dict(t: when it starts, how: 'cut' or 'glide', s: how long, to: the one shown or None
-    (the shot itself), closer: how much (None: as it takes to show one of two alone), on: the word)], in order. spoken: {figure: its
-    words, talk.hear()'s}; who: whom the shot shows, one or two"""
-    out = []; two = len(who) > 1; rest = 0.35 if two else REST[style]
+    """what the camera does in a shot from t0 to t1: [dict(t: when it starts, how: 'cut' or 'glide', s: how long, to: the one shown, both
+    of them, or None (the shot itself), closer: how much (None: as it takes to show one of two alone), on: the word)], in order. spoken:
+    {figure: its words, talk.hear()'s}; who: whom the shot shows, one or two"""
+    out = []; two = len(who) > 1; rest = 0.8 if two else REST[style]
     def add(t, to, closer=1.0, on=None, s=0.0):
-        if t < (out[-1]['t'] + out[-1]['s'] + rest if out else t0 + (0.25 if two else 0.7)) or t + s > t1 - 0.45: return False
+        if t < (out[-1]['t'] + out[-1]['s'] + rest if out else t0 + (0.25 if two else 0.7)) - 1e-6 or t + s > t1 - 0.45: return False
         out.append(dict(t=t, how='glide' if s else 'cut', s=s, to=to, closer=closer, on=on)); return True
+    if style == 'calm': return [dict(t=t0, how='glide', s=t1 - t0, to=tuple(who) if two else who[0], closer=BOTH[0] if two else CLOSER[style][0], on=None)]
     if two:
-        for n, a, b, ws in turns(spoken, who, t0, t1):
-            if b - a < (1.4 if style == 'calm' else 0.7): continue
-            first = next((w for w in ws if w['s'] >= 0.5 and w['t0'] >= a + 0.15), ws[0])
+        said = [x for x in turns(spoken, who, t0, t1) if x[2] - x[1] >= 0.7]
+        for i, (n, a, b, ws) in enumerate(said):
+            then = said[i + 1][1] if i + 1 < len(said) else math.inf; on = out[-1]['to'] if out else None
+            if on != n:                                       # from the other one at once, as this one starts; from both on the first strong word
+                word = ws[0] if on or style == 'punchy' else next((w for w in ws if w['s'] >= 0.5 and w['t0'] >= a + 0.15), ws[0])
+                if not add(max(word['t0'], t0 + 0.6), n, None, word['text']): continue
             if style == 'punchy':
-                add(max(a, t0 + 0.6), n, None, ws[0]['text'])
-                if t1 - b > 1.3: add(b + 0.12, next(x for x in who if x != n), None, 'the answer')
-                if t1 - b > 2.0: add(b + 1.05, None)
-            elif add(max(first['t0'], t0 + 0.6), n, None, first['text']) and t1 - b > 0.9: add(b + 0.25, None)
+                if min(then, t1) - b > 1.3: add(b + 0.12, next(x for x in who if x != n), None, 'the answer')
+                if then - b > 1.05 + SHORT and t1 - b > 2.0: add(b + 1.05, None)
+            elif then - b > 0.25 + SHORT and t1 - b > 0.9: add(b + 0.25, None)
         return out
-    if style == 'calm': return [dict(t=t0, how='glide', s=t1 - t0, to=who[0], closer=CLOSER[style][0], on=None)]
     words = [w for w in spoken.get(who[0], ()) if t0 <= w['t0'] < t1]; last = max((w for w in words if w['s'] >= 0.5), key=lambda w: w['at'], default=None); near = CLOSER[style]; level = i = 0
     for w, new in thoughts(words):
         if style == 'punchy' and w is last and w['t0'] - t0 > 1.5: add(w['t0'], who[0], 1.42, w['text'], QUICK); break
@@ -103,27 +109,40 @@ def plan(style, t0, t1, spoken, who):
 
 
 def named(steps, wanted, t0, t1, spoken, who):
-    """a shot's steps with the moves asked for by name in them (what a style does right there makes room), and when it shakes: (steps, [t])"""
-    for m in (m for m in wanted if m['name'] != 'shake'):
+    """a shot's steps with the moves asked for by name in them (what a style does right there makes room), when it shakes, and the moves
+    left out: (steps, [t], [(the move, why)])"""
+    out = []
+    for m in sorted((m for m in wanted if m['name'] != 'shake'), key=lambda m: m['t']):
         t, two = m['t'], len(who) > 1; silent = lambda n: min((max(w['t0'] - t, t - w['t1'], 0.0) for w in spoken.get(n, ())), default=math.inf); to = m['to'] or min(who, key=silent)
         step = lambda t_, to_, s=0.0: dict(t=t_, how='glide' if s else 'cut', s=s, to=to_, closer=None if two else 1.25, on=None, asked=True); more = [step(t, None if m['name'] == 'pull back' else to, m['s'])]
+        before = next((x for x in reversed(steps) if x['t'] + x['s'] <= t), None)
         if m['name'] == 'pan': more.insert(0, step(max(t0, t - 1.2), next(x for x in who if x != to)))
-        if m['name'] == 'pull back': more.insert(0, step(t - 1.5 if t - t0 > 2.0 else t0, to))
-        a, b = more[0]['t'] - 0.6, t + m['s'] + 0.6; steps = sorted([x for x in steps if x['t'] + x['s'] <= a or x['t'] >= b] + more, key=lambda x: x['t'])
-    return steps, [m['t'] for m in wanted if m['name'] == 'shake']
+        if m['name'] == 'pull back' and not (before and before['to'] and before.get('asked') and m['to'] in (None, before['to'])): more.insert(0, step(t - 1.5 if t - t0 > 2.0 else t0, to))      # (from the close view that is on when one was asked for, else from one of its own)
+        a, b = more[0]['t'] - 0.6, t + m['s'] + 0.6
+        if t > t1 - 0.25: out.append((m, 'the shot ends before it can be seen')); continue
+        if any(x.get('asked') and x['t'] + x['s'] > a + 0.6 - 1e-6 and x['t'] < b - 0.6 + 1e-6 for x in steps): out.append((m, 'another move is on then')); continue
+        steps = sorted([x for x in steps if x.get('asked') or x['t'] + x['s'] <= a or x['t'] >= b] + more, key=lambda x: x['t'])
+    return steps, [m['t'] for m in wanted if m['name'] == 'shake'], out
 
 
 # ---------------------------------------------------------------- what (P: poses()'s, in the shot's own picture)
+def heads(P, who):
+    """where the head of who is, or the heads of both of them together"""
+    import numpy as np
+    if isinstance(who, str): return P[who]
+    pick = lambda k, f: f([P[n][k] for n in who], 0); return dict(top=pick('top', np.min), left=pick('left', np.min), eye=pick('eye', np.mean), chin=pick('chin', np.max), right=pick('right', np.max))
+
+
 def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
-    """whether the picture r of who keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
-    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (a cube body's hanging one may be: `falls`); gone: those hidden in it, who covered
+    """whether the picture r of who (one, or both) keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
+    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (one that hangs may be: `falls`); gone: those hidden in it, who covered
     little of who when they went and when they come back. r's x, y and z may be one number a frame each. Returns the share of the time a
     hand is cut, or None"""
     import numpy as np
-    x, y, z = r; H = P[who]; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0
-    if at(H['top'], y).min() < 0.085 or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < 0.005 or at(H['right'], x).max() > 0.995: return None
+    x, y, z = r; H = heads(P, who); names = (who,) if isinstance(who, str) else who; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0; own = lambda room: max(-0.02, min(SIDE, float(room) * float(np.max(z))) - 1e-6)      # (a head the shot itself has at its edge can come no farther in)
+    if at(H['top'], y).min() < 0.085 or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < own(H['left'][a:b].min()) or at(H['right'], x).max() > 1 - own(1 - H['right'][a:b].max()): return None
     if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
-    for hand, falls in (h for n in (who, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
+    for hand, falls in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
         s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b]).mean()))          # (one the shot itself cuts as much is not this view's)
     return worst if worst <= most else None
 
@@ -152,10 +171,10 @@ def under(P, who, other, f, r):
 def fit(P, who, others, a, b, want, least=LEAST, most=CUT, gone=(), loose=False):
     """the picture nearest to want times closer (None: least or more, as wide as it goes) that holds() on the frames a to b, or None"""
     import numpy as np
-    H = P[who]; top, chin, left, right = (H[k][a:b] for k in ('top', 'chin', 'left', 'right')); eye = float(H['eye'][a:b].mean()); best = None
+    H = heads(P, who); top, chin, left, right = (H[k][a:b] for k in ('top', 'chin', 'left', 'right')); eye = float(H['eye'][a:b].mean()); best = None
     zs = [want * k for k in (1.0, 0.98, 1.03, 0.96, 1.06, 1.09, 0.93, 1.12, 1.16, 1.20, 1.25, 0.90, 1.30, 1.35)] if want else [least + 0.08 * i for i in range(26)]
     for n, z in enumerate(z for z in zs if z >= least):
-        h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + 0.41 / z); x0, x1 = max(h, float(right.max()) - 0.49 / z), min(1 - h, float(left.min()) + 0.49 / z)
+        h = 0.5 / z; y0, y1 = max(h, float(chin.max()) - 0.14 / z), min(1 - h, float(top.min()) + 0.41 / z); x0, x1 = min(1 - h, max(h, float(right.max()) - (0.5 - SIDE) / z)), max(h, min(1 - h, float(left.min()) + (0.5 - SIDE) / z))
         if y0 > y1 or x0 > x1: continue
         aim = float((left.min() + right.max()) / 2), eye + (0.06 if want else 0.10) / z
         for x in np.linspace(x0, x1, 7):
@@ -185,30 +204,34 @@ def views(P, steps, n, fps, first, spoken, who, style):
     for i, m in enumerate(steps):
         at, long = max(0, frame(m['t'])), round(m['s'] * fps); nxt = max(at + 1, frame(steps[i + 1]['t'])) if i + 1 < len(steps) else n
         if m['to'] is None: put(at, long, FULL, who, '%.2f %s to the whole shot%s' % (clock(at), 'move of %.1f s' % m['s'] if long else 'cut', ' on "%s"' % m['on'] if m['on'] else '')); continue
-        whole = long > 0.9 * n; words = [frame(w['t0']) for w in spoken.get(m['to'], ())]; others = [x for x in who if x != m['to']]; r = None
+        whole = long > 0.9 * n; words = [] if not isinstance(m['to'], str) else [frame(w['t0']) for w in spoken.get(m['to'], ())]; both = not isinstance(m['to'], str); others = [] if both else [x for x in who if x != m['to']]; whom = ' and '.join(m['to']) if both else m['to']; r = None
         ways = ([((), others)] if others and not long and not (i + 1 < len(steps) and steps[i + 1]['s']) else []) + [(others, ())]       # the other hidden, else all past the edge (a move from here would show it: not hidden)
         for (near_by, gone), a in ((w, a) for w in ways for a in [at] + ([x for x in words if at < x <= at + 1.3 * fps and x < nxt - 0.8 * fps] if not long else [])):      # on its word, else on a later one
             lo, end = (0, n) if whole else (min(n - 1, a + long), max(a + long + 1, nxt))
-            for near in ((0.92 * m['closer'], LEAST) if m['closer'] else (ALONE.get(style, ALONE['calm']), ALONE['calm'])):                                               # rather as close and shorter than hardly closer
-                for hi in [end] + ([] if whole else sorted((x for x in words if lo + 0.8 * fps <= x < end), reverse=True)):          # until the next change; else back on an earlier word
-                    r = fit(P, m['to'], near_by, lo, hi, m['closer'], max(LEAST, near), gone=gone)
+            for near in ((BOTH[1],) if both else (0.92 * m['closer'], LEAST) if m['closer'] else (ALONE.get(style, ALONE[None]), ALONE[None])):                                               # rather as close and shorter than hardly closer
+                for hi in [end] + ([] if whole else sorted((x for x in words if lo + 0.8 * fps <= x < end - (SHORT * fps if others else 0)), reverse=True)):          # until the next change; else back on an earlier word (of two: when both can be seen for a while then)
+                    r = fit(P, m['to'], near_by, lo, hi, m['closer'], max(BOTH[1] if both else LEAST, near), gone=gone)
                     if r: break
                 if r: break
             if r: break
         if r is None and m.get('asked'):                       # asked for by name: made all the same when it is a hand, or a part of the other one, that does not fit
-            a, lo, hi = at, min(n - 1, at + long), max(at + long + 1, nxt); r = fit(P, m['to'], others, lo, hi, m['closer'], LEAST if m['closer'] else ALONE['calm'], 1.0, loose=True)
+            a, lo, hi = at, min(n - 1, at + long), max(at + long + 1, nxt)
+            for hi in [hi] + sorted((x for x in words if lo + 0.8 * fps <= x < hi), reverse=True):
+                r = fit(P, m['to'], others, lo, hi, m['closer'], LEAST if m['closer'] else ALONE[None], 1.0, loose=True)
+                if r: break
+            else: print('previz kit: WARN %.2fs: the camera_move() closer to %s is left out: no picture there has the head whole' % (clock(at), whom))
             if r: print('previz kit: WARN %.2fs: the camera_move() closer to %s cuts %s by the edge' % (clock(at), m['to'], 'a hand' if not others or past(P[others[0]]['parts'][lo:hi], r) else 'a part of %s' % others[0]))
         if r is None:
-            said.append('%.2f %s left out: no closer view of %s keeps the rules' % (m['t'], m['how'], m['to']))
-            if out and out[-1]['r'] != FULL: put(at, 0, FULL, who, '%.2f cut to the whole shot' % clock(at))                        # (what is shown was found for as long as this)
+            said.append('%.2f %s left out: no closer view of %s keeps the rules' % (m['t'], m['how'], whom))
+            if out and out[-1]['r'] != FULL: shown, more = views(P, [x for j, x in enumerate(steps) if j != i], n, fps, first, spoken, who, style); return shown, more + [said[-1]]      # (what is shown was found for as long as this: once more, without it)
             continue
         v = dict(r=r, wide=None, creep=0.0)                    # held, it is not quite still, when the rules hold all the way: of two it starts as wide as this and settles closer, else it comes in a little
         if others and not long and style in SETTLE:
             nearer = fit(P, m['to'], near_by, lo, hi, r[2] * SETTLE[style][0], r[2] * 1.03, gone=gone); v = dict(v, r=nearer, wide=r) if nearer else v
         elif style in CREEP and not others and not whole: v = dict(v, creep=CREEP[style])
         if (v['wide'] or v['creep']) and holds(P, m['to'], near_by, lo, hi, tuple(np.array(k) for k in zip(*(held(v, f, hi - lo, style, fps) for f in range(hi - lo)))), gone=gone) is None: v = dict(r=r, wide=None, creep=0.0)
-        put(a, long, v['r'], [m['to']], '%.2f %s to %s x%.2f%s' % (clock(a), m['how'] if not long else 'move of %.1f s' % m['s'], m['to'], v['r'][2], ' on "%s"' % m['on'] if m['on'] and a == at else ''), v['wide'], v['creep'], gone)
-        if not whole and hi < nxt <= hi + fps and i + 1 < len(steps) and not steps[i + 1]['s']: steps[i + 1]['t'] = clock(hi)          # (no glimpse of the whole shot before the next view)
+        put(a, long, v['r'], who if both else [m['to']], '%.2f %s to %s x%.2f%s' % (clock(a), m['how'] if not long else 'move of %.1f s' % m['s'], whom, v['r'][2], ' on "%s"' % m['on'] if m['on'] and a == at else ''), v['wide'], v['creep'], gone)
+        if not whole and not others and hi < nxt <= hi + fps and i + 1 < len(steps) and not steps[i + 1]['s']: steps[i + 1]['t'] = clock(hi)          # (no glimpse of the whole shot before the next view)
         elif not whole and hi < min(nxt, n - round(0.5 * fps)): put(hi, 0, FULL, who, '%.2f cut to the whole shot' % clock(hi))
     return out, said
 
@@ -216,7 +239,7 @@ def views(P, steps, n, fps, first, spoken, who, style):
 def held(v, since, end, style, fps):
     """the picture of a view that is held, since frames after it began, of end"""
     r = v['r']
-    if v['wide']: over = SETTLE[style][1]; return between(v['wide'], r, ease(since / (over * fps if over else max(1, end - 1))))
+    if v['wide']: return between(v['wide'], r, ease(since / (SETTLE[style][1] * fps)))
     return (r[0], r[1], r[2] / (1 + v['creep'] * (end - since) / fps))
 
 
@@ -253,7 +276,7 @@ def stretches(shown, n, first, who):
 # ---------------------------------------------------------------- on the cameras (inside Blender)
 def poses(s_, names):
     """{figure: where it is in the shot's own picture on every frame of it (0 to 1, from the top left): its head's top, chin, left and
-    right, its eyes, its hands, on which frames each hangs as it falls (a cube body's, while it plays no gesture: talk.py never tucks it), the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
+    right, its eyes, its hands, on which frames each hangs as it falls (while it plays no gesture; a closer view is a medium close-up at least, where it may be cut), the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
     import numpy as np
     from . import talk as _; T = sys.modules['kit.talk']
     from .core import S, F, sec
@@ -278,7 +301,7 @@ def poses(s_, names):
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
         out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
-                      falls=[np.array([bool(B.get('rigid')) and not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
+                      falls=[np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
     return out
 
 
@@ -298,6 +321,8 @@ def camera_style(style, *shots):
     """the camera follows the speech in the scene's close_up()s and two_shot()s (shots: those ids alone), after talk(): 'calm',
     'lively' or 'punchy' (the module's doc says what each does)"""
     if style not in STYLES: sys.exit('previz kit: camera_style() has no style %r (%s)' % (style, ', '.join(STYLES)))
+    from .cameras import SHOTS
+    if any(s['obj'] is not None for s in SHOTS): print('previz kit: WARN camera_style(%r) comes after the cameras are made: say it after the last talk(), before run()' % style)
     ASKED.append((style, tuple(str(s) for s in shots)))
 
 
@@ -306,6 +331,7 @@ def camera_move(name, t, to=None, shot=None, s=None):
     from the other one to `to`), 'pull back' (from close on `to` to the whole shot) or 'shake', in a close_up() or a two_shot(). shot:
     its id (default the one that is on); s: how long it takes (default MOVES')"""
     if name not in MOVES: sys.exit('previz kit: camera_move() has no move %r (%s)' % (name, ', '.join(MOVES)))
+    if s is not None and float(s) < 0: sys.exit('previz kit: camera_move(%r): s=%s is no time' % (name, s))
     WANTED.append(dict(name=name, t=float(t), to=str(to).strip().upper().replace(' ', '_') if to else None, shot=str(shot) if shot is not None else None, s=MOVES[name] if s is None else float(s)))
 
 
@@ -314,12 +340,17 @@ def follow():
     frames a view starts on without a move, views: who is meant to be in it when, moves}"""
     from .cameras import SHOTS
     if not ASKED and not WANTED: return
+    def say(words):
+        if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)            # (once: cam() asks for the cameras too)
     spoken = {n: [w for S_ in scores for l in S_['lines'] for w in l['words']] for n, scores in sys.modules['kit.talk'].SCORES.items()}; done = set()
     for s_ in SHOTS:
         style = next((st for st, ids in reversed(ASKED) if not ids or s_['id'] in ids), None); wanted = [m for m in WANTED if (m['shot'] or s_['id']) == s_['id'] and s_['t0'] <= m['t'] < s_['t1']]
         if s_.get('close_up') and s_['obj'] is None and not s_.get('follow') and (style or wanted): _follow(s_, style, spoken, wanted); done |= {id(m) for m in wanted}
+    for style, ids in ASKED:
+        plain = [i for i in ids if not any(s_['id'] == i and s_.get('close_up') for s_ in SHOTS)]
+        if plain or not any(s_.get('close_up') for s_ in SHOTS): say('camera_style(%r%s): %s' % (style, ''.join(', %r' % i for i in ids), 'no close_up() or two_shot() is called %s' % ' or '.join(plain) if plain else 'the scene has no close_up() or two_shot(), and only those follow the speech'))
     for m in WANTED:
-        if id(m) not in done: print('previz kit: WARN camera_move(%r) at %.2fs: no close_up() or two_shot() is on then%s' % (m['name'], m['t'], ' (shot %s)' % m['shot'] if m['shot'] else ''))
+        if id(m) not in done: say('camera_move(%r) at %.2fs: no close_up() or two_shot() is on then%s' % (m['name'], m['t'], ' (shot %s)' % m['shot'] if m['shot'] else ''))
 
 
 def _follow(s_, style, spoken, wanted):
@@ -328,10 +359,14 @@ def _follow(s_, style, spoken, wanted):
     if style and not any(spoken.values()): print('previz kit: WARN shot %s: camera_style() found nobody who talk()s: it stands' % s_['id']); return
     for m in wanted:
         if m['to'] and m['to'] not in who or m['name'] == 'pan' and len(who) < 2: sys.exit('previz kit: camera_move(%r) at %.2fs: %s' % (m['name'], m['t'], 'shot %s shows %s, not %s' % (s_['id'], ' and '.join(who), m['to']) if m['to'] and m['to'] not in who else 'a pan goes from one to another, and shot %s shows one' % s_['id']))
-    if s_['move'] and set(s_['move']) == {'pos'}: s_['move'] = None                    # its own slow push is off: one move at a time
-    steps, shakes = named(plan(style, s_['t0'], s_['t1'], spoken, who) if style else [], wanted, s_['t0'], s_['t1'], spoken, who)
-    if style == 'punchy': shakes += [w['at'] for x in who for w in spoken.get(x, ()) if s_['t0'] <= w['at'] < s_['t1'] and w['end'] == '!']          # a shouted word
+    push = s_['move']
+    if push and set(push) == {'pos'}: s_['move'] = None                    # its own slow push is off: one move at a time
+    steps, shakes, no = named(plan(style, s_['t0'], s_['t1'], spoken, who) if style else [], wanted, s_['t0'], s_['t1'], spoken, who)
+    for m, why in no: print('previz kit: WARN camera_move(%r) at %.2fs left out: %s' % (m['name'], m['t'], why))
+    loud = [w['at'] for x in who for w in spoken.get(x, ()) if s_['t0'] <= w['at'] < s_['t1'] and w['end'] == '!'] if style == 'punchy' else []          # a shouted word
     shown, said = views(poses(s_, who), steps, n, S.fps, first, spoken, who, style); on = stretches(shown, n, first, who)
+    busy = [(sec(first + v['at']), sec(first + v['at'] + v['long'])) for v in shown]; shakes += [t for t in loud if not any(a - SHAKE[1] < t < b + 0.3 for a, b in busy)]        # (never with a cut or another move)
+    if not shown and not shakes: s_['move'] = push; print('previz kit: shot %s, camera %s: %s' % (s_['id'], style or 'by name', '; '.join(said + ['its own slow push']) if push else 'nothing to do')); return
     for x, a, b in away(shown, n): sys.modules['kit.talk']._out(x, sec(first + a), sec(first + b))
     s_['follow'] = dict(style=style or 'by name', first=first, rects=track(shown, n, S.fps, first, style, shakes), cuts=[first + v['at'] for v in shown if not v['long'] and v['at']], views=on,
                         moves=[dict(first=v['first'], last=v['last'], what='the camera moves to %s' % ' and '.join(v['on'])) for v in on if v['moving']] + [dict(first=first + int(round(t * S.fps)) + 1 - first, last=min(first + n - 1, int(round((t + SHAKE[1]) * S.fps)) + 1), what='the camera shakes') for t in shakes])
