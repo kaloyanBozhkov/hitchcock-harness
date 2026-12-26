@@ -400,8 +400,9 @@ whose limits it takes as they are. The same scene without the movement is measur
 `suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
 It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
 
-- **The three bodies** live in the library, `<library>/movements/bodies/<cute | blocky | adult>/`, each a small film with one rigged character, so that the check doesn't hang on a
-  film that may go. `movement_check.py body cute --film <film> --tag BAKER` puts one there from any film that has it. They stay on this Mac: they are models, and the repo is public.
+- **The three bodies** live in `tools/blender/test-bodies.nosync/<cute | blocky | adult>/`, each a small film with one rigged character, so that the check doesn't hang on a film that
+  may go. `movement_check.py body cute --film <film> --tag BAKER` makes one from any film that has it; without one the check says so. They stay on this Mac, ignored by git (they are
+  models, and the repo is public), and out of the owner's library. In a git worktree without its own the check takes the main checkout's.
 - **How long:** about 100 s a body without clips in the sandbox (26 Dec 2026). Not timed on a Mac yet.
 - **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
   head and spine at full size, whatever `size` is.

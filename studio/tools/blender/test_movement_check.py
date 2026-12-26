@@ -40,18 +40,23 @@ class Answers(unittest.TestCase):
 class Bodies(unittest.TestCase):
     def setUp(self):
         scratch = os.path.join(style.STUDIO, 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); self.d = tempfile.mkdtemp(prefix='bodies-', dir=scratch); self.addCleanup(shutil.rmtree, self.d, True)
-        was = os.environ.get('HARNESS_LIBRARY'); os.environ['HARNESS_LIBRARY'] = os.path.join(self.d, 'library'); self.addCleanup(lambda: os.environ.pop('HARNESS_LIBRARY') if was is None else os.environ.update(HARNESS_LIBRARY=was))
+        self.addCleanup(setattr, C, 'OURS', C.OURS); C.OURS = os.path.join(self.d, 'repo', '.claude', 'worktrees', 'one', 'tools', 'bodies')
 
     def test_a_body_is_kept_whole_and_the_film_is_left_alone(self):
         film = os.path.join(self.d, 'film'); v = os.path.join(film, 'cast', 'C01-zed', 'model', 'v2')
         for rel, words in (('model.json', '{}'), ('C01-model-v2.blend', 'x'), ('check/extents.json', '{}'), ('preview/old.blend', 'x')): p = os.path.join(v, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write(words)
         os.makedirs(os.path.join(film, 'blender')); open(os.path.join(film, 'blender', 'style.json'), 'w').write('{"id": "cute"}'); before = sorted(os.walk(film))
         pin = dict(cid='C01', version=2, file=os.path.join(v, 'model.json'), dir=v, data=dict(height=1.0, name='Zed', provenance={'kind': 'generated'})); was = C.cast.pinned; C.cast.pinned = lambda f, tag: pin if tag == 'ZED' else None; self.addCleanup(setattr, C.cast, 'pinned', was)
-        C.keep('cute', film, 'zed'); at = C.home('cute'); self.assertTrue(at.startswith(self.d))
+        C.keep('cute', film, 'zed'); at = C.body_at('cute'); self.assertEqual(at, os.path.join(C.OURS, 'cute'))
         with open(os.path.join(at, 'blender', 'cast.json')) as fh: self.assertEqual(json.load(fh), {'cast': {'BODY': {'cid': 'C01', 'version': 2}}})
         self.assertTrue(os.path.isfile(os.path.join(at, 'cast', 'C01-zed', 'model', 'v2', 'check', 'extents.json'))); self.assertFalse(os.path.exists(os.path.join(at, 'cast', 'C01-zed', 'model', 'v2', 'preview'))); self.assertEqual(sorted(os.walk(film)), before)
         with self.assertRaisesRegex(C.movement.NoMovement, 'no BOB'): C.keep('cute', film, 'bob')
-        with self.assertRaisesRegex(C.movement.NoMovement, 'no blocky and no adult body'): C.check('wave', ['cute', 'blocky', 'adult'])
+        with self.assertRaisesRegex(C.movement.NoMovement, r'^no blocky and no adult test body yet\. Make each from .*movement_check\.py body blocky --film <film> --tag <its tag>$'): C.check('wave', ['cute', 'blocky', 'adult'])
+
+    def test_a_worktree_takes_the_main_checkouts(self):
+        main = os.path.join(self.d, 'repo', 'tools', 'bodies'); self.assertEqual(C.homes(C.OURS), [C.OURS, main]); self.assertEqual(C.homes('/repo/studio/bodies'), ['/repo/studio/bodies']); self.assertIsNone(C.body_at('cute'))
+        os.makedirs(os.path.join(main, 'cute')); self.assertEqual(C.body_at('cute'), os.path.join(main, 'cute'))
+        os.makedirs(os.path.join(C.OURS, 'cute')); self.assertEqual(C.body_at('cute'), os.path.join(C.OURS, 'cute'), 'its own first')
 
 
 if __name__ == '__main__':
