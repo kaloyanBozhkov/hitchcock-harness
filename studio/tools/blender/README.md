@@ -100,7 +100,11 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
-- `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
+- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>-<hash>.json`: agreed, disagreed, or neither (small
+  things alone), each fault with the judge's grade and theirs, their words. Silence is written nowhere and is no yes. What counts is the studio's own list, `harness/judge-words.jsonl`: a line for each
+  remark, by the clip's hash, never changed and never in the repo, so that no copied film counts twice and nothing deleted takes a word back. `judge_score.py --real` counts it, prints the user's words on
+  every take, and names a word file or a line that can't be read. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
+- `judge_redo.py`: what comes next for a judged take, the switch for redos nobody asked for, and the paperwork of making one again (Made again after the judge, below).
   `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
   `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
@@ -2493,7 +2497,7 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 ## The judge's pictures
 
 A finished take can be looked at by a judge, a sub-agent that goes through the list of known faults (`take-faults.md` and
-`take-faults-owner.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
+`take-faults-mine.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
 `judge_pack.py` makes pictures for it, in `$FILM/scratch.nosync/judge/<G>-take<N>/`, in a few seconds and at no cost:
 
 ```bash
@@ -2597,6 +2601,18 @@ remembers:
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
 
+**The user's own list** is `studio/take-faults-mine.md`. It holds their words, so git ignores it (`studio/.gitignore`). The first tool that reads the fault list makes it from `studio/take-faults-owner.md`, the
+empty one that comes with the app, and one that is there is never touched. The empty one stays tracked, and its text is never changed again (a test holds its sum), because of what `git pull` does with a
+file that an update takes out of git, tried on 26 Dec 2026:
+
+| On that machine the file is | An update that removes or moves it | An update that leaves it as it is |
+|---|---|---|
+| as it came | is deleted | stays |
+| filled in, not committed | the update is refused; with `--autostash` the words land in the file it was moved to, which is tracked | stays, and the update goes through |
+| filled in and committed | the same: gone from its place, the words in the tracked file | stays |
+
+So nothing that somebody wrote is lost or moved by an update: their entries are copied into the user's own list the first time it is made, and `judge_report.py --faults` says that the tracked one still has them.
+
 ## Made again after the judge
 
 `judge_redo.py` says what comes next for a judged take, and does the paperwork of making one again. It reads files and starts nothing:
@@ -2613,13 +2629,33 @@ remembers:
 | `next` says | When |
 |---|---|
 | `judge` | the newest take has no report about its own clip (a deleted take's number is given again) |
-| `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
+| `propose` | it is really bad and the judge's own redos are off (below), which is how it comes: a new take is the user's, `take.py --user-asked` |
+| `second look` | they are on, and no number confirms the fault: another judge looks at other frames first (`judge_pack.py --pack b`, `judge_report.py --pack b`) |
+| `redo` | they are on, two agree, and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
 | `ask` | two redos were made, or one was and its folder is gone; two changes missed the fault; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); the fault a redo was made for could not be checked; or the scene's records or its report can't be read (the other scenes are still told) |
 | `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
 
+- **The switch.** `judge_redo.py switch --film $FILM` says whether the judge makes redos by itself, and what is missing. Two things, read from the files each time; there is no setting that skips one:
+  1. the film's `brief.md` has the user's standing word, exactly so, with the film's own folder name, their words and the date:
+     `- Judge redos: on · my-film · "yes, let it" · 2026-12-26`. A line in a comment or a code block is none, a copied film's is another film's, and any other line that speaks of judge redos
+     (`off`, `on hold`, `on?`) means off;
+  2. the judge has earned it on real takes (`judge_word.py`, `trust()`): of the last 10 takes the user said something about, in all films beside this one, 9 agreed and none was a false alarm, nor
+     any of the last 5 the judge called really bad. Two false alarms among the last 10 switch it off again, and the 10 are counted anew.
+     Two missed faults among them don't, but `next` and `switch` say that the user is to be asked whether to go on. While a word file or a line of the list can't be read, or the list lacks a word that a
+     file has, it is off, and says which.
+
+  Off, `start` and `take.py --redo-of` refuse. These numbers are a choice, not a measurement. Five really bad ones without a false alarm still allow a judge that is wrong in up to 45 % of such calls (at 95 % certainty). That is why a redo
+  also needs two that agree, stops after two, costs nothing, and never takes the old take away.
+- **Two have to agree** on the same fault, by its id: the judge, and either a number that settles the entry (`Settled by: number`) and is past its limit on the judge's frames or six on either side **for the one the
+  judge named** (`who` in its answer, asked for when more than one is in the picture), or a second look at the same moment: in the same shot, the two looks' frames overlapping or 12 apart at most, and the
+  same one named. `mouth_cues` speaks for no entry, so it confirms nothing. Faults that nobody confirmed are left out of the redo.
+- **The second look** is another judge's, who isn't told of the first. Pack b lies apart from the first (`scratch.nosync/look/<G>-take<N>/`, not `…/judge/…`), its brief says to open nothing in `qc/`, and it has other frames of the same moments: the overview half a step on, the full frames a third
+  into each shot instead of the middle, a strip through what the first look named, on the frames between, named like any other strip, and the other strips a frame on. The sides of a cut and every frame of a spoken line are the same, since
+  there are no others. Its report holds both looks (`look: 2`, `first`): really bad is what both call so, and what one alone calls so is small and says so.
+- **The user's word stops it.** When they called a really bad fault of this take, or of one it was made from, fine or small (`judge_word.py`), it is not made again; `take.py --redo-of` asks once more after its look.
 - **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
   background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
-  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted), or a step of the user's in the cut names the
+  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted; a later redo of it in its place is a swap), or a step of the user's in the cut names the
   scene; when its clip was deleted; when a newer take has landed; or after `hold`. The takes it was made again from count too. `take.py --redo-of`
   asks all of this once more before it renders, and again after its 480p look. What only Alma can see: that the user has written about the scene since, or asked for a
   take that waits.

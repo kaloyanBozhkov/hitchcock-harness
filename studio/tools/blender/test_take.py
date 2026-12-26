@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import film_video, take
+from test_judge_word import EARNED, agreed_on
 SCRATCH = os.path.join(STUDIO, 'scratch.nosync')
 BLENDER = '''#!%s
 import glob, json, os, subprocess, sys, time
@@ -24,7 +25,8 @@ if os.path.basename(script) == 'take_check.py':        # (the numbers of the sce
     if do.get('slow_numbers'): open(F + '/previz/pid', 'w').write(str(os.getpid())); time.sleep(do['slow_numbers'])
     if do.get('no_numbers'): print('take_check: the scene file is gone'); sys.exit(1)
     out = a[a.index('--out') + 1] if '--out' in a else '%%s/generations/%%s/takes/take%%s/%%s-take%%s-numbers.json' %% (F, g, a[a.index('--take') + 1], g, a[a.index('--take') + 1])
-    json.dump({'numbers': do.get('numbers', [])}, open(out, 'w')); open(F + '/previz/counted', 'a').write(' '.join(a[a.index('--id'):]) + '\\n'); sys.exit(0)
+    import hashlib; clip = a[a.index('--clip') + 1] if '--clip' in a else out.replace('-numbers.json', '-480p.mp4')
+    json.dump({'numbers': do.get('numbers', []), 'clip_sha1': hashlib.sha1(open(clip, 'rb').read()).hexdigest()}, open(out, 'w')); open(F + '/previz/counted', 'a').write(' '.join(a[a.index('--id'):]) + '\\n'); sys.exit(0)
 G = os.path.basename(script)[:-3]; style = json.load(open(F + '/blender/style.json'))
 level = a[a.index('--beauty') + 1]; do = json.load(open(F + '/previz/stand-in.json'))
 print('previz kit: beauty', level, flush=True)
@@ -71,7 +73,7 @@ class Film(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         for name, body in (('blender', BLENDER), ('lipsync.py', LIPSYNC)): self.put('../' + name, body)
         os.chmod(self.at('../blender'), 0o755)
-        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n')
+        self.put('brief.md', '# The film\n\n- Aspect ratio: 9:16\n- Video: Blender, style cute\n- Judge redos: on · the-film · "yes" · 2026-12-26\n'); agreed_on(self.dir, *EARNED)
         self.put('spend.md', '# Spend\n\n' + SPEND)
         self.cards(YES)
         self.put('previz/scenes/S1.py', '# the scene\n'); self.stand_in()
@@ -189,7 +191,7 @@ class Film(unittest.TestCase):
 
     def judged(self, n, grade='really bad'):
         """the judge's report on take n: nobody moves in frames 5 to 40"""
-        self.put(f'qc/take-S1-r{n}.json', dict(take=n, grade=grade, inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(n), f'S1-take{n}-480p.mp4')))], misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
+        self.put(f'qc/take-S1-r{n}.json', dict(take=n, look=2, grade=grade, inputs=[dict(sha1=take.filehash.sha1(os.path.join(self.folder(n), f'S1-take{n}-480p.mp4')))], misses=[dict(id='frozen', fault='frozen', where='shot 1', title='She stands like a statue.', fix='A gesture.', open=True, severity='really bad')],
                  answers=[dict(fault='frozen', grade='really bad', frames=[5, 40])]))
     def redo(self, *args): return subprocess.run([sys.executable, os.path.join(HERE, 'judge_redo.py'), *args, '--film', self.film, '--id', 'S1'], env=self.env(), capture_output=True, text=True)
     def runs(self): return len([x for x in os.listdir(self.at('previz/S1/beauty')) if x.endswith(('.mp4', '.json'))]) if os.path.isdir(self.at('previz/S1/beauty')) else 0
