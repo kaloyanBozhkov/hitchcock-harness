@@ -309,6 +309,14 @@ class Pack(unittest.TestCase):
         shots = [('1', 1, 40), ('2', 41, 100)]; one = lambda kind, *fs: dict(kind=kind, tiles=[dict(frame=f) for f in fs])
         self.assertEqual(jp.left_out([one('full frame', 1), one('full frame', 40), one('full frame', 41), one('movement', 5, 7)], shots), ['shot 2: its last frame, a movement strip'])
 
+    def test_a_line_drawn_anew_hides_nothing(self):
+        """every third frame all lines change (outline.redraw 3), twice: frames 1 to 40, nobody moves; 41 to 80, a slow move with one jump, at 60"""
+        shots = [('1', 1, 40), ('2', 41, 80)]; new = [(f - 1) % 3 == 0 for f in range(1, 81)]
+        share = [0.3 * n + (0.1 if f > 40 else 0.0) for f, n in enumerate(new, 1)]; mean = [2.0 * n + (0.5 if f > 40 else 0.0) + (1.0 if f == 60 else 0.0) for f, n in enumerate(new, 1)]
+        self.assertEqual(jp.still_stretches(shots, share), []); got = [jp.without_redraws(shots, x, 3) for x in (mean, share)]
+        self.assertEqual(jp.still_stretches(shots, got[1]), [(1, 40)]); self.assertEqual(max(range(42, 81), key=lambda f: got[0][f - 1]), 60)
+        self.assertEqual([jp.without_redraws(shots, x, 0) for x in (mean, share)], [mean, share])
+
     def test_the_extra_frames(self):
         self.assertEqual(self.run_it('--frames', '3')[0], 2)
         self.scene(48, lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 49)])

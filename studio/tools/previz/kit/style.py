@@ -46,7 +46,7 @@ LID_GROW = 1.25         # tools/blender/face.py's: a lid is the eye's box times 
 FOLD = 0.012            # outline(): a fold shallower than this share of the character's height draws no line
 PINK = 0.6              # balance(): green goes this share of blue's way: cream turns white by way of pink, not of lemon
 FINE = 1024             # an image wider than this is a picture of pixels, not pixels: Linear, or its own texels show as teeth
-DRAWN = dict(size=8.0, detail=2.0, most=0.6, stray=0.45)     # a line by hand: its unevennesses over the character's height, the finer ones in them, at uneven 1 the most its width changes, and the most a line part strays, in half widths
+DRAWN = dict(size=8.0, detail=2.0, swing=6.0, most=0.6, stray=0.45)     # a line by hand: how many unevennesses over the character's height, the finer ones in them, the noise's own swing made -1 to 1; at uneven 1, the most its width changes, and how far a line part strays, in half widths
 CLEAR = 0.9             # clear_faces(): a face covered less than this is see-through, and has no ink line
 CREAM = 0.45            # balance(): whites are bright texels less saturated than this
 SKIN = 0.05             # and at least this far, in OKLab, from the face's own skin
@@ -134,8 +134,8 @@ def unused(style):
     m, li = style['materials'], style['lighting']; out = []
     if m['shader'] != 'toon': out.append('materials.toon')
     if m['shader'] == 'principled': out += ['materials.saturation', 'materials.white_balance']
-    if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if k in ('width_px', 'color') or m['outline'].get(k)]
-    elif m['outline'].get('redraw') and not m['outline']['uneven']: out.append('materials.outline.redraw')
+    if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if m['outline'][k]]
+    elif m['outline']['redraw'] and not m['outline']['uneven']: out.append('materials.outline.redraw')
     return out
 
 
@@ -757,7 +757,7 @@ def outline(style, meshes, height):
     import bpy
     from .core import S, F, fcurve, set_interp
     from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
-    ink = style['materials']['outline']; hand, redraw, most = (ink.get(k) or 0 for k in ('uneven', 'redraw', 'of_height')); m = bpy.data.materials.new('look-ink'); nt = m.node_tree; nt.nodes.clear(); m.use_backface_culling = True
+    ink = style['materials']['outline']; hand, redraw, most = ink['uneven'], ink['redraw'], ink['of_height']; m = bpy.data.materials.new('look-ink'); nt = m.node_tree; nt.nodes.clear(); m.use_backface_culling = True
     em, out = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial'); em.inputs['Color'].default_value = (*ink['color'], 1); nt.links.new(em.outputs[0], out.inputs[0])
     g = bpy.data.node_groups.new('look-outline', 'GeometryNodeTree'); new, link = g.nodes.new, g.links.new
     g.interface.new_socket('Shell', in_out='OUTPUT', socket_type='NodeSocketGeometry'); body = g.interface.new_socket('Body', in_out='INPUT', socket_type='NodeSocketObject').identifier; grain, own = (g.interface.new_socket(n, in_out='INPUT', socket_type='NodeSocketFloat').identifier for n in ('Grain', 'Own')) if hand else (None, None)
@@ -784,9 +784,9 @@ def outline(style, meshes, height):
         spot = node('ShaderNodeVectorMath', 'SCALE', _0=named('rest_position', 'FLOAT_VECTOR'), Scale=given.outputs['Grain']); link(spot.outputs[0], noise.inputs['Vector'])
         time = sum_('FLOOR', sum_('DIVIDE', sum_('SUBTRACT', new('GeometryNodeInputSceneTime').outputs['Frame'], 1.0), float(redraw)), 0.0) if redraw else 0.0
         link(sum_('ADD', sum_('MULTIPLY', time, 7.31), given.outputs['Own']), noise.inputs['W']); stray = node('ShaderNodeVectorMath', 'SUBTRACT', _0=noise.outputs['Color']); stray.inputs[1].default_value = (0.5, 0.5, 0.5)
-        off = new('ShaderNodeClamp'); off.inputs['Min'].default_value = -1.0; link(sum_('MULTIPLY', sum_('SUBTRACT', noise.outputs[0], 0.5), 4.0), off.inputs['Value']); width = sum_('MULTIPLY', width, sum_('ADD', sum_('MULTIPLY', off.outputs[0], DRAWN['most'] * hand), 1.0))
+        off = new('ShaderNodeClamp'); off.inputs['Min'].default_value = -1.0; link(sum_('MULTIPLY', sum_('SUBTRACT', noise.outputs[0], 0.5), DRAWN['swing']), off.inputs['Value']); width = sum_('MULTIPLY', width, sum_('ADD', sum_('MULTIPLY', off.outputs[0], DRAWN['most'] * hand), 1.0))
         apart = node('GeometryNodeSeparateGeometry', Geometry=solid, Selection=named('look_line')); apart.domain = 'FACE'; solid = apart.outputs['Inverted']; half = sum_('MULTIPLY', width, 0.5)
-        way = node('ShaderNodeVectorMath', 'SCALE', _0=stray.outputs[0], Scale=sum_('MULTIPLY', half, 4.0 * DRAWN['stray'] * hand)); fat = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=half)
+        way = node('ShaderNodeVectorMath', 'SCALE', _0=stray.outputs[0], Scale=sum_('MULTIPLY', half, DRAWN['swing'] * DRAWN['stray'] * hand)); fat = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=half)
         lines = node('GeometryNodeSetPosition', Geometry=apart.outputs['Selection'], Offset=node('ShaderNodeVectorMath', 'ADD', _0=way.outputs[0], _1=fat.outputs[0]).outputs[0]).outputs[0]
     push = node('ShaderNodeVectorMath', 'SCALE', _0=new('GeometryNodeInputNormal').outputs[0], Scale=width)
     away = node('ShaderNodeVectorMath', 'SCALE', _0=node('ShaderNodeVectorMath', 'NORMALIZE', _0=node('ShaderNodeVectorMath', 'SUBTRACT', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location']).outputs[0]).outputs[0])
@@ -900,4 +900,4 @@ def apply(B):
     idle = unused(style); newer = newer_style(style, S.film_dir)
     if newer: print('previz kit: NOTE the film\'s style is %s v%d, frozen; v%d is there and renders otherwise: %s. To take it: %s' % (style['id'], style['version'], newer['version'], '; '.join(newer['changed']), newer['command']))
     print('previz kit: look %s: %s, the key from %d°%s%s' % (style['id'], mt['shader'], round(L['compass']), '; the script\'s own lights are out: ' + ', '.join(L['off']) if L['off'] else '', '; no effect here: ' + ', '.join(idle) if idle else ''))
-    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far'], turns=L['turns']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(drawn=dict(uneven=mt['outline']['uneven'], redraw=mt['outline']['redraw'])) if mt['outline']['on'] and mt['outline'].get('uneven') else {}), **(dict(newer_style=newer) if newer else {}))
+    return dict(shader=mt['shader'], rig=style['lighting']['rig'], key=dict(compass=round(L['compass'], 1), rgb=[round(x, 4) for x in L['tint']], far=L['far'], turns=L['turns']), lights_off=L['off'], unused=idle, unshaded=left, characters=who, **(dict(drawn=dict(uneven=mt['outline']['uneven'], redraw=mt['outline']['redraw'])) if mt['outline']['on'] and mt['outline']['uneven'] else {}), **(dict(newer_style=newer) if newer else {}))

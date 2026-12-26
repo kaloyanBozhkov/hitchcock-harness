@@ -47,6 +47,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(look.unused(CUTE), [])
         self.assertEqual(look.unused(BLOCKY), ['materials.toon', 'materials.outline.width_px', 'materials.outline.color'])
         self.assertIn('materials.white_balance', look.unused(style(materials__shader='principled')))
+        self.assertEqual([look.unused(style(materials__outline__redraw=3, materials__outline__uneven=u)) for u in (0, 0.5)], [['materials.outline.redraw'], []])      # (an even line is the same, drawn again)
 
 
 class Light(unittest.TestCase):

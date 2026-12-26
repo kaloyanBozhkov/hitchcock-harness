@@ -65,7 +65,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: a movement only starts or stops a little hard.
 - Settled by: picture.
 - Redo: movement.
-- Not a fault when: there is a cut between the two frames, or a quick gesture goes the whole way in even steps.
+- Not a fault when: there is a cut between the two frames, or a quick gesture goes the whole way in even steps, or only the outline changes, drawn anew every few frames as the list of pictures says, and the body under it moves evenly.
 - From: the user's list, 25 Dec 2026.
 
 ## arm-twisted · An arm is twisted
@@ -195,7 +195,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: it is a thin edge, or a small spot in the background.
 - Settled by: picture.
 - Redo: look.
-- Not a fault when: the scene has a light that flickers (a fire, a broken lamp).
+- Not a fault when: the scene has a light that flickers (a fire, a broken lamp), or it is the outline, drawn anew every few frames as the list of pictures says.
 - From: the reel's first renders, 25 Dec 2026.
 
 ## stand-in-left · A stand-in is left in the picture

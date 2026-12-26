@@ -67,7 +67,7 @@ def cutout(name, image):
     return m
 
 
-def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
+def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False, sticks=False):
     """the scene, the style on it; returns (the look's record, what is in it by name, B)"""
     setup('CHECK', 1.0); at = lambda i: (0.9 * i, 0.0); figs = {}
     small, big = picture('small', 8, (0.93, 0.70, 0.55, 1)), picture('big', 2048, (0.93, 0.70, 0.55, 1)); skin = painted('skin', small, tint=(0.9, 0.9, 0.9)); T = SimpleNamespace(skin=skin, fine=painted('fine', big), visor=painted('visor', alpha=0.25), hair=cutout('hair', picture('hair', 8, (0.3, 0.2, 0.1, 0.0))), red=painted('red', rgb=(0.8, 0.05, 0.05)), torn=painted('torn', holes('torn', 100, 0.01)), cloth=painted('cloth', picture('cloth', 8, (0.99, 0.85, 0.64, 1)))); nt = T.torn.node_tree; nt.links.new(nodes(T.torn, 'TEX_IMAGE')[0].outputs['Alpha'], nodes(T.torn, 'BSDF_PRINCIPLED')[0].inputs['Alpha'])
@@ -77,6 +77,8 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False):
         for part, m in (('fine', T.fine), ('visor', T.visor), ('hair', T.hair), ('torn', T.torn)) if i == 0 else (('cloth', T.cloth),):
             x = ell('%s-%s' % (tag, part), (e.x, e.y + 0.1, e.z + {'fine': 0.5, 'torn': 0.8, 'cloth': -0.4}.get(part, 0.0)), (0.14, 0.14, 0.1), m, seg_=12); x['character'] = tag; figs[part] = x; uv = x.data.uv_layers.active or x.data.uv_layers.new()
             for l in x.data.loops: v = x.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (0.5, min(0.999, max(0.001, (v.z - e.z - {'fine': 0.5, 'torn': 0.8, 'cloth': -0.4}.get(part, 0.0) + 0.1) / 0.2)))
+        for part, r_ in (('line', (0.004, 0.004, 0.2)), ('ink', (0.01, 0.01, 0.01))) if i == 0 and sticks else ():        # a drawn character's own black parts, by their material's name
+            x = ell('%s-%s' % (tag, part), (e.x + 0.25, e.y, e.z), r_, painted(part, rgb=(0.01, 0.01, 0.01)), seg_=24); x['character'] = tag; figs[part] = x
         if i == 0 and face:         # two moulded eyes 8 mm proud, a mouth card and lids
             T.eyes = [(e.x - 0.045, e.z + 0.02), (e.x + 0.045, e.z + 0.02)]; on = lambda x, z, e=e: e.y + 0.1 - 0.12 * math.sqrt(max(0.0, 1 - ((x - e.x) / 0.12) ** 2 - ((z - e.z) / 0.15) ** 2)); T.on = on
             for v in o.data.vertices: v.co.y -= 0.008 * max((max(0.0, 1 - (math.hypot(v.co.x - x_, v.co.z - z_) / 0.017) ** 4) for x_, z_ in T.eyes), default=0.0) if v.co.y < e.y + 0.1 else 0.0
@@ -182,6 +184,27 @@ def guest(style, name):
     check(name + ': no round lights on its eyes', rec['characters']['ANNA']['glints'] == 0, rec['characters']['ANNA']['glints']); check(name + ': its mouth and lids keep their pixels', got == ['Closest'] * 2, got)
 
 
+def drawn(even, name):
+    """an outline drawn by hand: uneven, redrawn every so many frames, alike in every render, and on the ink alone"""
+    ink = even['materials']['outline']; ways = copy.deepcopy(even), copy.deepcopy(even); ways[0]['materials']['outline'].update(uneven=0.8, redraw=3); ways[1]['materials']['outline'].update(uneven=0.8, of_height=0.0005)
+    def points(o, f):
+        S.sc.frame_set(f); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); return co.reshape(-1, 3) if len(co) else np.zeros((0, 3))
+    def widths(o, shell):       # (the shell also stands straight back from the lens, by FOLD)
+        way = shell - o; sight = o - np.array(SHOTS[0]['obj'].matrix_world.translation); return np.linalg.norm(way - sight / np.linalg.norm(sight, axis=1)[:, None] * look.FOLD * 1.6, axis=1)
+    rec, _, figs = scene(even, sticks=True); shell = bpy.data.objects['ANNA-body-ink']; plain_, still = points(shell, 1), points(shell, 4); body = points(figs['ANNA'], 1); was = widths(body, plain_)
+    check(name + ': an even line is one drawing', np.array_equal(plain_, still) and 'drawn' not in rec, np.abs(plain_ - still).max()); check(name + ': an even line leaves a part\'s name alone', len(points(bpy.data.objects['ANNA-ink-ink'], 1)) > 0, 'no line round it')
+    rec, _, figs = scene(ways[0], sticks=True); shell = bpy.data.objects['ANNA-body-ink']; at = {f: points(shell, f) for f in (1, 3, 4, 7)}; lens = np.array(SHOTS[0]['obj'].matrix_world.translation)
+    wide = widths(body, at[1]); off = np.linalg.norm(at[4] - at[1], axis=1)
+    check(name + ': wider here, thinner there, as wide in the middle', wide.std() > 3 * was.std() and abs(np.median(wide) / np.median(was) - 1) < 0.15, (wide.std(), was.std(), np.median(wide) / np.median(was)))
+    check(name + ': the same drawing for three frames, then another', np.array_equal(at[1], at[3]) and off.mean() > 0.1 * was.mean() and not np.allclose(at[4], at[7]), (off.mean(), was.mean())); check(name + ': the record says so', rec.get('drawn') == dict(uneven=0.8, redraw=3), rec.get('drawn'))
+    check(name + ': the body under it stays as it is', np.array_equal(points(figs['ANNA'], 4), body), 'it moved'); check(name + ': no line round a part of ink', len(points(bpy.data.objects['ANNA-ink-ink'], 1)) == 0, 'there is one')
+    stick, line = points(figs['line'], 1), points(bpy.data.objects['ANNA-line-ink'], 1); mid = lambda p: p[np.abs(p[:, 2] - p[:, 2].mean()) < 0.08]; c = stick.mean(0); d = np.linalg.norm(c - lens); px = 2 * d * math.tan(math.radians(min(hfov(40), vfov(40)) / 2)) / 1080; got = (np.ptp(mid(line)[:, 0]) - 0.008) / px
+    check(name + ': a line part is a line as wide as the outline', 0.6 * ink['width_px'] < got < 1.6 * ink['width_px'], '%.1f px for %g' % (got, ink['width_px']))
+    again = scene(ways[0], sticks=True) and points(bpy.data.objects['ANNA-body-ink'], 4); check(name + ': the same in every render', np.allclose(again, at[4], atol=1e-6), np.abs(again - at[4]).max())
+    _, _, figs = scene(ways[1], sticks=True); thin = widths(points(figs['ANNA'], 1), points(bpy.data.objects['ANNA-body-ink'], 1)); most = 1.6 * 0.0005 * (1 + 0.8 * look.DRAWN['most'])
+    check(name + ': never wider than its share of the body', thin.max() < most + 1e-6 and abs(np.median(thin) / (1.6 * 0.0005) - 1) < 0.2 and np.median(was) > 1.3 * np.median(thin), (thin.max(), most, np.median(thin)))
+
+
 def main():
     if bpy.app.background and not os.environ.get('PREVIZ_SLOT'): sys.exit('style_check: run it through the slot wrapper')
     scratch = os.path.join(STUDIO, 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); film = tempfile.mkdtemp(prefix='style-check-', dir=scratch); os.makedirs(os.path.join(film, 'previz'))
@@ -196,7 +219,7 @@ def main():
         return s
     try:
         for n in ([arg_style] if arg_style else ['cute', 'blocky']): read(styles.load(n), n)
-        cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest')
+        cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest'); drawn(cute, 'a line by hand')
         read(but(cute, render__motion_blur=True, render__filter_px=0.7, render__view_transform='AgX', render__look='AgX - Punchy', lighting__shadows='hard', materials__saturation=0.4, materials__outline__width_px=6, materials__toon__bands=3, materials__toon__rim=0, lighting__world=[0.2, 0.3, 0.5]), 'changed')
         read(but(cute, materials__shader='principled', materials__texture_filter='Closest', materials__outline__on=False, lighting__rig='three_point'), 'principled')
         read(but(styles.load('blocky'), lighting__key_power=0.8, lighting__fill_ratio=0.3), 'flat')
