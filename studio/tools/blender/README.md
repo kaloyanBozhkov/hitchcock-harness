@@ -372,7 +372,8 @@ it, and `use` refuses one that differs (`--replace` takes it; then render the pr
 | `short` | other moments, for a body that can't reach |
 | `holds` | `[{"hand": "hand", "from": 0.5, "to": 3.4}]`: when a hand takes the prop and lets it go; without `from` it has it already, without `to` it keeps it |
 | `air` | `[[0.5, 0.9]]`: when no foot is on the floor |
-| `partner` | what the second person does: its own `moments`, `short`, `holds`, `air` |
+| `partner` | what the second person does: its own `moments`, `short`, `holds`, `air`, `feel` |
+| `feel` | what the face shows meanwhile: `{"mood": "laugh"}`, one of `feel()`'s moods, and `much` (0 to 1). It comes with `in` and goes with `out` |
 | `needs` | `chair`, `table`, `prop`, `partner`, `floor` |
 | `provenance` | `built` (made here), or `asset` with a clip's title, author, link and licence, as in `model.json` |
 

@@ -402,6 +402,8 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
 - **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly` or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
   file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm are missing.
+- **The face goes along.** A movement that says what it feels (`laugh`, `anger`, `cry`, `happy`, `cheer`) calls `feel()` by itself, from its first frame to its last. For another face, call `feel()` after the `play()`: the later one wins.
+- **Both hands.** Some movements use both. When the other one holds a thing, it keeps it and stays out.
 - **Not yet:** a hand on something else (the other hand, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
 - The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,
   `speed` (as played), `touches`, `air` (when no foot is meant to be on the floor). A movement's file is in `built_from`, so `take.py` asks for a new previz once it changes.

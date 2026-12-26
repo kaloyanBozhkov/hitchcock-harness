@@ -52,7 +52,7 @@ class Files(unittest.TestCase):
                          (m({'t': 0, 'hand': {'at': [0, 0, 0]}}), 'at the shoulder itself'), (m({'t': float('nan'), 'hand': UP}), 'moments 1.t: seconds'), (one(**{'in': 0.8, 'out': 0.8}), 'longer than the movement'),
                          (one(holds=[{'from': 0.5, 'to': 0.2}]), 'holds 1.to: 0.2 s is not after'), (m({'t': 0, 'hand': {'wrist': 1}}), 'where?'), (m({'t': 0, 'knee': {}}), 'moments 1.knee: not a part of the body'), (m({'t': 0, 'hips': {'at': [0, 0, 0.1]}}), 'leaves the legs alone'),
                          (m({'t': 0, 'hand': None}), 'none did'), (one(loop=[0.3, 0.5]), "loop: from one moment's time"), (one(loop=[0.3, 0.6], moments=[{'t': 0.3, 'hand': UP}, {'t': 0.6, 'hand': {'at': [0, 0.3, 0]}}]), 'does not close'),
-                         (one(provenance={'kind': 'asset'}), 'provenance.licence: missing'), (one(partner={'moments': [{'t': 9, 'hand': UP}]}), 'partner.moments 1.t: 9 s is past')):
+                         (one(feel={'mood': 'smug'}), 'feel.mood: one of happy'), (one(feel={'mood': 'cry', 'much': 2}), 'feel.much: a number'), (one(provenance={'kind': 'asset'}), 'provenance.licence: missing'), (one(partner={'moments': [{'t': 9, 'hand': UP}]}), 'partner.moments 1.t: 9 s is past')):
             wrong = M.problems(d); self.assertTrue(any(words in w for w in wrong), (words, wrong)); self.assertFalse(any('\n' in w for w in wrong))
         self.assertTrue(any('the file is wave.json' in w for w in M.problems(one(), '/x/wave.json')))
 

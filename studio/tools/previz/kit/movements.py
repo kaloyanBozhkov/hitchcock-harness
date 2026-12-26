@@ -13,6 +13,7 @@ tools/blender/movement.py). play() has two steps, the first plain Python (tools/
 The spine's and the head's angles are added to what the person does, so a face on the lens stays on it; the hands are the movement's. They go
 round the body by talk.py's rules (settle(), smoothed), in arm lengths, so one file fits short arms and a big head. Rigid parts
 come apart at a bent joint, so a cube body plays a place in the air with a straight arm, and leans whole, about the hips.
+A movement that says what it feels calls feel() (moods.py) for its own length: a feel() after the play() wins.
 The previz and the beauty pass key alike. What the format holds and play() can't do yet stops with a line: a hand on something, the legs,
 a prop, a partner."""
 import contextlib, importlib.util, io, json, math, os, sys

@@ -174,6 +174,11 @@ class InBlender(unittest.TestCase):
         ok, said, facts = self.scene("play(b, 0.5, 'wave')"); self.assertTrue(ok, said[-900:]); self.assertIn('plays wave 0.50-2.70 s', said); self.assertIn('app:wave@v1', said)
         self.assertIn('wave.json', [os.path.basename(p) for p in facts['built_from']])
 
+    def test_the_face_goes_along_and_a_full_hand_stays_out(self):
+        FILES.use(self.film, 'anger'); ok, said, _ = self.scene("e = play(b, 0.5, 'anger', side='R')", "import json, bpy; f = json.loads(bpy.context.scene['feels'])[0]; print('FELT', f['who'], f['mood'], f['t'] == [0.5, e], f['much'])",
+                                                                "from kit import movements as V; print('HANDS', V.PLAYED['BAKER'][0]['hands'])", "attach(prop_cyl('jar', 0.05, 0.1), b, 'hand.L', 0.0)", "print('LEFT', V._holding(b[0], 'L', 1)); V._reset(); play(b, 0.5, 'anger', side='R'); print('FULL', V.PLAYED['BAKER'][0]['hands'])")
+        self.assertTrue(ok, said[-900:]); self.assertIn('FELT BAKER angry True [[0.5, 1.0]]', said); self.assertIn("HANDS ['L', 'R']", said); self.assertIn("FULL ['R']", said)
+
     def test_what_is_written_in_the_wrong_order_or_place(self):
         for lines, words, stops in ((("play(b, 0.5, 'wave')", 'talk(b, LINES)'), 'swap them', True), (("play(b, 9.0, 'wave')",), 'outside the scene', True), (("play(b, 1.0, 'wave', size='big')",), 'size is a number', True),
                                     (("e = play(b, 0.5, 'wave')", "hands(b, e, 'hips')"), 'the pose shows for one frame', False), (("play(b, 2.5, 'wave')",), 'after the scene', False), (("talk(b, LINES)", "play(b, 0.5, 'wave')"), 'plays wave', False)):
