@@ -389,7 +389,7 @@ def shapes_of(rec, style, pictures=()):
     """(the shapes in effect, a line to WARN of or None): the model's own texture face.shapes, else the style's. Those that an
     earlier version of its style than the one in hand gave it make way for the style's, so --again brings a newer map; not when
     pictures, the names in --images, has one for each of the old map's and not for each of the new one's (the owner's own set)"""
-    face, new = rec.get('face') or {}, dict(style['face']['shapes'])
+    face, new = rec.get('face') or {}, dict(style['face'].get('shapes') or models.styles.DEFAULT_SHAPES[style['face']['lipsync']])      # (a style whose mouth is no texture names none)
     own = dict(face['shapes']) if face.get('mouth') == 'texture' and face.get('shapes') else new
     if own == new:
         return new, None
@@ -527,6 +527,42 @@ def with_eyes(proportions, point):
     return dict(proportions, eyes=point, fit=fit if fit.endswith(FIT_EYES) else fit + FIT_EYES)
 
 
+def set_eyes(eyes, by, rule, S, head, height, rec, old, info, folder, film, ext):
+    """The eyes' point (proportions.eyes) from their boxes (head-local: x, z): the face's surface between them, a little way in; how it
+    was found goes into info['eyes']. Returns the proportions with it"""
+    ex, ez = sum(e['x'] for e in eyes) / 2, head['base'] + sum(e['z'] for e in eyes) / 2
+    hits = [S['bvh'].ray_cast(Vector((x, head['y0'], z)), Vector(FWD))[0]
+            for x, z in [(ex, ez)] + [(e['x'], head['base'] + e['z']) for e in eyes]]
+    ys = [hits[0].y] if hits[0] is not None else [p.y for p in hits[1:] if p is not None]
+    if not ys:
+        raise Refused(f'no face surface in front at the eyes (x {ex:.3f}, z {ez - head["base"]:.3f} above the head base): give --eyes XL,ZL,XR,ZR')
+    sy = float(np.mean(ys))
+    point = eyes_point(ex, sy, ez, height)
+    info['eyes'] = {'found_by': by, 'rule': rule, 'boxes': eyes,
+                    'mid': [round(ex, 5), round(ez - head['base'], 5)],
+                    'surface': [round(ex, 5), round(sy, 5), round(ez, 5)], 'surface_by': 'middle' if hits[0] is not None else 'eyes',
+                    'points': [[round(e['x'], 5), round(p.y if p is not None else sy, 5), round(head['base'] + e['z'], 5)]
+                               for e, p in zip(eyes, hits[1:])],
+                    'inset_m': round(INSET * height / 1.70, 5), 'before': first_eyes(rec, old), 'was': rec['proportions']['eyes'],
+                    'after': point, 'moved': point != list(rec['proportions']['eyes']),
+                    'control': None if ext else control_line(film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
+    return with_eyes(rec['proportions'], point)
+
+
+def blink_boxes(points, moves, base):
+    """The eyes of a face that blinks with its own keys: where the blink moves it most, a box on each side of its middle (head-local, the
+    figure's left first); None when it moves one side only. points (n, 3), world, halfway between open and shut; moves: how far each goes. The height
+    is the points' own, each by the square of its way: the brows and cheeks that go along a little don't pull the eyes to them"""
+    far = moves >= 0.3 * moves.max() if len(moves) and moves.max() > 0 else np.zeros(len(points), bool); out = []
+    for side in (1, -1):
+        on = far & (points[:, 0] * side > 0); p = points[on]
+        if not len(p):
+            return None
+        lo, hi = p.min(0), p.max(0)
+        out.append({'x': round(float(lo[0] + hi[0]) / 2, 5), 'z': round(float(np.average(p[:, 2], weights=moves[on] ** 2)) - base, 5), 'w': round(float(hi[0] - lo[0]), 5), 'h': round(float(hi[2] - lo[2]), 5)})
+    return out
+
+
 def first_eyes(rec, old):
     """The eyes before face.py first moved them: the old face.json's eyes.before when the record's fit says face.py
     wrote them (--again), else the record's own"""
@@ -546,10 +582,10 @@ def old_info(folder):
 
 def eyes_of(folder):
     """A version's measured eyes for figure_check.py, from its check/face.json: {found_by, surface (the face's point at
-    the eyes' middle, metres in the record's frame), after (proportions.eyes)} when they were found or given, else
+    the eyes' middle, metres in the record's frame), after (proportions.eyes)} when they were found, given or read off its own blink, else
     None"""
     eyes = old_info(folder).get('eyes') or {}
-    return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
+    return eyes if eyes.get('found_by') in ('painted', 'given', 'blink') and eyes.get('surface') else None
 
 
 def lid_off(d, proud):
@@ -1530,6 +1566,17 @@ def key_moves(meshes, mapped, poses, zones):
     return far, pts
 
 
+def key_way(meshes, mapped, pose, zone):
+    """(the world points halfway between rest and pose, how far each goes) of the vertices in zone; the keys left at 0"""
+    set_keys(meshes, mapped, {})
+    rest = np.vstack([evaluated(o) for o in meshes])
+    set_keys(meshes, mapped, pose)
+    way = np.vstack([evaluated(o) for o in meshes]) - rest
+    set_keys(meshes, mapped, {})
+    on = np.all((rest >= zone[0]) & (rest <= zone[1]), axis=1)
+    return (rest + way / 2)[on], np.linalg.norm(way, axis=1)[on]
+
+
 def key_zone(head, rec, part):
     """Where a shape-key pose's moves count, a world box (lo, hi): the head box (its base to its top, the mesh's width
     above the base, all its depth) for the blink, and for the mouth that box below the eyes (proportions.eyes)"""
@@ -1702,23 +1749,7 @@ def run(A):
     card['hh_face'], card['hh_mouth'], card['hh_images'] = 'mouth', 0, list(every)
     proportions = rec['proportions']
     if eyes:
-        ex, ez = sum(e['x'] for e in eyes) / 2, head['base'] + sum(e['z'] for e in eyes) / 2
-        hits = [S['bvh'].ray_cast(Vector((x, head['y0'], z)), Vector(FWD))[0]
-                for x, z in [(ex, ez)] + [(e['x'], head['base'] + e['z']) for e in eyes]]
-        ys = [hits[0].y] if hits[0] is not None else [p.y for p in hits[1:] if p is not None]
-        if not ys:
-            raise Refused(f'no face surface in front at the eyes (x {ex:.3f}, z {ez - head["base"]:.3f} above the head base): give --eyes XL,ZL,XR,ZR')
-        sy = float(np.mean(ys))
-        point = eyes_point(ex, sy, ez, height)
-        proportions = with_eyes(rec['proportions'], point)
-        info['eyes'] = {'found_by': eyes_by, 'rule': found['eyes_rule'] if eyes_by == 'painted' else None, 'boxes': eyes,
-                        'mid': [round(ex, 5), round(ez - head['base'], 5)],
-                        'surface': [round(ex, 5), round(sy, 5), round(ez, 5)], 'surface_by': 'middle' if hits[0] is not None else 'eyes',
-                        'points': [[round(e['x'], 5), round(p.y if p is not None else sy, 5), round(head['base'] + e['z'], 5)]
-                                   for e, p in zip(eyes, hits[1:])],
-                        'inset_m': round(INSET * height / 1.70, 5), 'before': first_eyes(rec, old), 'was': rec['proportions']['eyes'],
-                        'after': point, 'moved': point != list(rec['proportions']['eyes']),
-                        'control': None if ext else control_line(A.film, info['folder'], height, os.path.isfile(os.path.join(folder, 'check', 'extents.json')))}
+        proportions = set_eyes(eyes, eyes_by, found['eyes_rule'] if eyes_by == 'painted' else None, S, head, height, rec, old, info, folder, A.film, ext)
     else:
         info['eyes'] = {'found_by': 'none', 'why': 'no painted eyes found: proportions.eyes keeps its head ratio',
                         'kept': rec['proportions']['eyes']}
@@ -1882,6 +1913,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
     head = head_box(rec, body)
     far, pts = key_moves(body, mapped, poses, [key_zone(head, rec, 'mouth')] * len(KEY_ORDER) + [key_zone(head, rec, 'head')] * bool(blink))
     moves = dict(zip(KEY_ORDER, far))
+    blink_at = key_way(body, mapped, poses[-1], key_zone(head, rec, 'head')) if blink else None
     labels = [f'{c} {key_label(shapes[c])}' for c in KEY_ORDER] + (['blink'] if blink else [])
     tmp = os.path.join(folder, f'.face-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
@@ -1904,7 +1936,14 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
             info['blink'], lid_failed = {'mode': 'none', 'why': why_b}, []
         moods = show_moods(body, mapped, moods, by, said, shapes, head, rec, driven, os.path.join(tmp, 'moods-sheet.png'), info)
         info['checks'] = {'mouth': 'fail' if failed else 'pass', 'blink': 'fail' if lid_failed else 'pass' if blink else None}
-        record = dict(rec, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink, moods=moods),
+        eyes, proportions = blink_boxes(*blink_at, head['base']) if blink else None, rec['proportions']
+        info['eyes'] = {'found_by': 'none', 'why': 'no blink of its own on both sides says where the eyes are: proportions.eyes stays', 'kept': proportions['eyes']}
+        if eyes:
+            try:
+                proportions = set_eyes(eyes, 'blink', None, surface(body), head, float(rec['height']), rec, old_info(folder), info, folder, A.film, ext)
+            except Refused as e:                     # (a hole where the eyes are: they stay at the head's ratio)
+                info['eyes']['why'] = str(e).split(': give')[0]
+        record = dict(rec, proportions=proportions, face=face_record('shape_keys', shapes, blink=mode, preset=fmap['id'], blink_key=blink, moods=moods),
                       checks=dict(rec['checks'], mouth='fail' if failed else 'pass'))
         info.update(failed=failed + lid_failed, seconds=round(time.time() - t0, 1))
         save(folder, A.cid, n, record, info, saved, {}, clips)
@@ -1920,9 +1959,11 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
         shutil.rmtree(tmp, ignore_errors=True)
     for w_ in info['warnings']:
         print(f'FACE {A.cid} v{n} WARN {w_}')
-    for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'moods', 'sheet', 'checks', 'seconds'):
+    for k in ('preset', 'keys', 'shapes', 'moves_m', 'blink', 'moods', 'eyes', 'sheet', 'checks', 'seconds'):
         print(f'FACE {k} {json.dumps(info[k], ensure_ascii=False)}')
     print(f'FACE folder {info["folder"]}')
+    if info['eyes'].get('moved') and info['eyes']['control']:
+        print(f'FACE {A.cid} v{n} control: proportions.eyes moved, so the grey control is stale; re-make it: {info["eyes"]["control"]}')
     print(f'FACE {A.cid} v{n} ' + (f'fail {"; ".join(info["failed"])}' if info['failed'] else f'ok shape_keys {fmap["id"]}') + f'; blink {mode}' + (f'; moods {" ".join(moods)}' if moods else '; no moods'))
     return 0
 

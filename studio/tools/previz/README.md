@@ -699,7 +699,7 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   A mood's patch over an old brow works the same way, with the drawn brows on it (`tools/blender/README.md`, Faces, The moods).
   With `toon`, a painted eye with no light in it gets two small ones, on the key's side. A face drawn in pixels gets none, and
   its mouth keeps its crisp edges, in a soft style too: a blocky character as a guest in a cute film.
-- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height, not round
+- **The outline** is drawn round the silhouette and at folds deeper than about 1 % of the character's height (the style's `outline.fold`), not round
   see-through faces (a visor, the clear parts of a cut-out): decided face by face, so a small hole costs only its own line.
   The run names what goes without one and how much of it (the record's `unlined`, by character).
   **Drawn by hand** (the style's `outline.uneven`, `outline.redraw`): the width changes along the body, stays with it as it moves, and
