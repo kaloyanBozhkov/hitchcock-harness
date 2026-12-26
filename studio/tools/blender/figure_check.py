@@ -733,7 +733,7 @@ if FACE or (PIN_FACE or {}).get('mouth') == 'texture':
                 for o in LIDS:
                     co_ = rigs.posed_verts(o)
                     for i_, pt in enumerate(PAINTED['points']):
-                        d_ = faces.lid_off(back_ @ (o.matrix_world @ Vector(co_[i_ * n_ + mid_])) - Vector(pt) * TO_BODY, proud_)
+                        d_ = faces.lid_off((back_ @ (o.matrix_world @ Vector(co_[i_ * n_ + mid_]))) / TO_BODY - Vector(pt), proud_)      # (metres, as the record)
                         if d_ > off_: off_, where_ = d_, '%s eye at %s' % ('left' if i_ == 0 else 'right', pose)
         blink(0)
         measure('face.lids_closed', shut_, '>= 0.01 (hh_blink 1: the lids over the eyes)', shut_ >= 0.01)
