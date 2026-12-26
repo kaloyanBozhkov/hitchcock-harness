@@ -1091,7 +1091,7 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half' if (e > 0) == (h is left) else 'out'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
-        high = max((max(xs) - min(xs)) / ((1.03 if any(h['long'] for h in H) else 0.98) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+        high = max((max(xs) - min(xs)) / ((1.03 if all(h['long'] for h in H) else 0.98) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     low = max(eye + (h['shoe'] - eye) * q for h, q in zip(H, z))      # the picture ends on both's shins, just above the shoes: cut through them it reads as a mistake, and feet seen whole before a picture float
     up_ = max(HIGH_UP, room_for(*(f.name for f in who)) + 0.01)      # (with room for their name tags)
     most, down_ = (0.5, 0.63) if any(h['long'] for h in H) else (0.36, 0.62)        # (long heads make the picture wide, and so high: they stand lower in it, or their feet would show)
