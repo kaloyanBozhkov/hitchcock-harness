@@ -186,6 +186,17 @@ class Body(unittest.TestCase):
                     c, s, ct, st = (f(math.radians(v)) for v in (yaw, tilt) for f in (math.cos, math.sin)); across = lambda p: ((p[0] - mx) * c - (p[1] - my) * s) * ct + (p[2] - lo) * st
                     for sign in (-1, 1): self.assertGreaterEqual(max(sign * across(p) for w, p in at if w == 'side'), max(sign * across(p) for p in real) - 0.02 * (x[1] - x[0]), (n, yaw, tilt, sign))
 
+    def test_a_long_head_is_measured_nose_to_nape(self):
+        """one with a snout: wider the farther round it looks, and no part of it is past what it is measured by; no other head is one"""
+        P = BODIES['cute']; E = P['extents']; x, y, lo, hi = K.head_box(P); long = dict(P, extents=dict(E, head=dict(E['head'], front=1.5 * (hi - lo), back=0.8 * (hi - lo))))
+        self.assertEqual({n: K.long_head(p) for n, p in dict(BODIES, long=long).items()}, {'mannequin': False, 'cute': False, 'blocky': False, 'long': True})
+        x, y, lo, hi = K.head_box(long); mx, my = (x[0] + x[1]) / 2, body.bones(P)['head'][0][1]; h = (x[1] - x[0]) / 2; at = K._head_points(long)
+        self.assertAlmostEqual(K.snout(long, 0)[0], h); self.assertGreater(K.snout(long, 40)[0], K.snout(long, 20)[0]); self.assertGreater(K.snout(long, 30)[0], K.snout(long, 30)[1])
+        for a in (0, 20, 40):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a)); corner = 0.8 * h * c + 0.8 * (my - y[0]) * s; reach = max((p[0] - mx) * c - (p[1] - my) * s for w, p in at if w == 'side')
+            self.assertGreater(reach, corner, a); self.assertLessEqual(reach, K.snout(long, a)[0] + 1e-6, a); self.assertGreater(reach, 0.97 * K.snout(long, a)[0], a)
+        self.assertGreater(K.chin(long), lo); self.assertEqual(K.chin(P), K.head_box(P)[2]); self.assertGreater(K._head_half(long), h)
+
     def test_hair_that_hangs_beside_is_no_head(self):
         P = BODIES['cute']; E = P['extents']; tails = dict(P, extents=dict(E, head=dict(E['head'], left=2 * E['head']['left'], right=2 * E['head']['right'])))
         self.assertAlmostEqual(K.head_box(tails)[0][1] - K.head_box(tails)[0][0], 2 * (K.head_box(P)[0][1] - K.head_box(P)[0][0]))      # a wide head is one, with nothing below its chin
