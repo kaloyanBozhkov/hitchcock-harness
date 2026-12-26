@@ -75,8 +75,9 @@ def unrolled(moments, loop, times):
 
 
 def place(P, side, name):
-    """a named place on this body, on the hand's side: (its point on the skin, the way out of the body there), body coords at rest. A face is measured from its
-    eyes: they lie on it, and it goes as far down to the chin as the head does"""
+    """a named place on this body, on the hand's side: (its point on the skin, the way out of the body there), body coords at rest: P's `places`, those measured on
+    its model (measured()), else worked out on the kit's rounded boxes. A face is measured from its eyes: they lie on it, and it goes as far down to the chin as the head does"""
+    if (side, name) in P.get('places', ()): return P['places'][side, name]
     torso, _, head = K.regions(P); x = 1 if side == 'L' else -1; sh, hip = P['shoulder_h'], P['hip_h']; joint = body.bones(P)['head'][0]; up, fwd = P['eyes']; eye = joint[2] + up; face = eye - (head['c'][2] - head['half'][2])
     def front(R, px, z, k=1.0):
         d = (px - R['c'][0]) / R['half'][0], (z - R['c'][2]) / R['half'][2]; n = R['n']; y = R['half'][1] * k * max(0.05, 1 - abs(d[0]) ** n - abs(d[1]) ** n) ** (1 / n)
@@ -85,6 +86,14 @@ def place(P, side, name):
         k = (fwd - joint[1] + head['c'][1]) / (head['c'][1] - front(head, joint[0], eye)[0][1]); out, high = FACE[name]; return front(head, head['c'][0] + x * out * head['half'][0], eye + high * face, k)
     if name == 'hip': return (x * torso['half'][0], torso['c'][1], hip + 0.1 * (sh - hip)), (float(x), 0.0, 0.0)
     out, high = TORSO[name]; return front(torso, x * out * torso['half'][0], hip + high * (sh - hip))
+
+
+def measured(film, key, P, data):
+    """P with the places the movement touches where the skin of the figure's own model has them"""
+    from . import skin
+    every = [m for k in ('moments', 'short') for m in data.get(k) or ()]; asked = {(s, h['on']) for m in every for h in (m.get('hand'), m.get('other')) if h and h.get('on') for s in 'LR'}
+    trees = skin.surfaces(film, key) if asked else None; tree = lambda name: (trees or {}).get('head' if name in FACE else 'torso')
+    return dict(P, places={(s, n): skin.place(tree(n), *place(P, s, n), n) for s, n in sorted(asked) if tree(n)}) if trees else P
 
 
 def deep(P):
@@ -331,7 +340,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     if (part == 'upper' and data['body'] == 'whole'): stop('%s moves the whole body, and has no upper half to play alone' % n)
     lacks = 'the legs' if part == 'whole' else missing(data, part == 'upper')
     if lacks: stop('%s needs %s, which play() can\'t do yet' % (n, lacks))
-    t = float(t); P = dict(P, others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]; cuts = [sec(F(s['t0'])) for s in shots]
+    t = float(t); P = dict(measured(S.film, key, P, data), others=K.beside(arm, t)); B = _Body(arm, P, F(t)); shots = [s for s in SHOTS if key in s['in_frame']]; cuts = [sec(F(s['t0'])) for s in shots]
     free = lambda s: (any(p['t1'] > t and s in p['hands'] for p in PLAYED.get(key, ())) or _holding(arm, s, F(t)), any(o[0] * (1 if s == 'L' else -1) > 0 for o in P['others']), s == 'L')
     leave = ('spine',) if B.whole and B.travels(F(t), F(t + 2 * data['length'])) else ()        # (blocks lean about their hips, and a walk's feet would shift under them)
     ways = {s: suited(P, s, data) for s in ([side] if side else 'LR')}
@@ -366,7 +375,7 @@ def record(before, key, data, plan_, size):
     """the take JSON's movements with this one: who played what, where it came from, when, what a hand touches, and when no foot is meant to be on the floor"""
     M = files()
     return before + [{'who': key, 'name': data['name'], 'version': data['version'], 'from': M.origin(data), 'sha1': M.digest(data), 't': [round(plan_['t0'], 3), round(plan_['t1'], 3)],
-                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'short': plan_['short'], 'touches': [dict(h, t=[round(v, 3) for v in h['t']]) for h in plan_['touches']], 'air': []}]             # (air: once play() moves the legs)
+                      'side': plan_['side'], 'size': size, 'speed': round(plan_['speed'], 3), 'short': plan_['short'], 'touches': [dict(h, t=[round(v, 3) for v in h['t']], place=[round(v, 4) for v in place(plan_['P'], h['hand'], h['on'])[0]]) for h in plan_['touches']], 'air': []}]             # (air: once play() moves the legs)
 
 
 def _holding(arm, s, f):

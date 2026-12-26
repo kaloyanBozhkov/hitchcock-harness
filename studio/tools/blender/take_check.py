@@ -297,7 +297,7 @@ def main():
                 if who_ != w.tag or not to['t'][0] <= (f - 1) / fps <= to['t'][1]: continue
                 head_ = to['on'] in FACE; zones = [Z.index(z) for z in (('head',) if head_ else ('spine', 'hips'))]; part = w.tris[np.isin(w.zone, zones)[w.tris].all(1)]; hand_ = v[w.on['hand.' + to['hand']]]; hand_ = hand_[::max(1, len(hand_) // 150)]
                 if not len(hand_) or not len(part): continue
-                b_ = pb['head' if head_ else 'spine']; at_ = w.arm.matrix_world @ b_.matrix @ b_.bone.matrix_local.inverted() @ Vector(place(w.P, to['hand'], to['on'])[0])
+                b_ = pb['head' if head_ else 'spine']; at_ = w.arm.matrix_world @ b_.matrix @ b_.bone.matrix_local.inverted() @ Vector(to.get('place') or place(w.P, to['hand'], to['on'])[0])
                 surface = BVHTree.FromPolygons(v.tolist(), part.tolist()); middle_ = surface.find_nearest(at_)[0]; far_ = max(up(AROUND), (middle_ - at_).length + up(measures.INSIDE))      # (the skin around the place, or what is nearest to it)
                 gap = min([(q - Vector(p)).length for p in hand_ for q in surface.find_nearest(Vector(p))[:1] if (q - at_).length <= far_] + [float(np.linalg.norm(hand_ - np.array(middle_), axis=1).min())])
                 key = (w.tag, i, to['hand'], to['on']); gaps[key] = min(gaps.get(key, (9.0, f, '')), (gap, f, f"the {LEFT[to['hand']]} hand, to the {to['on']} ({name_})"))
