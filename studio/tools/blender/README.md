@@ -1965,7 +1965,7 @@ python3 scripts/blender-runner/submit.py blender --script studio/tools/blender/r
 ```
 
 `review_sheet.py` renders the turntable and copies the rest from the version's `check/`, where `face.py`,
-`figure_check.py` and `clip_check.py` left it; it makes none of their pictures again. It renders only through
+`figure_check.py` and `clip_check.py` left it; it makes none of their pictures again, and `mood-….png` it renders itself. It renders only through
 `blender_run.py`'s beauty lane and is refused anywhere else. It takes the open version, as `hand-in` does: a version that
 is handed in is refused, also when that happened while the sheet was rendering, and so is one whose `model.json` fails the
 check or that holds a symbolic link. A sheet whose `.blend` or `model.json` changed while it rendered is refused too: run
@@ -1977,6 +1977,7 @@ one is built beside the versions and moved into place, so a failed run leaves th
 | `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
 | `front.png`, `three-quarter.png`, `side.png`, `back.png` | Four of its frames (0, 45, 90 and 180 degrees). The import's `turntable.png` shows the same sides before the rig and the face |
 | `rig-sheet.png` | `figure_check.py`'s six poses. For an own rig, `clip_check.py`'s `clip-sheet.png` and one `clip-<verb>.mp4` a clip |
+| `mood-rest.png`, `mood-happy.png` … | What it can feel, one picture for each mood its face has (540 × 1080: silent over talking), in its style's look, as a film shows it. The tool renders them with `look_check.py` in a film of the version alone, which it removes. Approving the character approves them |
 | `mouth-sheet.png`, `face-front.png` | `face.py`'s: every mouth shape on the face, and the face map with what was found (none for a face of shape keys) |
 | `stats.json`, `index.json` | Below |
 
@@ -1984,8 +1985,8 @@ A version with no `review/index.json` was handed in before this tool, or with `-
 `meta.json` says why. When a round has `no_sheet` and there is a sheet all the same, that sheet is of other files: show the
 reason with it.
 
-**`index.json`** is what a page reads. `items` holds the same six keys in the same order in every index, so two versions
-line up row by row, by `key`:
+**`index.json`** is what a page reads. `items` holds the same seven keys in the same order in every index, so two versions
+line up row by row, by `key` (a sheet made before the moods has no `moods`):
 
 ```json
 {
@@ -2000,6 +2001,7 @@ line up row by row, by `key`:
   {"key": "stills", "title": "Four sides", "files": [{"file": "front.png", "kind": "image", "label": "front", "w": 480, "h": 480}, "… three-quarter, side, back"]},
   {"key": "rig", "title": "Rig", "files": [{"file": "rig-sheet.png", "kind": "image", "label": "poses", "w": 2880, "h": 1080}]},
   {"key": "mouth", "title": "Mouth shapes", "files": [], "missing": "no face yet"},
+  {"key": "moods", "title": "Feelings, silent and talking", "files": [], "missing": "no face yet"},
   {"key": "face", "title": "Face", "files": [], "missing": "no face yet"},
   {"key": "talk", "title": "Talking test", "files": [], "missing": "the talking test comes with lip-sync"}
  ]
@@ -2014,7 +2016,7 @@ line up row by row, by `key`:
 - `gates` is each gate's `result` (below), always these four. Show anything but `pass` and `n/a`; `stats.json` has the
   numbers and what failed. The tool prints a `REVIEW gate` line for each `fail` and `warn`.
 - `made_from` is the sums of the files the sheet is of; `hand-in` compares them.
-- `schema` goes up when a key changes its meaning or goes. A new key, or a new item at the end, does not raise it, so a
+- `schema` goes up when a key changes its meaning or goes. A new key, or a new item, does not raise it, so a
   reader skips what it does not know and refuses only a higher `schema`.
 
 **`stats.json`**, the version in numbers, with the same `schema`:

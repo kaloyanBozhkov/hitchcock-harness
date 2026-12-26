@@ -5,7 +5,8 @@ is held to (#17). A Blender script, run through the slot wrapper:
         [--light <compass>[:r,g,b]] [--set materials.saturation=1;...] [--res 540] [--samples 16] [--times 16,64] [--name look]
 --who: the character's tag (default the first one blender/cast.json pins), or two, A,B, with --shots two: side by side,
 A speaks; each number is then the worse one's. --faces: the mouth's image by name, or rest, open (the widest there is) and
-blink; or a mood it has (happy, sad, angry, laugh, cry), happy-open with its mouth open, happy-b as it talks. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
+blink; or a mood it has (happy, sad, angry, laugh, cry), happy-open with its mouth open, happy-b as it talks. --shots mood: the head alone, whole in the middle square
+(the review sheet's). --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
 (kit/backdrop.py): a picture in the film folder, or one of its colours by name.
 --light: where a background's light would come from, and its colour. --set: the frozen style's keys changed for this run only.
 --times: seconds a frame at each number of samples, on the first shot, rendered as a take is; the still at each is kept,

@@ -355,18 +355,18 @@ def feelings(rec, v, part):
     film = os.path.join(part, '.film')
     try:
         mood_film(rec, v, film)
-        faces_ = [(m, 'rest' if m == 'rest' else m, 'open' if m == 'rest' else f'{m}-open') for m in can]
+        looks = [(m, m, 'open' if m == 'rest' else f'{m}-open') for m in can]
         r = subprocess.run([bpy.app.binary_path, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', os.path.join(TOOLS, 'previz', 'look_check.py'), '--', '--film', film, '--who', 'MODEL',
-                            '--beauty', 'draft', '--shots', 'mood', '--faces', ','.join(f for _, *two in faces_ for f in two), '--behind', 'light', '--name', 'mood'], capture_output=True, text=True)
+                            '--beauty', 'draft', '--shots', 'mood', '--faces', ','.join(f for _, *two in looks for f in two), '--behind', 'light', '--name', 'mood'], capture_output=True, text=True)
         at = lambda f: os.path.join(film, 'previz', 'LOOK', 'beauty', 'check', f'mood-mood-{f}.png')
         lost = []
-        for m, shut, talks in faces_:
+        for m, shut, talks in looks:
             if not (os.path.isfile(at(shut)) and os.path.isfile(at(talks))) or two_faces(at(shut), at(talks), os.path.join(part, f'mood-{m}.png')):
                 lost.append(MOODS[m])
-        said = next((x.strip() for x in reversed(f'{r.stdout}\n{r.stderr}'.split('\n')) if re.match(r'(look_check|previz kit): (?!NOTE|WARN)|\w*Error: ', x.strip())), 'tools/previz/look_check.py made none')
+        said = [x.strip() for x in r.stderr.split('\n') if x.strip() and not x.startswith((' ', 'Blender quit', 'Traceback', 'Info:'))]
         if lost:
             print(f'REVIEW moods: {r.stdout[-1500:]}{r.stderr[-1500:]}', file=sys.stderr)
-        return f'no picture of it {", ".join(lost)}: {said[:200]}' if lost else None
+        return f'no picture of it {", ".join(lost)}: {said[-1][:200] if said else "tools/previz/look_check.py made none"}' if lost else None
     except (OSError, models.ModelError, models.styles.StyleError) as e:
         return f'its pictures could not be made: {str(e)[:200]}'
     finally:

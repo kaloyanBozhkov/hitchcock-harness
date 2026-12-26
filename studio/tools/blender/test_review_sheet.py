@@ -17,10 +17,11 @@ PLAYS = {'w': 480, 'h': 480, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0
 DRAWN = {'polys': {'triangles': 900, 'vertices': 460, 'face_triangles': 144}, 'materials': [{'name': 'Skin', 'textures': []}]}
 FACE = {'mouth': 'texture', 'images': ['closed', 'open'], 'shapes': {c: 'closed' if c in 'AX' else 'open' for c in 'ABCDEFGHX'}, 'blink': 'texture'}
 CHECKS = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
-KEYS = ['turntable', 'stills', 'rig', 'mouth', 'face', 'talk']
+KEYS = ['turntable', 'stills', 'rig', 'mouth', 'moods', 'face', 'talk']
 PROPORTIONS = bodies.load(os.path.join(STUDIO, 'tools', 'previz', 'fixtures', 'proportions', 'cute.json'), 1.0)
 CLIP = {'action': 'Idle', 'loop': True}
 TALKS_LATER = 'the talking test comes with lip-sync'
+NO_MOODS = 'its face shows no feelings (face.py gives it them, or says why not)'
 ok = lambda value, limit, good=True: {'value': value, 'limit': limit, 'ok': good}
 
 
@@ -92,7 +93,7 @@ class TestSheet(Sheet):
         self.assertEqual(idx['gates'], {'import': 'pass', 'rig': 'pass', 'face': 'pass', 'scene': 'pass'})
         self.assertEqual(idx['made_from'], {n: model.file_sum(os.path.join(self.v, n)) for n in (f'{self.ID}-model-v1.blend', 'model.json')})
         self.assertEqual(self.items(), {'turntable': ['turntable.mp4'], 'stills': ['front.png', 'three-quarter.png', 'side.png', 'back.png'],
-                                        'rig': ['rig-sheet.png'], 'mouth': ['mouth-sheet.png'], 'face': ['face-front.png'], 'talk': TALKS_LATER})
+                                        'rig': ['rig-sheet.png'], 'mouth': ['mouth-sheet.png'], 'moods': NO_MOODS, 'face': ['face-front.png'], 'talk': TALKS_LATER})
         self.assertEqual(idx['items'][0]['files'], [{'file': 'turntable.mp4', 'kind': 'video', 'label': 'turntable', **PLAYS, 'poster': 'front.png'}])
         self.assertEqual(idx['items'][2]['files'], [{'file': 'rig-sheet.png', 'kind': 'image', 'label': 'poses', 'w': 640, 'h': 360}])
         self.assertEqual(sorted(os.listdir(folder)), sorted(['index.json', 'stats.json'] + [f['file'] for i in idx['items'] for f in i['files']]))
@@ -130,9 +131,26 @@ class TestSheet(Sheet):
         self.version(1)
         sheet.make(self.ID)
         self.assertEqual({k: v for k, v in self.items().items() if k not in ('turntable', 'stills')},
-                         {'rig': 'not rigged yet', 'mouth': 'no face yet', 'face': 'no face yet', 'talk': TALKS_LATER})
+                         {'rig': 'not rigged yet', 'mouth': 'no face yet', 'moods': 'no face yet', 'face': 'no face yet', 'talk': TALKS_LATER})
         s = self.read('stats.json')
         self.assertEqual((s['rig'], s['face'], {g['result'] for g in s['gates']}), (None, None, {'not_run'}))
+
+    def test_what_it_feels(self):
+        """a picture of each mood its face has, rest first, silent over talking, made in a film of the version alone, which is gone after; a look
+        that makes none says why and leaves the rest of the sheet"""
+        self.rigged(); rec = dict(model.load(os.path.join(self.v, 'model.json'))); mood = {'mouth': 'closed', 'open': 'open', 'eyes': 'open'}; rec['face'] = dict(FACE, moods={'sad': mood, 'happy': mood}); part = os.path.join(self.d, 'part'); os.makedirs(part); seen = {}; real = subprocess.run
+        def run(cmd, **how):
+            if 'look_check.py' not in ' '.join(cmd): return real(cmd, **how)
+            film, arg = cmd[cmd.index('--film') + 1], lambda k: cmd[cmd.index(k) + 1]; seen.update(faces=arg('--faces'), cast=model.cast_list(film), rec=model.load(os.path.join(film, 'cast', 'C01-model', 'model', 'v1', 'model.json')), files=sorted(f for _, _, fs in os.walk(film) for f in fs))
+            os.makedirs(os.path.join(film, 'previz', 'LOOK', 'beauty', 'check'))
+            for f in seen['faces'].split(',')[:self.made]: real(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=96x54', '-frames:v', '1', os.path.join(film, 'previz', 'LOOK', 'beauty', 'check', f'mood-mood-{f}.png')], check=True)
+            return subprocess.CompletedProcess(cmd, 1, 'previz kit: NOTE nothing\n', 'look_check: it has no head\nBlender quit\n')
+        with mock.patch.object(sheet, 'bpy', mock.Mock(app=mock.Mock(binary_path='blender'))), mock.patch.object(subprocess, 'run', run), mock.patch.object(sys, 'stderr'):
+            self.made = 6; self.assertIsNone(sheet.feelings(rec, self.v, part)); self.assertEqual(os.listdir(part) and sorted(os.listdir(part)), ['mood-happy.png', 'mood-rest.png', 'mood-sad.png'])
+            self.assertEqual((seen['faces'], seen['cast'], seen['rec']['id'], seen['rec']['version']), ('rest,open,happy,happy-open,sad,sad-open', {'MODEL': {'cid': 'C01', 'version': 1}}, 'C01', 1)); self.assertTrue({'C01-model-v1.blend', 'rig.json', 'style.json', 'film.json', 'brief.md'} <= set(seen['files']))
+            self.assertEqual([(f['label'], f['w'], f['h']) for f in sheet.mood_files(part)], [('at rest', 54, 108), ('happy', 54, 108), ('sad', 54, 108)])
+            shutil.rmtree(part); os.makedirs(part); self.made = 3; self.assertEqual(sheet.feelings(rec, self.v, part), 'no picture of it happy, sad: look_check: it has no head'); self.assertEqual(os.listdir(part), ['mood-rest.png'])
+        for r, why in (({'kind': 'prop'}, 'a prop has no face'), ({}, 'no face yet'), ({'face': {'mouth': 'none'}}, 'does not speak'), ({'face': FACE}, 'no feelings')): self.assertIn(why, sheet.feelings(r, self.v, part))
 
     def test_an_own_rig_and_a_prop(self):
         rig = {'kind': 'own', 'armature': 'C01-rig', 'root': 'hips', 'clips': {'idle': CLIP, 'sit': CLIP}}

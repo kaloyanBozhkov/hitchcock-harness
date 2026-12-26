@@ -428,13 +428,13 @@ blender tools/blender/figure_check.py -- --film <bench> --model C01@<k>         
 .venv/bin/python tools/blender/model.py publish <id> --bench-version <k>
 ```
 
-Make the review sheet, two to three minutes; it ends `REVIEW <id> v<n> ok`. Hand-in refuses without it. Read every `REVIEW gate` line, and put it in your notes.
+Make the review sheet, three to four minutes; it ends `REVIEW <id> v<n> ok`. Hand-in refuses without it. Read every `REVIEW gate` line, and put it in your notes.
 
 ```sh
 blender tools/blender/review_sheet.py -- <id> --beauty draft
 ```
 
-If `model.json` or the `.blend` changes after that, make it again. Use `--no-sheet "<why>"` only when Alma says so. Look at `review/turntable.mp4` and the pictures beside it, in the version's folder: it is what the user judges, and after the hand-in it cannot be made again.
+If `model.json` or the `.blend` changes after that, make it again. Use `--no-sheet "<why>"` only when Alma says so. Look at `review/turntable.mp4` and the pictures beside it (`mood-….png`: what it can feel, silent and talking; approving it approves them), in the version's folder: it is what the user judges, and after the hand-in it cannot be made again.
 
 Write `notes-v<n>.md` in the version's folder: **Asked** (the brief, or each note in the user's words with what you did about it), **Changed**, **Open** (what you would still change), and **Gates** (each step's last line, the numbers near a limit, every `WARN`, and the gates that failed on the way with what fixed them). Then lock it:
 
