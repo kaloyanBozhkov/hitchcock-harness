@@ -284,6 +284,14 @@ class Pack(unittest.TestCase):
         self.scene(24); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 25)]); J = self.pack(); there = set(os.listdir(self.folder)); self.assertEqual((J['tries'], self.pack()['tries']), (1, 2))      # another clip; the same one again
         self.assertEqual(there, {p['file'] for p in J['pictures']} | {'pack.json', 'answers-r1.json'}); self.assertTrue(old - there)
 
+    def test_a_camera_that_cuts_inside_a_shot(self):
+        """each view has its two sides and no strip lies over the cut; the list says that it is meant"""
+        self.scene(96, starts=(0.0, 3.0), lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.pack(); self.assertNotIn('on purpose', self.out)
+        p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['shots'] = [dict(id='1', follow=dict(style='punchy', cuts=[31], views=[dict(first=1, last=30, on=['ANNA', 'BEN']), dict(first=31, last=72, on=['ANNA'])], moves=[dict(first=50, last=55, what='the camera shakes')])), dict(id='2')]; self.json(p, R); J = self.pack()
+        self.assertEqual([(s['shot'], s['first'], s['last']) for s in J['shots']], [('1a', 1, 30), ('1b', 31, 72), ('2', 73, 96)]); self.assertIn('the camera cuts inside a shot, on purpose, at frame 31', self.out); self.assertIn('frames 50 to 55, on purpose: the camera shakes', self.out)
+        self.assertTrue({30, 31} <= {t[0] for q in J['pictures'] if q['kind'] == 'full frame' for t in q['tiles']}); strips = [[t[0] for t in q['tiles']] for q in J['pictures'] if q['kind'] == 'movement']; self.assertTrue(all(fs[-1] <= 30 or fs[0] >= 31 for fs in strips), strips)
+        self.assertTrue(any(q['kind'] == 'speaks' for q in J['pictures']))                                                                    # (by the facts, which know shot 1 and no 1b)
+
     def test_the_camera_that_moves_is_named(self):
         self.scene(96, starts=(0.0, 2.0)); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 97)]); self.assertEqual(self.pack()['camera_moves'], []); self.assertNotIn('camera', self.out)
         p = 'previz/S1/beauty/S1-beauty-1.json'; R = jp.load(os.path.join(self.film, p)); R['shots'] = [{'id': '1', 'move': None, 'handheld': 0.0}, {'id': '2', 'move': {'t0': 2.0}, 'handheld': 0.0}]; self.json(p, R)

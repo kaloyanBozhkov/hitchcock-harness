@@ -449,13 +449,19 @@ def finish(F, G, n, folder, *flags):
     return 3 if code else 0
 
 
+def cuts_seen(c):
+    """check.json's cuts in words: those the camera makes inside a shot are told apart, they are meant"""
+    inside = [x for x in c['cuts'] if any(abs(x - m) < 0.1 for m in c.get('meant_cuts') or [])]; other = [x for x in c['cuts'] if x not in inside]
+    return f'cuts seen at {other or "none"}' + (f', and at {inside} inside a shot, where the camera is meant to cut' if inside else '')
+
+
 def verify(F, folder):
     """verify_clip.py's checks of the landed take, said in a line"""
     if run([sys.executable, VERIFY, folder, '--film', F], quiet=True)[0]: run([sys.executable, VERIFY, folder, '--film', F, '--no-stt'], quiet=True)
     c = load(os.path.join(folder, 'check.json')) or {}
     say('checks: ' + ('did not run' if not c else ', '.join([
         'words not heard (no Whisper here)' if 'transcript' not in c else 'every word is there' if c.get('words_match', True) else f'words missing {c["missing"]}, extra {c["extra"]}',
-        f'cuts seen at {c["cuts"] or "none"}', f'look at {c["sheet"]}'])))
+        cuts_seen(c), f'look at {c["sheet"]}'])))
 
 
 def count(F, G, out, *which):
