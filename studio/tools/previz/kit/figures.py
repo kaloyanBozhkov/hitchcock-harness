@@ -521,9 +521,9 @@ def look_at(fig, t, point, neck=None, max_yaw=None, max_pitch=None, hold=None):
     want = ang(Ri @ (tg - piv)); yaw, pitch = clamp(*want)
     for i in range(12):
         key(f, yaw, pitch); ey, g = _gaze(arm, f); off = math.degrees(g.angle(tg - ey, 0.0)); swing = (ey - piv).length / max(1e-6, (tg - ey).length)
-        if off < 0.5 or i == (11 if swing > 0.5 else 5): break
+        if off < 0.5 or i == (11 if swing > 0.8 else 5): break
         # (eyes far out on a long snout swing past a near point: a degree of turn is worth more there, and the whole step would overshoot, for ever)
-        k = 1 / (1 + swing) if swing > 0.5 else 1.0; (wy, wp), (gy, gp) = ang(Ri @ (tg - ey)), ang(Ri @ g); want = (yaw + k * (wy - gy), pitch + k * (wp - gp))
+        k = 1 / (1 + swing) if swing > 0.8 else 1.0; (wy, wp), (gy, gp) = ang(Ri @ (tg - ey)), ang(Ri @ g); want = (yaw + k * (wy - gy), pitch + k * (wp - gp))
         if clamp(*want) == (yaw, pitch): break
         yaw, pitch = clamp(*want)
     if off >= 0.5:

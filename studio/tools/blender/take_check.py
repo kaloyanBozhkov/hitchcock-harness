@@ -439,11 +439,11 @@ def picture_numbers(clip, shots, heads, who, camera, sc, missing):
         what = look_check.seen(cam, people); bpy.context.view_layer.update()
         for t, m in zip(people, what):
             n = measure(im[::-1] / 255.0, m)
-            if people[t]['white']: pale.add(t)
-            elif n['blown'] is not None: out.setdefault((t, 'blown'), []).append((n['blown'], f, None))
+            if people[t]['white']: pale.add(t)          # (in any of the shots: in another a wide-open mouth may be most of the face)
+            if n['blown'] is not None: out.setdefault((t, 'blown'), []).append((n['blown'], f, None))
             if n['edge'] is not None: out.setdefault((t, 'edge'), []).append((n['edge'], f, f'the {n["side"]} side'))
     for o in [o for o in bpy.data.objects if o.name.startswith('look-posed')]: bpy.data.objects.remove(o)
-    missing += [f'whether {t}\'s face is burnt out: it is white by its own colour, so the picture decides' for t in sorted(pale)]
+    out = {k: v for k, v in out.items() if k[1] != 'blown' or k[0] not in pale}; missing += [f'whether {t}\'s face is burnt out: it is white by its own colour, so the picture decides' for t in sorted(pale)]
     got = [number('blown', t, 'face-blown-out', each, LIMITS['blown'], 'of the skin') if k == 'blown' else number('edge', t, 'melts-into-background', each, LIMITS['edge'], '', ok=lambda v, lim: v >= lim, worst=min) for (t, k), each in sorted(out.items())]
     of = lambda f: next([a, b] for _, a, b in shots if a <= f <= b); return [dict(n, frames=[of(f) for f, _ in n['frames']], values=[v[0] for v in n['values']]) for n in got]      # (one frame speaks for its shot)
 
