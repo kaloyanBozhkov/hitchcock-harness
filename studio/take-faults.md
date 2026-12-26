@@ -165,7 +165,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: a good part of the hat or of the hair is cut, or a hand during a gesture that isn't the point of the moment.
 - Settled by: picture.
 - Redo: framing.
-- Not a fault when: arms or hands at rest leave the frame in a close or medium shot, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
+- Not a fault when: arms or hands at rest leave the frame or are cut by its edge in a close or medium shot, on any body, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-size · Something is the wrong size
