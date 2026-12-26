@@ -2,10 +2,10 @@
 
 What the judge looks for in every finished Blender take, across films. The app's QC recipe says how a take is judged ("A Blender take"); this file says what counts as a fault.
 
-- **This list comes with the app, and an update may change it. Nothing is written here by hand.** The user's own entries and corrections go into `take-faults-owner.md` beside it, which no update touches. An entry there with an id of this list takes the place of the one here, whole; one with a new id comes on top.
+- **This list comes with the app, and an update may change it. Nothing is written here by hand.** The user's own entries and corrections go into `take-faults-mine.md` beside it, which no update touches. An entry there with an id of this list takes the place of the one here, whole; one with a new id comes on top.
 - **Every entry has the eight lines below,** in this order. The heading is the entry's id, small letters with hyphens, then its name. An id never changes and is never used again.
 - **Redo** is the one part of a take that a new try would change: set, placing, framing, movement, talking or look. `the owner` means no new try can mend it: it goes to the user. More words may follow after a `;`.
-- **Settled by** says what decides when a measured number and the picture disagree: `number (its name)` or `picture`.
+- **Settled by** says what decides when a measured number and the picture disagree: `number (its name)` or `picture`. A number settles only what it measured: where it is missing, or is about something else than what you see, the picture decides.
 - **Limits marked with a star (\*)** are the ones the studio's own checks and its kit use. The others are starting values.
 
 ## hand-through-body · A hand or a thing goes through a body
@@ -16,7 +16,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Settled by: number (hand_depth, hand_rests, prop_depth); the picture when it did not run.
 - Redo: movement.
 - Not a fault when: the hand lies on the body (on the hips, round somebody, on a thigh) and only presses into it a little, or passes in front of it with its whole outline in sight.
-- From: the user's list, 25 Dec 2026.
+- From: the user's list, 25 Dec 2026; "hand was entering body", the user at first sight of a clip, 25 Dec 2026.
 
 ## covers-the-other · One character covers the other
 - Looks like: a hand, an arm or a head hides the other's face, or a hand lies on the other's body for no reason in the scene.
@@ -27,6 +27,16 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Redo: placing.
 - Not a fault when: a hand passes in front during a gesture and no face is covered, or the scene asks for it (a hug, a pat on the shoulder, one behind the other on purpose).
 - From: the two-character clip of the reel, 25 Dec 2026.
+
+## hand-over-face · A hand over the face that doesn't belong there
+- Looks like: one's own hand passes or stays before the face or the head and hides a part of it: a wave that swings across a cheek, a gesture held before the mouth.
+- Spot it: the overview and the movement strips, wherever a hand is as high as the chin. Measured (face_covered): a hand lies over more than 0.01 of the head in the picture for half a second (12 frames) or longer.
+- Really bad when: it hides the eyes or the mouth of the one who is speaking on two neighbouring frames or more, or any part of a face for half a second (12 frames) or longer.
+- Small when: it only crosses the edge of the head or the hair, or is gone within half a second.
+- Settled by: number (face_covered) for how long it lasts; the picture for what it hides, and when the number did not run.
+- Redo: movement.
+- Not a fault when: the movement belongs at the face (a facepalm, thinking, drinking, wiping an eye), the hand is beside the head with a gap, it is another one's hand (that is `covers-the-other`), or it goes into the head (that is `hand-through-body`).
+- From: the wave's first clips, 26 Dec 2026.
 
 ## feet-slide-or-float · Feet slide or float
 - Looks like: a foot glides along the floor while it carries the weight, or hangs above the floor.
@@ -42,10 +52,10 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a still picture: only a mouth moves, and heads, hands and bodies stay where they are. Or the one who speaks stands like a statue while only the other moves. A breath or a blink alone is no movement.
 - Spot it: the strip of the still stretch; its first tile against its last. The list of pictures says how far heads and hands move there, and for how many frames nobody moves. The list also names a stretch in which the one who speaks doesn't move. No still stretch on the list: fine, but where the list says that the camera moves in a shot: there it can't measure a still body, so go by that shot's movement strips.
 - Really bad when: for 24 frames or more in a row nothing but a mouth or an eyelid moves by more than 0.5 % of the picture's height (10 px of 1920, 3 px on a strip's tile), and it isn't only the take's last second; or for as long the one who speaks doesn't move while speaking. A starting value: it rests on one clip.
-- Small when: it is shorter, or only in the take's last second.
+- Small when: it lasts 18 to 23 frames, or it is longer and only in the take's last second.
 - Settled by: number (nobody_moves, talks_still); the picture when it was not measured.
 - Redo: movement.
-- Not a fault when: the scene asks for a freeze, or one who listens is still while the other moves.
+- Not a fault when: it is shorter than 18 frames (0.75 s), as when one waits before the first word; the scene asks for a freeze; or one who listens is still while the other moves.
 - From: the user's list, 25 Dec 2026.
 
 ## jerky · A jump in a movement
@@ -65,17 +75,27 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: one has to look twice, or the character is small in the frame.
 - Settled by: number (arm_twist); the picture when it did not run.
 - Redo: movement.
-- Not a fault when: the arm is making a gesture, is folded or holds something, or only one frame of a swing shows it.
+- Not a fault when: it stands out to the side without being turned (that is `arms-held-out`), it is making a gesture, is folded or holds something, or only one frame of a swing shows it.
 - From: the review of the blocky baker's talk, 25 Dec 2026.
+
+## arms-held-out · The arms stand out from the body
+- Looks like: an arm at rest stands out to the side like a scarecrow's, the upper arm's corner up beside the neck or the head, though it makes no gesture.
+- Spot it: full frames, close shots most of all, where the hands are out of the picture: both shoulders and upper arms. Measured (arm_out): an upper arm at rest more than 33 degrees from straight down on a body made of blocks, 40 on a round one, for 0.75 s or longer.
+- Really bad when: an arm keeps it for a second or longer in a close or a medium shot, and it looks stiff or broken at the shoulder.
+- Small when: one has to look twice, it lasts less than a second, or the character is small in the frame.
+- Settled by: number (arm_out); the picture when it did not run.
+- Redo: movement.
+- Not a fault when: the arm makes a gesture, the hand lies on the hip, the arms are folded or hold something, or the scene asks for the pose.
+- From: the blocky baker's close shots, 26 Dec 2026.
 
 ## mouth-off-the-words · The mouth doesn't follow the words
 - Looks like: shut on an open vowel, flapping in a pause, or late by more than two frames.
 - Spot it: the speaker's mouth strips beside the words and their times.
-- Really bad when: three words or more of one line are off, or the mouth stays shut through a line. A word is off when its open vowel is shut, or the mouth is open in a pause, for three frames or more.
+- Really bad when: three words or more of one line are off, or the mouth stays shut through a line and nobody else's says it. A word is off when its open vowel is shut, or the mouth is open in a pause, for three frames or more.
 - Small when: one or two words of a line are off.
 - Settled by: picture.
 - Redo: talking.
-- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less.
+- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Or a mood named over the tile asks for it: teeth in a pause of an angry or a laughing line. Another's mouth says the line: that is `wrong-mouth`, and only that.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-mouth · The wrong one speaks
@@ -111,11 +131,11 @@ What the judge looks for in every finished Blender take, across films. The app's
 ## face-dark · The face is too dark
 - Looks like: the face lies in shadow, or is the darkest thing in the frame.
 - Spot it: full frames, then the same frame as small as on a phone; the face against the rest.
-- Really bad when: the mouth or the eyes can't be read at the size of a phone.
-- Small when: they can be read, but one has to look twice.
+- Really bad when: the face is so dark that its skin has lost its own colour, as if no light fell on it; or the mouth or the eyes can't be read at the size of a phone.
+- Small when: the skin keeps its colour, but one has to look twice to read the mouth or the eyes.
 - Settled by: picture.
 - Redo: look.
-- Not a fault when: the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
+- Not a fault when: the character's skin is dark by design and light falls on it, the face reads well and is only darker than a light wall behind it, or the scene is a silhouette or a dark place on purpose and the eyes can still be read.
 - From: the user's list, 25 Dec 2026.
 
 ## face-blown-out · The face is burnt out
@@ -192,8 +212,8 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Looks like: a gap at the neck or an elbow, torn skin, pale patches round closed eyes, the inside of a head.
 - Spot it: full frames where a limb is bent most, and at a blink.
 - Really bad when: there is a hole one can see through, or a part has come off.
-- Small when: a seam, a crease or a pale patch shows, or a tear one can't see through.
+- Small when: a seam, a crease, a pale patch or a tear one can't see through, and a viewer would see it on a phone at normal speed: it shows on the full frames as they are, not only enlarged. One miss for each character, at its worst place, however many spots and shots show it.
 - Settled by: picture.
-- Redo: the owner; the model is approved in the Workshop, and no new take can mend it.
-- Not a fault when: the character is made of separate blocks, and the gap between two of them is its design. A tear across one block is a fault.
+- Redo: the owner; it is in the model, and no new take can mend it: they can ask for a new version in the Workshop.
+- Not a fault when: it is found only on an enlarged picture or a single frame; or the character is made of separate blocks, and the gap between two of them is its design. A tear across one block is a fault.
 - From: the reel's first characters, 25 Dec 2026.

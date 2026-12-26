@@ -90,7 +90,7 @@ A picture shows on [the Locations page](page:locations) and waits there for the 
 
 ## 6. The scene and its previz
 
-One sub-agent a scene, `previz · S1`, with this file and the two examples to read: `tools/previz/examples/talking/g_two.py` and `g_talk.py`.
+One sub-agent a scene, `previz · S1`, with this file and the two examples to read: `tools/previz/examples/talking/g_two.py` and `g_talk.py` (`tools/previz/examples/movements/g_wave.py` for a movement by name).
 
 **The scene file,** `$FILM/generations/S1/S1-scene.md`: its length, its characters by tag, where they start and end, and each shot's size and who does what. Short: there is no prompt to feed. A character who talks to the lens is written as looking *into the lens*.
 
@@ -119,6 +119,7 @@ run(lines=LINES)
 - **The times are the recordings'.** `t` is from the first word to the last: start it where you want it, and end it `speech_end - speech_start` later (`audio/lines.json`). About 0.5 s from one speaker to the next, longer where the script has a beat, half a second before the first line and one after the last. The scene is whole seconds.
 - **Cuts:** three to five shots in 15 s. Open on both, go to whoever says the line that counts, or to the one who hears it, and close on both. Cut in the pause, a little before the next line. `close_up()` has the sizes `close-up`, `medium close-up` and `medium`; `side=` turns the camera round them.
 - **Gestures** come by themselves on the words that carry the line. Ask for one where it matters: `gestures={'nose': 'point'}` (`open`, `up`, `point`, `chest`, `shrug`). `energy=` 0.5 is calm, 1.5 is excited; `seed=` gives another performance.
+- **A movement by name,** in place of a gesture, where the script says one ("she waves"): once `.venv/bin/python tools/blender/movement.py use wave --film $FILM`, and in the script `play(baker, 0.4, 'wave')`, below every `talk()`. There is one so far, `wave`. One or two a scene are enough. Give it a `medium` or a wider `shot()`; a `WARN` names the size when the hand is cut. One the library lacks is written as `$FILM/previz/movements/<name>.json` (`tools/blender/README.md`, Movements) and played the same way. They don't reach a face, a prop or another person yet, and the feet stay where they are.
 - **Three or more:** `stand_together()` for the two who talk most. A third stands a metre and a half to the right of them, turned to them, `stand(third, 0.0, loc=(1.7, 0.0), facing=225)`, and has `close_up()` shots alone.
 
 Then, in this order. A render of the scene is one command, its flag at the end:
@@ -128,7 +129,7 @@ Then, in this order. A render of the scene is one command, its flag at the end:
 ```
 
 1. **`--check`:** stills of every shot, in `previz/S1/check/`. Put them on one sheet and look at it: `.venv/bin/python tools/previz/sheet.py $FILM/previz/S1/check $FILM/previz/S1/check.jpg`. Mend what the kit names in a `WARN` line.
-2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. Two of its warnings are false here: `size` (a big-headed character's close-up reads as medium or full, a shot of two as wide) and `timing` (the times are the recordings' own).
+2. **`.venv/bin/python tools/previz/precheck.py $FILM S1 --write`:** the free checks against the scene file. One of its warnings is false here: `timing` (the times are the recordings' own).
 3. **No flag:** the previz take, `S1-previz-take-1.mp4`, grey and silent.
 4. **`--panels --grey --version v1`:** the boards for the timeline, the next version each time. No storyboard pages.
 
@@ -166,7 +167,7 @@ You start it yourself, in the background, with a time limit well over the quote'
 
 When it is done, look at the sheet it names and watch the take, then say in a line what is there and link [the Edit page](page:edit).
 
-**Then have it judged:** one critic looks at the finished take for the faults of the studio's list, free, by `recipes/qc-critic.md`, "A Blender take". Tell the user its grade and the faults in a line or two, with the one change you would make, and wait for their word: nothing is made again by itself. A fault they point out, or one they say is fine, goes into `take-faults-owner.md` in the studio folder, as that part says. Not worth it for a take they have already asked to change; a quick 480p look is never judged.
+**Then have it judged:** one critic looks at the finished take for the faults of the studio's list, free, by `recipes/qc-critic.md`, "A Blender take". Tell the user its grade and the faults in a line or two, with the one change you would make, and wait for their word: nothing is made again by itself. A fault they point out, or one they say is fine, goes into `take-faults-mine.md` in the studio folder, as that part says. Not worth it for a take they have already asked to change; a quick 480p look is never judged.
 
 | It ends with | Do |
 |---|---|

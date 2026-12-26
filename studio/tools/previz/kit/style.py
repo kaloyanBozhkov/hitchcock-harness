@@ -26,7 +26,7 @@ The outline is the body's shell, pushed out along its normals and seen from insi
 distance and lens (outline()).
 Left alone: what stands behind (hh_backdrop), glows, volumes; the view's exposure; the lens.
 The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/previz/test_style_look.py."""
-import math, shlex
+import itertools, math, shlex
 
 __all__ = []
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
@@ -653,15 +653,16 @@ def open_up(cell, patches, g, skin):
     return drawn.astype(float)
 
 
-def painted_eyes(patches, skin, M, key):
+def painted_eyes(patches, skin, M, key, shares=()):
     """glint()'s eyes: [(centre, across, up)] in the body's rest coordinates (M: from the lids' to them), across toward the key;
-    none for an eye with a light, or a white, of its own"""
+    none for an eye with a light, or a white, of its own. shares: how much of each lid's width is its eye's (face.py's hh_eye; 1 when it
+    does not say): a slit's lid is wider than the eye"""
     import numpy as np
     from mathutils import Vector
     out = []
-    for g in patches.grids:
-        c, a, u, _ = (Vector(v) for v in patches.frame(g)); a, u = a / LID_GROW, u / LID_GROW
-        own = [skin.near(Vector(patches.at(g, 0.5 + 0.28 * x, 0.5 + 0.28 * y)))[1] for x in np.linspace(-1, 1, 9) for y in np.linspace(-1, 1, 9) if x * x + y * y < 1]
+    for g, share in itertools.zip_longest(patches.grids, list(shares)[:len(patches.grids)], fillvalue=1.0):
+        c, a, u, _ = (Vector(v) for v in patches.frame(g)); a, u = a * share / LID_GROW, u / LID_GROW
+        own = [skin.near(Vector(patches.at(g, 0.5 + 0.28 * share * x, 0.5 + 0.28 * y)))[1] for x in np.linspace(-1, 1, 9) for y in np.linspace(-1, 1, 9) if x * x + y * y < 1]
         if any(rgb is None or min(rgb) > 0.72 for rgb in own): continue
         side = 1.0 if a.dot(key) >= 0 else -1.0; R = M.to_3x3(); axis = lambda v: (R @ v) / (R @ v).length_squared
         out.append((M @ c, axis(a) * side, axis(u)))
@@ -800,7 +801,7 @@ def dress(style, L, tag, meshes, height):
             continue
         M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
-            eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from']); home.add_rest_position_attribute = True
+            eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from'], o.get('hh_eye') or ()); home.add_rest_position_attribute = True
         pixel = redraw(o, patches, skin, gains)
         if pixel: eyes = []                                   # round lights on square pixels, over the brows drawn beside the eye: none
         onto = shut(home, o, patches, skin) if o['hh_face'] != 'mouth' and not pixel else None

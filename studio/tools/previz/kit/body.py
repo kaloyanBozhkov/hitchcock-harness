@@ -297,6 +297,20 @@ def check_extents(E, height=None):
 
 
 # ---------------------------------------------------------------- the figure's armature and its helpers' sums (body units)
+# The shot's size from how much of the frame the subject's height fills: fill = the subject's height /
+# the height the frame covers at the subject's distance. 6.5 frame heights is a face; 3.4 head and shoulders; 2.3 to the
+# chest; 1.45 to the waist or hips; 0.85 the whole figure; below that the place holds the figure.
+SIZES = (('extreme close-up', 6.5), ('close-up', 3.4), ('medium close-up', 2.3), ('medium', 1.45), ('full', 0.85), ('wide', 0.0))
+ADULT_HEAD, BIG_HEAD = 0.23 / 1.70, 0.20     # the head's share of the height, chin to top: the mannequin's (a model of an adult has up to 0.15), and from where it is a big one
+def shot_size(fill, face=None):
+    """the size's name. face: how much of the frame's height the face fills, given for a big head alone (big_head()): only it counts
+    then, being what a viewer sees first, and the name is that of the shot in which an adult's would be as large. A chibi's medium
+    close-up may show it down to the thighs"""
+    if face is not None: fill = face / ADULT_HEAD
+    return next((w for w, lo in SIZES if fill >= lo), 'wide')
+def big_head(P): return (P['head_top'] - P['head_base']) / P['head_top'] >= BIG_HEAD
+
+
 def bones(P):
     """{bone: (head, tail, parent)}: the armature to build. The mannequin's is BONES itself"""
     if is_mannequin(P): return BONES

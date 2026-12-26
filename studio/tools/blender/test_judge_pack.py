@@ -8,6 +8,7 @@ nothing but the pack written.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_pack.py [-v]
 Needs Pillow, numpy, ffmpeg and ffprobe. The films lie under the studio's scratch.nosync/ and are removed after."""
 import contextlib, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -100,6 +101,15 @@ class Pack(unittest.TestCase):
                 full = [p['tiles'][0][0] for p in J['pictures'] if p['kind'] == 'full frame']
                 self.assertEqual(full, [1, 23, 46, 47, 66, 86, 87, 103, 120])
 
+    def test_the_mood_a_face_is_asked_for(self):
+        """over its mouth from half strength on, talking and listening; nobody else's, and none in a take without moods"""
+        self.scene(120, lines=self.LINES); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 121)]); p = os.path.join(self.film, 'previz/S1/beauty/S1-beauty-1.json')
+        moods = lambda: {(q['who'], t[0]): t[6] for q in self.pack()['pictures'] if q['kind'] in ('speaks', 'listens') for t in q['tiles']}
+        self.assertEqual(set(moods().values()), {None})
+        with open(p) as fh: J = json.load(fh)
+        self.json('previz/S1/beauty/S1-beauty-1.json', dict(J, feels=[dict(who='ANNA', mood='angry', t=[1, 3], ease=[0, 0.5], much=[[1, 1]])]))
+        got = moods(); self.assertEqual({f for (w, f), m in got.items() if m}, {f for w, f in got if w == 'ANNA' and 25 <= f <= 67}); self.assertEqual({got['ANNA', f] for f in (25, 40)}, {'angry'})
+
     def test_every_frame_of_every_line_with_its_cue_and_word(self):
         self.scene(120, starts=(0.0, 1.905), lines=self.LINES); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 121)])
         J = self.pack(); rows = {w: [t for p in J['pictures'] if p['kind'] == 'speaks' and p['who'] == w for t in p['tiles']] for w in ('ANNA', 'BEN')}
@@ -128,6 +138,11 @@ class Pack(unittest.TestCase):
             a[120:200, at:at + 50] = 230; a[60:66, 85:95] = 20 if f % 4 < 2 else 200; out.append(a)
         return out
 
+    def test_late_cues_hide_no_word(self):
+        """a line said from 1 s whose cues begin half a second late: the frames in which the mouth misses its first words are the speaker's too"""
+        T = dict(fps=FPS, heard=None, lines=[dict(id='V01', character='C01', speech=[1.0, 2.0], spoken='So it goes')], mouths={'C01': dict(lines=[dict(id='V01', sound=[1.5, 2.5])], cues=[dict(start=0.0, end=1.5, value='X'), dict(start=1.5, end=2.5, value='C'), dict(start=2.5, end=4.0, value='X')])})
+        fs = jp.spoken_frames(T, 4 * FPS)['C01']; self.assertEqual((min(fs), max(fs)), (FPS + 1 - jp.EARLY, round(2.5 * FPS) + jp.EARLY)); self.assertEqual((fs[FPS + 1][1], fs[2 * FPS][1]), ('X', 'C'))
+
     def test_a_still_stretch_a_jump_and_the_scenes_own_shots(self):
         still = range(60, 75)                                                  # 15 frames; the flash is no cut, and the cut at frame 97 can't be seen
         self.scene(168, starts=(0.0, 4.0), moves=[{'who': 'ANNA', 'what': 'waves', 't': [6.0, 6.5]}]); self.clip(self.moving(168, still, jump=120, flash=30))
@@ -152,13 +167,17 @@ class Pack(unittest.TestCase):
                 n = seconds * FPS; self.scene(n, (1080, 1920), starts=[float(t) for t in range(0, seconds, every)], lines=[(f'V{t:02d}', ('ANNA', 'BEN')[t % 2], 'So it goes on and on.', t + 0.05, t + 0.95) for t in range(seconds)])
                 self.clip([np.zeros((32, 18, 3))] * 2); T = jp.read_take(self.film, 'S1', 2); T['size'] = (1080, 1920); share = [1.0] * n; mean = [float(i % 17 + i // 48) for i in range(n)]
                 pictures, shots, _, cost, savings = jp.fit(T, n, mean, share); self.assertLessEqual(cost, most); self.assertEqual(cost, sum(jp.tokens(*p['size']) for p in pictures)); self.assertEqual(len(shots), -(-seconds // every))
-                self.assertEqual(len(savings), 3 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
+                self.assertEqual(len(savings), 2 if seconds == 30 else 0); full = {t['frame'] for p in pictures if p['kind'] == 'full frame' for t in p['tiles']}
                 self.assertTrue({f for _, a, b in shots for f in (a, b)} <= full, 'both sides of every cut'); gone = jp.left_out(pictures, shots); strips = [t['frame'] for p in pictures if p['kind'] == 'movement' for t in p['tiles']]; self.assertEqual(len(strips), len(set(strips)), 'a frame on two strips')
                 if seconds == 4: self.assertTrue(all({f, f + 1, f + 2, f + 3} & set(strips) for f in range(1, n - 2)), 'room for all of it')
                 if seconds == 15: self.assertGreater(cost, jp.LIMIT - 2 * jp.tokens(1452, 1320)); self.assertGreater(sum(p['kind'] == 'movement' for p in pictures), 14)
                 every_ = {p['file']: p['much'] for p in jp.plan(T, n, mean, share, savings)[0] if p['kind'] == 'movement'}; kept = {p['file'] for p in pictures}
                 self.assertGreaterEqual(min(v for k, v in every_.items() if k in kept), max([v for k, v in every_.items() if k not in kept] or [0]))      # the smallest changes go
                 self.assertEqual(len(gone), 0 if every == 3 else 15 - sum(p['kind'] == 'movement' for p in pictures)); self.assertTrue(all(x.endswith(': a movement strip') for x in gone), gone)
+                if seconds == 15:                                        # with its own numbers: its shots, a still stretch, what a number asks about, and GAPS where no strip was
+                    lean, _, _, less, _ = jp.fit(dict(T, counted=dict(numbers=[dict(name='jump', who='ANNA', ok=False, frame=100)], still=[])), n, mean, share); self.assertLess(less, 0.7 * cost); at = [[t['frame'] for t in p['tiles']] for p in lean if p['kind'] == 'movement']
+                    self.assertTrue(all(any(a <= f <= b for fs in at for f in fs) for _, a, b in shots)); self.assertTrue(any(fs[0] <= 100 <= fs[-1] for fs in at)); self.assertEqual({p['size'] for p in lean if p['kind'] == 'full frame'}, {(720, 1280)})
+                    self.assertEqual(sum('a stretch between the others' in p.get('why', '') for p in lean), jp.GAPS); self.assertEqual(sum(map(len, at)), len({f for fs in at for f in fs}), 'a frame on two strips')
         T['starts'] = [('1', 0.0)]; T['mouths'] = {}; T['lines'] = [dict(l, speech=[0, 90]) for l in T['lines'][:1]]
         with self.assertRaises(jp.Refused): jp.fit(T, 90 * FPS, [1.0] * 90 * FPS, [1.0] * 90 * FPS)
 
@@ -272,7 +291,7 @@ class Pack(unittest.TestCase):
         R['shots'][0]['handheld'] = 0.4; self.json(p, R); self.assertEqual(self.pack()['camera_moves'], ['1', '2'])
 
     def test_what_stands_over_a_tile(self):
-        t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s'])
+        t = dict(frame=81, cue='D', word='flour'); self.assertEqual([jp.words_on(dict(kind=k), t, FPS) for k in ('speaks', 'overview')], ['81 · D · flour', '81 · 3.3 s']); self.assertEqual(jp.words_on(dict(kind='speaks'), dict(t, mood='angry'), FPS), '81 · D · flour · angry')
         self.assertEqual(jp.words_on(dict(kind='movement'), dict(frame=81), FPS), '81'); self.assertEqual(jp.words_on(dict(kind='speaks'), dict(t, word='хляб'), FPS), '81 · D')
 
     def test_how_far_a_head_and_a_hand_go_in_a_still_stretch(self):
@@ -309,6 +328,20 @@ class Pack(unittest.TestCase):
             a = self.picture(x['file']); self.assertEqual(frame_shown(a[a.shape[0] // 2, a.shape[1] // 2]), x['frame'])
         for more in (['--frames', '1,2'], ['--frames', '49'], ['--frames', '4', '--crop', 'face:CARL'], ['--frames', '4', '--crop', '0.5,0.5,0.6,0.1'], ['--crop', 'face:ANNA']):
             code, _, err = self.run_it(*more); self.assertEqual(code, 1, more); self.assertTrue(err.startswith('judge_pack.py: '))
+
+    def test_the_pack_for_a_second_look(self):
+        """other frames of the same moments, in a folder of its own, and not a word of the first look"""
+        self.scene(168, starts=(0.0, 4.0), lines=self.LINES[:1]); self.clip([np.broadcast_to(colour(f), (320, 180, 3)) for f in range(1, 169)]); A = self.pack()
+        with contextlib.redirect_stderr(io.StringIO()) as e: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 1)
+        self.assertIn('there is none', e.getvalue()); R = dict(answers=[dict(fault='jerky', grade='really bad', frames=[60, 62, 64]), dict(fault='frozen', grade='small', frames=[140])])
+        with mock.patch('judge_redo.first_look', lambda *a: R), contextlib.redirect_stdout(io.StringIO()) as o: self.assertEqual(jp.main(['--film', self.film, '--id', 'S1', '--take', '2', '--pack', 'b']), 0)
+        self.assertNotIn('/judge/', o.getvalue())
+        with open(self.folder.replace('/judge/', '/look/') + '/pack.json', encoding='utf-8') as fh: B = json.load(fh)
+        at = lambda J, kind: [[t[0] for t in p['tiles']] for p in J['pictures'] if p['kind'] == kind]; strip = next(fs for fs in at(B, 'movement') if fs[0] < 62 < fs[-1]); self.assertNotIn(62, strip); self.assertTrue({61, 63} <= set(strip))      # the moment, by its other frames
+        both = {f for fs in at(A, 'movement') for f in fs} & {f for fs in at(B, 'movement') for f in fs}; self.assertLess(len(both), len({f for fs in at(B, 'movement') for f in fs}) / 3); tiles = [f for fs in at(B, 'movement') for f in fs]; self.assertEqual(len(tiles), len(set(tiles)), 'a frame on two strips')
+        self.assertFalse(set(at(A, 'overview')[0]) & set(at(B, 'overview')[0])); ends = {1, 96, 97, 168}; self.assertEqual({f for x in at(A, 'full frame') for f in x} & {f for x in at(B, 'full frame') for f in x}, ends)                              # (the sides of a cut are what they are)
+        for word in ('first look', 'second', 'jerky', 'named'): self.assertNotIn(word, o.getvalue().lower().replace('24 a second', ''))
+        self.assertEqual((B['tries'], self.pack()['pictures']), (1, A['pictures']))
 
 
 if __name__ == '__main__': unittest.main()

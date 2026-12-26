@@ -124,14 +124,30 @@ class Feels(unittest.TestCase):
         self.assertEqual(self.at(4, ('sad', 0, 9), ('laugh', 3, 5, 0.3)), {'laugh': 0.3})   # a little of it, not a little more
 
     def test_what_it_cannot_mean(self):
-        for bad in (('glad', 0, 1), ('sad', 2, 1), ('sad', 0, 1, 2), ('sad', 0, 1, []), ('sad', 0, 1, [(1, 0), (1, 1)]), ('sad', 0, 1, 1, -1)):
+        for bad in (('glad', 0, 1), ('sad', 2, 1), ('sad', 0, 1, 2), ('sad', 0, 1, []), ('sad', 0, 1, [(1, 0), (1, 1)]), ('sad', 0, 1, 1, -1), ('sad', 0, 1, (3, 1)), ('sad', 0, 1, None), ('sad', 0, 1, 1, None), ('sad', 0, 1, 1, (0, 0, 0)),
+                    (['sad'], 0, 1), ('sad', float('nan'), 1), ('sad', 'now', 1), ('sad', 0, 1, [(0, 'all')])):
             with self.subTest(bad=bad), self.assertRaises(ValueError): moods.call('A', *bad)
+
+    def test_feel_writes_down_what_the_take_keeps(self):
+        """in the scene, and from there in the take's JSON: all of it in a previz, in a beauty run what shows. And what it says to whoever runs it"""
+        pin = lambda has: dict(cid='C01', version=4, data={'face': {'moods': dict.fromkeys(has)}} if has else {'face': None}); pins = {'BAKER': pin(('sad', 'angry')), 'ANNA': pin(())}
+        def run(level):
+            scene = {}; out = io.StringIO(); core = NS(S=NS(sc=scene, film=None)); cast = NS(pinned=lambda film, who: pins.get(who), beauty=lambda: level); moods._reset()
+            with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.figures': NS(fig_name=lambda who: who), 'kit.cast': cast}), mock.patch('kit.cast', cast, create=True), contextlib.redirect_stdout(out):
+                for who, mood in (('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry')): moods.feel(who, mood, 1, 2)
+                with self.assertRaises(SystemExit): moods.feel('BAKER', 'glad', 1, 2)
+            moods._reset(); return scene, out.getvalue().splitlines()
+        (scene, said), (_, draft) = run(None), run('draft'); names = lambda R: [(c['who'], c['mood']) for c in R.get('feels', [])]
+        self.assertEqual(names(moods.record(scene)), [('BAKER', 'sad'), ('BAKER', 'angry'), ('BAKER', 'laugh'), ('ANNA', 'sad'), ('BEN', 'sad'), ('BEN', 'angry')])
+        self.assertEqual(names(moods.record(scene, {k: pins[k] for k in pins})), [('BAKER', 'sad'), ('BAKER', 'angry')]); self.assertEqual(moods.record({}), {})
+        self.assertEqual([[w in l for w in ('finished take', 'WARN', 'grey figure has')] for l in said], [[True, False, False], [False, True, False], [False, True, False], [False, False, True]])
+        self.assertIn('C01 v4 has no "laugh"', said[1]); self.assertEqual(draft, said[1:])
 
     def test_the_mouth(self):
         """the mood's own at rest and on the open letters, in every pause too; the hold and the rest of the letters as ever"""
-        said = 'XXXXDDDDEEEEXXXXAADDDDXXXX'; n = len(said); C = cue_file(said, [(4, 22)])
+        said = 'XXXXDDDDEEEEXXXXAAHHDDXXXX'; n = len(said); C = cue_file(said, [(4, 22)])
         _, shown = faces.play(MOODY, C, 24, n, 2, ['sad'] * n)
-        self.assertEqual(shown, [{'X': 'sad', 'D': 'sad-open'}.get(c, c.lower()) for c in said])
+        self.assertEqual(shown, [{'X': 'sad', 'D': 'sad-open', 'H': 'sad-open'}.get(c, c.lower()) for c in said])
         said_ = 'XXXXDDDDBBBBAACCCCEEEEXXXX'; _, shown = faces.play(TALKS, cue_file(said_, [(4, 22)]), 24, n, 2, ['sad'] * n)            # the letters it has a shape of its own for
         self.assertEqual(shown, [{'X': 'sad', 'A': 'sad', 'B': 'sad-b', 'C': 'sad-c', 'D': 'sad-open'}.get(c, c.lower()) for c in said_])
         _, shown = faces.play(MOODY, C, 24, n, 2, ['happy'] * 6 + [None] * (n - 6))
@@ -304,6 +320,22 @@ class Blocks(dict):
     def __getitem__(self, i): return list(self.values())[i] if isinstance(i, slice) else super().__getitem__(i)
 
 
+class Wear(unittest.TestCase):
+    def test_a_still_in_a_mood(self):
+        """the patches with every mood and never at rest; the lids or the laughing eyes, never both; one pose of the brows"""
+        face = {'moods': {m: {'mouth': m, 'open': m + '-open', 'eyes': 'up' if m == 'laugh' else 'open'} for m in ('sad', 'laugh')}}
+        class Mesh(dict):
+            def __init__(self, kind, keys=(), **props):
+                super().__init__(props, hh_face=kind); self.data = NS(shape_keys=NS(key_blocks=Blocks({k: NS(name=k, value=0.0, data=[NS(co=(0, 0, 1.1)), NS(co=(0, 0, 1.3))]) for k in keys}), update_tag=lambda: None) if keys else None)
+            def update_tag(self): pass
+        M = {k: Mesh(k, ('closed',)) for k in ('lids', 'smile', 'cover')}; M['mouth'] = Mesh('mouth', hh_images=['x', 'sad', 'sad-open', 'laugh', 'laugh-open']); M['brows'] = Mesh('brows', ('Basis', 'own', 'sad', 'laugh'))
+        def look(*a, **k): faces.wear(face, M.values(), *a, **k); return [M['mouth']['hh_mouth']] + [M[p]['hh_blink'] for p in ('lids', 'smile', 'cover')] + [[kb.name for kb in M['brows'].data.shape_keys.key_blocks.values() if kb.value]]
+        for args, shut, seen in (((None,), False, [0, 0, 0, 0, []]), (('sad',), False, [1, 0, 0, 1, ['sad']]), (('sad', True), True, [2, 1, 0, 1, ['sad']]),
+                                 (('laugh',), True, [3, 0, 1, 1, ['laugh']]), ((None,), True, [0, 1, 0, 1, ['own']])):
+            self.assertEqual(look(*args, shut=shut), seen, (args, shut))
+        M['lids'].data.shape_keys.key_blocks['closed'].data[1].co = (0, 0, 1.0); self.assertEqual(look(None, shut=True), [0, 1, 0, 0, []])        # lids under the brows
+
+
 class Scene(Case):
     """apply(): what the whole scene shows on each frame, read back from the keys"""
     def figure(self, face):
@@ -361,16 +393,28 @@ class Scene(Case):
     def test_a_mood(self):
         """the brows part of the way, the cover while any of it shows, the laughing eyes and no blink on them; who feels nothing is as ever"""
         self.long(); self.B.models = {'BAKER': self.with_brows(), 'ANNA': self.with_brows()}
-        self.play(feels=[moods.call('BAKER', 'sad', 1, 3, 0.4, 0), moods.call('BAKER', 'laugh', 5, 15)])
+        self.play(4, 16, feels=[moods.call('BAKER', 'sad', 1, 3, 0.4, 0), moods.call('BAKER', 'laugh', 5, 15)])
         _, _, card, lids, smile, cover, brows = self.B.models['BAKER']['meshes']; k = brows.data.shape_keys.key_blocks
         on = lambda a, b: [int(24 * a <= f < 24 * b) for f in range(480)]
         self.assertEqual(self.shown(k['sad'], 'value'), [0.4 * v for v in on(1, 3)])
         every = list(zip(*(self.shown(k[n], 'value') for n in ('own', *moods.MOODS))))
-        self.assertEqual({round(sum(v), 6) for v in every}, {0.0, 1.0}); covered = self.shown(cover, '["hh_blink"]'); self.assertEqual(covered, [int(any(v)) for v in every])
+        self.assertEqual([round(sum(v), 6) for v in every], on(0, 16))                      # the drawn brows from cut to cut, not in the shot without a mood
+        self.assertEqual({v[0] for v in every[:24]}, {1.0}); covered = self.shown(cover, '["hh_blink"]'); self.assertEqual(covered, [int(any(v)) for v in every])
         up = self.shown(smile, '["hh_blink"]'); self.assertEqual(up, [int(v[4] >= 0.5) for v in every]); self.assertGreater(sum(up), 225)
-        self.assertEqual([i == 3 for i in self.shown(card, '["hh_mouth"]')], [bool(u) for u in up])        # (at 0.4 the mouth is not sad yet)
-        self.assertFalse([f for f, v in enumerate(self.shown(lids, '["hh_blink"]')) if v and up[f]])
+        self.assertEqual(self.shown(card, '["hh_mouth"]'), [3 * u for u in up])                # (at 0.4 the mouth is not sad yet)
+        self.assertFalse([f for f, v in enumerate(self.shown(lids, '["hh_blink"]')) if v and any(up[max(0, f - 6):f + 7])])      # nor right beside them
         anna = self.B.models['ANNA']['meshes']; self.assertEqual([bool(o.keys_on) for o in anna[4:6]] + [bool(anna[6].data.shape_keys.keys_on)], [False] * 3)
+
+    def test_no_blink_beside_a_laugh(self):
+        """a quarter of a second at the least between the eyes a blink shuts and those a laugh does"""
+        for i in range(40):
+            self.long(8); self.B.gen = 'S%d' % i; self.B.models = {'BAKER': self.with_brows()}; self.play(feels=[moods.call('BAKER', 'laugh', 3, 5)])
+            _, _, _, lids, smile, _, _ = self.B.models['BAKER']['meshes']; up = self.shown(smile, '["hh_blink"]')
+            self.assertFalse([f for f, v in enumerate(self.shown(lids, '["hh_blink"]')) if v and any(up[max(0, f - 6):f + 7])], self.B.gen)
+
+    def test_a_pixel_face_moves_its_brows_in_steps(self):
+        self.long(4); self.B.style = dict(self.B.style, materials={'texture_filter': 'Closest'}); self.B.models = {'BAKER': self.with_brows()}; self.play(feels=[moods.call('BAKER', 'sad', 1, 3, 1, 0.5)])
+        self.assertEqual(set(self.shown(self.B.models['BAKER']['meshes'][6].data.shape_keys.key_blocks['sad'], 'value')), {0.0, 0.5, 1.0})
 
     def test_the_brows_in_a_blink(self):
         """lids that come over the painted brows have the drawn ones on, for as long as they are shut; others change nothing"""

@@ -4,6 +4,7 @@ vertical and horizontal angles follow from the ratio. Blender's sensor is 24 mm 
 import bpy, math
 from mathutils import Vector
 from .core import S, F, sec, arg, compass
+from .body import shot_size            # noqa: F401 (the size's name, from fill_of()'s frame heights)
 
 SHOTS = []            # one dict per shot(), in order
 PLAN = []             # the cut: (label, shot index 0.., t0, t1)
@@ -24,14 +25,6 @@ def size_word(diag):
     """the lens's own word (its field of view), not the shot's size: the size is how much of the frame the subject fills
     (shot_size), which the board's camera line uses when it is known"""
     return 'wide' if diag >= 75 else 'medium' if diag >= 55 else 'close-up' if diag >= 40 else 'extreme close-up'
-# The shot's size from how much of the frame the subject's height fills: fill = the subject's height /
-# the height the frame covers at the subject's distance. 6.5 frame heights is a face; 3.4 head and shoulders; 2.3 to the
-# chest; 1.45 to the waist or hips; 0.85 the whole figure; below that the place holds the figure.
-SIZES = (('extreme close-up', 6.5), ('close-up', 3.4), ('medium close-up', 2.3), ('medium', 1.45), ('full', 0.85), ('wide', 0.0))
-def shot_size(fill):
-    for w_, lo in SIZES:
-        if fill >= lo: return w_
-    return 'wide'
 def fill_of(height, depth, diag):
     """how many frame heights a figure of `height` m makes at `depth` m in front of a lens of `diag` degrees"""
     return height / max(1e-6, 2.0 * depth * math.tan(math.radians(vfov(diag) / 2)))

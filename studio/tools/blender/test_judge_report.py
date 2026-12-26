@@ -4,7 +4,7 @@ a part that isn't the list's, really bad on one frame), the three grades, which 
 take, and the two reports the app's test reads (fixtures/judge-report/).
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_judge_report.py [-v]
 Standard library only. The films lie under the studio's scratch.nosync/ and are removed after."""
-import contextlib, copy, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, copy, hashlib, io, json, os, shutil, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -20,6 +20,7 @@ def entry(k, name, redo='movement', bad='it is seen', small='it is a little', se
     return f'## {k} · {name}\n' + ''.join(f'- {l}: {said.get(l, "words")}\n' for l in jr.LINES) + '\n'
 
 
+EMPTY_SHA1 = '75c07edf76b573f46e14fa17c84b97b9794d4710'
 APP = '# Take faults\n\n' + entry('frozen', 'Nobody moves') + entry('cut-off', 'Something is cut off', 'framing; a word more') + entry('stand-in-left', 'A stand-in is left', 'set', 'always; one frame is enough', 'never') \
     + entry('words-wrong', 'A line is missing', 'talking', settled='number (the transcript)') + entry('broken-body', 'A broken body', 'the owner')
 
@@ -36,7 +37,7 @@ class Report(unittest.TestCase):
         with open(p, 'w', encoding='utf-8') as fh: fh.write(body if isinstance(body, str) else json.dumps(body))
 
     def lists(self, app, own='', pack=True):
-        self.put('take-faults.md', app, self.dir); self.put('take-faults-owner.md', f'# The user\'s own\n\nWhat it is.\n\n{jr.START}\n\n{own}', self.dir)
+        self.put('take-faults.md', app, self.dir); self.put('take-faults-mine.md', f'# The user\'s own\n\nWhat it is.\n\n{jr.START}\n\n{own}', self.dir)
         for n in (1, 2, 3) if pack and os.path.isdir(self.film) else (): self.take(n)      # (their packs know the list)
 
     def redo(self, n, of): self.put(f'generations/S1/takes/take{n}/S1-take{n}-redo.json', dict(replaces=of))
@@ -82,8 +83,8 @@ class Report(unittest.TestCase):
                             (one.replace('## new-fault · A new one', '**new-fault · A new one**'), '"**new-fault · A new one**" belongs to no entry'), (one.replace('## ', ' ## '), '"## new-fault · A new one" belongs to no entry')):
             self.lists(APP, own)
             with self.assertRaises(jr.Refused) as e: jr.fault_list(self.dir)
-            self.assertIn(reason, str(e.exception)); self.assertIn('take-faults-owner.md: ', str(e.exception))
-        self.put('take-faults-owner.md', one, self.dir)                        # (its first lines are gone)
+            self.assertIn(reason, str(e.exception)); self.assertIn('take-faults-mine.md: ', str(e.exception))
+        self.put('take-faults-mine.md', one, self.dir)                        # (its first lines are gone)
         with self.assertRaises(jr.Refused): jr.fault_list(self.dir)
         self.lists(APP, one + entry('frozen', 'My own frozen', 'look')); faults, _, words = jr.fault_list(self.dir)
         self.assertEqual((faults['frozen']['title'], faults['frozen']['part'], len(faults)), ('My own frozen', 'look', 6)); self.assertEqual(words, "6 faults, 2 of them the user's own (in place of the app's: frozen)")
@@ -269,6 +270,45 @@ class Report(unittest.TestCase):
         self.assertIn('all whole', o.getvalue())
         with contextlib.redirect_stderr(io.StringIO()) as e: self.assertEqual(jr.main(['--film', self.film, '--id', 'S1', '--take', '9']), 2)
         self.assertTrue(e.getvalue().startswith('judge_report.py: '))
+
+    def test_a_second_look_beside_the_first(self):
+        """another judge on pictures of his own: really bad is what both call so, by the same entry, and what one alone says is small and says so"""
+        def two(first, second, *shots):
+            shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers(**first)); a, b = (os.path.join(self.film, 'scratch.nosync', x, 'S1-take1') for x in ('judge', 'look')); shutil.copytree(a, b, dirs_exist_ok=True)
+            P = jr.load(b + '/pack.json'); self.put('scratch.nosync/look/S1-take1/pack.json', dict(P, shots=[dict(first=x, last=y) for x, y in shots]))
+            self.put('scratch.nosync/look/S1-take1/answers.json', self.answers(**second)); R = jr.report(self.film, 'S1', 1, self.dir, b=True)[0]; return R, {m['fault']: m['severity'] for m in R['misses'] if m['open']}, {x['fault']: x for x in R['answers']}
+        bad = ('really bad', [1, 7]); R, open_, _ = two(dict(frozen=bad), dict(frozen=bad, cut_off=('small', [23]))); self.assertEqual((R['grade'], R['look'], R['first'], R['round'], open_), ('really bad', 2, 'qc/take-S1-r1.json', 2, {'frozen': 'really bad', 'cut-off': 'small'}))
+        R, open_, got = two(dict(frozen=bad), {}); self.assertEqual((R['grade'], R['score'], open_), ('small things', 9.4, {'frozen': 'small'})); self.assertEqual((got['frozen']['grade'], got['frozen']['frames']), ('small', [1, 7])); self.assertIn('Only one of two looks calls this really bad (the first)', got['frozen']['note']); self.assertIn("Two looks don't agree", R['next'])
+        R, open_, got = two(dict(frozen=bad), dict(stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('small things', {'frozen': 'small', 'stand-in-left': 'small'})); self.assertIn('(the second)', got['stand-in-left']['note'])             # each saw something else: nothing is sure
+        R, open_, _ = two(dict(frozen=bad, stand_in_left=bad), dict(frozen=('small', [1]), stand_in_left=bad)); self.assertEqual((R['grade'], open_), ('really bad', {'frozen': 'small', 'stand-in-left': 'really bad'}))
+        two_ = lambda *cuts: two(dict(frozen=bad), dict(frozen=('really bad', [14, 20])), *cuts); self.assertEqual(two_()[0]['grade'], 'really bad'); R, open_, got = two_((1, 10), (11, 96)); self.assertEqual((R['grade'], open_), ('small things', {'frozen': 'small'}))        # 7 and 14 lie close by, but not across a cut
+        self.assertEqual(got['frozen']['note'], 'Two looks call this really bad, and mean different moments or characters: the first, frames 1, 7.')
+        for first in ({}, dict(frozen=bad)):                                                                                                          # nothing to be put together with: a good first look, and two that are in already
+            if first: two(first, first); self.put('scratch.nosync/look/S1-take1/answers.json', self.answers())
+            else: shutil.rmtree(os.path.join(self.film, 'qc'), True); self.judge(self.answers()); self.put('scratch.nosync/look/S1-take1/answers.json', self.answers())
+            with self.assertRaises(jr.Refused) as e: jr.report(self.film, 'S1', 1, self.dir, b=True)
+            self.assertIn('has no first look that calls it really bad', str(e.exception))
+
+    def test_the_same_moment_of_the_same_one(self):
+        same = lambda a, b, shots=((1, 40), (41, 96)), **who: jr.same_moment(dict(frames=a, who=who.get('one')), dict(frames=b, who=who.get('two')), shots)
+        self.assertTrue(same([2, 4], [3, 5])); self.assertTrue(same([1, 40], [20, 21])); self.assertTrue(same([2, 4], [16, 18])); self.assertFalse(same([2, 4], [17, 18])); self.assertFalse(same([38, 39], [42, 43])); self.assertTrue(same([38, 60], [62, 63]))      # near by, but across a cut
+        self.assertFalse(same([2, 4], [2, 4], one=['ANNA'], two=['BEN'])); self.assertTrue(same([2, 4], [2, 4], one=['ANNA', 'BEN'], two=['BEN'])); self.assertTrue(same([], []))
+
+    def test_whose_it_is_when_there_are_two(self):
+        self.take(1, people=['ANNA', 'BEN']); A = self.answers(frozen=('really bad', [1, 7])); self.refused(A, 'frozen: "who" says whose it is, a list of ANNA, BEN'); A['answers'][0]['who'] = ['CARL']; self.refused(A, 'whose it is')
+        for who in (['BEN'], []): A['answers'][0]['who'] = who; self.assertEqual(self.judge(A)['answers'][0].get('who'), who or None)
+        self.take(1, people=['ANNA']); self.judge(self.answers(frozen=('really bad', [1, 7])))
+
+    def test_the_users_own_list_is_made_once_and_never_published(self):
+        """from the empty one, with what somebody had written into it; one that is there stays as it is; and git ignores it"""
+        mine, empty = (os.path.join(self.dir, x) for x in ('take-faults-mine.md', 'take-faults-owner.md')); text = f'# Own\n\n{jr.START}\n\n'; os.remove(mine)
+        def read(p):
+            with open(p, encoding='utf-8') as fh: return fh.read()
+        self.put('take-faults-owner.md', text, self.dir); self.assertEqual(len(jr.fault_list(self.dir)[0]), 5); self.assertEqual(read(mine), text); self.assertEqual(jr.left_behind(self.dir), [])
+        os.remove(mine); self.put('take-faults-owner.md', text + entry('no-thumb', 'A thumb is missing', 'the owner'), self.dir); self.assertIn('no-thumb', jr.fault_list(self.dir)[0]); self.assertIn('no-thumb', jr.left_behind(self.dir)[0])
+        self.put('take-faults-owner.md', text, self.dir); self.assertIn('no-thumb', jr.fault_list(self.dir)[0]); self.assertIn('no-thumb', read(mine))                      # an update, or git checkout, of the empty one takes nothing away
+        with open(os.path.join(jr.STUDIO, '.gitignore'), encoding='utf-8') as fh: self.assertIn('/take-faults-mine.md', fh.read().splitlines())
+        with open(os.path.join(jr.STUDIO, jr.EMPTY), 'rb') as fh: self.assertEqual(hashlib.sha1(fh.read()).hexdigest(), EMPTY_SHA1, 'an update that changes this file is refused by git on every machine where somebody wrote into it')
 
 
 if __name__ == '__main__': unittest.main()

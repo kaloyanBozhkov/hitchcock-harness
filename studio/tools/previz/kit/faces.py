@@ -27,7 +27,7 @@ BLINK = 0.125            # s the eyes stay shut: 3 frames at 24
 EVERY = (3.0, 6.0)       # s from one blink to the next, the least and the most
 EDGE = (0.5, 0.25)       # s with no blink at the scene's start (its first frame is the reel's cover) and at its end
 LEAST = 3.0              # s: a scene this long has a blink, whatever the spacing drew
-APART = 0.25             # s between two characters' blinks, at least
+APART = 0.25             # s between two characters' blinks, at least, and between a blink and a laugh's shut eyes
 WIDE = 'CD'              # the wide-open vowels' cues: where a word is stressed
 OPEN = 'CDH'             # the letters a mood says with its open mouth on a face made before its moods had shapes of their own
 STRAIN = {'X': 0.0, 'wide': 4.0, 'speech': 1.0, 'cut': 4.0}     # what a frame of a blink costs there (blinks())
@@ -264,13 +264,16 @@ def under_lids(part):
     brow = high('brows', 'own'); return max(high('lids', 'closed')) > (min(brow) + max(brow)) / 2
 
 
-def key_moods(meshes, felt, up, shut, step=0):
+def key_moods(meshes, felt, up, shut, starts=(1,), step=0):
     """what a mood puts on a face besides its mouth, on every frame of felt (moods.frames_of()): the brows part of the way to each
     mood's, the cover over the painted ones, the laughing eyes (up: 1 on each frame they are on). step: the brows move in steps of this
-    much (pixel art's), 0 for smooth. shut: 1 on each frame of a blink: the drawn brows show in it where the lids hide the painted ones"""
+    much (pixel art's), 0 for smooth. starts: each shot's first frame. In a shot in which something is felt the drawn brows
+    stay on from cut to cut, at rest where the old ones were: a moulded brow would pop into a drawn one in the middle of it. shut: 1 on
+    each frame of a blink: they show in it too where the lids hide the painted ones"""
     part = {o['hh_face']: o for o in meshes if o.get('hh_face')}; hide = under_lids(part)
     felt = [{m: round(v / step) * step if step else round(v, 3) for m, v in w.items()} for w in felt]
-    drawn = [int(any(w.values()) or bool(hide and s)) for w, s in zip(felt, shut)]
+    shot = [sum(f >= s for s in starts) for f in range(1, len(felt) + 1)]; feels = {n for n, w in zip(shot, felt) if any(w.values())}
+    drawn = [int(n in feels or bool(hide and s)) for n, s in zip(shot, shut)]
     if not any(drawn): return
     if 'brows' in part:
         ks = part['brows'].data.shape_keys
@@ -290,15 +293,15 @@ def apply(B):
     for tag, m in B.models.items():
         face = m['data'].get('face') or {}; C = cues.get(tag); n = shut = 0; said = ['X'] * B.frames
         felt = [{m: v for m, v in w.items() if m in (face.get('moods') or {})} for w in moods.frames_of(calls, tag, B.fps, B.frames)]
-        up = [int(((face.get('moods') or {}).get(moods.shows(w)) or {}).get('eyes') == 'up') for w in felt]; closed = [0] * B.frames
+        up = [int(((face.get('moods') or {}).get(moods.shows(w)) or {}).get('eyes') == 'up') for w in felt]; closed = [0] * B.frames; gap = int(round(APART * B.fps))
         if face.get('mouth') in PLAYED:
             said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames'], [moods.shows(w) for w in felt]); key_mouth(face, m['meshes'], shown); n = len(changes(shown)) - 1
             if C: modes.append(C['mode'])
         if st['blink'] and face.get('blink') not in (None, 'none'):
-            at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {f for f, u in enumerate(up, 1) if u}); shut = blink_frames(B.fps); gap = int(round(APART * B.fps))
+            at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {g for f, u in enumerate(up, 1) if u for g in range(f - gap, f + gap + 1)}); shut = blink_frames(B.fps)
             closed = [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)]; key_blinks(face, m['meshes'], closed)
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
-        if face.get('moods'): key_moods(m['meshes'], felt, up, closed, 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
+        if face.get('moods'): key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
         most = list(dict.fromkeys(x for x in map(moods.shows, felt) if x))
         print('previz kit: %s: the mouth changes %d times (%s), %d blink%s%s' % (tag, n, C['mode'] if C else 'at rest: no line', shut, 's' * (shut != 1), ', it feels ' + ', '.join(most) if most else ''))
     paths = [os.path.relpath(os.path.join(B.folder, 'blender', '%s-mouth-%s.json' % (B.gen, c)), S.film_dir) for c in sorted({C['character'] for C in cues.values()})]

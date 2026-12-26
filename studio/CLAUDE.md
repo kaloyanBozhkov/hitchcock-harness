@@ -11,7 +11,7 @@ This folder is the film studio of Hitchcock Harness: where Alma (Claude Code, ru
 - `flow/`: the rules, in three layers: the card (ten rules for every moment), the task pages (one per kind of moment, with the Retake drawer and its tool pages, which the app's chest lists), and the reference notes, one per stage. Every rule lives there and only there; this file says where things are.
 - `assets/films/<film>/`: each film (`$FILM` in the notes). `assets/library/`: the picks across films. `assets/final-cuts/<YYYY-MM-DD> <Title>/`: the delivered cuts.
 - `taste.md`, `flow-fixes.md`, `published-links.md`, `film-records/`, `finished-scripts/`: the records, as the standing rules describe them.
-- `take-faults.md`: what the judge of a finished Blender take looks for; it comes with the app and is not edited. `take-faults-owner.md`: the user's own entries and corrections, which win (the app's QC recipe, "A Blender take").
+- `take-faults.md`: what the judge of a finished Blender take looks for; it comes with the app and is not edited. `take-faults-mine.md`: the user's own entries and corrections, which win (the app's QC recipe, "A Blender take").
 - `styles/`: the shipped Blender looks; your own go in `assets/library/styles/<id>/` (tools/blender/README.md, Styles).
 - `templates/`: a template for every file written by hand. `tools/`: every script the notes name.
 - `films.txt`: the films the app shows, written by `tools/film/new_film.py`.

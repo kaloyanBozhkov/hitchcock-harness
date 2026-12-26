@@ -9,6 +9,8 @@ from the studio folder with `.venv/bin/python`.
 - `style.py`: the styles (below). `style.py list [--json]`, `style.py check <id | path>`,
   `style.py copy [<id>] --film <film> [--replace]`. Later tools read a style with `style.load(id)` or
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
+- `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
+  `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
   `prompt.py <id | path> "<description>" [--kind character|creature|prop|backdrop] [--film <film>] [--json]`. A creature (a
   four-legged animal for an own rig, #76; `generate.py quote --prompt` only, and a bird or a dragon has no words yet) gets "four-legged, standing on all fours, side on, legs apart, full body, plain background"
@@ -98,7 +100,11 @@ from the studio folder with `.venv/bin/python`.
   `judge_report.py --film <film> --id <G> --take <N>`, and `judge_report.py --faults` checks the fault list. Tested by
   `test_judge_report.py` and the app's `scripts/blender-judge-report-test.ts`, which reads the same two reports
   (`fixtures/judge-report/`; `WRITE_FIXTURES=1` writes them again when their shape changes on purpose).
-- `judge_redo.py`: what comes next for a judged take, and the paperwork of making one again (Made again after the judge, below).
+- `judge_word.py`: what the user said about a judged take, written beside its report as `qc/word-<G>-take<N>-<hash>.json`: agreed, disagreed, or neither (small
+  things alone), each fault with the judge's grade and theirs, their words. Silence is written nowhere and is no yes. What counts is the studio's own list, `harness/judge-words.jsonl`: a line for each
+  remark, by the clip's hash, never changed and never in the repo, so that no copied film counts twice and nothing deleted takes a word back. `judge_score.py --real` counts it, prints the user's words on
+  every take, and names a word file or a line that can't be read. When Alma writes it is the recipe's (`recipes/qc-critic.md`, "The user's word on a judged take"). Tested by `test_judge_word.py`.
+- `judge_redo.py`: what comes next for a judged take, the switch for redos nobody asked for, and the paperwork of making one again (Made again after the judge, below).
   `judge_redo.py next --film <film> [--id <G>]`, `start --id <G> --change "..."`, `hold --id <G> --words "..."`. Tested by
   `test_judge_redo.py`, and the redo itself by `test_take.py`, both in the app's `scripts/blender-take-test.ts`.
 - `spike/`: the M0 spike's throw-away scripts, its findings and the Mac runbook (spike/README.md); not part of the flow.
@@ -326,6 +332,60 @@ Resolution and fps are not style keys: they come from the film and the take name
   `closed`; C, D `open`; B, E, F, G, H `half`. `visemes`: each letter its lower-case self (A `a` … X `x`).
 - The style's `face` is the default for its models; a model's own `model.json` may differ (a VRM with viseme keys uses
   `shape_keys` in a `cute` film).
+
+## Movements
+
+A movement (a wave, a jump) is a small JSON file that says where the hands, the body, the head and the feet go, measured on the body that plays it, so one
+file fits short arms, blocks and an adult. A scene plays it with `play()` (`tools/previz/README.md`, A movement by name).
+
+| Home | What |
+|---|---|
+| `movements/<name>/<name>.json` in this studio | shipped with the app, which is public: made here or CC0, nothing else |
+| `<library>/movements/<name>/v<n>/<name>.json` | your own; the newest version counts, and wins over a shipped one of the same name |
+| `$FILM/previz/movements/<name>.json` | the film's own copy, and movements made for this film. `play()` reads only here |
+
+`movement.py use wave --film $FILM` copies one in and notes in it where it came from (`copied`). The film keeps that copy: a later version changes nothing in
+it, and `use` refuses one that differs (`--replace` takes it; then render the previz again).
+
+```json
+{
+ "format": 1, "name": "wave", "version": 1, "words": ["hello", "bye"],
+ "length": 2.2, "loop": [0.6, 1.1], "in": 0.6, "out": 0.6, "body": "upper",
+ "moments": [
+  {"t": 0.6, "hand": {"at": [0.36, 0.22, 0.42], "elbow": [0.4, 0.1, -1], "palm": [0, 1, 0]}, "head": {"tilt": 4}},
+  {"t": 0.85, "hand": {"at": [0.08, 0.26, 0.48]}},
+  {"t": 1.1, "hand": {"at": [0.36, 0.22, 0.42]}}
+ ],
+ "provenance": {"kind": "built", "by": "alma"}
+}
+```
+
+| Key | What it says |
+|---|---|
+| `format`, `version` | 1: the kind of file this is, which only the app changes; and the movement's own version |
+| `length`, `loop` | seconds; the stretch that may repeat, from one moment to another that leaves the body in the same place |
+| `in`, `out` | how long a part takes to its first moment and back at the end (0.25 and 0.35). A part starts that long before its first moment |
+| `body` | `upper`, `whole`, or `either`: a whole one that can also be played as its upper half |
+| `moments` | in order of time, what each part does then. A part goes smoothly through the moments that name it and stands still only where it turns; a key that is left out is as it was; a part no moment names is left to the scene; `null` lets go of one |
+| `short` | other moments, for a body that can't reach |
+| `holds` | `[{"hand": "hand", "from": 0.5, "to": 3.4}]`: when a hand takes the prop and lets it go; without `from` it has it already, without `to` it keeps it |
+| `air` | `[[0.5, 0.9]]`: when no foot is on the floor |
+| `partner` | what the second person does: its own `moments`, `short`, `holds`, `air` |
+| `needs` | `chair`, `table`, `prop`, `partner`, `floor` |
+| `provenance` | `built` (made here), or `asset` with a clip's title, author, link and licence, as in `model.json` |
+
+The parts of a moment. Left and right are written as *outward* (away from the middle, on that hand's own side), so a movement plays on either side. Angles are degrees.
+
+| Part | Keys |
+|---|---|
+| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the way the palm faces, `[outward, forward, up]`, as far as the hand turns on its arm (80 degrees); left out, it stays as the arm turns it. `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
+| `spine` | `lean` (+ forward), `turn` (+ toward the hand), `tilt` (+ toward the hand) |
+| `head` | `nod` (+ down), `turn`, `tilt`; `own`: true lets go of what the person looks at |
+| `hips` | `at` in leg lengths from where they were, and `lean`, `turn`, `tilt` of the whole body |
+| `foot`, `other foot` | `at` in leg lengths from where it stood; `pitch` (+ the heel up); `turn` (+ the toes outward); `knee`: where the knee points, leg lengths from the hip |
+
+A touch isn't said twice: a hand `on` a place with no `off` touches it, from the first moment that says so to the last. `movement.py check` names what is wrong with a file, a line each.
+`play()` does `at`, `spine`, `head`, `in`, `out` and `loop` today, and stops with a line at the rest.
 
 ## Models
 
@@ -1404,17 +1464,18 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
     with between the two: every shape bent its way (`happy-b`, `sad-c`), and an angry one says its teeth with them clenched. `SAID` says
     which stands for which; a laugh talks with the happy ones and `cry` with the sad ones, each with its own rest and open mouth, and a
     round mouth is every mood's. A face made before has no `shapes`: its mood shows on C, D and H only. `--images` takes the user's
-    own (`happy.png`, `happy-open.png`, `happy-b.png`).
+    own (`happy.png`, `happy-open.png`, `happy-b.png`); beside the user's other pictures, a WARN names those of the moods that are missing.
   - *Brows*: `face_find.brows()` looks over the eyes for a pair of pieces of their own, or for the broad top of the eyes' own pieces (a
     pixel face's brow and pupil are one). `<CID>-cover` lays plain skin over them, and `<CID>-brows` draws them in their old colours
     (`brows.py`): a shape key a mood, by the style's `face.moods`, and `own`, the old brow's place, tilt and outline, so a mood can start
     where the face was. Smooth brows are strokes; pixel ones are columns that move by whole cells of the mouth card. The look sinks a
     moulded brow under the patch as it sinks an eye under a lid, and lays both on the skin, under a brim or hair (`lay_brows()`).
-  - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`.
+  - *Eyes*: `<CID>-smile` is a second pair of lids, curved up, for `eyes: up`. Every lid is at least 0.9 of its eye's height wide: a slit
+    would shut to a sliver.
   - *At rest nothing changes*: all three meshes are inside the head until a mood asks for them. One thing apart: where the closed lids
     come over the painted brows, as blocky's do, the drawn ones stand in for them in a blink.
   - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
-    `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only.
+    `face.brows` is `none`, a WARN and `face.json`'s `moods.brows.why` say why, and a mood shows in the mouth and the eyes only (without lids in the mouth only).
   - `check/moods-sheet.png` shows them in the model's own materials, where a moulded brow still stands under its patch;
     `tools/previz/look_check.py --faces happy,laugh-open,sad-b` shows them as a film will.
   - Not tried: skin nearly as dark as the drawing's ink, where neither eyes nor brows are found.
@@ -1464,6 +1525,7 @@ shapes but not for the new ones keeps the old shapes.
 | `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). `kit/faces.py` keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
+| `hh_eye` | the lids' custom property, two shares | How much of each lid's width is its eye's, 1 but for a slit's: where the look puts the light in the eye |
 | `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. `kit/faces.py` keys it `CONSTANT` |
 | `<CID>-smile`, `<CID>-cover` | meshes built as the lids, `hh_face` `"smile"` and `"cover"` | A mood's shut eyes, and the skin over the old brows: each shown by its own `hh_blink`. `kit/faces.py`'s `wear()` sets a face in a mood, for a still |
 | `<CID>-brows` | a mesh, `hh_face` `"brows"` | Both drawn brows: hidden at its basis, a shape key a pose (`own`, then the moods). The values in use add up to 1, and only with the cover on |
@@ -1475,7 +1537,7 @@ shapes but not for the new ones keeps the old shapes.
 corners within 1 mm of where the head carries them, at the sheet's poses and every 12 frames; `face.lids_open` (every
 lid vertex at one point at those frames) and `face.lids_closed` (`hh_blink` 1 shows them), so the driver came through
 the swap; `face.moods`: the laughing eyes, the patches and each pose of the brows show when asked; `face.lids_to_eyes`: closed, each lid's middle within 5 mm of its painted eye carried by the head, at the
-sheet's poses. On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
+sheet's poses (straight out it may stand further, by the relief allowance `face.py` gave the lids' gap). On path C the head is the rig's own, and where the corners stand at rest is read from `face.json`, not
 from the mesh: a face put on the rig wrongly fails. For a version whose `face.json` says its eyes were measured, `eyes.ray_to_face` is held to 0.02 m (0.06
 otherwise) and `eyes.to_painted` holds the kit's eyes within 0.01 m of the face between the painted eyes.
 
@@ -2410,7 +2472,9 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
+| `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
+| `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |
 | `foot_slide` | how far either foot of a body that stands glides in one go while it touches the floor; a step, or a turn on the ball of the foot, is none | over 0.05 m * |
 | `foot_height` | how far its lowest part is above what is under it, or a foot below it (not the toes of a leg that kneels) | over 0.03 m * for 3 frames or more |
 | `jump` | the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out; and of the whole body's, half its speed taken off | over 0.055 m * |
@@ -2431,7 +2495,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 - **The camera's own movement is taken out** of who moves: each point is seen through the shot's camera as it stands at its middle.
 - **Beside the take:** `<G>-take<N>-numbers.json`, with each number's worst frame, the stretches past its limit and what was not measured, and
   `<G>-take<N>-heads.json`, where each head is on every frame. Both name the clip's sum, so a number never speaks for another clip.
-- **Not measured, and said so:** an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
+- **Not measured, and said so:** an arm that is out of the picture, never hangs down (`arm_twist`) or never rests (`arm_out`), an own rig (an animal), a path C character in a scene file from before its rig's bones were written into it, a body too
   open to say what is inside it, a mouth whose cues were made again since.
 - **A redo for a fault that a number settles** has to bring that number within its limit on the judge's own frames in the 480p look, or no 1080p is rendered (Made again after
   the judge).
@@ -2448,6 +2512,9 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 - **It agrees with `talk_check.py`,** which uses the same functions: the same numbers as before on the cute baker and on a pair, in under half the time.
 - **An arm that looks broken:** the blocky baker's, 52 to 74 degrees while it rests in a medium close-up; 41 at most with the arm's fix, 37 as `stand()` leaves it. Other
   characters: 37 at most. A blocky arm that swings in a walk passes 52 for ten frames, which nobody sees: hence the 12 frames.
+- **An arm that stands out:** `stand()` leaves an upper arm 17 to 21 degrees out. Where a close shot would cut a resting hand, the kit swings the arm out of the frame, and that is what this
+  number finds: on 14 of the judge's test clips it is 36 to 48 degrees in the five blocky close shots, which look like a scarecrow, and 31 at most in the other blocky ones. A round arm at 36 was fine to the
+  user, hence two limits. Both are starting values.
 - **Feet:** in ten walks and runs a foot slides 0.03 m at most; a body moved without steps 0.60 m.
 - **Running** goes up and down with every step, so a hand's speed is taken against the hips'. There it changes by 0.046 m at most; the two hands that jump, by 0.08 to 0.14.
 - **A statue** beside one who moves: 60 frames of its line. The one frozen clip: 34 frames of its line in the first shot, and the second shot, 41 frames, which the
@@ -2459,7 +2526,7 @@ Tried on 25 Dec 2026 in the sandbox's Blender, without rendering:
 ## The judge's pictures
 
 A finished take can be looked at by a judge, a sub-agent that goes through the list of known faults (`take-faults.md` and
-`take-faults-owner.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
+`take-faults-mine.md` in the studio folder; the app's recipe `recipes/qc-critic.md`, "A Blender take"). It can't play a clip, so
 `judge_pack.py` makes pictures for it, in `$FILM/scratch.nosync/judge/<G>-take<N>/`, in a few seconds and at no cost:
 
 ```bash
@@ -2470,8 +2537,8 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 | Picture | What is on it |
 |---|---|
 | `overview-<k>.jpg` | the whole take, 2 frames a second, 16 to a sheet |
-| `full-<frame>.jpg` | each shot's first and last frame as rendered, the two sides of every cut; the middles too while there are 12 at most |
-| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top as many as there are tokens for, each where no strip is yet |
+| `full-<frame>.jpg` | each shot's first and last frame at 720 x 1280, the two sides of every cut; the middles too while there are 12 at most |
+| `move-<k>.jpg` | 8 frames, two apart: each shot's largest change, a still stretch (its 8 are spread over all of it), the moves the scene's record names, then the next largest changes: one a shot, six for 15 s, and on top three across the longest stretches that are on none, or without the take's own numbers as many as there are tokens for |
 | `mouth-<TAG>-<k>.jpg` | every frame of TAG's lines and two before and after, 24 to a sheet, each with its cue's letter and the word |
 | `listens-<TAG>-<k>.jpg` | TAG's mouth in every fourth frame in which it has no line |
 | `numbers.txt` | no picture: the take's own numbers in words, a line each, for after the pictures |
@@ -2504,21 +2571,25 @@ A finished take can be looked at by a judge, a sub-agent that goes through the l
 **What it costs.** A picture costs a Claude model one token for each square of 28 pixels, width and height rounded up. Measured on
 25 Dec 2026:
 
-| Clip, 1080 x 1920 | Pictures | Picture tokens |
+| Clip, 1080 x 1920 | Picture tokens with the take's own numbers | Without them |
 |---|---|---|
-| 4 s, 2 shots, one character | 18 | 35,460 |
-| 14 s, 4 shots, two characters (a 480p clip made larger) | 46 | 98,052 |
-| 15.4 s, 4 shots, one who talks nearly all the time (the same) | 47 | 99,694 |
-| 30 s, 10 shots, two who never stop talking (worked out, not rendered) | 72 | 93,896 |
-| 30 s, 15 shots, the same | 77 | 98,836, and ten shots without a movement strip |
+| 4 s, 1 shot, one character | 22,854 | 26,286 |
+| 6 s, 2 shots, one character in each | 29,156 | 40,700 |
+| 15 s, 5 shots, two who never stop talking (worked out, not rendered) | 65,636 | 98,396 |
+| 30 s, 10 shots, the same | 93,896 | 93,896 |
+| 30 s, 15 shots, the same | 98,836, and ten shots without a movement strip | the same |
 
-- **What is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
+- **A take that was measured gets the small pack:** a strip a shot (six for 15 s), one across a still stretch, one at each number past its limit, and three across the longest
+  stretches that are on none. No fault with a number can hide between two strips. One without a number can (a torn body, a covered face): on the 26 test clips, 4 to 7 s long, a fault of half
+  a second lies on two neighbouring tiles in 91 % of the places it could be; without those three it was 44 %. The frames that blink and the next largest changes are still named.
+- **Without the numbers what is to spare goes into movement strips.** On the two long clips a fault of half a second lies on two neighbouring tiles in 85 to 89 % of
   the places it could be (31 to 36 % with six strips), one of a second in 99 %.
 - **Two real looks** (a judge on Opus 5.6), before those strips were added: the 4 s clip's 15 pictures added 29,805 tokens where the count says 29,220, and the whole look
   added about 70,000 to the 24,000 the judge starts with. A 14 s clip with two characters (34 pictures at 480p, 43,574 tokens) added
   about 78,000. Beside the pictures that is up to 4 more frames, the brief, the list and the records, and 12,000 to 18,000 tokens of
-  thinking and writing. Each look took two to three minutes.
-- **A look stops at 100,000 picture tokens.** Over that the full frames get smaller (720 x 1280), then the listening mouths are shown every
+  thinking and writing. Each look took two to three minutes. With the pack as it was on 25 Dec 2026 (34,000 picture tokens for a 4 s clip) a look comes to
+  about 100,000 tokens in all; with the small pack, before its three strips on top (7,500), eight looks took 62,000 to 86,000: most of a look isn't pictures.
+- **A look stops at 100,000 picture tokens.** Over that the listening mouths are shown every
   eighth frame, then the movement strips get fewer and smaller, one step at a time. When that is not enough, movement strips are left out, the smallest
   change first, and the list names the shots. The two sides of every cut always stay. A take that is still over is refused.
 
@@ -2559,6 +2630,18 @@ remembers:
 - **The report** has the fields of every QC report (`recipes/qc-critic.md`), and `take`, `grade`, `redo`, `faults` (the sum of the two lists),
   `answers` (`{fault, name, grade, frames, note}`), and on each miss `fault`, `part` and `severity`. It is a new file each time.
 
+**The user's own list** is `studio/take-faults-mine.md`. It holds their words, so git ignores it (`studio/.gitignore`). The first tool that reads the fault list makes it from `studio/take-faults-owner.md`, the
+empty one that comes with the app, and one that is there is never touched. The empty one stays tracked, and its text is never changed again (a test holds its sum), because of what `git pull` does with a
+file that an update takes out of git, tried on 26 Dec 2026:
+
+| On that machine the file is | An update that removes or moves it | An update that leaves it as it is |
+|---|---|---|
+| as it came | is deleted | stays |
+| filled in, not committed | the update is refused; with `--autostash` the words land in the file it was moved to, which is tracked | stays, and the update goes through |
+| filled in and committed | the same: gone from its place, the words in the tracked file | stays |
+
+So nothing that somebody wrote is lost or moved by an update: their entries are copied into the user's own list the first time it is made, and `judge_report.py --faults` says that the tracked one still has them.
+
 ## Made again after the judge
 
 `judge_redo.py` says what comes next for a judged take, and does the paperwork of making one again. It reads files and starts nothing:
@@ -2575,13 +2658,33 @@ remembers:
 | `next` says | When |
 |---|---|
 | `judge` | the newest take has no report about its own clip (a deleted take's number is given again) |
-| `redo` | it is really bad and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
+| `propose` | it is really bad and the judge's own redos are off (below), which is how it comes: a new take is the user's, `take.py --user-asked` |
+| `second look` | they are on, and no number confirms the fault: another judge looks at other frames first (`judge_pack.py --pack b`, `judge_report.py --pack b`) |
+| `redo` | they are on, two agree, and a free change can mend it. One part at a time, in this order: set, placing, framing, movement, talking, look; faults of one part go together |
 | `ask` | two redos were made, or one was and its folder is gone; two changes missed the fault; a fault of the model, or one whose entry says that something is asked first (it may cost, or hold for the whole film); a redo failed twice; the judge left no report twice (`tries` in `pack.json`); the fault a redo was made for could not be checked; or the scene's records or its report can't be read (the other scenes are still told) |
 | `nothing` | fine, small things, a render is running, a judge is at it (its pictures are younger than 15 minutes), or the user's own work comes first |
 
+- **The switch.** `judge_redo.py switch --film $FILM` says whether the judge makes redos by itself, and what is missing. Two things, read from the files each time; there is no setting that skips one:
+  1. the film's `brief.md` has the user's standing word, exactly so, with the film's own folder name, their words and the date:
+     `- Judge redos: on · my-film · "yes, let it" · 2026-12-26`. A line in a comment or a code block is none, a copied film's is another film's, and any other line that speaks of judge redos
+     (`off`, `on hold`, `on?`) means off;
+  2. the judge has earned it on real takes (`judge_word.py`, `trust()`): of the last 10 takes the user said something about, in all films beside this one, 9 agreed and none was a false alarm, nor
+     any of the last 5 the judge called really bad. Two false alarms among the last 10 switch it off again, and the 10 are counted anew.
+     Two missed faults among them don't, but `next` and `switch` say that the user is to be asked whether to go on. While a word file or a line of the list can't be read, or the list lacks a word that a
+     file has, it is off, and says which.
+
+  Off, `start` and `take.py --redo-of` refuse. These numbers are a choice, not a measurement. Five really bad ones without a false alarm still allow a judge that is wrong in up to 45 % of such calls (at 95 % certainty). That is why a redo
+  also needs two that agree, stops after two, costs nothing, and never takes the old take away.
+- **Two have to agree** on the same fault, by its id: the judge, and either a number that settles the entry (`Settled by: number`) and is past its limit on the judge's frames or six on either side **for the one the
+  judge named** (`who` in its answer, asked for when more than one is in the picture), or a second look at the same moment: in the same shot, the two looks' frames overlapping or 12 apart at most, and the
+  same one named. `mouth_cues` speaks for no entry, so it confirms nothing. Faults that nobody confirmed are left out of the redo.
+- **The second look** is another judge's, who isn't told of the first. Pack b lies apart from the first (`scratch.nosync/look/<G>-take<N>/`, not `…/judge/…`), its brief says to open nothing in `qc/`, and it has other frames of the same moments: the overview half a step on, the full frames a third
+  into each shot instead of the middle, a strip through what the first look named, on the frames between, named like any other strip, and the other strips a frame on. The sides of a cut and every frame of a spoken line are the same, since
+  there are no others. Its report holds both looks (`look: 2`, `first`): really bad is what both call so, and what one alone calls so is small and says so.
+- **The user's word stops it.** When they called a really bad fault of this take, or of one it was made from, fine or small (`judge_word.py`), it is not made again; `take.py --redo-of` asks once more after its look.
 - **The user's work comes first.** A really bad take is not made again when, since it was rendered, the scene script, the cast, the style, a
   background picture or `film.json` changed, or a line was recorded again; when the user decided on it on the New takes page; when its clip in the
-  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted), or a step of the user's in the cut names the
+  cut was trimmed, split, mirrored or moved, or was put in and is there no more (undone or deleted; a later redo of it in its place is a swap), or a step of the user's in the cut names the
   scene; when its clip was deleted; when a newer take has landed; or after `hold`. The takes it was made again from count too. `take.py --redo-of`
   asks all of this once more before it renders, and again after its 480p look. What only Alma can see: that the user has written about the scene since, or asked for a
   take that waits.

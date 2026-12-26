@@ -54,6 +54,7 @@ BROW_GAP = 0.1          # that pair at most this share of the head's height unde
 UNDER_H = 2.0           # and each of it at least this many times as tall as the brows (almond eyes over blush stay)
 MOUTH_X = 0.20          # the mouth's centre within this share of the head width of the centre line
 MOUTH_W = 0.6           # and no wider than this share of it (a band across the face is not a mouth)
+MOUTH_LEAST = 0.01      # nor smaller than this both ways: a speck
 MOUTH_UP = 0.5          # without eyes, the mouth's centre below this share of the head's height
 NOSE = 0.01             # a moulded nose stands this share of the head width in front of the cheeks beside it, or more
 MIN_CELLS = 3           # a feature has at least this many cells
@@ -189,6 +190,8 @@ def find(rgb, hit, xs, zs, head_w, head_h):
         return dict(b, **box(cells, xs, zs))
     eyes = [whole(e, 0.65 * e['w'], 0.65 * e['h']) for e in again['eyes']]
     mouth = again['mouth'] and whole(again['mouth'], again['mouth']['w'] + 0.03 * head_w, again['mouth']['h'] / 2 + 0.03 * head_h, min(e['z0'] for e in eyes))
+    if mouth and max(mouth['w'], mouth['h']) < MOUTH_LEAST * head_w:
+        mouth = None
     return dict(again, eyes=eyes, mouth=mouth, mask=mask, eyes_rule='low ' + again['eyes_rule'])
 
 
@@ -209,7 +212,7 @@ def _find(rgb, hit, xs, zs, head_w, head_h, far=None, least=EYES_UP):
     eyes, score, rule = _eyes(pairs, head_w, head_h, least, _step(xs) * _step(zs))
     paired = {id(b) for p, _ in pairs for b in p}            # eyes, brows, cheeks: a mouth has no twin
     below = min(e['z0'] for e in eyes) if eyes else MOUTH_UP * head_h
-    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w
+    mouths = [b for b in boxes if b['z'] < below and abs(b['x']) <= MOUTH_X * head_w and b['w'] <= MOUTH_W * head_w and max(b['w'], b['h']) >= MOUTH_LEAST * head_w
               and id(b) not in paired]
     mouth = max(mouths, key=lambda b: b['cells']) if mouths else None
     return {'skin': [round(float(v), 4) for v in sk], 'features': int(mask.sum()), 'eyes': eyes, 'eyes_score': score, 'eyes_rule': rule,
@@ -236,13 +239,13 @@ def brows(rgb, hit, xs, zs, found, head_w, head_h):
             on = lambda c: sum(e['x0'] < xs[k] < e['x1'] and e['z0'] < zs[r] < e['z1'] for r, k in c)                       # (its cells in the eye's box)
             c, way = _broad_top(max((c for c, b in boxed if b['w'] <= EYE_W * head_w), key=on, default=[])), 'joined'
         if not c or how not in (None, way):
-            return None, 'nothing over the eyes that looks like a pair of brows'
+            return None, 'nothing over the eyes that looks like a pair of eyebrows'
         if _grown(c, features(rgb, np.asarray(hit, bool), found['skin']), np.asarray(hit, bool)) > 0.3:
             return None, 'what is over the eyes is grown together with hair or a hat'
         out, how = out + [_brow(c, rgb, xs, zs, e['x'])], way
     a, b = out
     if min(a['w'], b['w']) < 0.6 * max(a['w'], b['w']) or abs(a['z'] - b['z']) > max(a['h'], b['h']) or np.linalg.norm(np.subtract(a['rgb'], b['rgb'])) > 0.3:
-        return None, 'what is over the two eyes is no pair of brows (one may be grown together with its eye, or lie under hair)'
+        return None, 'what is over the two eyes is no pair of eyebrows (one may be grown together with its eye, or lie under hair)'
     return out, how
 
 

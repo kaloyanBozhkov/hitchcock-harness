@@ -7,7 +7,7 @@ feel() writes down who feels what and when (the scene's FEELS, kept in a saved b
 `feels`). It works beside talk() and the blinks and keys no body. kit/faces.py plays it on the character's own face, whose
 moods face.py made (tools/blender/README.md, Faces); a figure without them keeps its face, and one line says so.
 All but feel() is plain Python: tools/previz/test_faces.py."""
-import json
+import json, math
 
 __all__ = ['feel']
 
@@ -27,13 +27,23 @@ def smooth(x):
 
 def call(who, mood, t0, t1, much=1.0, ease=0.25):
     """feel()'s words as they are written down; ValueError for what it cannot mean"""
-    if mood not in MOODS: raise ValueError('"%s" is no mood: %s' % (mood, ', '.join(MOODS)))
-    t0, t1 = float(t0), float(t1); a, b = (float(e) for e in (ease if isinstance(ease, (list, tuple)) else (ease, ease)))
+    def numbers(what, *values):
+        try: out = [float(v) for v in values]
+        except (TypeError, ValueError): out = [math.nan]
+        if not all(map(math.isfinite, out)): raise ValueError(what)
+        return out
+    if not isinstance(mood, str) or mood not in MOODS: raise ValueError('"%s" is no mood: %s' % (mood, ', '.join(MOODS)))
+    t0, t1 = numbers('it needs the second it starts and the one it ends', t0, t1)
+    pair = list(ease) if isinstance(ease, (list, tuple)) else [ease, ease]; how = 'ease is seconds, 0 or more, or a pair of them: in and out'
+    if len(pair) != 2: raise ValueError(how)
+    a, b = numbers(how, *pair)
     if t1 <= t0: raise ValueError('it ends (%.2f s) before it starts (%.2f s)' % (t1, t0))
-    if min(a, b) < 0: raise ValueError('ease is seconds, 0 or more')
-    much = [[float(t), float(m)] for t, m in much] if isinstance(much, (list, tuple)) else [[t0, float(much)]]
+    if min(a, b) < 0: raise ValueError(how)
+    how = 'much is 0 to 1, or a list of (second, 0 to 1), one after the other'; points = much if isinstance(much, (list, tuple)) else [(t0, much)]
+    if not all(isinstance(p, (list, tuple)) and len(p) == 2 for p in points): raise ValueError(how)
+    much = [numbers(how, *p) for p in points]
     if not much or any(q[0] <= p[0] for p, q in zip(much, much[1:])) or not all(0 <= m <= 1 for _, m in much):
-        raise ValueError('much is 0 to 1, or a list of (second, 0 to 1), one after the other')
+        raise ValueError(how)
     k = min(1.0, (t1 - t0) / (a + b)) if a + b else 1.0           # (too short for both: each gives up as much)
     return dict(who=who, mood=mood, t=[t0, t1], ease=[a * k, b * k], much=much)
 
@@ -83,9 +93,23 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
     try: c = call(key, mood, t0, t1, much, ease)
     except ValueError as e: raise SystemExit('previz kit: feel(): %s: %s' % (key, e))
     CALLS.append(c); S.sc[FEELS] = json.dumps(CALLS)
-    pin = cast.pinned(S.film, key) if cast.beauty() else None; has = ((pin or {}).get('data', {}).get('face') or {}).get('moods') or {}
-    if c['mood'] not in has and key not in TOLD:
-        TOLD.add(key); print('previz kit: %s: feel() changes nothing here: %s' % (key, 'its face has no "%s" (tools/blender/face.py)' % c['mood'] if pin else 'a grey figure has no face'))
+    pin = cast.pinned(S.film, key)
+    said = ('a grey figure has no face, so what it feels does not show' if not pin else
+            'WARN its model %s v%d has no "%s", so its face stays as it is (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood']) if c['mood'] not in moods_of(pin) else
+            None if cast.beauty() else 'what it feels shows in the finished take, not on the grey figure')
+    if said and (key, said) not in TOLD: TOLD.add((key, said)); print('previz kit: %s: %s' % (key, said))
+
+
+def moods_of(model):
+    """the moods a model's face has: {name: its mouths, its eyes}"""
+    return (model['data'].get('face') or {}).get('moods') or {}
+
+
+def record(scene, models=None):
+    """a take's `feels`, for its JSON: the calls of feel(), in a beauty run (models: its B.models) those that show; {} for none.
+    take_check.py and judge_pack.py work out from them what each face is meant to look like"""
+    calls = [c for c in written(scene) if models is None or c['who'] in models and c['mood'] in moods_of(models[c['who']])]
+    return {FEELS: calls} if calls else {}
 
 
 def written(scene):

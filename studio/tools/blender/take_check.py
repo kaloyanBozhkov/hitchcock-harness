@@ -14,9 +14,15 @@ Only what the picture shows counts: a hand out of the frame is in nobody's body.
     hand_rests      the same while the hand lies still on that body for seven frames, on the hips, round somebody: 0.04, on a small body too.
                     Past hand_depth's limit (sure) it holds, but doesn't rule the fault out: a small hand can be sunk in a belly by then
     prop_depth      the same for a thing held in a hand
+    face_covered    the share of one's own head that a hand, wrist to fingertips, lies over in the picture: 0.01, for half a second or longer. A
+                    movement that brings a hand to the face (its touches in the take's json: mouth, brow, cheek) is left out while it plays, and said so
     arm_twist       degrees an upper arm that hangs is turned about its own length (it swings 30 at most, its elbow bends 30 at most): 45, for
                     half a second or longer. Blocks then stand askew on one another; measured on the blocky baker, 52 to 74 where it looked broken,
                     41 at most where not
+    arm_out         degrees an upper arm at rest stands out to its side from straight down: 33 for a body of blocks, 40 for a round one, for 18 frames or
+                    longer. At rest: the hand keeps its place against the body, hangs under the elbow and no nearer to the middle than it (so not on
+                    the hips, folded or clasped), and holds nothing. stand() leaves 17 to 20; a blocky arm at 35 looks like a scarecrow's, a round one at
+                    37 was fine to the user. Starting limits
     foot_slide      m, how far a foot of a body that stands slides in one go while it touches the floor, by the part of its sole that moves least: 0.05 *
     foot_height     m, how far the lowest part of a body is above what is under it (0.03 *), or a foot below it (not of a leg that kneels or lies)
     jump            m, the change of a hand's or a head's speed against the hips' from one frame to the next, cuts left out: 0.055 *. The whole body's is
@@ -43,6 +49,7 @@ import filehash, measures
 from judge_report import STATUE
 
 TWIST, HANGS, STRAIGHT, TURNED = 45, 30, 30, 12      # degrees (arm_twist), and the frames in a row it takes: an arm that swings past is none
+OUT, LOW, KEPT, HELD = (40, 33), 45, 0.003, 18        # arm_out: degrees (a round body, one of blocks), the forearm's most from straight down, m a hand moves from one frame to the next, frames
 SLIDE, FLOAT = 0.05, 0.03               # m
 TOUCHES = 0.012                         # m: a sole nearer to the floor than this stands on it
 RESTING, NEAR = 0.03, 3               # m a hand moves against the body it lies on, at most, in the frames this near on either side
@@ -50,6 +57,7 @@ LEANS = 0.5                             # a shin that leans more than 60 degrees
 STILL, STAYS = 12, 0.005                # frames: a shorter stretch is none; parts of the picture's height (judge_pack.py's)
 DIFFERS = 2                             # frames
 CLOSE = 0.2                             # of the picture's height: a head this tall is a close shot's
+COVERS, HELD, FACE = 0.01, 12, ('mouth', 'brow', 'cheek')      # of the head, and the frames in a row it takes; the places of a movement (movement.py) at which a hand belongs before it
 CONTROLS = (('spine', 0.5), ('head', 0.5))
 Z = measures.ZONES; ARMS = [Z.index(b + sd) for b in ('uarm.', 'farm.', 'hand.') for sd in 'LR']
 LEFT = {'L': 'left', 'R': 'right'}
@@ -136,6 +144,7 @@ def main():
     import kit
     from kit.core import S, arg
     from kit.film import Film
+    head_box = sys.modules['kit.talk'].head_box
     began = time.time(); F = os.path.abspath(arg('--film')); G = arg('--id'); film = Film(F); gd = film.generation_dir(G); load = lambda p: json.load(open(p, encoding='utf-8'))
     if arg('--take'):
         name = f'{G}-take{int(arg("--take"))}'; folder = os.path.join(gd, 'takes', name.split('-')[-1]); J = load(os.path.join(folder, name + '-run.json')); mp4 = os.path.join(F, J['beauty'])
@@ -198,7 +207,9 @@ def main():
         return False
 
     # every frame, once
+    covers, meant = {}, [(p['who'], p['t'], {t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) for p in T.get('movements') or ()]
     depths, props, twists, steps, heights, paths, tracks, heads, gaze, mouths = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    held_out, arms_seen, hand_was = {}, {}, {}
     was = {}; outer = {}; unseen = set(); feet_seen = set(); grounded = True; bad_body = set()
     turn = lambda f, b: (f.arm.pose.bones[b].matrix @ f.arm.pose.bones[b].bone.matrix_local.inverted()).to_quaternion()
     middle = {}
@@ -227,6 +238,13 @@ def main():
             row('head', (eyes + top)[None] / 2); row('hands', np.array([bone('hand.' + sd, 0.35) for sd in 'LR']))
             for k, p in (('left hand', bone('hand.L', 1)), ('right hand', bone('hand.R', 1)), ('head', eyes), ('body', bone('hips', 0))):
                 if k == 'body' or seen(see(p))[0]: paths.setdefault((w.tag, k), {})[f] = p
+            # a hand before one's own head
+            hv = w.on['head']; hv = hv[(v[hv] - HM[:3, 3]) @ HM[:3, 1] / (HM[:3, 1] @ HM[:3, 1]) > head_box(w.P)[2] - w.P['head_base']]      # (above the chin: hair that hangs on the chest is no face)
+            face_ = measures.outline(q[hv, :2]) if len(hv) and seen(np.array([m]))[0] else None
+            for sd in 'LR':
+                h = q[w.on['hand.' + sd]]
+                if face_ is None or not len(h) or not np.isfinite(h).all() or any(who_ == w.tag and sd in hs and a <= (f - 1) / fps <= b for who_, (a, b), hs in meant): continue
+                covers.setdefault(w.tag, []).append((measures.covered(face_, measures.outline(h[:, :2])) if np.median(h[:, 2]) < m[2] else 0.0, f, f'the {LEFT[sd]} hand, before their own head'))
             # hands and held things
             for sd in 'LR':
                 limb = np.concatenate([w.on['hand.' + sd], w.on['farm.' + sd]]); limb = limb[shows[limb]]; limb = limb[::min(4, max(1, len(limb) // 300))]
@@ -238,7 +256,14 @@ def main():
                     depths.setdefault((w.tag, o.tag), []).append((d, f, f'the {LEFT[sd]} hand, ' + ('in' if d > 0 else 'outside, nearest to') + (' their own body' if o is w else f' {o.tag}\'s body'), sd, by[:3] * o.arm.scale[0]))
                 swing = [math.degrees(Vector(x.bone.tail_local - x.bone.head_local).angle((turn(w, y).inverted() @ turn(w, x.name)) @ Vector(x.bone.tail_local - x.bone.head_local))) for x, y in ((pb['uarm.' + sd], 'spine'), (pb['farm.' + sd], 'uarm.' + sd))]
                 arm_ = np.concatenate([w.on['uarm.' + sd], w.on['farm.' + sd]])
-                if len(arm_) and shows[arm_].mean() > 0.25 and swing[0] <= HANGS and swing[1] <= STRAIGHT:
+                in_view = len(arm_) and shows[arm_].mean() > 0.25
+                if in_view: arms_seen.setdefault((w.tag, sd), set()).add(f)
+                if in_view and not any(con.target is w.arm and con.subtarget == 'hand.' + sd and con.influence > 0.5 for _, con, _ in held):
+                    own = turn(w, 'spine').inverted(); way = lambda b: np.array(own @ (pb[b + '.' + sd].tail - pb[b + '.' + sd].head)); elbow, hand = (np.array(own @ (pb[b + '.' + sd].head - pb['spine'].head)) for b in ('farm', 'hand')); far = 1 if sd == 'L' else -1
+                    before, hand_was[w.tag, sd] = hand_was.get((w.tag, sd), (0, hand)), (f, hand)
+                    if before[0] == f - 1 and np.linalg.norm(hand - before[1]) * w.arm.scale[0] <= up(KEPT) and far * hand[0] >= far * elbow[0] and measures.off(way('farm'), (0, 0, -1)) <= LOW:
+                        held_out.setdefault(w.tag, []).append((measures.out(way('uarm'), sd), f, f'the {LEFT[sd]} arm'))
+                if in_view and swing[0] <= HANGS and swing[1] <= STRAIGHT:
                     x = pb['uarm.' + sd]; tw = measures.twist(turn(w, 'spine').inverted() @ turn(w, x.name), (x.bone.tail_local - x.bone.head_local).normalized()); twists.setdefault(w.tag, []).append((abs(tw), f, f'the {LEFT[sd]} arm'))
             for prop, con, ms in held:
                 if con.target is not w.arm or con.influence <= 0.5 or not ms: continue
@@ -272,6 +297,9 @@ def main():
             else: mouths.setdefault(w.tag, []).append({k.name: k.value for o in w.meshes if o.data.shape_keys for k in o.data.shape_keys.key_blocks})
     print(f'TAKE CHECK {nf} frames gone through in {time.time() - began:.0f} s')
 
+    for p in T.get('movements') or ():
+        for hand in sorted({t['hand'] for t in p.get('touches') or () if t['on'] in FACE}) if p['who'] in who else (): missing.append(f'{p["who"]}\'s {LEFT[hand]} hand over the face from frame {round(p["t"][0] * fps) + 1} to {round(p["t"][1] * fps) + 1}: it belongs there ({p["name"]})')
+
     # the numbers
     lines = [dict(l, tag=str(l.get('who', '')).upper().replace(' ', '_')) for l in T.get('lines') or []]
     for (a, b), each in sorted(depths.items()):
@@ -281,7 +309,13 @@ def main():
     for (a, b), each in sorted(props.items()): lim = round(measures.scaled(measures.INSIDE, who[a].height), 4); numbers.append(number('prop_depth', a if a == b else f'{a} and {b}', 'hand-through-body', each, lim, 'm'))
     for t, w in who.items():
         up = lambda limit: round(measures.scaled(limit, w.height), 4)
+        if t in covers: numbers.append(number('face_covered', t, 'hand-over-face', covers[t], COVERS, 'of the head', least=HELD))
         if t in twists: numbers.append(number('arm_twist', t, 'arm-twisted', twists[t], TWIST, 'degrees', places=0, least=TURNED))
+        if t in held_out: numbers.append(number('arm_out', t, 'arms-held-out', held_out[t], OUT[bool(w.P.get('rigid'))], 'degrees', places=0, least=HELD))
+        for sd in 'LR':
+            words = f'the {LEFT[sd]} arm'; gone = [x for x, some in (('is turned', twists), ('stands out', held_out)) if words not in {e[2] for e in some.get(t, [])}]
+            if (t, sd) not in arms_seen: missing.append(f'{t}\'s {LEFT[sd]} arm: not in the picture')
+            elif gone: missing.append(f'{t}\'s {LEFT[sd]} arm: how far it {" and ".join(gone)}, since it never ' + ('hangs down' if gone == ['is turned'] else 'rests' if 'is turned' in gone else 'rests beside the body'))
         if t in heights: numbers.append(number('foot_height', t, 'feet-slide-or-float', heights[t], up(FLOAT), 'm', least=3, **({} if grounded else {'floor': 'the kit\'s own, at 0: the scene has none to be seen'})))
         if t in steps:
             slid = sorted((a, b, d, z) for z, st in steps[t].items() for a, b, d in measures.slides(st)); far = max(slid, key=lambda s: s[2], default=(1, 1, 0.0, 'foot.')); lim = up(SLIDE); bad = [s for s in slid if s[2] > lim]

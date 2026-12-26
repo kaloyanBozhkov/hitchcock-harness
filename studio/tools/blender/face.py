@@ -142,6 +142,7 @@ DIFFER = 0.08                   # two tiles differ at a pixel by this much (a ch
 DISTINCT = 0.005                # and at this share of the card's pixels, or more
 PER_ROW = 5                     # the sheet's images a row
 LID_GROW = 1.25                 # a lid: the eye's box x this
+LID_WIDE = 0.9                  # and at least this share of the eye's height wide, or a slit's shut eye is a sliver (lid_box())
 COVER = {'smooth': (1.38, 1.85), 'pixel': (1.14, 1.55)}   # the patch over an old brow: its box x this, across and up; inside the round smooth art fades at
 COVER_H = 0.6                   # smooth: and at least this share of the brow's length high (a thin brow stands out like a shelf)
 BROW_LIFT = 1.6                 # the drawn brows this many of the card's lifts off what they lie on
@@ -381,6 +382,30 @@ def mood_images(shapes, art, moods=models.styles.MOODS):
     return [n for n in dict.fromkeys(said) if n not in shapes.values()]
 
 
+def lid_box(e):
+    """The box a lid is made for, an eye's: a tall narrow eye's widened to LID_WIDE of its height, as far as the centre line; eye: the
+    share of its width that is the eye's"""
+    w = max(e['w'], min(LID_WIDE * e['h'], 1.9 * abs(e['x']) / LID_GROW))
+    return dict(e, w=w, x0=e['x'] - w / 2, x1=e['x'] + w / 2, eye=e['w'] / w)
+
+
+def unlike_cover(art, g, left, misses):
+    """Why the patch over the old brows (cover_box()) will not do, or None. (Smooth art: the look sinks a moulded brow and lays the
+    patch on the skin anew, so how far it stands off here is not how it will)"""
+    if art == 'pixel' and too_far(g):
+        return f'the patch over them is {max(g[p] for p, _ in POSES) * 1000:.1f} mm from the face (limit {g["limit"] * 1000:.1f} mm)'
+    return f'{left} cells of them show past the patch' if left else f'{misses} of the patch\'s vertices have no face behind them' if misses else None
+
+
+def moods_warnings(moods, own, kept, lids):
+    """What the owner is told of a face's moods: the pictures of the mouth that are the style's beside the owner's (own: theirs, by name),
+    and why the old brows stay (kept)"""
+    needs = dict.fromkeys(n for m in moods.values() for n in (m['mouth'], m['open'], *m['shapes'].values()) if n.split('-')[0] in moods)
+    lacks = [n for n in needs if n not in own] if own else []
+    return ([f'the moods\' mouths are the style\'s beside the owner\'s pictures: --images has no {", ".join(n + ".png" for n in lacks)}'] if lacks else []) + (
+        [f'the character keeps its own eyebrows, and a mood shows in its mouth {"and eyes " if lids else ""}only: {kept}'] if kept else [])
+
+
 def cover_box(b, art):
     """The patch over old brow b, as a box build_lids() makes a patch of (x LID_GROW)"""
     w, h = b['w'] * COVER[art][0], b['h'] * COVER[art][1]
@@ -457,6 +482,12 @@ def eyes_of(folder):
     None"""
     eyes = old_info(folder).get('eyes') or {}
     return eyes if eyes.get('found_by') in ('painted', 'given') and eyes.get('surface') else None
+
+
+def lid_off(d, proud):
+    """How far a closed lid's middle is from its painted eye, for LID_AT: d the way from the eye to it (metres, the head at rest:
+    -y is out of the face), without what it may stand out over an eye proud of its skin (face.json's gap_m.relief_allowance)"""
+    return math.hypot(d[0], d[2], max(0.0, abs(d[1]) - (proud if d[1] < 0 else 0.0)))
 
 
 def card_width(share, head_w, ratio, painted=None, eyes=None):
@@ -971,6 +1002,7 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
           for k, e in enumerate(eyes)]
     o = face_mesh(name, gs, smooth)
     o['hh_face'], o['hh_blink'] = 'lids', 0
+    o['hh_eye'] = [round(float(e.get('eye', 1.0)), 4) for e in eyes]                   # (kit/style.py's painted_eyes(): where the eye is under it)
     closed = np.array([c for g in gs for c in g['co']], float).ravel()
     shut = np.tile(np.asarray(hide_at, float), len(o.data.vertices))
     o.shape_key_add(name='Basis', from_mix=False)
@@ -1145,7 +1177,7 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
 
     behind = lambda b, size, px, tone: face_find.patch(fm['rgb'], fm['hit'], mask, fm['xs'], fm['zs'], (b['x'], b['z']), size, px, tone)
     if lids:
-        out['smile'], _ = patches('smile', eyes, lambda b, size, px, tone: mouths.lid(art, tone if art == 'pixel' else behind(b, size, px, tone), ink_of(style, tone), px, up=True))
+        out['smile'], _ = patches('smile', [lid_box(e) for e in eyes], lambda b, size, px, tone: mouths.lid(art, tone if art == 'pixel' else behind(b, size, px, tone), ink_of(style, tone), px, up=True))
     old, how = face_find.brows(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], dict(found, eyes=eyes), head['w'], head['h'])
     if not old:
         info['brows']['why'] = how
@@ -1164,9 +1196,7 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
         left += uncovered(S, fm, cells, b, co, cover, {'x': b['x'], 'z': base + b['z'], 'base': base}, (LID_GROW * c['w'], LID_GROW * c['h']), art, y0)
     cover['hh_blink'] = 0
     info['brows'].update(found_by=how, boxes=[{k: v for k, v in b.items() if k != 'mask'} for b in old], gap_m=g, uncovered=left, misses=built['misses'])
-    # (smooth art: the look sinks a moulded brow and lays the patch on the skin anew, so how far it stands off here is not how it will)
-    why = (f'the patch over them is {max(g[p] for p, _ in POSES) * 1000:.1f} mm from the face (limit {g["limit"] * 1000:.1f} mm)' if art == 'pixel' and too_far(g) else
-           f'{left} cells of them show past the patch' if left else f'{built["misses"]} of the patch\'s vertices have no face behind them' if built['misses'] else None)
+    why = unlike_cover(art, g, left, built['misses'])
     if not why:
         out['brows'], why = build_brows(f'{A.cid}-brows', S, fm, mask, old, eyes, style, art, cell, [cover] + [out[k] for k in ('smile',) if k in out], base, y0, lift, hide_at)
     if why:
@@ -1305,6 +1335,7 @@ def tiles(head, out, labels, boxes):
     """The sheet at out: a column per label, tile k at frame k + 1 (keyed by the caller), front over three-quarter,
     TILE px each, under neutral_scene()'s light, the front tile labelled. boxes: {name: (world points, the tiles)}; returns
     {name: {k: the front tile k's pixels over those points' box}}"""
+    before = set(bpy.data.objects)
     sc = neutral_scene(TILE)
     size = 1.3 * max(head['w'], head['h'])
     mid = Vector((0.0, head['y'], head['base'] + head['h'] / 2))
@@ -1354,6 +1385,8 @@ def tiles(head, out, labels, boxes):
     rows = [cols[i:i + PER_ROW] + [blank] * (PER_ROW - len(cols[i:i + PER_ROW]) if len(cols) > PER_ROW else 0)
             for i in range(0, len(cols), PER_ROW)]
     save_png(np.concatenate([np.concatenate(r, axis=1) for r in rows], axis=0), out, 'mouth-sheet')
+    for o in set(bpy.data.objects) - before:                  # (its lights: the next sheet would have them twice)
+        bpy.data.objects.remove(o)
     return crops
 
 
@@ -1629,8 +1662,9 @@ def run(A):
         info['warnings'].append(warn)
     lids, lid_imgs = None, []
     if mode == 'texture':
-        lid_px = mouths.lid_size(art, sum(e['w'] for e in eyes), sum(e['h'] for e in eyes))
-        for e in eyes:
+        lid_px = mouths.lid_size(art, sum(lid_box(e)['w'] for e in eyes), sum(e['h'] for e in eyes))
+        shut = [lid_box(e) for e in eyes]
+        for e in shut:
             lsk = face_find.ring(fm['rgb'], fm['hit'], found['mask'], e, fm['xs'], fm['zs']) or sk
             lback = lsk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], found['mask'], fm['xs'], fm['zs'], (e['x'], e['z']),
                                                                 (LID_GROW * e['w'], LID_GROW * e['h']), lid_px, lsk)
@@ -1638,11 +1672,11 @@ def run(A):
         latlas = bl_image(f'{A.cid}-lids-atlas', mouths.atlas(lid_imgs))
         latlas.pack()
         hide_at = rec['proportions']['bones']['head'][0]
-        lids, lbuilt = build_lids(f'{A.cid}-lids', S, eyes, head['base'], lid_px, lift, head['y0'], hide_at, art == 'smooth')
+        lids, lbuilt = build_lids(f'{A.cid}-lids', S, shut, head['base'], lid_px, lift, head['y0'], hide_at, art == 'smooth')
         at_eye = S['bvh'].ray_cast(Vector((eyes[0]['x'], head['y0'], head['base'] + eyes[0]['z'])), Vector(FWD))[2]
         lids.data.materials.append(card_material(f'{A.cid}-lids', latlas, len(eyes), style['materials']['texture_filter'],
                                                  S['materials'][S['src'][at_eye]] if at_eye is not None else hit_mat, switch=False))
-        info['blink'] = {'mode': 'texture', 'lids': {'name': lids.name, 'size_m': [[round(LID_GROW * e['w'], 5), round(LID_GROW * e['h'], 5)] for e in eyes],
+        info['blink'] = {'mode': 'texture', 'lids': {'name': lids.name, 'size_m': [[round(LID_GROW * e['w'], 5), round(LID_GROW * e['h'], 5)] for e in shut],
                                                      'grid': [COLS, ROWS], 'lift_m': round(lift, 5), 'px': list(lid_px), **lbuilt,
                                                      'hidden_at': hide_at}}
     else:
@@ -1678,7 +1712,7 @@ def run(A):
         lab = mouths.labels(shapes, names)
         info['sheet'] = sheet(body, card, lab, head, os.path.join(tmp, 'mouth-sheet.png'), lids)
         lid_zones = [dict(e, x0=e['x'] - LID_GROW * e['w'] / 2, x1=e['x'] + LID_GROW * e['w'] / 2,
-                          z0=e['z'] - LID_GROW * e['h'] / 2, z1=e['z'] + LID_GROW * e['h'] / 2) for e in eyes or ()] if lids else []
+                          z0=e['z'] - LID_GROW * e['h'] / 2, z1=e['z'] + LID_GROW * e['h'] / 2) for e in map(lid_box, eyes or ())] if lids else []
         marks = ([(b, (0.9, 0.1, 0.1))] + [(e, (0.1, 0.3, 0.9)) for e in eyes or ()] + [(zone, (0.1, 0.8, 0.2))]
                  + [(z, (0.7, 0.2, 0.9)) for z in lid_zones] + [(nose, (0.9, 0.6, 0.1))])
         save_png(face_find.front_image(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], marks, step=0.05 if head['w'] > 0.3 else 0.04 if head['w'] > 0.15 else 0.02),
@@ -1692,8 +1726,7 @@ def run(A):
         if moods:
             info['moods'], extra = put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift, rec['proportions']['bones']['head'][0], hit_mat, w / 16)
             moods = moods_of(style, art, shapes, own, bool(lids))
-            if info['moods']['brows'].get('why'):
-                info['warnings'].append('the character keeps its own brows, and a mood shows in its mouth and eyes only: ' + info['moods']['brows']['why'])
+            info['warnings'] += moods_warnings(moods, imgs_own, info['moods']['brows'].get('why'), lids)
             info['moods']['differs_from_rest'] = moods_sheet(card, lids, extra, moods, head, os.path.join(tmp, 'moods-sheet.png'))
         far = max(info['gap_m'][p] for p, _ in POSES)
         info['checks'] = {'gap_m': {'value': far, 'limit': info['gap_m']['limit'], 'relief_allowance': info['gap_m']['relief_allowance'],
@@ -1806,7 +1839,7 @@ def measure_lids(blink, S, fm, found, body, lids, eyes, head, art, rec):
     depth = min((d for d in depth if d is not None), default=None)
     g['limit'], g['relief_allowance'] = gap_limit(depth, blink['lids']['pushed_m'], LID_GAP_MOST * float(rec['height']) / 1.70)
     blink['uncovered'] = sum(uncovered(S, fm, found['mask'], e, co, lids, {'x': e['x'], 'z': head['base'] + e['z'], 'base': head['base']},
-                                       (LID_GROW * e['w'], LID_GROW * e['h']), art, head['y0']) for e in eyes)
+                                       size, art, head['y0']) for e, size in zip(eyes, blink['lids']['size_m']))
     lids['hh_blink'] = 0
     blink['open_m'] = round(float(np.abs(evaluated(lids) - np.asarray(blink['lids']['hidden_at'], float)).max()), 6)
     blink.update(gap_m=g, eyes_depth_m=depth)

@@ -3,7 +3,7 @@ and the blinks (kit/moods.py). Any Blender film with a character pinned in blend
 recorded for each mood will do (a mood left empty, happy,,sad: that line at rest). A scene of its own, under an --id the film does not use (S98).
 First the previz, then the track and the cues, then the beauty run:
     python3 scripts/blender-runner/submit.py blender --script studio/tools/previz/examples/beauty/g_feel.py -- --film <film> \\
-        --tag BAKER --id S98 [--moods happy,angry,sad] [--behind mint|<picture>] [--beauty draft|final]
+        --tag BAKER --id S98 [--moods happy,angry,sad] [--cut 3.1] [--behind mint|<picture>] [--beauty draft|final]
     .venv/bin/python tools/blender/dialogue.py --film <film> --id S98 && .venv/bin/python tools/blender/lipsync.py --film <film> --id S98"""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))); from kit import *
@@ -18,7 +18,9 @@ for l in said[:len(MOODS)]:
 setup(arg('--id'), round(t + 0.25, 2), title='A line in each mood')
 world((0.35, 0.35, 0.35))
 who = figure(arg('--tag')); stand(who, 0.0, loc=(0, 0), facing=270)
-close_up(who, 'medium close-up')
+cut = float(arg('--cut', 0))                                                 # two shots, a cut at this second
+if cut: close_up(who, 'medium close-up', 0.0, cut, id='1'); close_up(who, 'close-up', cut, S.dur, id='2', side=12)
+else: close_up(who, 'medium close-up')
 p = arg('--behind', 'mint'); backdrop(**({'picture': p} if '.' in p else {'colours': p}))
 talk(who, LINES)
 at = [0.0] + [l['t'][0] - GAP / 2 for l in LINES[1:]] + [S.dur + 1]
