@@ -376,9 +376,10 @@ def moods_of(style, art, own=(), lids=True):
 
 
 def lid_box(e):
-    """The box a lid is made for, an eye's: a tall narrow eye's widened to LID_WIDE of its height, as far as the centre line"""
+    """The box a lid is made for, an eye's: a tall narrow eye's widened to LID_WIDE of its height, as far as the centre line; eye: the
+    share of its width that is the eye's"""
     w = max(e['w'], min(LID_WIDE * e['h'], 1.9 * abs(e['x']) / LID_GROW))
-    return dict(e, w=w, x0=e['x'] - w / 2, x1=e['x'] + w / 2)
+    return dict(e, w=w, x0=e['x'] - w / 2, x1=e['x'] + w / 2, eye=e['w'] / w)
 
 
 def unlike_cover(art, g, left, misses):
@@ -993,6 +994,7 @@ def build_lids(name, S, eyes, base, cells, lift, y0, hide_at, smooth=False):
           for k, e in enumerate(eyes)]
     o = face_mesh(name, gs, smooth)
     o['hh_face'], o['hh_blink'] = 'lids', 0
+    o['hh_eye'] = [round(float(e.get('eye', 1.0)), 4) for e in eyes]                   # (kit/style.py's painted_eyes(): where the eye is under it)
     closed = np.array([c for g in gs for c in g['co']], float).ravel()
     shut = np.tile(np.asarray(hide_at, float), len(o.data.vertices))
     o.shape_key_add(name='Basis', from_mix=False)

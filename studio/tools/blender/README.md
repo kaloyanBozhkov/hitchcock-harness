@@ -1521,6 +1521,7 @@ shapes but not for the new ones keeps the old shapes.
 | `hh_face` | the mesh's custom property | `"mouth"` or `"lids"`. `figure_check.py` and `rig.py --extents` leave out of the body's measures a mesh marked so and named `…-mouth` or `…-lids`; the no-mannequin check never sees them (never named `*-face*`); `import_model.py` strips every `hh_*` property from an imported file |
 | `hh_mouth` | the mesh's custom property, an integer | The image it shows: an index into `face.images`. 0 at rest (the X cue's image). `kit/faces.py` keys it `CONSTANT` |
 | `hh_images` | the mesh's custom property | The image names, in `face.images`' order |
+| `hh_eye` | the lids' custom property, two shares | How much of each lid's width is its eye's, 1 but for a slit's: where the look puts the light in the eye |
 | `hh_blink` | the lids' custom property, 0 or 1 | 0 open (at rest), 1 closed. `kit/faces.py` keys it `CONSTANT` |
 | `<CID>-smile`, `<CID>-cover` | meshes built as the lids, `hh_face` `"smile"` and `"cover"` | A mood's shut eyes, and the skin over the old brows: each shown by its own `hh_blink`. `kit/faces.py`'s `wear()` sets a face in a mood, for a still |
 | `<CID>-brows` | a mesh, `hh_face` `"brows"` | Both drawn brows: hidden at its basis, a shape key a pose (`own`, then the moods). The values in use add up to 1, and only with the cover on |
