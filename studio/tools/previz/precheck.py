@@ -6,7 +6,8 @@ generations/<G>/<G>-scene.md, the newest storyboard version (board.json, panels)
 the scene before's facts, and prints one line per miss, grouped by check, then a count. Exit code 1 when there is a WARN.
 
 The checks, for every shot:
-  size      the shot's size, from how many frame heights its subject's height makes, against the word the scene file uses
+  size      the shot's size, from how many frame heights its subject's height makes (of one with a big head, from how large its
+            face is), against the word the scene file uses
   sight     each named head and each hand in use (raised or holding) inside the frame, big enough, not covered; a figure
             nobody named cut by the frame's edge
   lens      a face turned less than 5 degrees off the lens (reads as a look into it) unless the shot asks for it
@@ -28,8 +29,9 @@ board's camera lines. The builder then writes only what numbers cannot say."""
 import glob, json, math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from views_cams import view_cameras
+from kit.body import SIZES, shot_size
 
-SIZE_ORDER = ['extreme close-up', 'close-up', 'medium close-up', 'medium', 'full', 'wide']
+SIZE_ORDER = [w for w, _ in SIZES]
 SIZE_WORDS = [('extreme close-up', 0), ('extreme close', 0), ('ecu', 0), ('medium close-up', 2), ('medium close', 2),
               ('medium wide', 4), ('medium long', 4), ('medium full', 4), ('full-length', 4), ('full length', 4), ('full shot', 4),
               ('cowboy', 4), ('close-up', 1), ('close up', 1), ('close', 1), ('medium', 3), ('mid shot', 3), ('wide', 5),
@@ -71,6 +73,11 @@ def size_class(line):
         i = t.find(w)
         if i >= 0 and (best is None or i < best[0] or (i == best[0] and len(w) > len(best[1]))): best = (i, w, c)
     return (best[1], best[2]) if best else (None, None)
+
+
+def makes(fill, face):
+    """how large the subject is, by what its size goes by: frame heights, of a big head its face"""
+    return '%.1f frame heights' % fill if face is None else 'its face fills %.0f %% of the frame\'s height' % (100 * face)
 
 
 # ------------------------------------------------------------------ names
@@ -192,21 +199,19 @@ def check_all(film, G, opts):
         if not st or not st['size_line'] or not sh.get('size'): continue
         w, c = size_class(st['size_line'])
         if c is None: continue
-        who, fill = sh['subject'], sh['fill']
+        who, fill, face = sh['subject'], sh['fill'], sh.get('face')
         low = st['size_line'].lower(); best = None
         for k_, n_ in names.items():                       # the figure the Size line names, when it names one
             i_ = low.find(k_)
             if i_ >= 0 and (best is None or i_ < best[0]): best = (i_, n_)
         if best and best[1] != who:
             fs = sorted(m['figures'][best[1]]['fill'] for m in sh['moments'] if best[1] in m['figures'] and m['figures'][best[1]].get('fill'))
-            if fs: who, fill = best[1], fs[len(fs) // 2]
-        size = None
-        for w_, lo in (('extreme close-up', 6.5), ('close-up', 3.4), ('medium close-up', 2.3), ('medium', 1.45), ('full', 0.85), ('wide', 0.0)):
-            if fill >= lo: size = w_; break
+            if fs: who, fill = best[1], fs[len(fs) // 2]; big = sorted(m['figures'][who]['face'] for m in sh['moments'] if 'face' in m['figures'].get(who, {})); face = big[len(big) // 2] if big else None
+        size = shot_size(fill, face)
         have = SIZE_ORDER.index(size)
         if abs(have - c) >= 2:
-            R.add('size', 'shot %s' % sh['id'], 'the scene file says "%s"; the frame is a %s: %s makes %.1f frame heights (at %g°)' % (
-                w, size, who, fill, sh['diag']))
+            R.add('size', 'shot %s' % sh['id'], 'the scene file says "%s"; the frame is a %s: %s makes %s (at %g°)' % (
+                w, size, who, makes(fill, face), sh['diag']))
     # sight (the kit's in-frame sight lines) and edges, lens
     for sh in shots:
         seen_edge = set()
@@ -397,7 +402,7 @@ def kit_line(sh, F_):
     mv = 'locked off' if not sh.get('move') else 'moves to x %.2f y %.2f, %.2f m high, yaw %.0f°' % (sh['move_to']['cam'][0], sh['move_to']['cam'][1], sh['move_to']['cam'][2], sh['move_to']['yaw'])
     return ('%s, %s): %s · lens %g° (%d mm full-frame) · camera x %.2f y %.2f, %.2f m high%s, facing %s (yaw %.0f°), %s %d°, %s%s · in frame: %s%s*' % (
         KIT_LINE, F_['written'][:16].replace('T', ' '),
-        ('%s of %s (%.1f frame heights)' % (sh['size'], subj, sh['fill'])) if sh.get('size') else 'no named figure in frame',
+        ('%s of %s (%s)' % (sh['size'], subj, makes(sh['fill'], sh.get('face')))) if sh.get('size') else 'no named figure in frame',
         sh['diag'], sh['lens_ff_mm'], sh['cam'][0], sh['cam'][1], sh['cam'][2], (', %.1f m from %s' % (dist, subj)) if dist else '', sh['facing'], sh['yaw'],
         'tilted up' if sh['pitch'] >= 0 else 'tilted down', round(abs(sh['pitch'])), mv, ', handheld' if sh.get('handheld') else '',
         ', '.join(inf) or 'no one', (' · ' + '; '.join(looks)) if looks else ''))

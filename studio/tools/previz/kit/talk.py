@@ -938,7 +938,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     big head on a short body does not let it do; talk() then tucks the hands out of the frame). side: the camera this many degrees to the figure's left (- to its right); up: this many above its
     eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone:
     the others who stand in the scene are left out of this shot (hidden while it is on: they stand close for the shot of both),
-    and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. in_frame and everything else as shot()'s. Returns the shot's id"""
+    and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. With a big head a size's name goes by the face: it may show the body to the thighs (body.shot_size()). in_frame and everything else as shot()'s. Returns the shot's id"""
     from .core import S, F, ring, compass, heading
     from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, _world_at, facing_now
     from .cameras import shot, SHOTS, vfov, project
