@@ -33,6 +33,7 @@ turns it into body units, P['extents'].
     mannequin_record(height=1.70) -> record    the mannequin as a record (a fitted figure with the mannequin's shape)
     load(path, height=None) -> record       a fixture (landmarks), a record, a model.json's block, or 'mannequin'
     from_record(block, height=None) -> P    body-unit proportions; height: the model's (default the record's head_top)
+    own_face(model) -> bool                 its face moves by its own shape keys: from_record()'s own_face
     rigid_parts(model) -> bool              a model.json's rig is rigid parts (from_record's rigid: its grey head a box)
     proportions(x, height=None) -> P        a record or P as P
     check(block, height=None) -> [str]      a record's problems, one plain line each
@@ -205,15 +206,23 @@ def load(path, height=None):
     return d['proportions'] if 'proportions' in d else d
 
 
-def from_record(block, height=None, extents=None, rigid=False):
+def from_record(block, height=None, extents=None, rigid=False, own_face=False):
     """body-unit proportions from a record in metres at `height` (the model's; default the record's head_top), with the
     version's extents file (metres at the same height) when it has one; rigid: its rig is rigid parts (rigid_parts()),
-    which only its grey head's shape reads, P['rigid'] (kept only with extents)"""
+    which only its grey head's shape reads, P['rigid'] (kept only with extents). own_face: its face moves by its own shape keys (own_face()),
+    so its eyes are where it blinks. When that is below the middle of the head, the middle comes down to their height: straight ahead is
+    level then, and look_at() doesn't tip the head up to bring a line that points at the floor onto the lens"""
     h = float(height or block['head_top']); k = H / h
     b = {n: (_mul(_tup(block['bones'][n][0]), k), _mul(_tup(block['bones'][n][1]), k)) for n in BONES}
     E = {n: dict({k_: float(v) * k for k_, v in e.items() if k_ in EXTENT_KEYS}, vertices=int(e['vertices'])) for n, e in extents['bones'].items()} if extents else None
-    return _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
-                   float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E, rigid)
+    P = _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
+                float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E, rigid)
+    return dict(P, head_c=(min(P['head_c'][0], P['eyes'][0]), P['head_c'][1])) if own_face else P
+
+
+def own_face(model):
+    """whether a model.json's face moves by its own shape keys (a VRoid's, a doodle's), not by drawn cards"""
+    return (model.get('face') or {}).get('mouth') == 'shape_keys'
 
 
 def rigid_parts(model):

@@ -116,7 +116,7 @@ def resolve(film, key, height=None, proportions=None):
         if E is None:
             print('previz kit: %s: model %s v%d has no %s: the grey parts\' radii (tools/blender/rig.py --extents measures a '
                   'rigged version)' % (key, pin['cid'], pin['version'], _model().EXTENTS))
-        return dict(P=body.from_record(d['proportions'], mh, E, body.rigid_parts(d)), height=mh, model=pin)
+        return dict(P=body.from_record(d['proportions'], mh, E, body.rigid_parts(d), body.own_face(d)), height=mh, model=pin)
     print('previz kit: %s: model %s v%d has no proportions: the mannequin\'s' % (key, pin['cid'], pin['version']))
     return dict(P=body.MANNEQUIN, height=mh, model=pin)
 
