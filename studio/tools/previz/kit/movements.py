@@ -16,7 +16,7 @@ come apart at a bent joint, so a cube body plays a place in the air with a strai
 The previz and the beauty pass key alike. What the format holds and play() can't do yet stops with a line: a hand on something, the legs,
 a prop, a partner."""
 import contextlib, importlib.util, io, json, math, os, sys
-from . import body, talk as K
+from . import body, moods, talk as K
 from .talk import _add, _sub, _mul, _len, _mix, _unit, ease
 
 SIZES, SPEEDS = (0.5, 1.5), (0.5, 2.0)
@@ -331,7 +331,8 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     for s in ([side] if side else 'LR'):                                       # the short way for a body that can't reach
         far, short = short_of(P, s, data['moments']), data.get('short'); use = far > NEAR and short is not None
         ways[s] = dict(data, moments=short) if use else data, short_of(P, s, short) if use else far
-    make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave); best = None
+    busy = {s: ('other',) if _holding(arm, OTHER[s], F(t)) else () for s in ways}      # (the other hand keeps the thing it holds)
+    make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]); best = None
     for s in ([side] if side else sorted('RL', key=free)):
         plan_ = make(s, speed)
         for shift in SHIFTS[B.whole]:
@@ -347,8 +348,9 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     if cut: q, h, at, why = cut[0]; cut = 'shot %s: as %s plays %s, its %s hand %s at %.2fs: %s' % (q['id'], key, n, 'left' if h == 'L' else 'right', why, at, _holds(who, q, B, plan_))
     B.write(plan_, moved, shift, F(t), F(plan_['t1']))
     hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], frames=(F(t), F(plan_['t1'])), name=n, hands=hands, file=path))
-    S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]'), key, data, plan_, size))
+    S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]'), key, data, plan_, size)); felt = data.get('feel')
     print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
+    if felt: moods.feel(key, felt['mood'], t, plan_['t1'], felt.get('much', 1.0), [data.get('in', 0.25) / plan_['speed'], data.get('out', 0.35) / plan_['speed']])
     if cut: print('previz kit: WARN %s' % cut)
     if ways[s][1] > NEAR: print('previz kit: WARN %s does not suit %s: its hand stops %.0f cm short of its %s' % (n, key, 100 * ways[s][1] * arm.scale[0], plan_['touches'][0]['on']))
     if left > JUMP: print('previz kit: WARN %s is too quick for %s: its hand still jumps, by %.2f m a frame (at most %.2f). Give its moments more time' % (n, key, left * arm.scale[0], JUMP * arm.scale[0]))
