@@ -1133,7 +1133,7 @@ def put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift
     behind = lambda b, size, px, tone: face_find.patch(fm['rgb'], fm['hit'], mask, fm['xs'], fm['zs'], (b['x'], b['z']), size, px, tone)
     if lids:
         out['smile'], _ = patches('smile', eyes, lambda b, size, px, tone: mouths.lid(art, tone if art == 'pixel' else behind(b, size, px, tone), ink_of(style, tone), px, up=True))
-    old, how = face_find.brows(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], found, head['w'], head['h'])
+    old, how = face_find.brows(fm['rgb'], fm['hit'], fm['xs'], fm['zs'], dict(found, eyes=eyes), head['w'], head['h'])
     if not old:
         info['brows']['why'] = how
         return info, out

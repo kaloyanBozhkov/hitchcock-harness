@@ -1332,7 +1332,7 @@ least twice as tall, reaching into the upper 65 %), that pair, with a WARN and `
 `face.json` (cute-v2's eyes are under its brows, their middles just below the 65 % line). Almond eyes over blush keep
 the eyes. When the best pair is kept but such a pair sits right under it and is at least as far from the skin colour
 (blush is paler), `eyes_rule` is `best_near_brows` and a WARN says to check `face-front.png` or give `--eyes`: brows a
-little taller than 0.35 of their width would otherwise be taken for the eyes silently. When no eyes are found so, it looks again,
+little taller than 0.35 of their width would otherwise be taken for the eyes silently. When no eyes are found so, or only specks at the head's edge, it looks again,
 lower in the head (above 15 % of it) and only for what is ΔE 36 from the skin: under a tall hat the eyes are low in the head
 box, and shade painted on the skin can join them to it. `eyes_rule` then starts with `low`, and a WARN says so. The mouth is the largest
   piece below the eyes that is in no pair, its middle within 20 % of the head's width of the centre line. Not found,

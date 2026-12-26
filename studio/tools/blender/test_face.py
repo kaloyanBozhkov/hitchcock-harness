@@ -11,7 +11,7 @@ file's prefixed names), the mixes without the keys the mesh lacks, the blink key
 fit, --eyes), the blink's mode (no eyes: off with a WARN) and figure_check.py's reading of face.json.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_face.py [-v]
 No Blender: face.py's Blender part is not imported outside it."""
-import json, os, shutil, sys, tempfile, unittest, unittest.mock
+import json, os, random, shutil, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -123,6 +123,43 @@ class TestFind(unittest.TestCase):
         f = face_find.find(*face_map(shade + low + [(-0.02, 0.02, 0.02, 0.026, DARK)]), XS, ZS, 0.2, 0.2)
         self.assertEqual(f['eyes_rule'], 'low best'); self.assertEqual([round(e['z'], 2) for e in f['eyes']], [0.06, 0.06]); self.assertAlmostEqual(f['mouth']['z'], 0.023, delta=0.003)
         self.assertIsNone(face_find.find(*face_map(shade), XS, ZS, 0.2, 0.2)['eyes'])
+
+    def test_what_the_first_look_has_right_stays(self):
+        """300 painted faces, many with glasses, freckles, slit or dot eyes, or a shade over one side: looking again never takes the eyes the
+        first look had for something else, finds more of them, and nothing stumbles over what it finds"""
+        R, right = random.Random(3), {'first': 0, 'find': 0}; X, Z = np.meshgrid(XS, ZS)
+        for i in range(300):
+            x, z, w = R.uniform(0.025, 0.06), R.uniform(0.05, 0.14), R.uniform(0.006, 0.04); h = w * R.uniform(0.5, 3 if w < 0.015 else 1.6); r = R.uniform(1.1, 1.6) * max(w, h) / 2
+            rgb, hit = face_map([(0.02, 0.1, 0.0, 0.2, (0.72, 0.52, 0.40))] if R.random() < 0.3 else [])
+            def dot(a, b, w, h, c): rgb[((X - a) / w) ** 2 + ((Z - b) / h) ** 2 <= 0.25] = c
+            for a in (-x, x):
+                if R.random() < 0.6: dot(a, z + h / 2 + 0.008, 1.4 * w, 0.008, (0.3, 0.18, 0.1))
+                dot(a, z, w, h, DARK)
+            if R.random() < 0.35:
+                for a in (-x, x): rgb[np.abs(np.hypot(X - a, Z - z) - r) < 0.002] = DARK
+                rgb[(np.abs(X) < x - r) & (np.abs(Z - z) < 0.002)] = DARK
+            for _ in range(R.choice((0, 0, 12))): dot(R.uniform(-0.09, 0.09), R.uniform(0.02, z), 0.007, 0.007, (0.45, 0.2, 0.15))
+            dot(0, z - 0.04, R.uniform(0.02, 0.05), 0.008, DARK)
+            is_right = lambda f: bool(f['eyes']) and all(abs(abs(e['x']) - x) < 0.01 and abs(e['z'] - z) < max(0.01, h / 2) for e in f['eyes'])
+            first, found = face_find._find(rgb, hit, XS, ZS, 0.2, 0.2), face_find.find(rgb, hit, XS, ZS, 0.2, 0.2)
+            face_find.brows(rgb, hit, XS, ZS, found, 0.2, 0.2)
+            self.assertTrue(is_right(found) or not is_right(first), i)
+            right['first'] += is_right(first); right['find'] += is_right(found)
+        self.assertGreater(right['find'], right['first'] + 20)
+
+    def test_specks_at_the_heads_edge(self):
+        """no eyes when there is something better; kept when there is not. As small in the middle, they are eyes"""
+        small = lambda x: [(-x - 0.0025, -x + 0.0025, 0.12, 0.125, DARK), (x - 0.0025, x + 0.0025, 0.12, 0.125, DARK)]; low = [(-0.06, -0.03, 0.045, 0.065, DARK), (0.03, 0.06, 0.045, 0.065, DARK)]
+        at = lambda marks: [round(e['z'], 2) for e in face_find.find(*face_map(marks), XS, ZS, 0.2, 0.2)['eyes']]
+        self.assertEqual([at(m) for m in (small(0.095) + low, small(0.095), small(0.05) + low)], [[0.06] * 2, [0.12] * 2, [0.12] * 2])
+
+    def test_the_brows_over_given_eyes(self):
+        """--eyes gives points, and boxes round them that no piece has: the same brows"""
+        joined = [(-0.07, -0.02, 0.13, 0.145, DARK), (0.02, 0.07, 0.13, 0.145, DARK), (-0.055, -0.035, 0.1, 0.13, DARK), (0.035, 0.055, 0.1, 0.13, DARK)]
+        over = EYES + [(-0.065, -0.025, 0.15, 0.157, DARK), (0.025, 0.065, 0.15, 0.157, DARK)]
+        for marks, z, way in ((joined, 0.12, 'joined'), (over, 0.13, 'over')):
+            rgb, hit = face_map(marks); f = face_find.find(rgb, hit, XS, ZS, 0.2, 0.2); given = [dict(x=x, z=z, w=0.03, h=0.03, x0=x - 0.015, x1=x + 0.015, z0=z - 0.015, z1=z + 0.015) for x in (-0.045, 0.045)]
+            a, b = (face_find.brows(rgb, hit, XS, ZS, dict(f, eyes=e), 0.2, 0.2) for e in (f['eyes'], given)); self.assertEqual((a[1], b[1]), (way, way)); self.assertEqual([q['z'] for q in a[0]], [q['z'] for q in b[0]])
 
     def test_almond_eyes_over_blush_stay_the_eyes(self):
         almond = [(-0.06, -0.03, 0.125, 0.137, DARK), (0.03, 0.06, 0.125, 0.137, DARK)]       # 0.4 as tall as wide
