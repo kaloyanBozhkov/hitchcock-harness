@@ -408,7 +408,7 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
-- **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly` or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
+- **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly`, `side` (the ribs) or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
   file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm its arm is too short, and the hand stays out of the body.
   Only the brow is tried (the cute, the blocky and the adult body of `movement_check.py`). Every place is worked out from the body's rounded shape, not from its skin: on another body, or at the mouth, the cheek,
   the chest, the belly or the hip, a hand can stop some centimetres off the skin or sink into it, and `play()` doesn't say so. Look at the take, or at `touch_gap` and `hand_rests` in its numbers.

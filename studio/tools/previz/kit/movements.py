@@ -27,7 +27,7 @@ AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it c
 _shifts = lambda low: sorted(((i * 0.06, d * 0.08, n) for i in range(-3, 7) for d in range(low, 6) for n in (1.0, 0.75, 0.55)), key=lambda v: (abs(v[0]) + abs(v[1]) + 0.4 * (1 - v[2]), v))
 SHIFTS = {False: _shifts(0), True: _shifts(-5)}      # by whether the arm is a cube body's
 FACE = {'brow': (0.1, 0.35), 'mouth': (0.1, -0.55), 'cheek': (0.55, -0.35)}      # places on a head: outward (in half heads), and up from the eyes (in the way from the eyes to the chin)
-TORSO = {'chest': (0.25, 0.75), 'belly': (0.2, 0.3)}      # and on a torso, up from the hips to the shoulders
+TORSO = {'chest': (0.25, 0.75), 'belly': (0.2, 0.3), 'side': (0.75, 0.5)}      # and on a torso, up from the hips to the shoulders (side: where one holds one's ribs, laughing)
 ALONG = {'palm': 0.5, 'fingers': 0.9}      # where along a hand it touches
 LIFT = 0.12                   # arms: how far off its place on the body a hand comes in and goes, before it is laid on it and after
 NEAR = 0.02                   # body units: a hand this near its place touches it

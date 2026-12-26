@@ -109,7 +109,7 @@ class Played(unittest.TestCase):
         """the point of it that touches is on the place, the head as the moment has it; and it is recorded for how long"""
         for b, P in BODIES.items():
             head = dict(nod=22, turn=0, tilt=0, own=True) if b == 'mannequin' else dict(nod=36, turn=28, tilt=12, own=True)
-            for on, s in ((o, s) for o in ('brow', 'mouth', 'cheek', 'chest', 'belly', 'hip') for s in 'RL'):
+            for on, s in ((o, s) for o in ('brow', 'mouth', 'cheek', 'chest', 'belly', 'side', 'hip') for s in 'RL'):
                 hold = {'on': on, 'elbow': [0.6, 0.2, -0.9]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold, 'head': head}, {'t': 1.6, 'hand': hold, 'head': head}])
                 if V.short_of(P, s, d['moments'])[0] > 1e-3: self.assertNotEqual(b, 'mannequin'); continue                     # (short arms: play() says so)
                 S = V.plan(P, d, s, 5.0); R = V._turned(s, head); under = rest(P); tip, pole, wrist, _, w = V.hand(S, s, 6.1, under, {}, V.AS_IS, lambda t: R); wr = K.arm(P, s, tip, pole, wrist)[1]
