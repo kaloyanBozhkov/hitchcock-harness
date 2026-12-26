@@ -436,6 +436,12 @@ class Scene(Case):
         plain, q = model(KEYS); self.B.models = {'BAKER': plain}; self.play(); bare = {n: self.shown(q[n], 'value') for n in ('aa', 'ee')}
         m, k = model(dict(KEYS, moods=feels)); self.B.models = {'BAKER': m}; self.play(); self.assertEqual({n: self.shown(k[n], 'value') for n in bare}, bare); self.assertNotIn('brow.value', m['meshes'][0].data.shape_keys.keys_on)
 
+    def test_a_mood_the_face_has_not(self):
+        """is not there at all: laid over one it has, that one goes on; and a cry is sad on a face made before there was one"""
+        m = self.with_brows(); has = m['data']['face']; m['data'] = {'face': dict(has, moods={k: v for k, v in has['moods'].items() if k in ('sad', 'happy')})}; self.long(6); self.B.models = {'BAKER': m}
+        self.play(feels=[moods.call('BAKER', 'sad', 0, 4, ease=0), moods.call('BAKER', 'angry', 1, 2, ease=0), moods.call('BAKER', 'cry', 4, 6, ease=0)]); k = m['meshes'][6].data.shape_keys.key_blocks
+        self.assertEqual((set(self.shown(k['sad'], 'value')), set(self.shown(k['angry'], 'value')), set(self.shown(m['meshes'][2], '["hh_mouth"]'))), ({1.0}, {0.0}, {4}))
+
     def test_the_brows_in_a_blink(self):
         """lids that come over the painted brows have the drawn ones on, for as long as they are shut; others change nothing"""
         self.long(); self.B.models = {'HIGH': self.with_brows(1.35), 'LOW': self.with_brows()}; self.play()
