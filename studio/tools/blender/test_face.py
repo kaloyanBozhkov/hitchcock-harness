@@ -898,11 +898,33 @@ class TestRules(unittest.TestCase):
                 with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1, w=0.2), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
-    def test_a_tear_ends_above_the_mouth(self):
-        """as high as it opens in any pose; what is over the first quarter is the eye"""
-        tree = lambda *bands: NS(ray_cast=lambda p, _: (1, 1, next((m for lo, hi, m in bands if lo < p[2] < hi), 0), 1)); src = [5, 7, 8]
+    def on_a_wall(self):
+        """a cheek of two triangles, 1 m wide and high, at y 0; its nearest-point tree stood in for"""
+        rest = np.array([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], float); T = np.array([(0, 1, 2), (0, 2, 3)])
+        near = lambda p: (np.array([p[0], 0.0, p[2]]), None, 0 if p[0] >= p[2] else 1, abs(p[1]))
+        with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: NS(find_nearest=near)), create=True): return face.Skin(T, rest), rest
+
+    def test_what_lies_on_the_skin_goes_with_it(self):
+        """by its place in the triangle under it; the lower edge of an eye that goes down with the skin is no lower than at rest"""
         with mock.patch.object(face, 'Vector', tuple, create=True):
-            for trees, far in (([tree()], 1.0), ([tree(), tree((0.0, 1.2, 1))], 0.8), ([tree((1.9, 2.0, 2)), tree((0.0, 1.2, 1)), tree((0.0, 1.5, 1))], 0.5)): self.assertAlmostEqual(face.mouth_under(dict(src=src, mouths=trees), 0.1, 0.01, 2.0, 1.0, -1), far, delta=0.03)
+            skin, rest = self.on_a_wall(); pose = rest + [(0, 0, 0), (0, -0.1, 0), (0, -0.1, 0.2), (0, 0, 0.2)]          # out to the right, up at the top
+            for at, goes in (((0.0, -0.01, 0.0), (0, 0, 0)), ((1.0, 0, 0.5), (0, -0.1, 0.1)), ((0.25, 0.3, 0.75), (0, -0.025, 0.15))): np.testing.assert_allclose(skin.goes(skin.under([at]), pose)[0], goes, atol=1e-9, err_msg=str(at))
+            keys = {}
+            class Mesh(dict):
+                data = NS(shape_keys=NS(key_blocks={'closed': 'the closed one'}))
+                def shape_key_add(self, name, from_mix): keys[name] = NS(data=NS(foreach_set=lambda _, co, name=name: keys[name].__setattr__('co', np.array(co).reshape(-1, 3)))); return keys[name]
+            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], {'smile': pose, 'still': rest}); self.assertEqual((list(keys), keys['smile'].relative_key), (['smile'], 'the closed one')); np.testing.assert_allclose(keys['smile'].co, [(1.0, -0.102, 0.6), (0.0, -0.002, 0.0)], atol=1e-9)
+            dot = np.array([(0.5, 0, 0.5), (0.5, 0, 0.3)]); shut = dot + [(0, 0, -0.1), (0, 0, 0.1)]; low = lambda p, s=None: face.rims([{'x': 0.5, 'w': 0.1, 'z0': 0.45}], dot, shut, [p], 0.0, s)[0]['z0']; lower = dot - (0, 0, 0.1)
+            self.assertAlmostEqual(low(dot), 0.3); self.assertAlmostEqual(low(lower), 0.2)
+            with mock.patch.object(face.Skin, 'goes', lambda *a: np.array([(0, 0, -0.1)])): self.assertAlmostEqual(low(lower, skin), 0.3)
+
+    def test_a_tear_ends_above_the_mouth(self):
+        """as high as it opens in any pose, on the way as it goes with the skin; what is over the first quarter is the eye"""
+        tree = lambda *bands: NS(ray_cast=lambda p, _: (1, 1, next((m for lo, hi, m in bands if lo < p[2] < hi), 0), 1)); S = dict(src=[5, 7, 8], cheek=5, bvh=NS(ray_cast=lambda p, _: (p, 1, 0, 1)))
+        for down in (0.0, 0.2):
+            S['skin'] = NS(under=lambda ps: ps, goes=lambda ps, pose: np.array([(0, 0, -pose)] * len(ps)))
+            for trees, far in (([tree()], 1.0), ([tree(), tree((-1, 1.2 - down, 1))], 0.8), ([tree((1.9 - down, 2.0, 2)), tree((-1, 1.2 - down, 1)), tree((-1, 1.5 - down, 1))], 0.5)):
+                with mock.patch.object(face, 'Vector', tuple, create=True): self.assertAlmostEqual(face.mouth_under(dict(S, mouths=[(t, down) for t in trees]), 0.1, 0.01, 2.0, 1.0, -1), far, delta=0.03)
 
     def test_how_the_tears_are_drawn(self):
         """thin and blue as they are; under a dot no wider than it needs; in a style drawn by hand with its line"""
