@@ -951,7 +951,8 @@ def _broken(s_, worst):
 def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, push=0.06, lens=None, up=0.0, alone=True, **more):
     """a shot() of one figure talking to the lens, whatever its height and however big its head: the head clear of the frame's
     top and of the subtitles (the framing rule), and its resting hands whole in the frame or whole out of it (a cube body's as they fall). size:
-    'close-up', as near as the head allows; 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
+    'close-up', the face, as large as the framing rule lets it be (about 55 % of the frame's height, a hat counted in: it is kept
+    whole, for nothing tells it from the head; a cube's about 48 %, being as wide as the frame then); 'medium close-up', the chest, no resting hands; 'medium', the hips, or lower to hold
     hands that hang there; nearer or farther than that where it would cut a resting hand or show the feet (a WARN says what a
     big head on a short body does not let it do; talk() then tucks the hands out of the frame). side: the camera this many degrees to the figure's left (- to its right); up: this many above its
     eyes. push: a slow push in, this share of the distance (0 for none). lens: deg (default the size's). alone:
