@@ -20,6 +20,7 @@ if bpy is not None:
     from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
     from .movements import play
+    from .nametag import nametag
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements):
         if _m._reset not in _core.RESET: _core.RESET.append(_m._reset)

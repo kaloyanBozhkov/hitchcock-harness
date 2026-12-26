@@ -17,6 +17,7 @@ LINES = [dict(who='BAKER', text='Who left flour all over my counter? Not again.'
          dict(who='BAKER', text='I baked these at four in the morning, and somebody ate every single one.', t=[3.82, 7.37]),
          dict(who='BAKER', text="You know what? I don't even want to know who it was.", t=[8.17, 11.01]),
          dict(who='BAKER', text='Just bring me more butter. And maybe, a very big apology.', t=[11.56, 15.04])]
+if arg('--nametag'): nametag(baker, arg('--nametag'), second=arg('--group'))      # a name over its head, before the shots: they leave it room
 # the shots first, so the face is on each shot's lens
 close_up(baker, 'medium', 0.0, 3.55, id='1')
 close_up(baker, 'medium close-up', 3.55, 7.75, id='2', side=18)

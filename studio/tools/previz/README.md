@@ -486,6 +486,23 @@ The cut defaults to one cut per shot at its own times; `shot_plan([(label, shot 
 `close_up(fig, size, t0, t1, id=, side=0, push=0.06)` is a `shot()` of one character talking, `two_shot(a, b, t0, t1, id=, side=0)` of two (Talking, above). `stand_together(a, b, t, loc, facing=270)` places them for it.
 Helpers: `ring(center, compass, dist, dz)`, `frame_on`, `free_cam`, `cam(id)`.
 
+## A name over the head
+
+```python
+nametag(baker, 'bruno', second='night shift')                   # after figure(), before the shots; colour='#00FF00', font='Comic Sans MS'
+```
+A name floats above the character, as in an online game, with a smaller `<night shift>` under it (`kit/nametag.py`): bright letters with a
+dark edge, as large in every picture, turned to the lens, going softly with the head. It gives off its own colour, so the finished shot
+shows the one asked for; the previz has the same tag in its place, a little paler (its view of the colours is softer).
+
+- **Room.** Say it before the shots: `close_up()` and `two_shot()` then leave some over the head. A `'close-up'` is the face alone and has no
+  tag. In every other cut it is over the head from the first frame to the last, whole in the picture, on its own side of another
+  one's head, above the subtitles, down to 62 % of its size when it has to be. Where that does not fit it is left out of the whole cut, and a
+  line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
+- **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
+  place and a `NOTE` says so. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
+- The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
+
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
 shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place

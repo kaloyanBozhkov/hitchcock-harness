@@ -198,6 +198,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
         try: B = _beauty.prepare(lines)
         except (_beauty.Refused, _cast.CastError) as e: sys.exit('previz kit: %s: %s' % (G, e))
     if has('--grey'): grey_world()
+    from . import nametag as _nametag
+    tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametag.build()      # (last: it takes the colours the view shows then)
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
         from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -324,6 +326,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if heard: data['heard'] = heard          # the lines talk() acted, each with its sound then: take.py compares them
     played = json.loads(sc.get(_NOTED) or '[]')
     if played: data['movements'] = played    # who played which movement, from where, when (kit/movements.py record())
+    if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
     data.update(extra or {})
     if B:
         data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))

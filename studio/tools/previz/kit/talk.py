@@ -899,10 +899,10 @@ def _hold(shot, w, least):
     from .core import S, compass, heading
     from .cameras import vfov
     from mathutils import Vector
-    room = 0.004; k = max(least, (w['right'] - w['left']) / (1 - 2 * room), (w['chin'] - w['top']) / (CHIN - TOP - 2 * room))
+    room = 0.004; top = shot.get('top', TOP); k = max(least, (w['right'] - w['left']) / (1 - 2 * room), (w['chin'] - w['top']) / (CHIN - top - 2 * room))
     if not _back(shot, k): return False
     away = shot['pt'] - shot['pos']; high = 2 * away.length * math.tan(math.radians(vfov(shot['diag']) / 2)); y = lambda v: 0.5 + (v - 0.5) / k      # (where it is once the camera is back)
-    d = heading(compass(away) - 90) * ((w['left'] + w['right'] - 1) / 2 / k * high * S.aspect[0] / S.aspect[1]) - Vector((0, 0, (max(0.0, y(w['chin']) - CHIN + room) - max(0.0, TOP + room - y(w['top']))) * high))
+    d = heading(compass(away) - 90) * ((w['left'] + w['right'] - 1) / 2 / k * high * S.aspect[0] / S.aspect[1]) - Vector((0, 0, (max(0.0, y(w['chin']) - CHIN + room) - max(0.0, top + room - y(w['top']))) * high))
     for q in (shot, shot['move']) if shot['move'] else (shot,): q['pos'] = q['pos'] + d
     shot['pt'] = shot['pt'] + d; return True
 
@@ -946,7 +946,7 @@ def _broken(s_, worst):
     """the parts of the framing rule that worst (framing()'s) breaks in the shot s_: [(its key, the words)]"""
     edge = 0.05 if len(s_['close_up']) > 1 else 0.0           # (two in a frame: the back of a head may touch its side)
     v = {k: x[0] if isinstance(x, tuple) else x for k, x in worst.items()}
-    return [(k, say) for k, lim, sign, say in (('top', TOP, 1, 'the head\'s top is %.2f %% down the frame (at least 8)'), ('chin', CHIN, -1, 'the chin is %.2f %% down the frame (at most 65: the subtitles)'),
+    return [(k, say) for k, lim, sign, say in (('top', s_.get('top', TOP), 1, 'the head\'s top is %%.2f %%%% down the frame (at least %.0f)' % (100 * s_.get('top', TOP))), ('chin', CHIN, -1, 'the chin is %.2f %% down the frame (at most 65: the subtitles)'),
             ('left', -edge, 1, 'the head leaves the frame (%.2f %% across)'), ('right', 1.0 + edge, -1, 'the head leaves the frame (%.2f %% across)')) if (v[k] - lim) * sign < 0]
 
 
@@ -963,6 +963,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     and the camera keeps to the side where it goes on looking the way it did there. The face is in focus, and hands before it too. With a big head a size's name goes by the face: it may show the body to the thighs (body.shot_size()). in_frame and everything else as shot()'s. Returns the shot's id"""
     from .core import S, F, ring, compass, heading
     from .figures import FIGS, _fig, _body, _rig, _clips, _loc_at, _world_at, facing_now
+    from .nametag import room_for
     from .cameras import shot, SHOTS, vfov, project
     from mathutils import Vector
     if _clips.is_own(fig): return _clips.refuse(fig, 'close_up')
@@ -976,6 +977,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     down = lambda z: (hi - z) / (1 - top); h_, w_ = FACE if size == 'close-up' else (HEAD, WIDE); tight = want = max(tall / h_, wide / (w_ * ratio))
     home, hang = at_rest(P, {s: (tuple(_loc_at(T['hand.' + s], F(t0))), tuple(_loc_at(T['elbow.' + s], F(t0)))) for s in 'LR'}); r_ = 1.15 * thick(P, 'hand')
     low, high_ = min(v[0][2] for v in home.values()) - r_, max(v[0][2] for v in home.values()) + r_ + _len(_sub(*body.bones(P)['hand.L'][:2]))
+    tag = 0.0 if size == 'close-up' else room_for(arm.name)              # (its name tag's room over the head; a close-up is the face alone)
     chest = down(hip + 0.35 * (P['shoulder_h'] - hip))
     if size != 'close-up': want = max(1.05 * tight, chest if size == 'medium close-up' else min(chest, down(high_)))
     if size == 'medium':
@@ -992,7 +994,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     own = more.pop('move', None); W = _world_at(arm, F(t0)); feet = [e.matrix_world @ e.pose.bones['foot.' + s].head + Vector((0, 0, 1.6 * P['ankle_h'] * k)) for s in 'LR']
     def framed(high, more_top):
         """a camera for this height, the head this much lower than it usually sits: its record, and whether it shows a foot"""
-        top_ = min(0.17, 0.12 + 0.2 * max(0.0, HEAD - tall / high), max(TOP + 0.005, CHIN - 0.04 - tall / high)) + more_top; by = top_ + (hi - eye) / high                    # where the eyes land, from the frame's top
+        top_ = min(0.17, 0.12 + 0.2 * max(0.0, HEAD - tall / high), max(TOP + 0.005, CHIN - 0.04 - tall / high)); top_ = max(top_, tag and tag + 0.01) + more_top; by = top_ + (hi - eye) / high                    # where the eyes land, from the frame's top
         q = dict(close_size=size, t0=float(t0), t1=float(t1), diag=float(diag), pos=at(dist(high) / (1 - push)), pt=c, fx=0.0, fy=1 - 2 * by, focus=c, move=own or (dict(pos=at(dist(high))) if push else None))
         return dict(high=high, q=q, chin=top_ + tall / high, feet=any(project(q, t, p)[1] < 1.01 for t in (t0, t1) for p in feet), cost=abs(math.log(high / want)) + 2 * more_top)
     tries = [f for high in [want] + [tight * 1.03 ** i for i in range(40)] for j in range(8) for f in [framed(high, 0.02 * j)] if j == 0 or f['chin'] <= CHIN - 0.03]
@@ -1008,7 +1010,7 @@ def close_up(fig, size='medium close-up', t0=0.0, t1=None, id=None, side=0.0, pu
     q = got['q']; D = dist(got['high'])
     stop = more.pop('fstop', None) or _stop(diag, D, D - 0.9 * P['arm'] * k)                              # sharp from the hands before the face to its ears
     sid = shot(name, t0, t1, diag, q['pos'], c, in_frame=more.pop('in_frame', [arm.name]), fy=q['fy'], focus=arm.name, fstop=stop, move=q['move'], **more)
-    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['close_size'] = size; SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
+    SHOTS[-1]['close_up'] = [arm.name]; SHOTS[-1]['close_size'] = size; SHOTS[-1]['top'] = max(TOP, tag); SHOTS[-1]['alone'] = alone; SHOTS[-1]['feet'] = not clear; _late(sid)
     return sid
 
 
@@ -1049,6 +1051,7 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     from their front. The rest as close_up()'s"""
     from .core import S, F, ring, compass, heading
     from .figures import _fig, _body, _clips, facing_now, _world_at
+    from .nametag import room_for
     from .cameras import shot, SHOTS, vfov
     from mathutils import Vector
     for f in (a, b):
@@ -1064,8 +1067,9 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
         high = max((max(xs) - min(xs)) / (0.98 * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+    up_ = max(HIGH_UP, room_for(*(f.name for f in who)) + 0.01)      # (with room for their name tags)
     low = max(eye + (h['shoe'] - eye) * q for h, q in zip(H, z))      # the picture ends on both's shins, just above the shoes: cut through them it reads as a mistake, and feet seen whole before a picture float
-    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, HIGH_UP, max(HIGH_UP, min(0.36, 0.62 - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
+    top = _clip(1 - (max(tops) + eye - low) * (1 - push) / high, up_, max(up_, min(0.36, 0.62 - (max(tops) - min(chins)) / high))); by = top + max(tops) / high      # (as wide as it is when the push starts)
     small = min((t_ - c_) / high for t_, c_ in zip(tops, chins)); c = Vector((*(mid + right * ((max(xs) + min(xs)) / 2)).xy, eye)); name = id if id is not None else str(len(SHOTS) + 1)
     if small < SHARE:
         print('previz kit: WARN shot %s: %s and %s do not fit one upright frame: the smaller head is %.1f %% of its height (at least %.0f). Give each a close_up()%s' % (
