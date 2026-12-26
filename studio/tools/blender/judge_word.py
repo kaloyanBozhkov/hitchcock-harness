@@ -38,6 +38,13 @@ def list_of(): return os.path.join(os.environ.get('HARNESS_DIR') or os.path.join
 def name_of(F): return os.path.basename(os.path.realpath(F))
 
 
+@contextlib.contextmanager
+def writing():
+    """one writer at a time, from what is read to what is written: two remarks at once are both kept"""
+    os.makedirs(os.path.dirname(list_of()), exist_ok=True)
+    with open(list_of() + '.lock', 'w') as fh: fcntl.flock(fh, fcntl.LOCK_EX); yield
+
+
 def whole(W):
     """whether a word is one: whose clip, what it comes to, and the user's own words (faults may be empty: a good take they agreed with)"""
     return isinstance(W, dict) and W.get('user') in WORDS and bool(W.get('clip_sha1')) and isinstance(W.get('faults'), list) and all(isinstance(f, dict) and {'fault', 'judge', 'user'} <= set(f) for f in W['faults']) and isinstance(W.get('words'), list) and bool(W['words'])
@@ -80,6 +87,10 @@ def apart(f):
 
 def put(F, G, n, agreed, faults, words, known):
     """the user's word on take n written down, or Refused"""
+    with writing(): return _put(F, G, n, agreed, faults, words, known)
+
+
+def _put(F, G, n, agreed, faults, words, known):
     if not words.strip(): raise Refused(1, '--words are the user\'s own')
     if not agreed and not faults: raise Refused(1, 'what do they think? --agreed, or --fault <id>=<grade> for each fault they spoke of. When they said nothing about it, nothing is written')
     clip = clip_of(os.path.join(F, 'generations', G, 'takes', f'take{n}')); mine = [R for (t, sha1), R in looked(F, G).items() if t == n and sha1 and same_clip(sha1, clip)]
@@ -89,6 +100,7 @@ def put(F, G, n, agreed, faults, words, known):
     if wrong: raise Refused(1, f'a grade is one of {", ".join(GRADES)}, not {", ".join(wrong)}')
     R = mine[-1]; judge = {a['fault']: a['grade'] for a in R['answers']}; sha1 = seen_clip(R); there, bad = listed()
     if bad: raise Refused(1, f'{bad[0]} can\'t be read: nothing is written until that is put right')
+    if not testing(F) and not there and glob.glob(os.path.join(glob.escape(os.path.dirname(os.path.realpath(F))), '*', 'qc', 'word-*.json')): raise Refused(1, f'the list of the user\'s words is gone or empty ({list_of()}), and there are word files beside the takes: nothing is written until it is back (from a backup of the harness folder)')
     was = there.get(sha1) or {}; before = {f['fault']: f for f in was.get('faults') or []}; new = {f['fault']: f for f in compare(judge, faults, agreed)}
     for k, f in new.items(): f['judge'] = before.get(k, f)['judge']      # (what the judge said when the user first spoke of it: a later look has read their word)
     all_ = [*{**before, **new}.values()]; open_ = [k for k, g in judge.items() if g == BAD and k not in {f['fault'] for f in all_}]; agreed = agreed or bool(was.get('agreed'))
@@ -96,9 +108,10 @@ def put(F, G, n, agreed, faults, words, known):
     user = 'disagreed' if any(map(apart, all_)) else 'agreed' if agreed or any(f['judge'] == f['user'] == BAD for f in all_) else 'neither'
     W = dict(about=ABOUT, film=name_of(F), scene=G, take=n, clip_sha1=sha1, report=was.get('report') or R['file'], judge=was.get('judge') or R['grade'], user=user, agreed=agreed, faults=all_, words=[*(was.get('words') or []), dict(at=now(), words=words.strip())], at=now())
     if not testing(F):
-        os.makedirs(os.path.dirname(list_of()), exist_ok=True)
-        with open(list_of(), 'a', encoding='utf-8') as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX); fh.write(json.dumps({k: v for k, v in W.items() if k != 'about'}, ensure_ascii=False) + '\n'); fh.flush(); os.fsync(fh.fileno())
+        with open(list_of(), 'a+b') as fh:
+            if fh.tell(): fh.seek(-1, os.SEEK_END); cut = fh.read(1) != b'\n'          # (a last line without its end, by an editor or a full disk: the new one never sticks to it)
+            else: cut = False
+            fh.write(b'\n' * cut + json.dumps({k: v for k, v in W.items() if k != 'about'}, ensure_ascii=False).encode() + b'\n'); fh.flush(); os.fsync(fh.fileno())
     write(word_of(F, G, n, sha1), W); return W
 
 
