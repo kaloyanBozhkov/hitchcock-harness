@@ -55,7 +55,7 @@ what came out.
 - **All four faults were caught,** for the right fault: the hand in the belly, the line said by the wrong one, the dark face, the cut head. For the wrong mouth and the dark face no number
   failed, so those two rest on the judge alone.
 - **One of the four good clips was called really bad: S25,** `arm-twisted`: "Both of Otto's arms look broken at the shoulder". His arms stand out from the body with the blocks' corners up beside the head.
-  The same pose is in S6 and S11, where the judges called it small after reading that the number for a twisted arm holds. In S25 that number is missing, since no arm hangs, and the list of what
+  The same pose is in S11, where the judge called it small after reading that the number for a twisted arm holds. (S6's judge called its arms small too, but they hang as `stand()` leaves them.) In S25 that number is missing, since no arm hangs, and the list of what
   wasn't measured doesn't say so.
 - **The judge was right, and our answer was wrong** (the director looked at both clips): the kit swings the arms out to keep the hands out of a close shot, and on blocks that looks like a
   scarecrow. The fault has an entry of its own now, `arms-held-out`, and a number, `arm_out`. S11 and S25 are examples of it, among the `others`.
