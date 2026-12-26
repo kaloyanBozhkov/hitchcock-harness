@@ -64,12 +64,13 @@ DEFAULT_SHAPES = {                                      # face.shapes for mouth 
     'shapes': {c: 'closed' if c in 'AX' else 'open' if c in 'CD' else 'half' for c in LETTERS},
     'visemes': {c: c.lower() for c in LETTERS},
 }
-MOODS = ('happy', 'sad', 'angry', 'laugh')              # what a face can feel (#158); its mouths are mouths.py's, <mood> and <mood>-open
+MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry')       # what a face can feel (#158); its mouths are mouths.py's, <mood>, <mood>-open and SAID's
 DEFAULT_MOODS = {                                       # face.moods: a mood's brows (rise and arch as shares of a brow's length, tilt in
     'happy': {'rise': 0.10, 'tilt': -4, 'arch': 0.16, 'eyes': 'open'},          # degrees, more: the inner end down) and its eyes
     'sad': {'rise': 0.14, 'tilt': -27, 'arch': 0.06, 'eyes': 'open'},
     'angry': {'rise': -0.05, 'tilt': 24, 'arch': 0.0, 'eyes': 'open'},
     'laugh': {'rise': 0.16, 'tilt': -8, 'arch': 0.20, 'eyes': 'up'},            # up: shut, and curved up
+    'cry': {'rise': 0.18, 'tilt': -34, 'arch': 0.04, 'eyes': 'open'},           # (its tears are to come)
 }
 MODEL_KEYS = {                                          # what of a style a finished model depends on; fit()
     'proportions': ('modelling.head_to_height',),

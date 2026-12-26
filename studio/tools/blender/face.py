@@ -364,15 +364,22 @@ def face_record(rt, shapes=None, names=None, blink='none', preset=None, blink_ke
             **({'moods': moods, 'brows': brows} if moods else {})}
 
 
-def moods_of(style, art, own=(), lids=True):
+def moods_of(style, art, shapes, own=(), lids=True):
     """face.moods for a texture face: each mood of style.py's that the art set (or a picture of the owner's) has both mouths for, with
-    those and its eyes, which only a face with lids can shut"""
+    those, its eyes, which only a face with lids can shut, and what it shows for each letter as it talks (shapes: the face's own; mouths.said())"""
     out = {}
     for mood in models.styles.MOODS:
         pair = (mood, mood + '-open')
         if not mouths.missing(pair, art, own):
-            out[mood] = {'mouth': pair[0], 'open': pair[1], 'eyes': style['face']['moods'][mood]['eyes'] if lids else 'open'}
+            out[mood] = {'mouth': pair[0], 'open': pair[1], 'eyes': style['face']['moods'][mood]['eyes'] if lids else 'open',
+                         'shapes': {c: mouths.said(art, mood, n) for c, n in shapes.items() if c != 'X'}}
     return out
+
+
+def mood_images(shapes, art, moods=models.styles.MOODS):
+    """The images the moods add to those of shapes, each once: every mood's two, then those they talk with"""
+    said = [m + o for m in moods for o in ('', '-open')] + [mouths.said(art, m, n) for m in moods for c, n in shapes.items() if c != 'X']
+    return [n for n in dict.fromkeys(said) if n not in shapes.values()]
 
 
 def lid_box(e):
@@ -393,7 +400,8 @@ def unlike_cover(art, g, left, misses):
 def moods_warnings(moods, own, kept, lids):
     """What the owner is told of a face's moods: the pictures of the mouth that are the style's beside the owner's (own: theirs, by name),
     and why the old brows stay (kept)"""
-    lacks = [n for m in moods.values() for n in (m['mouth'], m['open']) if n not in own] if own else []
+    needs = dict.fromkeys(n for m in moods.values() for n in (m['mouth'], m['open'], *m['shapes'].values()) if n.split('-')[0] in moods)
+    lacks = [n for n in needs if n not in own] if own else []
     return ([f'the moods\' mouths are the style\'s beside the owner\'s pictures: --images has no {", ".join(n + ".png" for n in lacks)}'] if lacks else []) + (
         [f'the character keeps its own eyebrows, and a mood shows in its mouth {"and eyes " if lids else ""}only: {kept}'] if kept else [])
 
@@ -1096,18 +1104,23 @@ def skin_depth(fm, mask, b):
 
 def lay_brow(points, b, S, fm, mask, eyes, surface_y, covers, base, y0, lift, flat):
     """A brow's points (head-local x, z) laid on the face, world: on the skin and on the patches (over the old brows, and a laugh's over the eyes), in front of a moulded eye under it, and
-    behind what is no skin over it, a brim or hair. flat: a pixel brow, one plate as far out as its farthest point"""
+    behind what is no skin over it, a brim or hair. flat: a pixel brow, one plate as far out as the farthest point of its own and of the patches under it.
+    covers: each patch's (tree, points), shut"""
     ys, xs, zs = surface_y(points[:, 0], points[:, 1]), fm['xs'], fm['zs']
     for i, (x, z) in enumerate(points):
         at = Vector((x, y0, base + z))
-        ys[i] = min([ys[i]] + [on.y for on in (c.ray_cast(at, Vector(FWD))[0] for c in covers) if on is not None])
+        ys[i] = min([ys[i]] + [on.y for on in (c.ray_cast(at, Vector(FWD))[0] for c, _ in covers) if on is not None])
         r, c = int(np.argmin(np.abs(zs - z))), int(np.argmin(np.abs(xs - x)))
         eye = any(abs(x - e['x']) < 0.62 * e['w'] and e['z0'] < z < e['z1'] + 0.12 * e['h'] for e in eyes)
         if eye or not mask[r, c]:
             p = S['bvh'].ray_cast(at, Vector(FWD))[0]
             if p is not None and (eye or abs(p.y - ys[i]) < 0.02):
                 ys[i] = min(ys[i], p.y)
-    ys = (np.full(len(ys), ys.min()) if flat else ys) - BROW_LIFT * lift
+    if flat:
+        (x0, z0), (x1, z1) = points.min(0), points.max(0)
+        under = [co[(co[:, 0] > x0) & (co[:, 0] < x1) & (co[:, 2] > base + z0) & (co[:, 2] < base + z1), 1] for _, co in covers]
+        ys = np.full(len(ys), min(np.concatenate([ys, *under])))
+    ys = ys - BROW_LIFT * lift
     return np.c_[points[:, 0], ys, base + points[:, 1]]
 
 
@@ -1119,7 +1132,8 @@ def build_brows(name, S, fm, mask, found, eyes, style, art, cell, covers, base, 
     depth = [skin_depth(fm, mask, b) for b in found]
     if None in depth:
         return None, 'too little bare skin round a brow to lay another on'
-    trees = [BVHTree.FromPolygons([Vector(p.co) for p in c.data.shape_keys.key_blocks['closed'].data], [p.vertices[:] for p in c.data.polygons]) for c in covers]
+    shut = [np.array([p.co[:] for p in c.data.shape_keys.key_blocks['closed'].data]) for c in covers]
+    trees = [(BVHTree.FromPolygons([Vector(p) for p in co], [p.vertices[:] for p in c.data.polygons]), co) for c, co in zip(covers, shut)]
     keys = {}
     for key in ('own', *models.styles.MOODS):
         flat = [strips.own(b, fm['xs'], fm['zs'], art, cell) if key == 'own' else strips.posed(b, style['face']['moods'][key], art, cell) for b in found]
@@ -1582,7 +1596,7 @@ def run(A):
         (mx, mz), by = (0.0, face_find.RATIO[art] * head['h']), 'ratio'
         info['warnings'].append(f'no painted mouth found: the card is at the {art} head ratio ({face_find.RATIO[art]} of the '
                                 'head\'s height); check face-front.png, and give --mouth X,Z when it is off')
-    imgs_own = own_images(A.images, names + [f'{m}{o}' for m in models.styles.MOODS for o in ('', '-open')]) if own else {}
+    imgs_own = own_images(A.images, names + mood_images(shapes, art)) if own else {}
     cell = next(((a.shape[1], a.shape[0]) for a in imgs_own.values()), mouths.SIZE[art])
     eyes, eyes_by = ((given_eyes(given_e, found['eyes'], head['w']), 'given') if given_e else
                      (found['eyes'], 'painted') if found['eyes'] else (None, 'none'))
@@ -1602,8 +1616,8 @@ def run(A):
     ink = ink_of(style, sk)
     back = sk if art == 'pixel' else face_find.patch(fm['rgb'], fm['hit'], face_find.behind(found['mask'], fm['xs'], fm['zs'], (mx, mz), (w, h)),
                                                      fm['xs'], fm['zs'], (mx, mz), (w, h), cell, sk)
-    moods = moods_of(style, art, own)
-    every = names + [m for v in moods.values() for m in (v['mouth'], v['open']) if m not in names]      # the cues' images, then the moods'
+    moods = moods_of(style, art, shapes, own)
+    every = names + mood_images(shapes, art, moods)                                                      # the cues' images, then the moods'
     images = make_images(every, art, back, ink, imgs_own)
     atlas = bl_image(f'{A.cid}-mouth-atlas', mouths.atlas(images))
     atlas.pack()
@@ -1711,7 +1725,7 @@ def run(A):
         extra = {}
         if moods:
             info['moods'], extra = put_moods(A, S, fm, found, body, eyes, lids, style, art, sk, head, rec, lift, rec['proportions']['bones']['head'][0], hit_mat, w / 16)
-            moods = moods_of(style, art, own, bool(lids))
+            moods = moods_of(style, art, shapes, own, bool(lids))
             info['warnings'] += moods_warnings(moods, imgs_own, info['moods']['brows'].get('why'), lids)
             info['moods']['differs_from_rest'] = moods_sheet(card, lids, extra, moods, head, os.path.join(tmp, 'moods-sheet.png'))
         far = max(info['gap_m'][p] for p, _ in POSES)

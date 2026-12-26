@@ -50,6 +50,11 @@ class Keys(unittest.TestCase):
         self.assertEqual([look.unused(style(materials__outline__redraw=3, materials__outline__uneven=u)) for u in (0, 0.5)], [['materials.outline.redraw'], []])      # (an even line is the same, drawn again)
 
 
+class Drawn(unittest.TestCase):
+    def test_only_the_word_itself_names_a_part(self):
+        for name, part in (('line', 'line'), ('line-arm', 'line'), ('line.001', 'line'), ('ink_eye', 'ink'), ('ink', 'ink'), ('Line green shirt', ''), ('Line', ''), ('linen', ''), ('line green', ''), ('pink', ''), ('', '')): self.assertEqual(look.part_of(name), part, name)
+
+
 class Light(unittest.TestCase):
     def test_a_face_to_the_lens_is_lit_a_little_under_white(self):
         for rig, r in look.RIGS.items():

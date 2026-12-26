@@ -95,7 +95,7 @@ What the judge looks for in every finished Blender take, across films. The app's
 - Small when: one or two words of a line are off.
 - Settled by: picture.
 - Redo: talking.
-- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Another's mouth says the line: that is `wrong-mouth`, and only that.
+- Not a fault when: the mouth is shut on m, b or p, rests in a pause, or is out by two frames or less. Or a mood named over the tile asks for it: teeth in a pause of an angry or a laughing line. Another's mouth says the line: that is `wrong-mouth`, and only that.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-mouth · The wrong one speaks
@@ -160,12 +160,12 @@ What the judge looks for in every finished Blender take, across films. The app's
 
 ## cut-off · Something is cut off by the frame
 - Looks like: a head, or a hand that is making a gesture, is cut by the edge of the picture.
-- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*. Outside these limits with nothing cut: fine.
+- Spot it: full frames; every shot's first, middle and last. Measured: the top of the head above 8 % of the frame's height, or the chin below 65 %, on a close shot\*, or more than 15 % of the head's width past the side. Outside these limits with nothing cut: fine.
 - Really bad when: a face is cut, or a hand while its gesture is the point of the moment.
 - Small when: a good part of the hat or of the hair is cut, or a hand during a gesture that isn't the point of the moment.
 - Settled by: picture.
 - Redo: framing.
-- Not a fault when: arms or hands at rest leave the frame in a close or medium shot, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
+- Not a fault when: arms or hands at rest leave the frame or are cut by its edge in a close or medium shot, on any body, an ear or the hat's edge touches it, the shot is an extreme close-up on purpose, or somebody walks in or out of the frame.
 - From: the user's list, 25 Dec 2026.
 
 ## wrong-size · Something is the wrong size

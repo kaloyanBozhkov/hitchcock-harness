@@ -737,15 +737,22 @@ def light(style, given, tags=()):
     back = heading(front + 180 - 30 * side); L.update(compass=at % 360, key_from=heading(at), rim_from=(0.9 * back.x, 0.9 * back.y, 0.43), off=[o.name for o in off], far=far, turns=turns); return L
 
 
+def part_of(name):
+    """line, ink or '' for a material's name"""
+    m = re.fullmatch(r'(line|ink)(?:[-_.]\S*)?', name); return m[1] if m else ''
+
+
 def drawn_parts(o):
-    """for a line drawn by hand, which faces of a mesh are the drawing's own: those of a material named line (line, line-arm, line.001) are
-    lines themselves, a thin tube that is made as wide as the outline and strays as it does (look_line); those of one named ink are
-    black already and get no line round them (look_ink: an eye's dot, the inside of a mouth)"""
+    """for a line drawn by hand, which faces of a mesh are the drawing's own: those of a material named line (line, line-arm, line.001; the
+    word alone counts, not "Line green shirt") are lines themselves, a thin tube that is made as wide as the outline and strays as it does
+    (look_line); those of one named ink are black already and get no line round them (look_ink: an eye's dot, the inside of a mouth).
+    Returns {line, ink: the materials that are}"""
     import numpy as np
-    me = o.data; at = np.empty(len(me.polygons), int); me.polygons.foreach_get('material_index', at); names = [re.split(r'[^a-z]', s.material.name.lower())[0] if s.material else '' for s in o.material_slots] or ['']
+    me = o.data; at = np.empty(len(me.polygons), int); me.polygons.foreach_get('material_index', at); full = [s.material.name if s.material else '' for s in o.material_slots] or ['']; names = [part_of(n) for n in full]; used = set(np.minimum(at, len(names) - 1).tolist())
     for kind in ('line', 'ink'):
         if 'look_' + kind in me.attributes: me.attributes.remove(me.attributes['look_' + kind])
         me.attributes.new('look_' + kind, 'BOOLEAN', 'FACE').data.foreach_set('value', np.array([n == kind for n in names])[np.minimum(at, len(names) - 1)])
+    return {kind: {re.sub(r'\.\d+$', '', full[i]) for i in used if names[i] == kind} for kind in ('line', 'ink')}       # (without the .001 of its own copy)
 
 
 def outline(style, meshes, height):
@@ -778,7 +785,7 @@ def outline(style, meshes, height):
     for name in ('look_clear', 'look_ink')[:2 if hand else 1]: cut = node('GeometryNodeDeleteGeometry', Geometry=solid, Selection=named(name)); cut.domain = 'FACE'; solid = cut.outputs[0]
     far = node('ShaderNodeVectorMath', 'DISTANCE', _0=new('GeometryNodeInputPosition').outputs[0], _1=lens.outputs['Location'])
     width = node('ShaderNodeMath', 'MULTIPLY', _0=far.outputs['Value'], _1=wide.outputs[0]).outputs[0]
-    if most: width = sum_('MINIMUM', width, most * height)
+    if most: width = sum_('MINIMUM', width, most * height / (1 + DRAWN['most'] * hand))        # (its widest places are at the limit)
     if hand:            # noise by the place on the body at rest, and by the number of the drawing
         noise = new('ShaderNodeTexNoise'); noise.noise_dimensions = '4D'; noise.inputs['Scale'].default_value = DRAWN['size']; noise.inputs['Detail'].default_value = DRAWN['detail']
         spot = node('ShaderNodeVectorMath', 'SCALE', _0=named('rest_position', 'FLOAT_VECTOR'), Scale=given.outputs['Grain']); link(spot.outputs[0], noise.inputs['Vector'])
@@ -800,15 +807,18 @@ def outline(style, meshes, height):
         zoom = 'diag' in (SHOTS[i]['move'] or {}) or SHOTS[i].get('follow')
         for f in range(F(t0), F(t1) if zoom else F(t0) + 1):
             d = cam_state(SHOTS[i], (f - 1) / S.fps)[4]; wide.outputs[0].default_value = ink['width_px'] / 1080 * 2 * math.tan(math.radians(min(hfov(d), vfov(d)) / 2)); wide.outputs[0].keyframe_insert('default_value', frame=f)
-    set_interp(g, 'CONSTANT')
+    set_interp(g, 'CONSTANT'); parts = dict(line=set(), ink=set())
     for o in meshes:
         h = bpy.data.objects.new(o.name + '-ink', bpy.data.meshes.new(o.name + '-ink')); h.data.materials.append(m); S.sc.collection.objects.link(h); h.visible_shadow = False; h['hh_ink'] = True
         if o.get('character'): h['fig'] = o['character']        # (a figure's, for the sight check)
         md = h.modifiers.new('look-ink', 'NODES'); md.node_group = g; getattr(md.properties.inputs, body).value = o
-        if hand: drawn_parts(o); o.add_rest_position_attribute = True; getattr(md.properties.inputs, grain).value = o.matrix_world.median_scale / height; getattr(md.properties.inputs, own).value = zlib.crc32(str(o.get('character') or o.name).encode()) % 997 / 10
+        if hand:
+            for k, v in drawn_parts(o).items(): parts[k] |= v
+            o.add_rest_position_attribute = True; getattr(md.properties.inputs, grain).value = o.matrix_world.median_scale / height; getattr(md.properties.inputs, own).value = zlib.crc32(str(o.get('character') or o.name).encode()) % 997 / 10
         h.hide_render = o.hide_render; fc = fcurve(o, 'hide_render')
         for kp in (fc.keyframe_points if fc else ()): h.hide_render = kp.co.y > 0.5; h.keyframe_insert('hide_render', frame=int(kp.co.x))
         set_interp(h, 'CONSTANT', 'hide_render')
+    return parts
 
 
 def settle(m, card):
@@ -857,9 +867,10 @@ def dress(style, L, tag, meshes, height):
             elif not own and base(m): shade(m, style, L, gains, uv, eyes if o is home else ())
             elif not own: left.append(m.name)
     bare = [dict(part=n, share=round(k, 3)) for g in glass.values() for n, k in g] if mt['outline']['on'] else []
-    if mt['outline']['on']: outline(style, body, height)
+    parts = outline(style, body, height) if mt['outline']['on'] else {}; own_parts = {k: sorted(v) for k, v in parts.items() if v}
+    if own_parts: print('previz kit: %s: by their material\'s name, %s' % (tag, '; '.join(dict(line='drawn as lines themselves: %s', ink='black already, no line round them: %s')[k] % ', '.join(v) for k, v in own_parts.items())))
     if bare: print('previz kit: NOTE %s: no outline round what is see-through: %s' % (tag, ', '.join('%s (%s)' % (b['part'], 'all of it' if b['share'] > 0.995 else '%.2g %% of it' % (100 * b['share'])) for b in bare)))
-    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare)
+    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare, **(dict(drawn_parts=own_parts) if own_parts else {}))
 
 
 def _off(body, card):

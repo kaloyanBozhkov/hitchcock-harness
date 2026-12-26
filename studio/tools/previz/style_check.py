@@ -196,13 +196,13 @@ def drawn(even, name):
     rec, _, figs = scene(ways[0], sticks=True); shell = bpy.data.objects['ANNA-body-ink']; at = {f: points(shell, f) for f in (1, 3, 4, 7)}; lens = np.array(SHOTS[0]['obj'].matrix_world.translation)
     wide = widths(body, at[1]); off = np.linalg.norm(at[4] - at[1], axis=1)
     check(name + ': wider here, thinner there, as wide in the middle', wide.std() > 3 * was.std() and abs(np.median(wide) / np.median(was) - 1) < 0.15, (wide.std(), was.std(), np.median(wide) / np.median(was)))
-    check(name + ': the same drawing for three frames, then another', np.array_equal(at[1], at[3]) and off.mean() > 0.1 * was.mean() and not np.allclose(at[4], at[7]), (off.mean(), was.mean())); check(name + ': the record says so', rec.get('drawn') == dict(uneven=0.8, redraw=3), rec.get('drawn'))
+    check(name + ': the same drawing for three frames, then another', np.array_equal(at[1], at[3]) and off.mean() > 0.1 * was.mean() and not np.allclose(at[4], at[7]), (off.mean(), was.mean())); check(name + ': the record says so', rec.get('drawn') == dict(uneven=0.8, redraw=3) and set(rec['characters']['ANNA'].get('drawn_parts', {})) == {'line', 'ink'}, (rec.get('drawn'), rec['characters']['ANNA'].get('drawn_parts')))
     check(name + ': the body under it stays as it is', np.array_equal(points(figs['ANNA'], 4), body), 'it moved'); check(name + ': no line round a part of ink', len(points(bpy.data.objects['ANNA-ink-ink'], 1)) == 0, 'there is one')
     stick, line = points(figs['line'], 1), points(bpy.data.objects['ANNA-line-ink'], 1); mid = lambda p: p[np.abs(p[:, 2] - p[:, 2].mean()) < 0.08]; c = stick.mean(0); d = np.linalg.norm(c - lens); px = 2 * d * math.tan(math.radians(min(hfov(40), vfov(40)) / 2)) / 1080; got = (np.ptp(mid(line)[:, 0]) - 0.008) / px
     check(name + ': a line part is a line as wide as the outline', 0.6 * ink['width_px'] < got < 1.6 * ink['width_px'], '%.1f px for %g' % (got, ink['width_px']))
     again = scene(ways[0], sticks=True) and points(bpy.data.objects['ANNA-body-ink'], 4); check(name + ': the same in every render', np.allclose(again, at[4], atol=1e-6), np.abs(again - at[4]).max())
-    _, _, figs = scene(ways[1], sticks=True); thin = widths(points(figs['ANNA'], 1), points(bpy.data.objects['ANNA-body-ink'], 1)); most = 1.6 * 0.0005 * (1 + 0.8 * look.DRAWN['most'])
-    check(name + ': never wider than its share of the body', thin.max() < most + 1e-6 and abs(np.median(thin) / (1.6 * 0.0005) - 1) < 0.2 and np.median(was) > 1.3 * np.median(thin), (thin.max(), most, np.median(thin)))
+    _, _, figs = scene(ways[1], sticks=True); thin = widths(points(figs['ANNA'], 1), points(bpy.data.objects['ANNA-body-ink'], 1)); most = 1.6 * 0.0005
+    check(name + ': never wider than its share of the body', 0.85 * most < thin.max() < most + 1e-6 and thin.std() > 0.1 * most, (thin.max(), most, np.median(thin)))
 
 
 def main():
