@@ -914,8 +914,12 @@ class TestRules(unittest.TestCase):
             class Mesh(dict):
                 data = NS(shape_keys=NS(key_blocks=keys))
                 def shape_key_add(self, name, from_mix): return block(name)
-            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], rest - (0, 0, 0.1), {'smile': pose, 'still': rest - (0, 0, 0.1)}); self.assertEqual((list(keys), keys['smile'].relative_key is keys['closed']), (['closed', 'smile'], True))      # drawn for a pose 10 cm over the rest
+            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], rest - (0, 0, 0.1), {'smile': pose, 'still': rest - (0, 0, 0.1), 'cry': rest}, {'cry': 1.0}); self.assertEqual((list(keys), keys['smile'].relative_key is keys['closed']), (['closed', 'smile', 'cry'], True))      # drawn for a pose 10 cm over the rest
             np.testing.assert_allclose(keys['closed'].co, [(1.0, -0.002, 0.4), (0.0, -0.002, -0.1)], atol=1e-9); np.testing.assert_allclose(keys['smile'].co, [(1.0, -0.102, 0.6), (0.0, -0.002, 0.0)], atol=1e-9)
+            # an eye that goes 20 cm down over a skin that stays: the water at the top goes with it and lies as close, the foot of its way stays
+            eye = np.vstack([rest, (0.5, -0.03, 0.9)]); keys.clear(); block('closed'); skin.points = eye
+            with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: skin.tree), create=True): face.follow(Mesh(), skin, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], eye, {'happy': eye - np.vstack([np.zeros((4, 3)), (0, 0, 0.2)])}, {}, [4])
+            np.testing.assert_allclose(keys['happy'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.6)], atol=1e-9); np.testing.assert_allclose(keys['closed'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], atol=1e-9)
 
     def test_the_skin_past_an_eye_and_over_its_hole(self):
         """a dot that floats before the cheek is not the cheek, and where the skin has a hole the skin round it goes on"""
@@ -948,7 +952,7 @@ class TestRules(unittest.TestCase):
         # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, where that is as it cries; a lid that comes down onto a rim that stays says nothing more
         lid = dict(e, z0=0.193); rest = np.array([(0.05, 0, 1.214), (0.05, 0, 1.186), (0.05, 0, 1.1), (-0.05, 0, 1.186)]); shut = rest + [(0, 0, -0.014), (0, 0, 0.014), (0, 0, 0.001), (0, 0, 0.014)]
         self.assertAlmostEqual(face.rims([lid], rest, shut, rest, 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, rest - (0, 0, 0.01), 1.0)[0]['z0'], 0.176)
-        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), rest, 1.0), [lid])
+        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), rest, 1.0), [lid]); self.assertEqual(list(face.rims([lid], rest, shut, rest, 1.0)[0]['edge']), [1])
         hit = lambda d: NS(ray_cast=lambda at, way: (d, 'n', 7, d) if d else (None,) * 4)
         self.assertEqual([face.Front([hit(d) for d in ds]).ray_cast(0, 0)[0] for ds in ((0.3, 0.2, None), (None, 0.4), (None, None))], [0.2, 0.4, None])
 

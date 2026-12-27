@@ -1350,12 +1350,12 @@ def lids_of(eyes, moves):
 
 
 def rims(eyes, rest, shut, cries, base):
-    """eyes (lids_of()'s), z0 lowered to the lower edge that a blink brings up, a dot's that shuts to a line, where it is as it cries; a lower
-    lid that stays where it is says nothing. rest, shut and cries: the face's points in each, world"""
+    """eyes (lids_of()'s), z0 lowered to the lower edge that a blink brings up, a dot's that shuts to a line, where it is as it cries, and
+    edge: which points that is; a lower lid that stays where it is says nothing. rest, shut and cries: the face's points in each, world"""
     way = shut - rest
     up = (way[:, 2] > 0) & (np.linalg.norm(way, axis=1) >= 0.3 * np.linalg.norm(way, axis=1).max(initial=0.0))
-    low = [float(cries[on, 2].min(initial=math.inf)) - base for e in eyes for on in [up & (np.abs(rest[:, 0] - e['x']) < e['w'])]]
-    return [dict(e, z0=min(e['z0'], z)) for e, z in zip(eyes, low)]
+    edges = [np.nonzero(up & (np.abs(rest[:, 0] - e['x']) < e['w']))[0] for e in eyes]
+    return [dict(e, z0=min(e['z0'], float(cries[on, 2].min()) - base), edge=on) if len(on) else e for e, on in zip(eyes, edges)]
 
 
 class Skin:
@@ -1455,16 +1455,28 @@ def tear_look(style, height, e, w, dot):
     return {**({'pool_w': min(tears.POOL, 1.1 * e['w'] / w), 'top': 0.12, 'end': 0.2, 'under': True} if dot else {}), **pen}
 
 
-def follow(o, skin, at, rest, moves):
-    """the shape keys of the skin on a mesh that lies on it, at its places at in the skin's pose, so that it goes where the skin goes: its
-    "closed" key as it is at rest, the others added to that. rest: the face's points at rest; moves: {key: its points with that at 1}. A
-    key that doesn't move it is left out"""
-    under, keys = skin.under(at), o.data.shape_keys.key_blocks
-    was = skin.goes(under, rest)
-    at = np.array(at, float) + was
+def follow(o, skin, at, rest, moves, cry, edge=()):
+    """the shape keys of the skin on a mesh that lies on it, at its places at (rows from the foot up) in the skin's pose, so that it goes where the
+    skin goes: its "closed" key as it is at rest, the others added to that. rest: the face's points at rest; moves: {key: its points with that at 1};
+    cry: the skin's pose as {key: value}. edge: the points of an eye's lower edge that moves over the skin, a dot's: the water on it goes with it, on
+    the skin, the foot of its way stays. A key that doesn't move the mesh is left out"""
+    at, under, keys = np.array(at, float), skin.under(at), o.data.shape_keys.key_blocks
+    if len(edge):
+        eye, high = skin.points[edge].mean(0), (at[:, 2] - at[:, 2].min()) / np.ptp(at[:, 2])
+        below, off = skin.under([eye]), at - [skin.tree.find_nearest(Vector(p))[0][:] for p in at]
+
+    def goes(pose):
+        d = skin.goes(under, pose)
+        if not len(edge):
+            return d
+        over = pose[edge].mean(0) - eye - skin.goes(below, pose)[0]
+        tree = BVHTree.FromPolygons(pose.tolist(), skin.T.tolist())
+        return np.array([tree.find_nearest(Vector(p))[0][:] for p in at + d + high[:, None] * over - off]) + off - at
+    was = goes(rest)
+    ways = {name: goes(points) - was for name, points in moves.items()}
+    at = at - sum((v * ways[name] for name, v in cry.items() if name in ways), np.zeros_like(at))         # (so that it is just there as it cries)
     keys['closed'].data.foreach_set('co', at.ravel())
-    for name, points in moves.items():
-        d = skin.goes(under, points) - was
+    for name, d in ways.items():
         if np.abs(d).max() > 1e-5:
             kb = o.shape_key_add(name=name, from_mix=False)
             kb.relative_key = keys['closed']
@@ -1500,7 +1512,7 @@ def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
         o['hh_face'], o['hh_tear'], o['hh_still'], o['hh_steps'] = kind, 0, still, [n for _, n in tears.STEPS]
         hide(o, hide_at, np.array(g['co'], float).ravel(), 'hh_tear')
         if S.get('skin'):
-            follow(o, S['skin'], g['co'], S['still'], S['moves'])
+            follow(o, S['skin'], g['co'], S['still'], S['moves'], S['cry'], e.get('edge', ()))
         like = S['cheek'] if 'cheek' in S else S['src'][S['bvh'].ray_cast(Vector((at[0], head['y0'], at[1])), Vector(FWD))[2]]
         o.data.materials.append(tear_material(o.name, atlas, rows, filt, S['materials'][like]))
         out[kind] = o
@@ -2189,7 +2201,7 @@ def run_keys(A, rec, n, folder, style, body, ext, saved, clips, fmap, keys, info
             moves = {k: posed({k: 1.0}) for k in sorted(felt)}                  # (a blink's own: the water stays under the lid)
             set_keys(body, mapped, {})
             far, lids = Front([tree(co) for co in (rest, *cries)]), lids_of(boxes, blink_at[1]) if boxes else []
-            S.update(still=rest, bvh=far, mouths=[(tree(co), co) for co in opens], moves=moves)
+            S.update(still=rest, cry=looks[0], bvh=far, mouths=[(tree(co), co) for co in opens], moves=moves)
             if lids:
                 S['cheek'] = cheek_of(S, [((e['x'], head['base'] + 0.7 * e['z0']), (e['w'], 0.5 * e['z0'])) for e in lids], head['y0'])
                 S['skin'] = S['rest'] = Skin(S['T'][S['src'] == S['cheek']], cries[0], tree(cries[0]), 0.05 * head['h'])
