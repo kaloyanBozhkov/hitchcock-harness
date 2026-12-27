@@ -408,7 +408,11 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
   is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
-- **Not yet:** a hand on something (its brow, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
+- **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly` or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
+  file's `short` moments, in which the head comes to meet the hand; when that is not enough either, a `WARN` says how many cm its arm is too short, and the hand stays out of the body.
+  Only the brow is tried (the cute, the blocky and the adult body of `movement_check.py`). Every place is worked out from the body's rounded shape, not from its skin: on another body, or at the mouth, the cheek,
+  the chest, the belly or the hip, a hand can stop some centimetres off the skin or sink into it, and `play()` doesn't say so. Look at the take, or at `touch_gap` and `hand_rests` in its numbers.
+- **Not yet:** a hand on something else (the other hand, a table), the legs, a prop, two people. The file has room for them; `play()` stops with a line that says which. Of a whole-body movement that allows it, `part='upper'` plays the upper half.
 - The take json lists them as `movements`: `who`, `name`, `version`, `from` (`app:wave@v1`, `library:wave@v2`, or `film` for one made or changed there), `sha1`, `t`, `side`, `size`,
   `speed` (as played), `touches`, `air` (when no foot is meant to be on the floor). A movement's file is in `built_from`, so `take.py` asks for a new previz once it changes.
 - The example is `examples/movements/g_wave.py`: a wave as someone stands, and one as they talk.
@@ -796,7 +800,9 @@ and its mouth cues first, made from its previz take:
   later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too
   (on a shape-key face its own expressions follow every strength, all of them):
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
-  `'cry'` has no tears yet; a face made before there was one looks sad for it. It keys no body: that is `talk()`'s and the poses'.
+  `'cry'` weeps: the water gathers on the lower lids, then drop after drop runs down, one eye half a second behind the other. When it ends, the drop
+  under way runs down and dries, up to two seconds into what comes next; who cries on the first frame already has tears. A face made before
+  there were any cries without them, one from before there was a cry looks sad for it, and `face.py --again` gives it both. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
   would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
   A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the

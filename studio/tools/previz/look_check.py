@@ -119,6 +119,20 @@ def skin_of(tag, meshes):
     rgb = complexion(tag, skins); return dict(skins=skins, rgb=rgb, white=white(rgb), mouth=part('mouth'), lids=part('lids'), parts=list(meshes))
 
 
+def face_on(one, f, listens=False):
+    """the face --faces calls f, on one of the characters (skin_of()): a mouth by name, rest, open, blink, a mood, or one with a mouth (sad-open)"""
+    card, lids = one['mouth'], one['lids']; names = list(card['hh_images']) if card else []
+    if card: wide = next((x for x in ('open', 'd', 'c') if x in names), names[-1]); g = 'rest' if listens else f; card['hh_mouth'] = names.index(wide if g == 'open' else g if g in names else names[0]); card.update_tag()
+    if lids: lids['hh_blink'] = int(f == 'blink'); lids.update_tag()
+    mood, _, wide = f.partition('-')
+    if one['face'].get('mouth') == 'shape_keys': wear(one['face'], one['parts'], mood if mood in (one['face'].get('moods') or {}) else None, 'open' in (mood, wide) and not listens, f == 'blink')
+    elif one['face'].get('moods'):
+        if mood in one['face']['moods']:
+            wear(one['face'], one['parts'], mood, wide == 'open')
+            if f in names: card['hh_mouth'] = names.index(f)                   # (one it talks with: happy-b)
+        else: held = card['hh_mouth']; wear(one['face'], one['parts'], shut=f == 'blink'); card['hh_mouth'] = held
+
+
 def main():
     which = (arg('--shots') or 'close,turned,chest').split(','); faces = (arg('--faces') or 'rest,open,blink').split(','); name = arg('--name', 'look'); D = 0.5
     setup('LOOK', D * len(which), title='The look')
@@ -155,16 +169,7 @@ def main():
         bpy.context.view_layer.update(); what = seen(c, people)
         for f in faces:
             for j, one in enumerate(people.values()):       # (of two, the first one speaks)
-                card, lids = one['mouth'], one['lids']; names = list(card['hh_images']) if card else []
-                if card: wide = next((x for x in ('open', 'd', 'c') if x in names), names[-1]); g = 'rest' if j else f; card['hh_mouth'] = names.index(wide if g == 'open' else g if g in names else names[0]); card.update_tag()
-                if lids: lids['hh_blink'] = int(f == 'blink'); lids.update_tag()
-                mood, _, wide = f.partition('-')
-                if one['face'].get('mouth') == 'shape_keys': wear(one['face'], one['parts'], mood if mood in (one['face'].get('moods') or {}) else None, 'open' in (mood, wide) and not j, f == 'blink')
-                elif one['face'].get('moods'):
-                    if mood in one['face']['moods']:
-                        wear(one['face'], one['parts'], mood, wide == 'open')
-                        if f in names: card['hh_mouth'] = names.index(f)                   # (one it talks with: happy-b)
-                    else: held = card['hh_mouth']; wear(one['face'], one['parts'], shut=f == 'blink'); card['hh_mouth'] = held
+                face_on(one, f, listens=bool(j))
             bpy.context.view_layer.update(); p = os.path.join(od, '%s-%s-%s.png' % (name, n, f)); S.sc.render.filepath = p; t = time.time(); bpy.ops.render.render(write_still=True); t = time.time() - t
             px = pixels(p); r = worst([measure(px, w, one['white']) for w, one in zip(what, people.values())]); r['chin'] = round(max(project(SHOTS[i], i * D, (one['at'][0], one['at'][1], one['chin']))[1] for one in people.values()), 3); bad = verdict(r, n in ('close', 'turned', 'two')); ok = ok and not bad
             out.append(dict(shot=n, face=f, seconds=round(t, 2), holds=not bad, why=bad, **r)); row.append(px)
