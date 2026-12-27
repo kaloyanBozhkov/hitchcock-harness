@@ -83,6 +83,7 @@ FEEL = {'mood': one_of(REQUIRED, *MOODS), 'much': number(1.0, 0, 1)}
 ROLE = {                                                # what one person does: the movement's own, and its partner's
     'moments': Leaf(REQUIRED, 'a list of one moment or more', lambda v: isinstance(v, list) and len(v) > 0, None),
     'short': Leaf(None, 'null, or other moments, for a body that cannot reach', lambda v: v is None or isinstance(v, list) and len(v) > 0, None),
+    'long': Leaf(None, 'null, or other moments, for a long head: a snout or a beak', lambda v: v is None or isinstance(v, list) and len(v) > 0, None),
     'holds': _list('a list of {hand, from, to}: when a hand takes the prop and lets it go', lambda v: isinstance(v, dict)),
     'air': _list('a list of [from, to] in seconds: no foot on the floor', _span),
     'feel': Leaf(None, 'null, or what its face shows meanwhile: {mood, much}', lambda v: v is None or isinstance(v, dict), None),
@@ -156,7 +157,7 @@ def _loop(ms, loop, path, out):
 
 def _role(d, data, path, out):
     """what one person does"""
-    for k in ('moments', 'short'):
+    for k in ('moments', 'short', 'long'):
         if not isinstance(d.get(k), list) or not d[k]: continue
         _moments(d[k], data, path + k, out)
         if _span(data.get('loop')): _loop(d[k], data['loop'], path + k, out)

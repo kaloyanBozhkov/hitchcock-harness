@@ -24,11 +24,12 @@ SIZES, SPEEDS = (0.5, 1.5), (0.5, 2.0)
 POLE = (0.8, 0.2, -0.9)       # where the elbow points when the file doesn't say (arms from the shoulder: outward, forward, up)
 UP = 0.9                      # a hand this much on is the movement's: the shot has to hold it whole
 AS_IS = (0.0, 0.0, 1.0)       # how a shot may move a hand's places to hold it clear of the head: arms inward (and half of it forward; under 0 outward), arms down (a straight arm: up, nearer to upright; under 0 down), and how much of its way from side to side is left
-_shifts = lambda low: sorted(((i * 0.06, d * 0.08, n) for i in range(-3, 7) for d in range(low, 6) for n in (1.0, 0.75, 0.55)), key=lambda v: (abs(v[0]) + abs(v[1]) + 0.4 * (1 - v[2]), v))
-SHIFTS = {False: _shifts(0), True: _shifts(-5)}      # by whether the arm is a cube body's
+_shifts = lambda low, out=-3, down=1: sorted(((i * 0.06, d * 0.08, n) for i in range(out, 7) for d in range(low, 6) for n in (1.0, 0.75, 0.55)), key=lambda v: (abs(v[0]) + down * abs(v[1]) + 0.4 * (1 - v[2]), v))
+SHIFTS = {False: _shifts(0), True: _shifts(-5), 'long': _shifts(0, -8, 3)}      # by whether the arm is a cube body's; beside a long head, as wide as the shoulders, rather outward than down
 FACE = {'brow': (0.1, 0.35), 'mouth': (0.1, -0.55), 'cheek': (0.55, -0.35)}      # places on a head: outward (in half heads), and up from the eyes (in the way from the eyes to the chin)
 TORSO = {'chest': (0.25, 0.75), 'belly': (0.2, 0.3), 'side': (0.75, 0.5)}      # and on a torso, up from the hips to the shoulders (side: where one holds one's ribs, laughing)
 ALONG = {'palm': 0.5, 'fingers': 0.9}      # where along a hand it touches
+THIN = 0.4                    # of a palm's thickness: a round hand's fingertips
 LIFT = 0.12                   # arms: how far off its place on the body a hand comes in and goes, before it is laid on it and after
 NEAR = 0.02                   # body units: a hand this near its place touches it
 LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
@@ -83,7 +84,8 @@ def place(P, side, name):
         d = (px - R['c'][0]) / R['half'][0], (z - R['c'][2]) / R['half'][2]; n = R['n']; y = R['half'][1] * k * max(0.05, 1 - abs(d[0]) ** n - abs(d[1]) ** n) ** (1 / n)
         way_ = (0.0, -1.0, 0.0) if P.get('rigid') else _unit((d[0] / R['half'][0], -y / R['half'][1] ** 2, d[1] / R['half'][2])); return (px, R['c'][1] - y, z), way_
     if name in FACE:
-        k = (fwd - joint[1] + head['c'][1]) / (head['c'][1] - front(head, joint[0], eye)[0][1]); out, high = FACE[name]; return front(head, head['c'][0] + x * out * head['half'][0], eye + high * face, k)
+        k = (fwd - joint[1] + head['c'][1]) / (head['c'][1] - front(head, joint[0], eye)[0][1]); out, high = FACE[name]; high = 0.0 if name == 'brow' and K.long_head(P) else high      # (over its eyes a snout is its top)
+        return front(head, head['c'][0] + x * out * head['half'][0], eye + high * face, k)
     if name == 'hip': return (x * torso['half'][0], torso['c'][1], hip + 0.1 * (sh - hip)), (float(x), 0.0, 0.0)
     out, high = TORSO[name]; return front(torso, x * out * torso['half'][0], hip + high * (sh - hip))
 
@@ -91,14 +93,14 @@ def place(P, side, name):
 def measured(film, key, P, data):
     """P with the places the movement touches where the skin of the figure's own model has them"""
     from . import skin
-    every = [m for k in ('moments', 'short') for m in data.get(k) or ()]; asked = {(s, h['on']) for m in every for h in (m.get('hand'), m.get('other')) if h and h.get('on') for s in 'LR'}
+    every = [m for k in ('moments', 'short', 'long') for m in data.get(k) or ()]; asked = {(s, h['on']) for m in every for h in (m.get('hand'), m.get('other')) if h and h.get('on') for s in 'LR'}
     trees = skin.surfaces(film, key) if asked else None; tree = lambda name: (trees or {}).get('head' if name in FACE else 'torso')
     return dict(P, places={(s, n): skin.place(tree(n), *place(P, s, n), n) for s, n in sorted(asked) if tree(n)}) if trees else P
 
 
-def deep(P):
-    """how far the middle of a hand is from a place it touches (body units): as thick as the hand is, a cube one to its edge, which way round it comes"""
-    e = (P.get('extents') or {}).get('hand.L'); return math.hypot(e['right'], e['front']) if P.get('rigid') and e and e['vertices'] else K.thick(P, 'hand')
+def deep(P, with_='palm'):
+    """how far the middle of a hand is from a place it touches (body units): as thick as the hand is, a cube one to its edge, which way round it comes; fingertips are thinner than the palm (THIN)"""
+    e = (P.get('extents') or {}).get('hand.L'); return math.hypot(e['right'], e['front']) if P.get('rigid') and e and e['vertices'] else K.thick(P, 'hand') * (THIN if with_ == 'fingers' else 1.0)
 
 
 def _values(P, part, side, m, size):
@@ -108,7 +110,7 @@ def _values(P, part, side, m, size):
         sh = body.shoulder(P, side); x = 1 if side == 'L' else -1; at = lambda o, c=sh: (c[0] + x * o[0] * P['arm'], c[1] - o[1] * P['arm'], c[2] + o[2] * P['arm'])
         palm = (x * m['palm'][0], -m['palm'][1], m['palm'][2]) if m['palm'] else None; to, more = at(m['at']) if m.get('at') else None, (0.0, 1.0, 0.0)
         if m.get('on'):
-            to, out = place(P, side, m['on']); to = _add(at(m['off'] or (0.0, 0.0, 0.0), to), _mul(out, deep(P))); palm = palm or _mul(out, -1); more = (1.0 if m['on'] in FACE else 0.0, ALONG[m['with']], 1.0)
+            to, out = place(P, side, m['on']); to = _add(at(m['off'] or (0.0, 0.0, 0.0), to), _mul(out, deep(P, m['with']))); palm = palm or _mul(out, -1); more = (1.0 if m['on'] in FACE else 0.0, ALONG[m['with']], 1.0)
         return (*to, *at(m['elbow']), 0.0 if P.get('rigid') else m['wrist'], *((*palm, 1.0) if palm else (0.0,) * 4), *more)
     x = 1 if side == 'L' else -1; own = (1.0 if m['own'] else 0.0,) if part == 'head' else ()
     return (size * m['nod' if part == 'head' else 'lean'], size * x * m['turn'], -size * x * m['tilt']) + own      # (+ forward, to its left, to its right: the kit's)
@@ -173,11 +175,12 @@ def way(plan_, s, t, under, shift=AS_IS, turned=None):
         if w <= 0: continue
         to, bend, faces, on = v[:3], v[3:6], v[7:10], v[13]; mid = (min(cols[0][0]) + max(cols[0][0])) / 2; by = _mul((-x * shift[0], -0.5 * max(0.0, shift[0]), -shift[1]) if not P.get('rigid') else (-x * shift[0], 0.0, 3 * shift[1]), (1 - on) * P['arm'])
         to = _add((mid + (to[0] - mid) * (shift[2] + (1 - shift[2]) * on), *to[1:]), by); bend = _add(bend, by)
+        if on < 1 and not P.get('rigid') and _len(_sub(to, sh)) > K.IN_REACH * P['arm']: to = _mix(_stretched(P, s, to, K.IN_REACH * P['arm']), to, on)      # (a place moved for the shot stays within reach)
         if v[11]: to = _mix(to, on_head(P, R, to), v[11]); faces = _mix(faces, _sub(on_head(P, R, faces), on_head(P, R, (0.0, 0.0, 0.0))), v[11])
         if on: to = _add(to, _mul(_unit(faces), -LIFT * on * (1 - ease((w - 0.55) / 0.45)) * P['arm']))      # (it comes from the front, not through the face)
         if P.get('rigid') and on < 1:                         # its parts come apart at a bent elbow, and at a hand turned on its arm: the whole arm turns, about its length
             far = _stretched(P, s, to, P['arm']); d = _unit(_sub(far, sh)); bend = _mix(_add(sh, _mul(_cross(faces, d), -x * P['arm'])) if v[10] else bend, bend, on); to = _mix(far, to, on)
-        if v[12] < 1: to = tip_at(P, s, to, 1 - v[12], bend, v[6])
+        if v[12] < 1 - 1e-6: to = tip_at(P, s, to, 1 - v[12], bend, v[6])
         tip, pole = K._arc(sh, tip, to, w), _mix(pole, bend, w); wrist += w * (v[6] - wrist); palm = _mix(palm, _mul(faces, v[10]), w); all_ = max(all_, w); touch = max(touch, w * on)
     return tip, pole, wrist, palm, all_, touch
 
@@ -242,7 +245,9 @@ def facing(P, s, tip, pole, wrist, way_):
 
 
 def suited(P, side, data):
-    """(the movement as this body plays it with the hand side, how far (body units) its arm is too short for it, for which place): its `short` moments when the arm doesn't get to a touch of the others"""
+    """(the movement as this body plays it with the hand side, how far (body units) its arm is too short for it, for which place): its `long` moments on a long head, a snout or a beak;
+    its `short` ones when the arm doesn't get to a touch of the others"""
+    if data.get('long') and K.long_head(P): data = dict(data, moments=data['long'], short=None)
     far, on = short_of(P, side, data['moments']); short = data.get('short')
     return (data, far, on) if far <= NEAR or short is None else (dict(data, moments=short), *short_of(P, side, short))
 
@@ -348,7 +353,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]); best = None
     for s in ([side] if side else sorted('RL', key=free)):
         plan_ = make(s, speed)
-        for shift in SHIFTS[B.whole]:
+        for shift in B.shifts:
             moved = {}; cut = _cut(B, plan_, shots, moved, shift)
             if best is None or len(cut) < len(best[0]): best = cut, plan_, shift, moved
             if not cut or shift == AS_IS and not side and free(s)[0]: break                    # (a hand that is busy is taken only as it is)
@@ -438,11 +443,11 @@ def _holds(who, q, B, plan_):
             with contextlib.redirect_stdout(io.StringIO()): K.close_up(who, size, q['t0'], q['t1'], id='trial', side=aside, alone=False)
             trial = SHOTS.pop()
             if plane: plane['hh_backdrop'] = words
-            if any(not _cut(B, plan_, [trial], {}, v) for v in SHIFTS[B.whole]): return 'close_up(..., %r) holds it' % size
+            if any(not _cut(B, plan_, [trial], {}, v) for v in B.shifts): return 'close_up(..., %r) holds it' % size
     for k in range(11, 31):
         far = lambda p: q['pt'] + (p - q['pt']) * k / 10
         there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(q['move']['pos'])} if 'pos' in q['move'] else {})))
-        if any(not _cut(B, plan_, [there], {}, v) for v in SHIFTS[B.whole][:60]): return 'a shot() from %.1f times as far holds it' % (k / 10)
+        if any(not _cut(B, plan_, [there], {}, v) for v in B.shifts[:60]): return 'a shot() from %.1f times as far holds it' % (k / 10)
     return 'no shot from there holds it: play it with the other hand, or smaller'
 
 
@@ -451,7 +456,7 @@ class _Body:
     def __init__(self, arm, P, f0):
         from .core import fcurve
         from .figures import _fig
-        self.arm, self.P, T = arm, P, _fig(arm)[1]; self.whole = bool(P.get('rigid')); self.lean = 'hips' if self.whole else 'spine'; b = arm.data.bones
+        self.arm, self.P, T = arm, P, _fig(arm)[1]; self.whole = bool(P.get('rigid')); self.shifts = SHIFTS['long' if K.long_head(P) and not self.whole else self.whole]; self.lean = 'hips' if self.whole else 'spine'; b = arm.data.bones
         self.B = {n: b[n].matrix_local.to_3x3() for n in ('hips', 'spine', 'neck', 'head')}; self.at = {n: b[n].head_local.copy() for n in ('hips', 'spine')}; turn = 'pose.bones["%s"].rotation_euler'
         self.on = {n: (arm, turn % n) for n in ('hips', 'spine', 'neck', 'head', 'hand.L', 'hand.R')} | {'shift': (arm, 'pose.bones["hips"].location'), 'sunk': (arm, 'pose.bones["head"].location')}
         self.on |= {'tip.' + s: (T['hand.' + s], 'location') for s in 'LR'} | {'pole.' + s: (T['elbow.' + s], 'location') for s in 'LR'}

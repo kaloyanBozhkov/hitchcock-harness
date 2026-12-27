@@ -64,6 +64,11 @@ class Played(unittest.TestCase):
                             for q in (tip, K.arm(P, s, tip, pole, wrist)[1]):
                                 for R in (torso, head): self.assertLess(math.hypot(*K.push(R, q, r, R is torso)), 0.02, (n, b, s, size, i / FPS))
 
+    def test_a_place_moved_for_the_shot_stays_in_reach(self):
+        """a hand held low, moved lower still: it neither leaves the arm's reach nor flickers"""
+        P = body.MANNEQUIN; hold = {'at': [0.28, 0.12, -0.88]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': t, 'hand': hold} for t in (0.6, 1.1, 1.6)]); S = V.plan(P, d, 'R', 0.0)
+        at = [V.way(S, 'R', i / 97, rest(P)('R', 0), (0.0, 0.16, 1.0))[0] for i in range(65, 150)]; self.assertLess(max(math.dist(a, b) for a, b in zip(at, at[1:])), 1e-6); self.assertLess(math.dist(at[0], body.shoulder(P, 'R')), 0.98 * P['arm'])
+
     def test_the_hand_goes_round_a_head_that_leans_to_it(self):
         """talk() tilts a head by up to 15 degrees: a hand beside it gives way"""
         a = math.radians(-15); R = ((math.cos(a), 0.0, math.sin(a)), (0.0, 1.0, 0.0), (-math.sin(a), 0.0, math.cos(a)))      # to its right
@@ -131,6 +136,12 @@ class Played(unittest.TestCase):
             for s in 'LR':
                 got, far, _ = V.suited(P, s, d); self.assertIs(got['moments'], d['moments'] if b == 'mannequin' else d['short'], (b, s)); self.assertLess(far, V.NEAR); self.assertIs(V.plan(P, got, s, 0.0)['short'], b != 'mannequin')
         got, far, on = V.suited(BODIES['cute'], 'R', dict(d, short=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.0, 'hand': {'on': 'cheek'}}])); self.assertEqual(on, 'brow', 'the one it misses most'); self.assertGreater(far, 0.1)
+
+    def test_a_long_head_has_moments_of_its_own(self):
+        """a snout: its brow is before its eyes, not on its top, and a facepalm bows it only a little"""
+        d = SHIPPED['facepalm']; P = BODIES['cute']; E = P['extents']; long = dict(P, eyes=(P['eyes'][0], 0.42), extents=dict(E, head=dict(E['head'], front=0.45))); self.assertEqual((K.long_head(P), K.long_head(long)), (False, True))
+        self.assertIs(V.suited(long, 'R', d)[0]['moments'], d['long']); self.assertIsNot(V.suited(P, 'R', d)[0]['moments'], d['long']); self.assertIs(V.suited(long, 'R', dict(d, long=None))[0]['moments'], d['short'])
+        self.assertAlmostEqual(V.place(long, 'R', 'brow')[0][2], body.bones(P)['head'][0][2] + P['eyes'][0]); self.assertLessEqual(max(m['head'].get('nod', 0) for m in d['long'] if 'head' in m), 16)
 
     def test_a_hand_that_cannot_get_there_stays_out_of_the_body(self):
         """a place it doesn't reach is no reason to be let into the head"""
