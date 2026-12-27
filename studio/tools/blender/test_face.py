@@ -864,13 +864,13 @@ class TestRules(unittest.TestCase):
     def test_what_the_owner_is_told_of_a_shape_key_face_s_moods(self):
         """every line key_moods() has, a mood that doesn't hold, and no moods at all; those that hold are shown, the crying one with its tears"""
         mix = lambda k: dict(brows={k: 1.0}, lids={}, mouth={}, talk={}, eyes='open'); shapes = dict.fromkeys('ABCDEFGHX', {}); weep = {'tear-l': 1, 'tear-r': 2}
-        def told(moods, far, said=(), weeps=lambda looks: (weep, {'mode': 'texture'})):
+        def told(moods, far, said=(), weeps=lambda looks, mouths: (weep, {'mode': 'texture'})):
             info = {'warnings': []}
             with mock.patch.object(face, 'key_moves', lambda *a: (far, [])), mock.patch.object(face, 'key_zone', lambda *a: None), mock.patch.object(face, 'key_tiles') as tiles: held = face.show_moods([], set(), moods, 'own', list(said), shapes, {}, {}, set(), 'x.png', info, weeps)
             return held, info['warnings'], tiles.call_args and tiles.call_args.args[-1]
         held, words, cries = told({'happy': mix('a'), 'angry': mix('b'), 'cry': mix('c')}, [0.01, 0.0, 0.01], ['a word of the map'])
         self.assertEqual((list(held[0]), held[0]['cry']['tears'], 'tears' in held[0]['happy'], held[1], cries), (['happy', 'cry'], True, False, weep, [False] * 3 + [True] * 2)); self.assertEqual((words[0], len(words)), ('a word of the map', 2)); self.assertIn('no mood "angry": its keys move the face less', words[1])
-        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda looks: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
+        held, words, _ = told({'cry': mix('c')}, [0.01], weeps=lambda looks, mouths: ({}, {'mode': 'none', 'why': 'its eyes are not found'})); self.assertEqual((held, words), (({'cry': mix('c')}, {}), ['it cries without tears: its eyes are not found']))
         held, words, tiles = told({}, []); self.assertEqual((held, tiles, len(words)), (({}, {}), None, 1)); self.assertIn('no moods', words[0])
 
     def test_the_tears_pictures(self):
@@ -898,11 +898,54 @@ class TestRules(unittest.TestCase):
                 with mock.patch.object(face, 'tear_card', lambda S, e, *a: None if e['x'] == 9 else 1): got, info = face.put_tears(NS(cid='C01'), None, eyes, CUTE, 'smooth', dict(base=1.0, y0=-1, w=0.2), {}, 0.001, [0, 0, 0], 0.01)
                 self.assertEqual(got, {}); self.assertIn(why, info['why']); self.assertEqual((len(face.no_tears({'cry': {}}, info)), face.no_tears({'sad': {}}, info)), (1, []))
 
+    def on_a_wall(self):
+        """a cheek of two triangles, 1 m wide and high, at y 0; its nearest-point tree stood in for"""
+        rest = np.array([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], float); T = np.array([(0, 1, 2), (0, 2, 3)])
+        near = lambda p: (np.array([p[0], 0.0, p[2]]), None, 0 if p[0] >= p[2] else 1, abs(p[1]))
+        with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: NS(find_nearest=near)), create=True): return face.Skin(T, rest), rest
+
+    def test_what_lies_on_the_skin_goes_with_it(self):
+        """by its place in the triangle under it"""
+        with mock.patch.object(face, 'Vector', tuple, create=True):
+            skin, rest = self.on_a_wall(); pose = rest + [(0, 0, 0), (0, -0.1, 0), (0, -0.1, 0.2), (0, 0, 0.2)]          # out to the right, up at the top
+            for at, goes in (((0.0, -0.01, 0.0), (0, 0, 0)), ((1.0, 0, 0.5), (0, -0.1, 0.1)), ((0.25, 0.3, 0.75), (0, -0.025, 0.15))): np.testing.assert_allclose(skin.goes(skin.under([at]), pose)[0], goes, atol=1e-9, err_msg=str(at))
+            keys = {}
+            block = lambda name: keys.setdefault(name, NS(data=NS(foreach_set=lambda _, co: setattr(keys[name], 'co', np.array(co).reshape(-1, 3))))); block('closed')
+            class Mesh(dict):
+                data = NS(shape_keys=NS(key_blocks=keys))
+                def shape_key_add(self, name, from_mix): return block(name)
+            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], rest - (0, 0, 0.1), {'smile': pose, 'still': rest - (0, 0, 0.1), 'cry': rest}, {'cry': 1.0}); self.assertEqual((list(keys), keys['smile'].relative_key is keys['closed']), (['closed', 'smile', 'cry'], True))      # drawn for a pose 10 cm over the rest
+            np.testing.assert_allclose(keys['closed'].co, [(1.0, -0.002, 0.4), (0.0, -0.002, -0.1)], atol=1e-9); np.testing.assert_allclose(keys['smile'].co, [(1.0, -0.102, 0.6), (0.0, -0.002, 0.0)], atol=1e-9)
+            # an eye that goes 20 cm down over a skin that stays: the water at the top goes with it and lies as close, the foot of its way stays
+            eye = np.vstack([rest, (0.5, -0.03, 0.9)]); keys.clear(); block('closed'); skin.points = eye
+            with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: skin.tree), create=True): face.follow(Mesh(), skin, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], eye, {'happy': eye - np.vstack([np.zeros((4, 3)), (0, 0, 0.2)])}, {}, [4])
+            np.testing.assert_allclose(keys['happy'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.6)], atol=1e-9); np.testing.assert_allclose(keys['closed'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], atol=1e-9)
+
+    def test_a_drop_hangs_where_the_cheek_turns_under(self):
+        """on the skin while that falls back slowly, or comes forward again; no further back than its share of the way down else; each column for itself"""
+        card = lambda *ys: [(x, y, z) for z, row in zip((0.0, 0.1, 0.2, 0.3), reversed(ys)) for x, y in zip((0.0, 1.0), row)]
+        np.testing.assert_allclose(face.hangs(card((0, 0), (0.05, 0.2), (0.1, 0.4), (0.0, 0.41)), 2, 0.75), card((0, 0), (0.05, 0.075), (0.1, 0.15), (0.0, 0.225)))
+
+    def test_the_skin_past_an_eye_and_over_its_hole(self):
+        """a dot that floats before the cheek is not the cheek, and where the skin has a hole the skin round it goes on"""
+        P = lambda x, y, z: type('P', (tuple,), dict(y=property(lambda p: p[1])))((x, y, z)); skin = face.Skin.__new__(face.Skin); skin.hole, skin.front = 0.01, NS(ray_cast=lambda *a: (P(0, -0.03, 1), 0, 0, 0))
+        with mock.patch.object(face, 'Vector', lambda v: P(*v), create=True):
+            for there, y in ((P(0, 0.001, 1), 0.001), (P(0, 0.2, 1), 0.0), (None, 0.0)): skin.tree = NS(ray_cast=lambda *a: (there, 'n', 4, 1), find_nearest=lambda p: (P(0.01, 0.0, 1), 'm', 5, 0)); self.assertEqual(skin.ray_cast((0, -1, 1), 0)[0][1], y)
+
+    def test_a_tear_ends_above_the_mouth(self):
+        """as high as it opens in any pose, on the way as it goes with the skin; what is over the first quarter is the eye"""
+        tree = lambda *bands: NS(ray_cast=lambda p, _: (1, 1, next((m for lo, hi, m in bands if lo < p[2] < hi), 0), 1)); S = dict(src=[5, 7, 8], cheek=5, bvh=NS(ray_cast=lambda p, _: (p, 1, 0, 1)))
+        for down in (0.0, 0.2):
+            S['skin'] = NS(under=lambda ps: ps, goes=lambda ps, pose: np.array([(0, 0, -pose)] * len(ps)))
+            for trees, far in (([tree()], 1.0), ([tree(), tree((-1, 1.2 - down, 1))], 0.8), ([tree((1.9 - down, 2.0, 2)), tree((-1, 1.2 - down, 1)), tree((-1, 1.5 - down, 1))], 0.5)):
+                with mock.patch.object(face, 'Vector', tuple, create=True): self.assertAlmostEqual(face.mouth_under(dict(S, mouths=[(t, down) for t in trees]), 0.1, 0.01, 2.0, 1.0, -1), far, delta=0.03)
+
     def test_how_the_tears_are_drawn(self):
         """thin and blue as they are; under a dot no wider than it needs; in a style drawn by hand with its line"""
         look = lambda dot, **o: face.tear_look({'materials': {'outline': dict({'on': True, 'uneven': 0, 'of_height': 0, 'color': [0, 0, 0]}, **o)}}, 1.0, {'w': 0.03}, 0.06, dot)
         self.assertEqual((look(False), look(False, on=False, uneven=0.8), look(True)), ({}, {}, {'pool_w': 0.55, 'top': 0.12, 'end': 0.2, 'under': True})); self.assertEqual(look(False, uneven=0.8, of_height=0.018), {'ink': [0, 0, 0], 'line': 0.2 * 0.018 / 0.06 * 80 / 2.8}); self.assertEqual(look(False, uneven=0.8)['line'], 1.5)
         eye = lambda **d: tears.draw(44, 'smooth', (80, 80), **d)[:5, 34:46, 3].max(); self.assertGreater(eye(top=0.12), 0.9); self.assertLess(eye(top=0.12, under=True), 0.6)      # a dot stays clear of the drop that comes
+        far = lambda **d: np.nonzero(tears.draw(40, 'smooth', (80, 200), **d)[:, :, 3].max(1) > 0.2)[0].max(); self.assertGreater(far(), 150); self.assertTrue(110 < far(trail=0.6) <= 122)      # the wet line ends over a mouth
         k = 54; plain, pen, small = (tears.draw(k, 'smooth', (80, 200), **d) for d in ({}, {'ink': [0, 0, 0], 'line': 2.0}, {'pool_w': 0.4})); dark = lambda p: ((p[..., :3].max(2) < 0.1) & (p[..., 3] > 0.9)).sum()
         self.assertEqual(dark(plain), 0); self.assertGreater(dark(pen), 200); np.testing.assert_allclose(plain[..., 3], pen[..., 3]); wide = lambda p: int((p[:12, :, 3] > 0.5).any(0).sum()); self.assertGreater(wide(plain), 1.7 * wide(small))
 
@@ -911,10 +954,10 @@ class TestRules(unittest.TestCase):
         e = {'x': 0.05, 'z': 0.2, 'w': 0.03, 'h': 0.01}
         for far, low, h in ((0.03, 0.185, 0.03), (0.004, 0.195, 0.01)): got, = face.lids_of([e], np.array([0.001, far])); self.assertAlmostEqual(got['z0'], low); self.assertAlmostEqual(got['h'], h); self.assertEqual(got['x'], 0.05)
         self.assertEqual(face.lids_of(None, np.array([])), [])
-        # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, the lowest it is as it cries; a lid that comes down onto a rim that stays says nothing more
+        # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, where that is as it cries; a lid that comes down onto a rim that stays says nothing more
         lid = dict(e, z0=0.193); rest = np.array([(0.05, 0, 1.214), (0.05, 0, 1.186), (0.05, 0, 1.1), (-0.05, 0, 1.186)]); shut = rest + [(0, 0, -0.014), (0, 0, 0.014), (0, 0, 0.001), (0, 0, 0.014)]
-        self.assertAlmostEqual(face.rims([lid], rest, shut, [rest], 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, [rest, rest - (0, 0, 0.01)], 1.0)[0]['z0'], 0.176)
-        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), [rest], 1.0), [lid])
+        self.assertAlmostEqual(face.rims([lid], rest, shut, rest, 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, rest - (0, 0, 0.01), 1.0)[0]['z0'], 0.176)
+        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), rest, 1.0), [lid]); self.assertEqual(list(face.rims([lid], rest, shut, rest, 1.0)[0]['edge']), [1])
         hit = lambda d: NS(ray_cast=lambda at, way: (d, 'n', 7, d) if d else (None,) * 4)
         self.assertEqual([face.Front([hit(d) for d in ds]).ray_cast(0, 0)[0] for ds in ((0.3, 0.2, None), (None, 0.4), (None, None))], [0.2, 0.4, None])
 

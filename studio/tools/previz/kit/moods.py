@@ -7,7 +7,7 @@ feel() writes down who feels what and when (the scene's FEELS, kept in a saved b
 `feels`). It works beside talk() and the blinks and keys no body. kit/faces.py plays it on the character's own face, whose
 moods face.py made (tools/blender/README.md, Faces); a figure without them keeps its face, and one line says so.
 All but feel() is plain Python: tools/previz/test_faces.py."""
-import json, math
+import json, math, os
 
 __all__ = ['feel']
 
@@ -98,6 +98,7 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
     said = ('a grey figure has no face, so what it feels does not show' if not pin else
             'WARN its model %s v%d has no "%s", so its face stays as it is (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood']) if not look else
             'its model %s v%d has no "%s" yet, so it looks %s (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood'], look) if look != c['mood'] else
+            'its model %s v%d has no tears, so it cries without: run tools/blender/face.py --again for tears' % (pin['cid'], pin['version']) if mood == 'cry' and dry(pin) else
             None if cast.beauty() else 'what it feels shows in the finished take, not on the grey figure')
     if said and (key, said) not in TOLD: TOLD.add((key, said)); print('previz kit: %s: %s' % (key, said))
 
@@ -105,6 +106,14 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
 def moods_of(model):
     """the moods a model's face has: {name: its mouths, its eyes}"""
     return (model['data'].get('face') or {}).get('moods') or {}
+
+
+def dry(model):
+    """whether a model that cries has no tears because its face was made before there were any (face.py says in check/face.json when it can have none)"""
+    if moods_of(model).get('cry', {}).get('tears'): return False
+    try:
+        with open(os.path.join(model['dir'], 'check', 'face.json'), encoding='utf-8') as fh: return 'tears' not in (json.load(fh).get('moods') or {})
+    except (OSError, ValueError, AttributeError): return True
 
 
 def shown(mood, has):

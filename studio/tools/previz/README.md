@@ -380,11 +380,13 @@ talk(baker, LINES)                                              # the list run(l
   - It is a real camera: a longer lens, turned a little, never more than the shot itself showed. So it stays sharp, and nothing past the
     backdrop's edge shows.
   - The rules hold in every closer view: the head whole, its top and chin in place, a hand that gestures whole (a hanging one
-    may be cut), and nothing of the other one:
+    may be cut), a hand in a movement (`play()`) in the picture as far as the shot itself has it, and nothing of the other one:
     in a view of one of two the other is hidden, as in a `close_up()`. Not where it stood before much of the one shown (`COVERED`), where the
     cut would show it: the view goes past that part or closer, else the shot stays on both.
     A view that can't keep them is made less close or shorter, else left out: the run says what it did, word by word. A move asked for by
     name is made even when it cuts a hand, or leaves a part of the other one at the edge (a move hides nobody), with a `WARN`.
+  - When nobody `talk()`s in the scene, a style has nothing to go by: the shots keep their own cameras, a `WARN` says so, and only the moves
+    asked for by name are made.
   - A cut closer is no new shot. The take JSON has it on its shot, as `follow` (`cuts`, `views`, `moves`, in frames); `shot_plan`, a take's
     `cuts.json` and the app's edit stay the scene's own shots. The style and the moves are the same in the previz and in the take.
 - The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) `g_two.py` (two; `--camera lively`) and `g_camera.py` (one shot of 10 s, `--camera`); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
@@ -801,9 +803,9 @@ and its mouth cues first, made from its previz take:
   later call wins. The brows follow every strength (in halves in pixel art). From half on, the mood has the mouth and the eyes too
   (on a shape-key face its own expressions follow every strength, all of them):
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
-  `'cry'` weeps: the water gathers on the lower lids, then drop after drop runs down, one eye half a second behind the other. When it ends, the drop
+  `'cry'` weeps: the water gathers on the lower lids, then drop after drop runs down, one eye half a second behind the other (less in a short cry: both weep). When it ends, the drop
   under way runs down and dries, up to two seconds into what comes next; who cries on the first frame already has tears. A face made before
-  there were any cries without them, one from before there was a cry looks sad for it, and `face.py --again` gives it both. It keys no body: that is `talk()`'s and the poses'.
+  there were any cries without them, and one line says so; one from before there was a cry looks sad for it, and `face.py --again` gives it both. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
   would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
   A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the

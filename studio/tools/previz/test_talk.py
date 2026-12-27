@@ -195,7 +195,7 @@ class Body(unittest.TestCase):
         for a in (0, 20, 40):
             c, s = math.cos(math.radians(a)), math.sin(math.radians(a)); corner = 0.8 * h * c + 0.8 * (my - y[0]) * s; reach = max((p[0] - mx) * c - (p[1] - my) * s for w, p in at if w == 'side')
             self.assertGreater(reach, corner, a); self.assertLessEqual(reach, K.snout(long, a)[0] + 1e-6, a); self.assertGreater(reach, 0.97 * K.snout(long, a)[0], a)
-        self.assertGreater(K.chin(long), lo); self.assertEqual(K.chin(P), K.head_box(P)[2]); self.assertGreater(K._head_half(long), h)
+        self.assertEqual([K._across([dict(long=v) for v in q]) for q in ((False, False), (True, False), (False, True))], [0.98] * 3, 'beside a long head an ordinary one keeps its place'); self.assertGreater(K.chin(long), lo); self.assertEqual(K.chin(P), K.head_box(P)[2]); self.assertGreater(K._head_half(long), h)
 
     def test_hair_that_hangs_beside_is_no_head(self):
         P = BODIES['cute']; E = P['extents']; tails = dict(P, extents=dict(E, head=dict(E['head'], left=2 * E['head']['left'], right=2 * E['head']['right'])))

@@ -255,12 +255,12 @@ def wear(face, meshes, mood=None, open_=False, shut=False):
 
 def weeps(on, fps, steps, late=0.0):
     """the picture of its tears an eye shows on each frame while on: it cries (tools/blender/tears.py: 0 none; then steps' lengths, WEPT a
-    second: the water gathers, the first drop runs, drop after drop, the last of it goes). late: s this eye is behind. Who cries on
+    second: the water gathers, the first drop runs, drop after drop, the last of it goes). late: s this eye is behind, half of the crying at the most. Who cries on
     the first frame has done so for a while. When the crying ends the drop under way runs down; crying again before it dried goes on"""
     well, first, run, dry = steps; flows = well + first; out = [0] * len(on)
     spans = [[f, next((g for g in range(f, len(on)) if not on[g]), len(on))] for f in range(len(on)) if on[f] and (f == 0 or not on[f - 1])]
     while spans:
-        a, b = spans.pop(0); far = lambda f: (f - a) * WEPT / fps - late * WEPT + (0 if a else flows + run)            # in pictures
+        a, b = spans.pop(0); wait = min(late, (b - a) / fps / 2); far = lambda f, a=a, wait=wait: (f - a) * WEPT / fps - wait * WEPT + (0 if a else flows + run)            # in pictures
         down = lambda: flows + run * max(0, math.ceil((far(b) - flows) / run)) if far(b) > 0 else 0
         while spans and far(spans[0][0]) < down() + dry: b = spans.pop(0)[1]
         for f in range(a, len(on)):
