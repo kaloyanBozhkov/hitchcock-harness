@@ -160,6 +160,7 @@ TEAR_WIDE = 0.12                # a small eye's tears are this share of the head
 TEAR_DOT = 0.08                 # an eye narrower than this share of the head is a dot: its drops are about as big as it is
 TEAR_PEN = 0.2                  # a style drawn by hand: the drops' line is this share of the outline's
 TEAR_STEEP = 0.35               # where the face turns away more (its normal's share to the front), the way ends
+TEAR_FALL = 0.75                # a drop's way falls back no more than this for each metre it goes down: off a cheek that turns under it hangs
 TEAR_STILL = (58, 51)           # the pictures a sheet shows, the left eye's and the right one's
 OBJECTS = ('{cid}-mouth', '{cid}-lids', '{cid}-smile', '{cid}-cover', '{cid}-brows', '{cid}-tear-l', '{cid}-tear-r')   # the face meshes this writes (never *-face*: the no-mannequin check, #17)
 FWD = (0.0, 1.0, 0.0)           # the rays go from the front (-y) to the back
@@ -1455,6 +1456,15 @@ def tear_look(style, height, e, w, dot):
     return {**({'pool_w': min(tears.POOL, 1.1 * e['w'] / w), 'top': 0.12, 'end': 0.2, 'under': True} if dot else {}), **pen}
 
 
+def hangs(co, across, most):
+    """a card's points (rows from the foot up, across in each) as its drops hang: on the skin, but falling back no more than most times as far
+    as they go down. Where a cheek turns under, a drop flat on it would be a splinter from the side"""
+    rows = np.array(co, float).reshape(-1, across, 3)
+    for low, high in zip(rows[-2::-1], rows[::-1]):
+        low[:, 1] = np.minimum(low[:, 1], high[:, 1] + most * (high[:, 2] - low[:, 2]))
+    return [tuple(p) for p in rows.reshape(-1, 3)]
+
+
 def follow(o, skin, at, rest, moves, cry, edge=()):
     """the shape keys of the skin on a mesh that lies on it, at its places at (rows from the foot up) in the skin's pose, so that it goes where the
     skin goes: its "closed" key as it is at rest, the others added to that. rest: the face's points at rest; moves: {key: its points with that at 1};
@@ -1505,6 +1515,8 @@ def put_tears(A, S, eyes, style, art, head, rec, lift, hide_at, cell):
         if art == 'pixel' and g['relief_m'] and g['relief_m'] < 0.12 * h:       # (a flat plate, as a pixel brow is: over a moulded edge its rows would bend)
             near = min(y for _, y, _ in g['co'])
             g['co'] = [(x, near, z) for x, _, z in g['co']]
+        if S.get('skin'):
+            g['co'] = hangs(g['co'], TEAR_GRID[0] + 1, TEAR_FALL)
         side = 1 if e['x'] > 0 else -1                          # (the way bends outward: the right eye's pictures mirrored)
         us, vs = np.array(g['uv'][::2]), (np.array(g['uv'][1::2]) + rows - 1) / rows
         uv = np.c_[us if side > 0 else px[0] / sheet_.shape[1] - us, vs].ravel().tolist()

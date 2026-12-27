@@ -921,6 +921,11 @@ class TestRules(unittest.TestCase):
             with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: skin.tree), create=True): face.follow(Mesh(), skin, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], eye, {'happy': eye - np.vstack([np.zeros((4, 3)), (0, 0, 0.2)])}, {}, [4])
             np.testing.assert_allclose(keys['happy'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.6)], atol=1e-9); np.testing.assert_allclose(keys['closed'].co, [(0.5, -0.002, 0.1), (0.5, -0.002, 0.8)], atol=1e-9)
 
+    def test_a_drop_hangs_where_the_cheek_turns_under(self):
+        """on the skin while that falls back slowly, or comes forward again; no further back than its share of the way down else; each column for itself"""
+        card = lambda *ys: [(x, y, z) for z, row in zip((0.0, 0.1, 0.2, 0.3), reversed(ys)) for x, y in zip((0.0, 1.0), row)]
+        np.testing.assert_allclose(face.hangs(card((0, 0), (0.05, 0.2), (0.1, 0.4), (0.0, 0.41)), 2, 0.75), card((0, 0), (0.05, 0.075), (0.1, 0.15), (0.0, 0.225)))
+
     def test_the_skin_past_an_eye_and_over_its_hole(self):
         """a dot that floats before the cheek is not the cheek, and where the skin has a hole the skin round it goes on"""
         P = lambda x, y, z: type('P', (tuple,), dict(y=property(lambda p: p[1])))((x, y, z)); skin = face.Skin.__new__(face.Skin); skin.hole, skin.front = 0.01, NS(ray_cast=lambda *a: (P(0, -0.03, 1), 0, 0, 0))
