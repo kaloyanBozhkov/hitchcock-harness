@@ -135,16 +135,24 @@ def heads(P, who):
 
 def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
     """whether the picture r of who (one, or both) keeps the rules on the frames a to b: the head whole, its top and chin in place, nothing of the others
-    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (one that hangs may be: `falls`); gone: those hidden in it, who covered
+    in it (loose: their heads are out), no hand cut by the edge for more than most of the time (one that hangs may be: `falls`; one in a movement stays in: `plays`); gone: those hidden in it, who covered
     little of who when they went and when they come back. r's x, y and z may be one number a frame each. Returns the share of the time a
     hand is cut, or None"""
     import numpy as np
     x, y, z = r; H = heads(P, who); names = (who,) if isinstance(who, str) else who; at = lambda v, m: (v[a:b] - m) * z + 0.5; worst = 0.0; own = lambda room: max(-0.02, min(SIDE, float(room) * float(np.max(z))) - 1e-6)      # (a head the shot itself has at its edge can come no farther in)
     if at(H['top'], y).min() < max(0.085, H.get('room', 0.0)) or at(H['chin'], y).max() > 0.645 or at(H['left'], x).min() < own(H['left'][a:b].min()) or at(H['right'], x).max() > 1 - own(1 - H['right'][a:b].max()): return None
     if any(not past(P[o]['head' if loose else 'parts'][a:b], r) for o in others) or any(under(P, who, o, f, tuple(float(np.ravel(v)[i]) for v in r)) > COVERED for o in gone for f, i in ((a, 0), (b - 1, -1))): return None
-    for hand, falls in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'])):
-        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b]).mean()))          # (one the shot itself cuts as much is not this view's)
+    for hand, falls, plays in (h for n in (*names, *others) for h in zip(P[n]['hands'], P[n]['falls'], P[n]['plays'])):
+        s, was = share(hand[a:b], x, y, z), share(hand[a:b], *FULL); worst = max(worst, float(((s > 0.12) & (s < 0.88) & (abs(s - was) > 0.05) & ~falls[a:b] | plays[a:b] & (s < was - 0.05)).mean()))          # (one the shot itself cuts as much is not this view's; one that plays a movement is seen as well as in the shot, a wave past the edge says nothing)
     return worst if worst <= most else None
+
+
+def doing(gestures, played, frames, sec):
+    """what each hand (left, right) does on each of the frames: {plays: a movement (movements.py's PLAYED), falls: nothing, it hangs as it
+    falls: no movement and none of its talk()'s gestures}. sec: a frame's second"""
+    import numpy as np
+    plays = [np.array([any(sd in p['hands'] and p['frames'][0] <= f <= p['frames'][1] for p in played) for f in frames], bool) for sd in 'LR']
+    return dict(plays=plays, falls=[~up & np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for g in gestures) for f in frames], bool) for sd, up in zip('LR', plays)])
 
 
 def past(boxes, r):
@@ -223,6 +231,7 @@ def views(P, steps, n, fps, first, spoken, who, style):
             if r: print('previz kit: WARN %.2fs: the camera_move() closer to %s cuts %s by the edge' % (clock(at), m['to'], 'a hand' if not others or past(P[others[0]]['parts'][lo:hi], r) else 'a part of %s' % others[0]))
         if r is None:
             said.append('%.2f %s left out: no closer view of %s keeps the rules' % (m['t'], m['how'], whom))
+            if out and out[-1]['r'] != FULL and not both and m['to'] not in out[-1]['on'] and not long and at < n: put(at, 0, FULL, who, '%.2f cut to the whole shot' % clock(at)); continue       # (never on the other one all the while)
             if out and out[-1]['r'] != FULL: shown, more = views(P, [x for j, x in enumerate(steps) if j != i], n, fps, first, spoken, who, style); return shown, more + [said[-1]]      # (what is shown was found for as long as this: once more, without it)
             continue
         v = dict(r=r, wide=None, creep=0.0)                    # held, it is not quite still, when the rules hold all the way: of two it starts as wide as this and settles closer, else it comes in a little
@@ -276,12 +285,13 @@ def stretches(shown, n, first, who):
 # ---------------------------------------------------------------- on the cameras (inside Blender)
 def poses(s_, names):
     """{figure: where it is in the shot's own picture on every frame of it (0 to 1, from the top left): its head's top, chin, left and
-    right, its eyes, its hands, on which frames each hangs as it falls (while it plays no gesture; a closer view is a medium close-up at least, where it may be cut), the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
+    right, its eyes, its hands, on which frames each hangs as it falls (while it plays no gesture and no movement; a closer view is a medium close-up at least, where it may be cut) or plays a movement, the box of each of its parts and of its head alone, its shape (shape()) and how deep it stands (m)}"""
     import numpy as np
     from . import talk as _; T = sys.modules['kit.talk']
     from .core import S, F, sec
     from .cameras import project, cam_state, hfov, vfov
     from .figures import _fig, _body, _rig
+    from .movements import PLAYED
     from .nametag import room_for
     from mathutils import Vector
     out = {}; a = S.aspect[1] / S.aspect[0]
@@ -302,7 +312,7 @@ def poses(s_, names):
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
         out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
-                      falls=[np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures']) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'])
+                      **doing([g for S_ in T.SCORES.get(n, ()) for g in S_['gestures']], PLAYED.get(n, ()), range(F(s_['t0']), F(s_['t0']) + len(q['top'])), sec))
         up = room_for(n); out[n]['room'] = up if out[n]['top'].min() >= up else 0.0           # (its name tag's over the head, when the shot itself has it)
     return out
 
@@ -338,13 +348,16 @@ def camera_move(name, t, to=None, shot=None, s=None):
     WANTED.append(dict(name=name, t=float(t), to=fig_key(to) if to else None, shot=str(shot) if shot is not None else None, s=MOVES[name] if s is None else float(s)))
 
 
+def say(words):
+    """a WARN, once: run() and cam() ask for the cameras again"""
+    if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)
+
+
 def follow():
     """make_cameras()'s first step: `follow` on each shot that is asked for: {style, first, rects: the picture on each frame, cuts: the
     frames a view starts on without a move, views: who is meant to be in it when, moves}"""
     from .cameras import SHOTS
     if not ASKED and not WANTED: return
-    def say(words):
-        if words not in SAID: SAID.append(words); print('previz kit: WARN ' + words)            # (once: cam() asks for the cameras too)
     spoken = {n: [w for S_ in scores for l in S_['lines'] for w in l['words']] for n, scores in sys.modules['kit.talk'].SCORES.items()}
     for s_ in SHOTS:
         style = next((st for st, ids in reversed(ASKED) if not ids or s_['id'] in ids), None); wanted = [m for m in WANTED if (m['shot'] or s_['id']) == s_['id'] and s_['t0'] <= m['t'] < s_['t1']]
@@ -361,7 +374,9 @@ def follow():
 def _follow(s_, style, spoken, wanted):
     from .core import S, F, sec
     who = list(s_['close_up']); first = F(s_['t0']); n = max(1, F(s_['t1']) - first)
-    if style and not any(spoken.values()): print('previz kit: WARN shot %s: camera_style() found nobody who talk()s: it stands' % s_['id']); return
+    if style and not any(spoken.values()):
+        say('shot %s: camera_style() found nobody who talk()s: %s' % (s_['id'], 'only its camera_move()s are made' if wanted else 'it keeps its own camera')); style = None
+        if not wanted: return
     for m in wanted:
         if m['to'] and m['to'] not in who or m['name'] == 'pan' and len(who) < 2: sys.exit('previz kit: camera_move(%r) at %.2fs: %s' % (m['name'], m['t'], 'shot %s shows %s, not %s' % (s_['id'], ' and '.join(who), m['to']) if m['to'] and m['to'] not in who else 'a pan goes from one to another, and shot %s shows one' % s_['id']))
     push = s_['move']
