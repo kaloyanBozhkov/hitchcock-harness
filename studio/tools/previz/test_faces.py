@@ -143,6 +143,17 @@ class Feels(unittest.TestCase):
         self.assertEqual([[w in l for w in ('finished take', 'WARN', 'grey figure has')] for l in said], [[True, False, False], [False, True, False], [False, True, False], [False, False, True], [False] * 3])
         self.assertIn('has no "cry" yet, so it looks sad', said[-1]); self.assertIn('C01 v4 has no "laugh"', said[1]); self.assertEqual(draft, said[1:])
 
+    def test_a_face_from_before_the_tears(self):
+        """the scene says how it gets them; not of one that has them, nor of one face.py found no place on"""
+        with tempfile.TemporaryDirectory() as d:
+            model = lambda cry, **more: dict(cid='C01', version=4, dir=d, data={'face': {'moods': {'cry': cry}}}, **more); said = io.StringIO(); core = NS(S=NS(sc={}, film=None)); cast = NS(pinned=lambda film, who: model({}), beauty=lambda: None)
+            self.assertEqual((moods.dry(model({'tears': True})), moods.dry(model({}))), (False, True)); moods._reset()
+            with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.figures': NS(fig_name=lambda who: who), 'kit.cast': cast}), mock.patch('kit.cast', cast, create=True), contextlib.redirect_stdout(said): moods.feel('BAKER', 'cry', 1, 2)
+            moods._reset(); self.assertIn('C01 v4 has no tears', said.getvalue()); self.assertIn('face.py --again for tears', said.getvalue()); os.makedirs(os.path.join(d, 'check'))
+            for told, dry in (({'moods': {'brows': {}}}, True), ({'moods': {'tears': {'mode': 'none'}}}, False)):
+                with open(os.path.join(d, 'check', 'face.json'), 'w') as fh: json.dump(told, fh)
+                self.assertEqual(moods.dry(model({})), dry)
+
     def test_the_mouth(self):
         """the mood's own at rest and on the open letters, in every pause too; the hold and the rest of the letters as ever"""
         said = 'XXXXDDDDEEEEXXXXAAHHDDXXXX'; n = len(said); C = cue_file(said, [(4, 22)])
@@ -464,7 +475,8 @@ for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('op
         long = w([0] + [1] * 200 + [0] * 100); self.assertEqual(steps(long), {1, -29, 0, -80}); self.assertEqual(long.count(0), long.index(1) + 301 - 1 - max(i for i, v in enumerate(long) if v))      # drop after drop, none stopped halfway
         for late in (0.0, 0.55): self.assertTrue(all(39 <= v <= 68 for v in w([1] * 90, late=late)))                    # who cries on the first frame has done so for a while
         self.assertEqual(w([0] + [1] * 20 + [0] * 25 + [1] * 60), w([0] + [1] * 105))                                   # crying again before it dried goes on
-        self.assertEqual(set(w([0] + [1] * 5 + [0] * 60, late=0.55)), {0}); self.assertEqual(w([0] + [1] * 600, fps=60)[95], w([0] + [1] * 600)[38])      # as fast at any rate
+        for n in (1, 5, 12): short = [w([0] + [1] * n + [0] * 90, late=late) for late in (0.0, 0.55)]; self.assertEqual([max(v) for v in short], [80, 80], n); self.assertLessEqual(short[1].index(1) - short[0].index(1), n / 2 + 1)      # however short, from both eyes
+        self.assertEqual(w([0] + [1] * 600, fps=60)[95], w([0] + [1] * 600)[38])      # as fast at any rate
 
     def test_a_blink_by_keys_beside_another_mouth(self):
         """a face with no mouth, or a drawn one, whose blink is the model's own keys: they are keyed all the same"""
