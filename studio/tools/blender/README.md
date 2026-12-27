@@ -412,7 +412,7 @@ It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a b
 - **How long:** 130 to 165 s a body without clips in the sandbox, on a busy machine (26 Dec 2026). Not timed on a Mac yet.
 - **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
   head and spine at full size, whatever `size` is.
-- **On 26 Dec 2026** `wave` suits all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way.
+- **On 28 Dec 2026** `wave`, `anger`, `cry` and `happy` suit all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way; `laugh` suits the cute baker and the adult as written, and the blocky one in its short way.
 
 ## Models
 
