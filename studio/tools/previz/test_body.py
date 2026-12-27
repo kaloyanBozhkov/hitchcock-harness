@@ -134,6 +134,13 @@ class Units(unittest.TestCase):
                 self.assertAlmostEqual(P['head_top'] * h / body.H, r['head_top'], delta=1e-9)
                 self.assertAlmostEqual(P['thigh_r'] * h / body.H, r['thigh_r'], delta=1e-9)
 
+    def test_a_face_of_its_own_looks_straight_ahead(self):
+        """eyes read off a character's own blink may lie under the middle of its head: straight ahead is level all the same. Every other body keeps its numbers"""
+        up = lambda P: math.degrees(math.atan2(P['eyes'][0] - P['head_c'][0], P['eyes'][1])); r = body.mannequin_record(1.55); low = dict(r, eyes=[r['eyes'][0], r['eyes'][1], r['bones']['head'][0][2] + 0.06])
+        P = body.from_record(low, own_face=True); self.assertAlmostEqual(up(P), 0.0); self.assertLess(up(body.from_record(low)), -20)
+        self.assertEqual({k for k in P if P[k] != body.from_record(low)[k]}, {'head_c'}); self.assertEqual(body.from_record(r, own_face=True), body.from_record(r))      # (eyes over the middle: as it was)
+        self.assertEqual([body.own_face(m) for m in ({'face': {'mouth': 'shape_keys'}}, {'face': {'mouth': 'texture'}}, {'face': None}, {})], [True, False, False, False])
+
     def test_record_or_proportions(self):
         r = body.mannequin_record(0.9); P = body.from_record(r)
         self.assertIs(body.proportions(P), P)
