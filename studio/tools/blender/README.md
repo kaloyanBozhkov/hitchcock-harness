@@ -1513,7 +1513,8 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
     lids and the mouth. Its pictures are drawn once for each art set, 24 a second, and `hh_tear` says which one shows (0: none, and the card is
     inside the head). A mood with them says `tears: true` (`cry`). A shape-key face gets the same two cards, its eyes being where its blink moves
     it most, and the water stands under the lower edge the blink brings up. Eyes that are dots (narrower than 0.08 of the head) get drops about as big as
-    themselves, and a style drawn by hand (`materials.outline.uneven`) draws the drops with its own line. No eyes found, or no cheek under one: no tears, a WARN, and `face.json`'s `moods.tears.why`.
+    themselves, and a style drawn by hand (`materials.outline.uneven`) draws the drops with its own line. The cards of a shape-key face have the skin's keys, so they go where the cheek goes, and
+    under a dot the water goes with the eye; the wet line ends above the mouth, however wide it opens. No eyes found, or no cheek under one: no tears, a WARN, and `face.json`'s `moods.tears.why`.
   - *At rest nothing changes*: all these meshes are inside the head until a mood asks for them. One thing apart: where the closed lids
     come over the painted brows, as blocky's do, the drawn ones stand in for them in a blink.
   - *No brows*: when they are not found, are grown together with hair or a hat, or are no pair, the character **keeps its own**,
