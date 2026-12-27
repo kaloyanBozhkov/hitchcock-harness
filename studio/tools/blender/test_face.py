@@ -905,18 +905,17 @@ class TestRules(unittest.TestCase):
         with mock.patch.object(face, 'BVHTree', NS(FromPolygons=lambda *a: NS(find_nearest=near)), create=True): return face.Skin(T, rest), rest
 
     def test_what_lies_on_the_skin_goes_with_it(self):
-        """by its place in the triangle under it; the lower edge of an eye that goes down with the skin is no lower than at rest"""
+        """by its place in the triangle under it"""
         with mock.patch.object(face, 'Vector', tuple, create=True):
             skin, rest = self.on_a_wall(); pose = rest + [(0, 0, 0), (0, -0.1, 0), (0, -0.1, 0.2), (0, 0, 0.2)]          # out to the right, up at the top
             for at, goes in (((0.0, -0.01, 0.0), (0, 0, 0)), ((1.0, 0, 0.5), (0, -0.1, 0.1)), ((0.25, 0.3, 0.75), (0, -0.025, 0.15))): np.testing.assert_allclose(skin.goes(skin.under([at]), pose)[0], goes, atol=1e-9, err_msg=str(at))
             keys = {}
+            block = lambda name: keys.setdefault(name, NS(data=NS(foreach_set=lambda _, co: setattr(keys[name], 'co', np.array(co).reshape(-1, 3))))); block('closed')
             class Mesh(dict):
-                data = NS(shape_keys=NS(key_blocks={'closed': 'the closed one'}))
-                def shape_key_add(self, name, from_mix): keys[name] = NS(data=NS(foreach_set=lambda _, co, name=name: keys[name].__setattr__('co', np.array(co).reshape(-1, 3)))); return keys[name]
-            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], {'smile': pose, 'still': rest}); self.assertEqual((list(keys), keys['smile'].relative_key), (['smile'], 'the closed one')); np.testing.assert_allclose(keys['smile'].co, [(1.0, -0.102, 0.6), (0.0, -0.002, 0.0)], atol=1e-9)
-            dot = np.array([(0.5, 0, 0.5), (0.5, 0, 0.3)]); shut = dot + [(0, 0, -0.1), (0, 0, 0.1)]; low = lambda p, s=None: face.rims([{'x': 0.5, 'w': 0.1, 'z0': 0.45}], dot, shut, [p], 0.0, s)[0]['z0']; lower = dot - (0, 0, 0.1)
-            self.assertAlmostEqual(low(dot), 0.3); self.assertAlmostEqual(low(lower), 0.2)
-            with mock.patch.object(face.Skin, 'goes', lambda *a: np.array([(0, 0, -0.1)])): self.assertAlmostEqual(low(lower, skin), 0.3)
+                data = NS(shape_keys=NS(key_blocks=keys))
+                def shape_key_add(self, name, from_mix): return block(name)
+            face.follow(Mesh(), skin, [(1.0, -0.002, 0.5), (0.0, -0.002, 0.0)], rest - (0, 0, 0.1), {'smile': pose, 'still': rest - (0, 0, 0.1)}); self.assertEqual((list(keys), keys['smile'].relative_key is keys['closed']), (['closed', 'smile'], True))      # drawn for a pose 10 cm over the rest
+            np.testing.assert_allclose(keys['closed'].co, [(1.0, -0.002, 0.4), (0.0, -0.002, -0.1)], atol=1e-9); np.testing.assert_allclose(keys['smile'].co, [(1.0, -0.102, 0.6), (0.0, -0.002, 0.0)], atol=1e-9)
 
     def test_the_skin_past_an_eye_and_over_its_hole(self):
         """a dot that floats before the cheek is not the cheek, and where the skin has a hole the skin round it goes on"""
@@ -946,10 +945,10 @@ class TestRules(unittest.TestCase):
         e = {'x': 0.05, 'z': 0.2, 'w': 0.03, 'h': 0.01}
         for far, low, h in ((0.03, 0.185, 0.03), (0.004, 0.195, 0.01)): got, = face.lids_of([e], np.array([0.001, far])); self.assertAlmostEqual(got['z0'], low); self.assertAlmostEqual(got['h'], h); self.assertEqual(got['x'], 0.05)
         self.assertEqual(face.lids_of(None, np.array([])), [])
-        # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, the lowest it is as it cries; a lid that comes down onto a rim that stays says nothing more
+        # a dot 28 mm high shuts to a line at its middle: the water stands under its edge, where that is as it cries; a lid that comes down onto a rim that stays says nothing more
         lid = dict(e, z0=0.193); rest = np.array([(0.05, 0, 1.214), (0.05, 0, 1.186), (0.05, 0, 1.1), (-0.05, 0, 1.186)]); shut = rest + [(0, 0, -0.014), (0, 0, 0.014), (0, 0, 0.001), (0, 0, 0.014)]
-        self.assertAlmostEqual(face.rims([lid], rest, shut, [rest], 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, [rest, rest - (0, 0, 0.01)], 1.0)[0]['z0'], 0.176)
-        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), [rest], 1.0), [lid])
+        self.assertAlmostEqual(face.rims([lid], rest, shut, rest, 1.0)[0]['z0'], 0.186); self.assertAlmostEqual(face.rims([lid], rest, shut, rest - (0, 0, 0.01), 1.0)[0]['z0'], 0.176)
+        self.assertEqual(face.rims([lid], rest, np.minimum(rest, shut), rest, 1.0), [lid])
         hit = lambda d: NS(ray_cast=lambda at, way: (d, 'n', 7, d) if d else (None,) * 4)
         self.assertEqual([face.Front([hit(d) for d in ds]).ray_cast(0, 0)[0] for ds in ((0.3, 0.2, None), (None, 0.4), (None, None))], [0.2, 0.4, None])
 
