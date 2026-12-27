@@ -1068,6 +1068,11 @@ def _head_half(P):
 LOW = 0.5                     # of the smaller one's height: how far under their eyes a two_shot()'s lens stands
 HIGH_UP = 0.13                # where the higher head's top stands in a two_shot(), when the bodies reach down far enough: more of them, less air above
 SHARE = 0.14                  # a head under this much of the frame's height is too small to read on a phone
+def _across(H):
+    """how much of the frame's width the two heads take: all but a hair, and two long ones a hair more (measured nose to nape, they are never at their widest at once)"""
+    return 1.03 if all(h['long'] for h in H) else 0.98
+
+
 def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.0, **more):
     """a shot() of two figures who talk to each other, as near as the upright frame lets both faces in: their heads fill its
     width, they stand as high in it as their legs reach (it ends on both's shins, just above the shoes), and the framing rule holds for both. stand_together() puts them
@@ -1091,7 +1096,7 @@ def two_shot(a, b, t0=0.0, t1=None, id=None, side=0.0, push=0.03, lens=40, up=0.
     for _ in range(6):                                        # as wide as the heads, the one behind smaller by its distance
         z = [D / (D - (h['at'] - mid).dot(ahead)) for h in H]; xs = [((h['at'] - mid).dot(right) * q + e * h['half' if (e > 0) == (h is left) else 'out'] * q) for h, q in zip(H, z) for e in (-1, 1)]
         tops, chins = [(h['top'] - eye) * q for h, q in zip(H, z)], [(h['chin'] - eye) * q for h, q in zip(H, z)]
-        high = max((max(xs) - min(xs)) / ((1.03 if all(h['long'] for h in H) else 0.98) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
+        high = max((max(xs) - min(xs)) / (_across(H) * ratio), (max(tops) - min(chins)) / 0.48); D = high / (2 * tan)
     low = max(eye + (h['shoe'] - eye) * q for h, q in zip(H, z))      # the picture ends on both's shins, just above the shoes: cut through them it reads as a mistake, and feet seen whole before a picture float
     up_ = max(HIGH_UP, room_for(*(f.name for f in who)) + 0.01)      # (with room for their name tags)
     most, down_ = (0.5, 0.63) if any(h['long'] for h in H) else (0.36, 0.62)        # (long heads make the picture wide, and so high: they stand lower in it, or their feet would show)

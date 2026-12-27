@@ -147,6 +147,14 @@ def holds(P, who, others, a, b, r, most=CUT, gone=(), loose=False):
     return worst if worst <= most else None
 
 
+def doing(gestures, played, frames, sec):
+    """what each hand (left, right) does on each of the frames: {plays: a movement (movements.py's PLAYED), falls: nothing, it hangs as it
+    falls: no movement and none of its talk()'s gestures}. sec: a frame's second"""
+    import numpy as np
+    plays = [np.array([any(sd in p['hands'] and p['frames'][0] <= f <= p['frames'][1] for p in played) for f in frames], bool) for sd in 'LR']
+    return dict(plays=plays, falls=[~up & np.array([not any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for g in gestures) for f in frames], bool) for sd, up in zip('LR', plays)])
+
+
 def past(boxes, r):
     """whether none of the boxes (frames, any number, 4: x0 x1 y0 y1) reaches into the picture r"""
     import numpy as np
@@ -223,6 +231,7 @@ def views(P, steps, n, fps, first, spoken, who, style):
             if r: print('previz kit: WARN %.2fs: the camera_move() closer to %s cuts %s by the edge' % (clock(at), m['to'], 'a hand' if not others or past(P[others[0]]['parts'][lo:hi], r) else 'a part of %s' % others[0]))
         if r is None:
             said.append('%.2f %s left out: no closer view of %s keeps the rules' % (m['t'], m['how'], whom))
+            if out and out[-1]['r'] != FULL and not both and m['to'] not in out[-1]['on'] and not long and at < n: put(at, 0, FULL, who, '%.2f cut to the whole shot' % clock(at)); continue       # (never on the other one all the while)
             if out and out[-1]['r'] != FULL: shown, more = views(P, [x for j, x in enumerate(steps) if j != i], n, fps, first, spoken, who, style); return shown, more + [said[-1]]      # (what is shown was found for as long as this: once more, without it)
             continue
         v = dict(r=r, wide=None, creep=0.0)                    # held, it is not quite still, when the rules hold all the way: of two it starts as wide as this and settles closer, else it comes in a little
@@ -286,8 +295,6 @@ def poses(s_, names):
     from .nametag import room_for
     from mathutils import Vector
     out = {}; a = S.aspect[1] / S.aspect[0]
-    plays = lambda n, sd, f: any(sd in p['hands'] and p['frames'][0] <= f <= p['frames'][1] for p in PLAYED.get(n, ()))
-    gestures = lambda n, sd, f: any(sd in g['hands'] and g['on'] <= sec(f) <= g['off'] + g['down'] for S_ in T.SCORES.get(n, ()) for g in S_['gestures'])
     def onto(f, p):                                           # project(), for many points at once (..., 3)
         pos, yaw, pitch, _, diag = cam_state(s_, sec(f)); y_, p_ = math.radians(yaw), math.radians(pitch); q = p - np.array(pos)
         ahead = np.array((math.cos(p_) * math.cos(y_), math.cos(p_) * math.sin(y_), math.sin(p_))); right = np.array((math.sin(y_), -math.cos(y_), 0.0)); z = np.maximum(1e-6, q @ ahead)
@@ -305,7 +312,7 @@ def poses(s_, names):
                 for p in (e.matrix_world @ b.head, e.matrix_world @ b.tail): u = project(s_, sec(f), p); h = abs(project(s_, sec(f), p + Vector((0, 0, rad)))[1] - u[1]); x += [u[0] - h * a, u[0] + h * a]; y += [u[1] - h, u[1] + h]
                 hands[k].append((min(x), max(x), min(y), max(y)))
         out[n] = dict({k: np.array(v) for k, v in q.items()}, head=np.stack([np.array(q[k]) for k in ('left', 'right', 'top', 'chin')], -1)[:, None], hands=[np.array(h) for h in hands],
-                      **{k: [np.array([what(sd, f) for f in range(F(s_['t0']), F(s_['t0']) + len(q['top']))]) for sd in 'LR'] for k, what in (('plays', lambda sd, f: plays(n, sd, f)), ('falls', lambda sd, f: not plays(n, sd, f) and not gestures(n, sd, f)))})
+                      **doing([g for S_ in T.SCORES.get(n, ()) for g in S_['gestures']], PLAYED.get(n, ()), range(F(s_['t0']), F(s_['t0']) + len(q['top'])), sec))
         up = room_for(n); out[n]['room'] = up if out[n]['top'].min() >= up else 0.0           # (its name tag's over the head, when the shot itself has it)
     return out
 

@@ -2,14 +2,15 @@
 rest between), the moves by name, and what a closer view may show: the head whole and in its place, nothing of the other one (hidden, unless it
 covered too much of the one shown), the hands whole in or out, never more than the shot itself.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_speech.py [-v]
-No Blender: where heads and hands are comes from a made-up shot here, from the figures there (poses())."""
-import os, sys, unittest
+Where heads and hands are comes from a made-up shot here, from the figures in Blender (poses(), tried where there is one)."""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
 from kit import speech as C, talk as K
 
+BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
 FPS = 24
 ONE = {'ANNA': [w for x, t in (('Who left flour all over my counter? Not again.', (0.4, 3.07)), ("You know what? I don't even want to know who it was.", (3.5, 6.34)),
                                ('Just bring me more butter. And maybe, a very big apology!', (6.7, 10.18))) for w in K.hear(x, t)]}
@@ -186,6 +187,16 @@ class What(unittest.TestCase):
         hand = (0.0, 1.0, 0.3, 1.0); see = lambda falls, a, b: C.fit(shot(96, hand=hand, falls=falls), 'ANNA', (), a, b, 1.3)
         self.assertIsNone(see(None, 0, 96)); self.assertIsNotNone(see(0, 0, 96)); self.assertIsNone(see(48, 0, 96)); self.assertIsNotNone(see(48, 48, 96))
 
+    def test_the_camera_does_not_stay_on_the_other_one_when_a_view_is_refused(self):
+        """ANNA waves far out: no closer view holds her hand. Then both are seen, not BEN all the while"""
+        cut = lambda t, to: dict(t=t, how='cut', s=0.0, to=to, closer=None, on=None); see = lambda **k: C.views(shot(8 * FPS, True, **k), [cut(1.0, 'BEN'), cut(4.0, 'ANNA')], 8 * FPS, FPS, 1, TWO, ['ANNA', 'BEN'], 'lively')[0]
+        self.assertEqual([v['on'] for v in see()][:2], [['BEN'], ['ANNA']]); shown = see(hand=(0.88, 0.98, 0.3, 0.4), plays=(4 * FPS, 7 * FPS)); self.assertEqual([(v['at'], v['on']) for v in shown], [(FPS, ['BEN']), (4 * FPS, ['ANNA', 'BEN'])]); self.assertEqual(shown[1]['r'], C.FULL)
+
+    def test_what_a_hand_does(self):
+        """a hand in a movement does not hang, nor does one in a gesture; the other one does"""
+        got = C.doing([dict(hands={'L': 1}, on=2.0, off=3.0, down=0.5)], [dict(hands=['R'], frames=(25, 48))], range(1, 121), lambda f: (f - 1) / FPS); at = lambda k, i: [f + 1 for f in np.nonzero(got[k][i])[0]]
+        self.assertEqual(at('plays', 0), []); self.assertEqual(at('plays', 1), list(range(25, 49))); self.assertEqual(at('falls', 1), [*range(1, 25), *range(49, 121)]); self.assertEqual(at('falls', 0), [*range(1, 49), *range(86, 121)])
+
     def test_a_hand_in_a_movement_stays_in_the_picture(self):
         hand = (0.02, 0.12, 0.3, 0.4); z = 1.3; P = shot(96, hand=hand); self.assertLess(C.share(np.array([hand]), 0.5, 0.46, z)[0], 0.12)
         self.assertIsNotNone(C.holds(P, 'ANNA', (), 0, 96, (0.5, 0.46, z)), 'a hand may be out of a closer view'); self.assertIsNone(C.holds(shot(96, hand=hand, plays=(20, 60)), 'ANNA', (), 0, 96, (0.5, 0.46, z)), 'but not while it waves')
@@ -204,6 +215,21 @@ class What(unittest.TestCase):
 
     def test_the_same_scene_gives_the_same_camera(self):
         for style in C.STYLES: self.assertEqual(run(style, TWO, ['ANNA', 'BEN'], 8.0, True)[2], run(style, TWO, ['ANNA', 'BEN'], 8.0, True)[2])
+
+
+@unittest.skipUnless(BLENDER, 'no Blender here')
+class InBlender(unittest.TestCase):
+    def test_a_movement_is_seen_there(self):
+        """poses() knows the wave a figure play()s, by its hand and its frames"""
+        with tempfile.TemporaryDirectory() as film:
+            os.makedirs(os.path.join(film, 'previz', 'movements')); shutil.copyfile(os.path.join(HERE, '..', '..', 'movements', 'wave', 'wave.json'), os.path.join(film, 'previz', 'movements', 'wave.json'))
+            with open(os.path.join(film, 'previz', 'film.json'), 'w') as fh: json.dump(dict(title='T', prefix='T', ratio='9:16', fps=FPS, cast=dict(ANNA=dict(height=1.7))), fh)
+            script = os.path.join(film, 'S1.py')
+            with open(script, 'w') as fh: fh.write("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S1', 4.0); a = figure('ANNA'); stand(a, 0.0, loc=(0, 0), facing=270); close_up(a, 'medium', 0.0, 4.0, id='1'); play(a, 0.5, 'wave', side='R')
+from kit.speech import poses; from kit.cameras import SHOTS; P = poses(SHOTS[0], ['ANNA'])['ANNA']; print('SEEN', [int(x.sum()) for x in P['plays'] + P['falls']], len(P['top']), sys.modules['kit.movements'].PLAYED['ANNA'][0]['frames'])""")
+            r = subprocess.run([BLENDER, '-b', '--python-exit-code', '1', '--disable-autoexec', '-P', script, '--', '--film', film], env=dict(os.environ, KIT=HERE, PREVIZ_SLOT='1', PYTHONDONTWRITEBYTECODE='1'), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+        line = next((x for x in r.stdout.split('\n') if x.startswith('SEEN')), None); self.assertIsNotNone(line, (r.stdout + r.stderr)[-2000:]); L, R, fL, fR, n, a, b = map(int, re.findall(r'\d+', line)); self.assertEqual((L, R, fL, fR), (0, b - a + 1, n, n - (b - a + 1)))
 
 
 if __name__ == '__main__':
