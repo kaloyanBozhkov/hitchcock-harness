@@ -139,7 +139,7 @@ class Played(unittest.TestCase):
 
     def test_a_long_head_has_moments_of_its_own(self):
         """a snout: its brow is before its eyes, not on its top, and a facepalm bows it only a little"""
-        d = SHIPPED['facepalm']; P = BODIES['cute']; E = P['extents']; long = dict(P, eyes=(P['eyes'][0], 0.42), extents=dict(E, head=dict(E['head'], front=0.45))); self.assertEqual((K.long_head(P), K.long_head(long)), (False, True))
+        d = SHIPPED['facepalm']; P = BODIES['cute']; E = P['extents']; long = dict(P, eyes=(P['eyes'][0], 0.85), extents=dict(E, head=dict(E['head'], front=0.9))); self.assertEqual((K.long_head(P), K.long_head(long)), (False, True))
         self.assertIs(V.suited(long, 'R', d)[0]['moments'], d['long']); self.assertIsNot(V.suited(P, 'R', d)[0]['moments'], d['long']); self.assertIs(V.suited(long, 'R', dict(d, long=None))[0]['moments'], d['short'])
         self.assertAlmostEqual(V.place(long, 'R', 'brow')[0][2], body.bones(P)['head'][0][2] + P['eyes'][0]); self.assertLessEqual(max(m['head'].get('nod', 0) for m in d['long'] if 'head' in m), 16)
 
