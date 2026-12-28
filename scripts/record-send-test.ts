@@ -416,11 +416,11 @@ async function main(): Promise<void> {
 
   // ---- only spelt by ear: a name, as it sounds
   const { speltByEar } = await import('../src/components/record/alike');
-  const names = ['lil Freddie', 'Agnes'];
-  for (const [script, said] of [['Save it to LinkBase.', 'Save it to link bays.'], ['LinkBase has it.', 'Link base has it.'], ['Freddie, wake up!', 'Fredde, wake up.'], ['Freddie’s hat, Agnes.', 'Freddys hat, Agness.'], ['Ask Nikki now.', 'ask Nicky now']])
+  const names = ['lil Jimmy', 'Agnes'];
+  for (const [script, said] of [['Save it to SpoonBox.', 'Save it to spoon bocks.'], ['SpoonBox has it.', 'Spoon box has it.'], ['Jimmy, wake up!', 'Jimmey, wake up.'], ['Jimmy’s hat, Agnes.', 'Jimmies hat, Agness.'], ['Ask Nikki now.', 'ask Nicky now']])
     check(`spelt by ear: ${script} · ${said}`, speltByEar(script, said, names));
-  for (const [what, script, said] of [['another word that sounds alike', 'Where is the hat?', 'Where is the hot?'], ['a word that only begins the sentence', 'No. Won it.', 'No. Went it.'], ['another name', 'Give it to Freddie.', 'Give it to Jimmy.'], ['a name left out', 'Ask Freddie now.', 'Ask now.'],
-    ['a word more', 'Save it to LinkBase.', 'Save it to link bays tomorrow.'], ['a name by ear, and another word', 'Ask Freddie about it.', 'Ask Fredde for it.'], ['shouted', 'Not the HAT.', 'Not the hot.'], ['the same words', 'Ask Freddie.', 'ask freddie'], ['nothing heard', 'Freddie!', ''], ['no Latin letters', 'Ask Мая.', 'Ask Миа.']])
+  for (const [what, script, said] of [['another word that sounds alike', 'Where is the hat?', 'Where is the hot?'], ['a word that only begins the sentence', 'No. Won it.', 'No. Went it.'], ['another name', 'Give it to Jimmy.', 'Give it to Agnes.'], ['a name left out', 'Ask Jimmy now.', 'Ask now.'],
+    ['a word more', 'Save it to SpoonBox.', 'Save it to spoon bocks tomorrow.'], ['a name by ear, and another word', 'Ask Jimmy about it.', 'Ask Jimmey for it.'], ['shouted', 'Not the HAT.', 'Not the hot.'], ['the same words', 'Ask Jimmy.', 'ask jimmy'], ['nothing heard', 'Jimmy!', ''], ['no Latin letters', 'Ask Мая.', 'Ask Миа.']])
     check(`…not: ${what}`, !speltByEar(script, said, names));
 
   // ---- how it sounds

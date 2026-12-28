@@ -1,5 +1,5 @@
-// Whether what was heard is the script, only spelt by ear: Whisper writes a name it does not know as it sounds ("Fredde" for
-// Freddie). Then "I did say the script" is the first button (OwnLine.tsx); nothing is decided or pressed here. English only.
+// Whether what was heard is the script, only spelt by ear: Whisper writes a name it does not know as it sounds ("Jimmey" for
+// Jimmy). Then "I did say the script" is the first button (OwnLine.tsx); nothing is decided or pressed here. English only.
 import { matches, plain } from './differ';
 
 /** How words sound, roughly: their letters run together, without the vowels and the doubled ones. */
@@ -10,7 +10,7 @@ function sound(words: string[]): string {
   return (s.slice(0, 1).replace(/[aeiouy]/, 'A') + s.slice(1).replace(/[aeiouyhw]/g, '')).replace(/(.)\1+/g, '$1');
 }
 
-/** Which of a line's words are names: a capital inside (LinkBase), or one in front that the sentence does not ask for, or that a
+/** Which of a line's words are names: a capital inside (SpoonBox), or one in front that the sentence does not ask for, or that a
  *  character's name has. */
 function namesIn(words: string[], cast: string[]): boolean[] {
   const known = new Set(cast.flatMap((n) => n.split(/\s+/)).map(plain));
