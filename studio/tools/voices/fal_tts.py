@@ -8,6 +8,8 @@ land where the voice scripts already look.
                                                          [--dry-run]
     FILM=<film> .venv/bin/python tools/voices/fal_tts.py record quote [<CID> ...] [--todo | --redo V05 ...] [--go "<words>"]
                                                          [--dry-run]
+    FILM=<film> .venv/bin/python tools/voices/fal_tts.py change quote V05 [...] --voice <voice> [...] [--model <id>]
+                                                         [--endpoint <id>] [--go "<words>"] [--dry-run]
     FILM=<film> .venv/bin/python tools/voices/fal_tts.py run --quote <QID> [--timeout S]
     FILM=<film> .venv/bin/python tools/voices/fal_tts.py voices [<endpoint>]
 
@@ -60,6 +62,10 @@ MIN_CLONE_S = 10
 OPTIONS = 'voices/options/'                        # where the studio's own voices are
 # a library voice's preview as the app copies it in (src/server/actions/pick.ts): <CID>-<slug>-library-<entry id>[-vN].<ext>
 LIBRARY_COPY = lambda cid: re.compile(re.escape(cid) + r'-[a-z0-9][a-z0-9-]*-library-[a-z0-9][a-z0-9-]*\.[a-z0-9]+$')
+CHANGED = 'audio/changed'                          # a line in another voice, beside it and never over it
+TWINS = {'fal-ai/elevenlabs/voice-changer': 'elevenlabs/tts/eleven-v4',        # whose presets (fal_voices.json) a voice changer has
+         'resemble-ai/chatterboxhd/speech-to-speech': 'resemble-ai/chatterboxhd/text-to-speech'}
+MODELS = ('eleven_voice_changer_v2', 'eleven_multilingual_sts_v2', 'eleven_english_sts_v2')      # ElevenLabs'; the first unless --model
 SHORT_WORDS = 2                                    # a part this short is spoken after the part before it
 PAUSE = '<#0.4#>'                                  # MiniMax's pause between that context and the part
 VOICES_LINE = re.compile(r'^[ \t>*-]*voices\**[ \t]*:[ \t*]*(fal|higgsfield)\b', re.I | re.M)
@@ -320,6 +326,64 @@ def clone_quote(F, cid, src, rnd, go, dry):
     return q
 
 
+def own_line(F, vid):
+    """(its row in lines.json, its file's sha1) of a line that may be spoken again in another voice: built from a person's own
+    recording by the clean or the studio edit. FalError for any other: a raw recording is never sent."""
+    row = next((l for l in film.load_lines(F) if l['id'] == vid), None)
+    if row is None or not os.path.isfile(film.path_of(F, row['file'])):
+        raise fal.FalError(f'{vid}: no such line in audio/lines.json')
+    if not (row.get('own') and film.own(_json(os.path.join(F, 'voices', 'cast.json'), {}).get(row['character']))):
+        raise fal.FalError(f'{vid}: not spoken by a person; its voice is changed by picking another (preview)')
+    how = {(t.get('polish') or {}).get('how') for t in row.get('takes') or []}
+    if not how or how - {'clean', 'studio'} or os.path.dirname(row['file']) != 'audio/lines':
+        raise fal.FalError(f'{vid}: this line is as it was recorded, and a raw recording is never sent: polish.py choose {vid} clean, '
+                           f'then record.py --redo {vid}')
+    return row, sha1(film.path_of(F, row['file']))
+
+
+def change_quote(F, vids, voices, model, eid, go, dry):
+    s = fal.settings()
+    ep = fal.endpoint(eid or s['defaults'].get(fal.CHANGE) or 'no voice changer', s)
+    if ep['kind'] != fal.CHANGE:
+        raise fal.FalError(f'{ep["id"]} is a {ep["kind"]} endpoint, not a voice changer')
+    twin, eleven = TWINS[ep['id']], ep['id'].startswith('fal-ai/elevenlabs/')
+    for v in voices:
+        if v.startswith('ref:'):
+            raise fal.FalError(f'{v}: a voice changer takes a preset voice here, never a copy of a recording')
+        check_voice(F, twin, v)
+    if model and not eleven:
+        raise fal.FalError(f'--model is ElevenLabs\'; {ep["id"]} has one')
+    model = (model or MODELS[0]) if eleven else None
+    sets = {'model_id': model, **({'voice_changer_mode': 'speech'} if model == MODELS[0] else {})} if model else {}
+    rows = [own_line(F, v) for v in dict.fromkeys(vids)]
+    cid = rows[0][0]['character']
+    if any(r['character'] != cid for r, _ in rows):
+        raise fal.FalError('one character at a time: these lines are spoken by more than one')
+    plan, items = [], []
+    for voice in dict.fromkeys(voices):
+        for r, h in rows:
+            it = {ep['fields']['audio']: {'file': r['file']}, ep['fields']['voice']: voice, **sets}
+            items.append(it)
+            plan.append({'vid': r['id'], 'voice': voice, 'model': model, 'file': r['file'], 'sha1': h})
+    ids, name = [r['id'] for r, _ in rows], _name(F, cid)
+    said = ', '.join(ids)
+    maker = 'ElevenLabs' if eleven else 'Resemble AI'
+    note = (f'A person\'s own recording leaves this Mac: {said}, cleaned up, as the film has {"them" if len(ids) > 1 else "it"}. The raw recording stays '
+            f'here. fal.ai deletes what was sent within an hour and keeps no copy in its history; what {maker} keeps is not known here. '
+            f'The new voices are put beside the lines, which stay as they are.\n'
+            f'The price is for the seconds sent. fal names no smallest price; if it counted every request as a whole minute, this would be '
+            f'${fal.cents(ep["price"]["usd"] * len(items))}.')
+    q = _quote(F, ep['id'], items, {'kind': 'change', 'cid': cid, 'items': plan}, cid, 'voice-change', f'{cid} {name} in another voice',
+               f'{said} as {", ".join(dict.fromkeys(voices))}'.replace('|', ' '), go, note, dry)
+    p = q['price']
+    print(f'{cid} {name}  {len(ids)} line{"s" * (len(ids) > 1)} in {len(items) // len(ids)} voice{"s" * (len(items) > len(ids))}  '
+          f'{" + ".join(p["per_item_units"][:len(ids)])} each  €{fal.cents(p["eur"])} (about ${fal.cents(p["usd"])}, {fal.price_words(p)})')
+    if dry:
+        print(note)
+    _say([q], dry)
+    return q
+
+
 def _go_date(row):
     m = re.search(r'\d{4}-\d\d-\d\d', row.get('note') or '')
     return f', {m.group(0)}' if m else ''
@@ -417,6 +481,60 @@ def _copy_take(F, cast, w, src):
     return os.path.relpath(dest, F)
 
 
+def _heard(path):
+    """The words of a recording with their times, or None when Whisper does not run here."""
+    try:
+        return [{k: w[k] for k in ('text', 'start', 'end')} for w in film.stt_words(path) if w.get('type', 'word') == 'word']
+    except (SystemExit, Exception):
+        return None
+
+
+def _put_changed(F, plan, q, files):
+    """Each new voice beside its line: audio/changed/<VID>-<voice>.mp3 (-multilingual for ElevenLabs' older model; -2 when the name is
+    taken by another go), and in audio/changed/changed.json how its length and its words' times are against the line's."""
+    import measure                                 # numpy: only here
+    out, index = os.path.join(F, CHANGED), os.path.join(F, CHANGED, 'changed.json')
+    seen, lines = _json(index, {}), {}
+    for it, job, f in zip(plan['items'], q['jobs'], files):
+        if not os.path.isfile(f):
+            continue
+        name = next((n for n, r in seen.items() if r['job'] == job['job_id'] and os.path.isfile(os.path.join(out, n))), None)
+        if name is None:
+            older = '' if it['model'] in (None, MODELS[0]) else '-' + it['model'].split('_')[1]
+            stem, ext, n = f'{it["vid"]}-{it["voice"].lower()}{older}', os.path.splitext(f)[1], 1
+            while os.path.exists(os.path.join(out, name := stem + (f'-{n}' if n > 1 else '') + ext)):
+                n += 1
+            os.makedirs(out, exist_ok=True)
+            shutil.copyfile(f, os.path.join(out, name))
+        new, was = os.path.join(out, name), film.path_of(F, it['file'])
+        r = {**(seen.get(name) or {}), 'line': it['vid'], 'voice': it['voice'], 'endpoint': q['endpoint'], 'model': it['model'], 'quote': q['id'],
+             'job': job['job_id'], 'of': it['sha1']}
+        if sha1(was) == it['sha1']:                # against the line that was sent, not one built since
+            r.update(seconds=round(film.dur(new), 2), line_seconds=round(film.dur(was), 2), speech=measure.speech_edges(new),
+                     line_speech=measure.speech_edges(was))
+            if r.get('words') is None:
+                if it['vid'] not in lines:
+                    lines[it['vid']] = _heard(was)
+                r.update(line_words=lines[it['vid']], words=_heard(new) if lines[it['vid']] else None)
+        seen[name] = r
+        _write(index, seen)
+        print(f'{CHANGED}/{name}: {_against(r)}')
+
+
+def _against(r):
+    if 'seconds' not in r:
+        return 'the line was built again since, so it is not compared'
+    span = lambda s: f'{s[0]:.2f} to {s[1]:.2f} s'
+    head = f'{r["seconds"]:.2f} s (the line {r["line_seconds"]:.2f} s), speech {span(r["speech"])} (the line {span(r["line_speech"])})'
+    if not r.get('words') or not r.get('line_words'):
+        return head + '; word times: Whisper does not run here'
+    said = lambda ws: ' '.join(w['text'].strip() for w in ws)
+    if film.canon(said(r['words'])) != film.canon(said(r['line_words'])) or len(r['words']) != len(r['line_words']):
+        return head + f'; heard as "{said(r["words"])}" (the line "{said(r["line_words"])}")'
+    off = max(abs(a[k] - b[k]) for a, b in zip(r['words'], r['line_words']) for k in ('start', 'end'))
+    return head + f'; the same words, at most {off:.2f} s off'
+
+
 def _add_options(F, plan, q, files):
     import hf_candidates                          # measure.py: the candidates' pitch, as for any candidate
     oj = os.path.join(F, 'voices', 'options.json')
@@ -438,6 +556,9 @@ def run(F, qid, timeout=900):
         raise fal.FalError(f'{qid}: not a quote of fal_tts.py (no voices/fal/{qid}.plan.json)')
     q = fal.load_quote(F, qid)
     ext = fal.catalogue()['endpoints'][q['endpoint']].get('ext', '')
+    for it, job in zip(plan['items'], q['jobs']) if plan['kind'] == 'change' else ():
+        if job['state'] == 'quoted' and own_line(F, it['vid'])[1] != it['sha1']:
+            raise fal.FalError(f'{it["vid"]} was built again since the quote: quote it again; nothing more was sent')
     try:
         receipts = fal.run(F, qid, os.path.join('voices', 'fal', qid), qid, timeout)
     finally:                                       # what came back is kept, even when another item failed
@@ -451,10 +572,14 @@ def run(F, qid, timeout=900):
                     print(f'{got}: {w["vid"]} part {w["part"]}' if got else f'{w["vid"]} part {w["part"]}: in audio/raw/ already')
         elif plan['kind'] == 'preview':
             _add_options(F, plan, q, files)
+        elif plan['kind'] == 'change':
+            _put_changed(F, plan, q, files)
     if plan['kind'] == 'record':
         print('next: run record.py (it builds the lines and the table read from audio/raw/)')
     elif plan['kind'] == 'preview':
         print('next: the candidates are in voices/options.json; the user picks one (pick.py <CID> <N>)')
+    elif plan['kind'] == 'change':
+        print(f'next: listen to them in {CHANGED}/; the film still has its own lines. tools/fal/fal.py settle {F} writes what fal billed')
     else:
         _after_clone(F, plan, receipts[0], timeout)
 
@@ -518,6 +643,14 @@ def main():
     g.add_argument('--redo', nargs='+', help='new takes of every part of these lines')
     p.add_argument('--go')
     p.add_argument('--dry-run', action='store_true')
+    p = sub.add_parser('change', help='quote own recorded lines in another voice')
+    p.add_argument('action', choices=['quote'])
+    p.add_argument('lines', nargs='+', help='V05 V07')
+    p.add_argument('--voice', nargs='+', required=True, help='presets (fal_tts.py voices), or an ElevenLabs voice id')
+    p.add_argument('--model', choices=MODELS, help=f'ElevenLabs\' model (default {MODELS[0]})')
+    p.add_argument('--endpoint', help='another voice changer (Chatterbox: resemble-ai/chatterboxhd/speech-to-speech)')
+    p.add_argument('--go')
+    p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('run', help='run a quote after its go, then put its files in place')
     p.add_argument('--quote', required=True)
     p.add_argument('--timeout', type=float, default=900)
@@ -540,6 +673,8 @@ def main():
             clone_quote(F, A.cid, A.src, A.round, A.go, A.dry_run)
         elif A.command == 'record':
             record_quote(F, A.cids, A.redo, A.go, A.dry_run)
+        elif A.command == 'change':
+            change_quote(F, A.lines, A.voice, A.model, A.endpoint, A.go, A.dry_run)
         elif A.command == 'run':
             run(F, A.quote, A.timeout)
         else:

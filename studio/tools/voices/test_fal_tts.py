@@ -65,6 +65,11 @@ def read(path):
         return fh.read()
 
 
+def tree(folder):
+    """Every file under a folder with its bytes, by its path in it."""
+    return {os.path.relpath(p, folder): read_bytes(p) for r, _, ns in os.walk(folder) for p in (os.path.join(r, n) for n in ns)}
+
+
 def read_bytes(path):
     with open(path, 'rb') as fh:
         return fh.read()
@@ -280,6 +285,68 @@ class FalVoices(Fal):
         code, out, err = self.tts('record', 'quote')                   # the other character's lines are quoted without hers
         self.assertEqual((code, err, self.quotes(out)), (0, '', ['C02-lines-2']))
         self.assertEqual(self.stand.payloads, [])
+
+    def own_lines(self, how='clean'):
+        """C01 speaks V01 and V03 herself: built lines of 1.5 and 3 s, as record.py leaves them; C02's V02 is an AI voice's."""
+        self.tool(PICK, 'C01', '--own'); lines = os.path.join(self.film, 'audio', 'lines'); os.makedirs(lines, exist_ok=True); L = []
+        for vid, name, cid, s in (('V01', 'agnes', 'C01', 1.5), ('V02', 'bram', 'C02', 2), ('V03', 'agnes', 'C01', 3)):
+            f = f'audio/lines/{vid}-{name}.wav'; audio(os.path.join(self.film, f), s)
+            L.append({'id': vid, 'character': cid, 'file': f, **({'own': True, 'takes': [{'recording': 'audio/own/a.m4a', 'polish': {'how': how}}]} if cid == 'C01' else {})})
+        voices_film.save_lines(self.film, L)
+        uv = os.path.join(self.d, 'uv')             # Whisper's stand-in: one word, a little later in the new voice
+        with open(uv, 'w') as fh:
+            fh.write(f'''#!{sys.executable}
+import json, sys
+audio, out = sys.argv[sys.argv.index("--model") - 2:][:2]; late = 0.03 if audio.endswith(".mp3") else 0
+json.dump([dict(text="Yes.", start=0.1 + late, end=1 + late, type="word")], open(out, "w"))
+''')
+        os.chmod(uv, 0o755); self.env['HARNESS_UV'] = uv
+
+    def test_own_lines_in_another_voice(self):
+        """The built lines go out, by the second, for an hour at most; what comes back lies beside them."""
+        self.own_lines(); before = tree(self.film)
+        code, out, err = self.tts('change', 'quote', 'V01', 'V03', '--voice', 'Jessica', 'Will', '--dry-run')
+        self.assertEqual((code, err, tree(self.film)), (0, '', before)); self.assertIn("own recording leaves this Mac", out)
+        code, out, err = self.tts('change', 'quote', 'V01', 'V03', '--voice', 'Jessica', 'Will'); self.assertEqual((code, err), (0, ''))
+        card, q = self.card('GO-FAL-C01-voice-change-1'), self.quote_file('C01-voice-change-1')
+        self.assertEqual((card['ask'], card['at']), ('go', 'voices')); self.assertEqual([i['file'] for i in card['items']], ['audio/lines/V01-agnes.wav', 'audio/lines/V03-agnes.wav'] * 2)
+        for words in ('own recording leaves this Mac: V01, V03', 'The raw recording stays', 'within an hour', 'this would be $1.20'): self.assertIn(words, card['text'])
+        self.assertEqual(q['price']['per_item_usd'], [0.0075, 0.015] * 2); self.assertEqual(self.stand.estimates, [])      # 1.5 and 3 s at $0.30 a minute
+        self.assertEqual((self.tts('run', '--quote', q['id'])[0], self.stand.submits, self.stand.uploads), (3, 0, {}))       # no go, nothing leaves
+        self.tool(PICK, 'C01', '--own'); self.assertNotIn('answer', self.card(q['card']))                                 # the mark is for made voices only
+        self.answer(q['card'], True); self.stand.headers.clear()
+        code, out, err = self.tts('run', '--quote', q['id']); self.assertEqual((code, err), (0, ''))
+        self.assertEqual([(p['voice'], p['model_id'], p['voice_changer_mode']) for p in self.stand.payloads], [(v, 'eleven_voice_changer_v2', 'speech') for v in ('Jessica', 'Jessica', 'Will', 'Will')])
+        line = lambda v: read_bytes(os.path.join(self.film, f'audio/lines/{v}-agnes.wav'))
+        self.assertEqual(list(self.stand.uploads.values()), [line('V01'), line('V03')] * 2)
+        hour = {'X-Fal-Object-Lifecycle-Preference': '{"expiration_duration_seconds": 3600}'}
+        self.assertEqual([h for _, h in self.stand.headers], [hour, {**hour, 'X-Fal-Store-IO': '0'}] * 4)
+        self.assertEqual(self.stand.deleted, [p['audio_url'] for p in self.stand.payloads]); self.assertTrue(all(u.endswith('-recording.wav') for u in self.stand.deleted))
+        got = self.jfile('audio/changed/changed.json'); self.assertEqual(sorted(got), ['V01-jessica.mp3', 'V01-will.mp3', 'V03-jessica.mp3', 'V03-will.mp3'])
+        self.assertAlmostEqual(got['V03-will.mp3']['seconds'], 3, delta=0.1); self.assertEqual(got['V03-will.mp3']['line_seconds'], 3)
+        self.assertIn('the same words, at most 0.03 s off', out)
+        self.assertEqual([r.split(' | ')[4:6] for r in self.fal_rows()], [['1.5 s', '$0.30 a minute'], ['3 s', '$0.30 a minute']] * 2)
+        after = tree(self.film); self.assertEqual({k: after[k] for k in before if k.startswith('audio/')}, {k: v for k, v in before.items() if k.startswith('audio/')})
+        self.assertEqual((self.tts('run', '--quote', q['id'])[0], self.stand.submits, self.jfile('audio/changed/changed.json')), (0, 4, got))      # once more: nothing new
+
+    def test_a_voice_change_that_is_refused(self):
+        """A raw recording, an AI voice's line, an unknown voice, one built again since: nothing of them is sent."""
+        self.own_lines('raw')
+        for args, why in ((('V01', '--voice', 'Will'), 'raw recording is never sent'), (('V02', '--voice', 'Will'), 'not spoken by a person'), (('V09', '--voice', 'Will'), 'no such line')):
+            code, out, err = self.tts('change', 'quote', *args, '--go', 'yes'); self.assertEqual((code, out), (1, ''), args); self.assertIn(why, err)
+        self.own_lines()
+        for args, why in ((('--voice', 'Nobody'), 'not a voice of'), (('--voice', 'ref:audio/own/a.m4a'), 'never a copy'), (('--voice', 'Will', '--endpoint', ELEVEN), 'not a voice changer')):
+            code, out, err = self.tts('change', 'quote', 'V01', *args, '--go', 'yes'); self.assertEqual((code, out), (1, ''), args); self.assertIn(why, err)
+        code, _, err = self.fal('quote', self.film, '--endpoint', 'fal-ai/elevenlabs/voice-changer', '--input', self.put('i.json', {'audio_url': {'file': 'audio/lines/V01-agnes.wav'}, 'voice': 'Will'}),
+                                '--for', 'C01', '--kind', 'voice', '--what', 'x', '--stage', '3 Voices', '--go', 'yes')
+        self.assertEqual(code, 1); self.assertIn('fal_tts.py', err)
+        code, out, _ = self.tts('change', 'quote', 'V01', '--voice', 'Will', '--model', 'eleven_multilingual_sts_v2', '--go', 'the owner: "yes you may"'); self.assertEqual(code, 0); self.assertIn('run it now', out)
+        line = os.path.join(self.film, 'audio/lines/V01-agnes.wav'); kept = read_bytes(line); audio(line, 2)
+        code, _, err = self.tts('run', '--quote', 'C01-voice-change-1'); self.assertEqual((code, self.stand.uploads), (1, {})); self.assertIn('built again since', err)
+        with open(line, 'wb') as fh: fh.write(kept)
+        self.env['HARNESS_UV'] = '/nowhere/uv'
+        code, out, err = self.tts('run', '--quote', 'C01-voice-change-1'); self.assertEqual((code, err), (0, '')); self.assertIn('V01-will-multilingual.mp3: ', out); self.assertIn('Whisper does not run here', out)
+        self.assertNotIn('voice_changer_mode', self.stand.payloads[0])
 
     def test_a_take_that_may_have_been_sent_is_written_off(self):
         """A command died while it sent an item: marked own after, its card stays open, and the next run writes it off, with its
