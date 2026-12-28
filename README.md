@@ -128,7 +128,7 @@ These are instructions she follows, not locks. To lower the risk:
 
 ## Your phone
 
-With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app and nobody else can. In the app's folder, start the app with this instead of `npm run dev`:
+With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. In the app's folder, start the app with this instead of `npm run dev`:
 
 ```bash
 npm run dev:remote
@@ -137,6 +137,8 @@ npm run dev:remote
 It prints an address like `https://my-mac.something.ts.net`. Open it on the phone. It works while the Mac is awake and that Terminal window stays open; Ctrl-C stops the app and closes the address. When Tailscale is not ready (not installed, not logged in, HTTPS not switched on), it says in a sentence what to do. HTTPS is switched on once, on a web page of Tailscale's; the Mac's Tailscale name then stands in a public list of certificates, and the name alone lets nobody in.
 
 This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet, and `npm run dev:remote` stops when it finds the app there.
+
+While the app runs this way, a few development pages of Next.js, which it is built with, answer before the app asks who is there. They show the app's folder, its pages and its source code, not your films or keys. Whoever reaches the address gets them: in a Tailscale network with only you in it, that is nobody.
 
 By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg 8800` once (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. `tailscale serve --https=443 off` ends it.
 

@@ -6,7 +6,7 @@
 // .env.local is read and never written: what it sets wins. The address also goes into harness/phone-url while it works,
 // for a tool in another shell. It stops only what it started: a `tailscale serve` that was on before stays on.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -30,7 +30,9 @@ const settings = { ...nextEnv.loadEnvConfig(APP, true).combinedEnv };
 const words = JSON.parse(readFileSync(path.join(APP, 'package.json'), 'utf8')).scripts.dev.split(/\s+/);
 const next = words.indexOf('next');
 const devEnv = Object.fromEntries(words.slice(0, next).map((w) => w.split('=', 2)));
-const devArgs = [...words.slice(next + 1), ...process.argv.slice(2)];
+const given = process.argv.slice(2);
+if (given.some((a) => /^(-H|--hostname)/.test(a))) refuse('npm run dev:remote keeps the app on this Mac, with Tailscale as the only way in, so it takes no -H. Leave it out.');
+const devArgs = [...words.slice(next + 1), ...given];
 /** The last -p counts, as it does for Next. */
 const portAt = devArgs.findLastIndex((a) => /^(-p|--port)(=?\d+)?$/.test(a));
 const port = Number(/\d+$/.exec(devArgs[portAt])?.[0] ?? devArgs[portAt + 1]);
@@ -76,7 +78,7 @@ function thisMac(program) {
 }
 
 /** Whether a target of Tailscale's ("http://127.0.0.1:8800", "localhost:8800") is the app. */
-const isApp = (target) => new RegExp(`^(https?(\\+insecure)?://)?(127\\.0\\.0\\.1|localhost|\\[::1\\]):${port}/?$`).test(target ?? '');
+const isApp = (target) => new RegExp(`^(\\w+(\\+insecure)?://)?(127\\.0\\.0\\.1|0\\.0\\.0\\.0|localhost|\\[::1?\\]):${port}/?$`, 'i').test(target ?? '');
 
 /** What Tailscale has open on this Mac, port by port, in the background or in another terminal: whether its "/" is the
  *  app over https, whether it reaches the app at all, and whether Funnel shows it to the internet. */
@@ -87,13 +89,17 @@ function openPorts(program, host) {
   const portOf = (hostPort) => Number(hostPort.slice(hostPort.lastIndexOf(':') + 1));
   const funnels = new Set(entries('AllowFunnel').filter(([, on]) => on).map(([hp]) => portOf(hp)));
   const tcp = entries('TCP').map(([p, h]) => [Number(p), h]);
+  // a plain connection carries no word of who is asking, so the app would take it for this Mac; a service has its own
+  // address in Tailscale, so its ports are not this Mac's
+  const plain = [...tcp, ...Object.values(config.Services ?? {}).flatMap((s) => Object.entries(s.TCP ?? {}))].find(([, h]) => isApp(h.TCPForward));
+  if (plain) refuse(`Tailscale already passes port ${plain[0]} straight on to the app, without saying who is asking, so everybody in your Tailscale network would get in. Switch that off ("${program} serve status" shows it; for this Mac's own port: "${program} serve --tcp=${plain[0]} off"), ${AGAIN}.`);
   return [...new Set([...tcp.map(([p]) => p), ...funnels])].map((p) => {
     const mine = tcp.filter(([q]) => q === p).map(([, h]) => h);
     const pages = entries('Web').filter(([hp]) => portOf(hp) === p);
     return {
       port: p,
       servesApp: mine.some((h) => h.HTTPS) && pages.some(([hp, w]) => hp === `${host}:${p}` && isApp(w.Handlers?.['/']?.Proxy)),
-      reachesApp: mine.some((h) => isApp(h.TCPForward)) || pages.some(([, w]) => Object.values(w.Handlers ?? {}).some((h) => isApp(h.Proxy))),
+      reachesApp: pages.some(([, w]) => Object.values(w.Handlers ?? {}).some((h) => isApp(h.Proxy))),
       funnel: funnels.has(p),
     };
   });
@@ -102,7 +108,9 @@ function openPorts(program, host) {
 // ---- the programs it starts, and only those are ever stopped
 
 const started = [];
+let stopping = false;
 function start(command, args, options) {
+  if (stopping) throw new Error('stopping');    // stop() has its list already: nothing may start after it
   const child = spawn(command, args, options);
   const one = { child, ended: undefined };
   one.end = new Promise((resolve) => {
@@ -117,68 +125,89 @@ function start(command, args, options) {
 const harness = path.resolve(APP, settings.HARNESS_DIR || 'harness');
 const phoneFile = path.join(harness, 'phone-url');
 let written;
-let stopping = false;
 async function stop(code, why) {
   if (stopping) return;
   stopping = true;
   if (why) console.error(`\n${why}`);
-  if (written && existsSync(phoneFile) && readFileSync(phoneFile, 'utf8') === written) rmSync(phoneFile);
   const running = started.filter((s) => !s.ended);
   for (const s of running) s.child.kill('SIGTERM');
+  try {
+    if (written && readFileSync(phoneFile, 'utf8') === written) rmSync(phoneFile);
+  } catch { /* gone already */ }
   await Promise.race([Promise.all(running.map((s) => s.end)), sleep(STOP_MS)]);
   for (const s of running) if (!s.ended) s.child.kill('SIGKILL');
   process.exit(code);
 }
 
-// ---- the command
-
-const program = programs.find((p) => !run(p, ['version']).error);
-if (!program) refuse(`Tailscale is not on this Mac${settings.HARNESS_TAILSCALE_BIN ? ` at HARNESS_TAILSCALE_BIN (${settings.HARNESS_TAILSCALE_BIN})` : ''}. Install it from https://tailscale.com/download and log in, ${AGAIN}.`);
-const { host, login } = thisMac(program);
-const users = settings.HARNESS_TAILNET_USERS?.trim() || login;
-if (!users) refuse(`This Mac is a tagged device in Tailscale, so it has no login of its own. Put yours in .env.local, as HARNESS_TAILNET_USERS=you@example.com, ${AGAIN}.`);
-const open = openPorts(program, host);
-const shown = open.find((o) => o.funnel && o.reachesApp);
-if (shown) refuse(`Tailscale Funnel shows the app to the whole internet (port ${shown.port}). Switch it off with "${program} funnel --https=${shown.port} off", or with Ctrl-C where it runs, ${AGAIN}.`);
-const before = open.find((o) => o.servesApp);
-const at = before?.port ?? HTTPS_PORTS.find((p) => !open.some((o) => o.port === p));
-if (!at) refuse(`Tailscale already uses the ports ${HTTPS_PORTS.join(', ')} for something else. Free one ("tailscale serve status" shows them), ${AGAIN}.`);
-if (await answers(port)) refuse(`Something already runs on port ${port}. If it is the app, stop it with Ctrl-C in its window, ${AGAIN}.`);
-
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void stop(0));
-
-const url = `https://${host}${at === 443 ? '' : `:${at}`}`;
-const phoneUrl = settings.HARNESS_PHONE_URL?.trim();
-const app = start(process.execPath, [path.join(APP, 'node_modules', 'next', 'dist', 'bin', 'next'), ...devArgs], {
-  cwd: APP,
-  stdio: 'inherit',
-  env: { ...shell, ...devEnv, HARNESS_TAILNET_USERS: users, HARNESS_PHONE_URL: phoneUrl || url },
-});
-/** A program that ends by itself ends the other. The pause lets a Ctrl-C, which reaches all of them, be heard first. */
-const endsAll = (one, what) => void one.end.then(async ({ code, how }) => { await sleep(200); await stop(code || 1, `${what} (${how}).`); });
-endsAll(app, 'The app stopped');
-while (!app.ended && !(await answers(port))) await sleep(200);
-
-if (!app.ended && !before) {
-  const serve = start(program, ['serve', `--https=${at}`, `http://127.0.0.1:${port}`], { env: tailscaleEnv, stdio: ['ignore', 'pipe', 'pipe'] });
-  let said = '';
-  for (const s of [serve.child.stdout, serve.child.stderr]) s?.on('data', (d) => { said += d; });
-  const until = Date.now() + START_MS;
-  while (!serve.ended && !stopping && !said.includes(`https://${host}`) && Date.now() < until) await sleep(100);
-  if (!said.includes(`https://${host}`)) await stop(1, `Tailscale did not open the way in. It said:\n${said.trim() || '(nothing)'}`);
-  endsAll(serve, 'Tailscale closed the way in, so the app stops too');
+/** Who gets in: the logins .env.local names, else this Mac's own. */
+function whoGetsIn(login) {
+  const named = settings.HARNESS_TAILNET_USERS?.trim();
+  if (named) {
+    const list = named.split(',').map((u) => u.trim()).filter(Boolean);
+    return list.length ? list : refuse(`HARNESS_TAILNET_USERS in .env.local names nobody. Put your Tailscale login there or take the line out, ${AGAIN}.`);
+  }
+  if (!login) refuse(`This Mac is a tagged device in Tailscale, so it has no login of its own. Put yours in .env.local, as HARNESS_TAILNET_USERS=you@example.com, ${AGAIN}.`);
+  if (login.includes(',')) refuse(`Your Tailscale login (${login}) has a comma in it, and the app would read it as two logins. It cannot be let in by name; use the remote-access key instead (HARNESS_TUNNEL_TOKEN, .env.example).`);
+  return [login];
 }
 
-if (!app.ended && !stopping) {
+async function main() {
+  if (await answers(port)) refuse(`Something already runs on port ${port}. If it is the app, stop it with Ctrl-C in its window, ${AGAIN}.`);
+  rmSync(phoneFile, { force: true });           // left by a run that was killed: nothing is open now
+
+  const program = programs.find((p) => !run(p, ['version']).error);
+  if (!program) refuse(`Tailscale is not on this Mac${settings.HARNESS_TAILSCALE_BIN ? ` at HARNESS_TAILSCALE_BIN (${settings.HARNESS_TAILSCALE_BIN})` : ''}. Install it from https://tailscale.com/download and log in, ${AGAIN}.`);
+  const { host, login } = thisMac(program);
+  const users = whoGetsIn(login);
+  const open = openPorts(program, host);
+  const shown = open.find((o) => o.funnel && o.reachesApp);
+  if (shown) refuse(`Tailscale Funnel shows the app to the whole internet (port ${shown.port}). Switch it off with "${program} funnel --https=${shown.port} off", or with Ctrl-C where it runs, ${AGAIN}.`);
+  const before = open.find((o) => o.servesApp);
+  const at = before?.port ?? HTTPS_PORTS.find((p) => !open.some((o) => o.port === p));
+  if (!at) refuse(`Tailscale already uses the ports ${HTTPS_PORTS.join(', ')} for something else. Free one ("${program} serve status" shows them), ${AGAIN}.`);
+
+  const url = `https://${host}${at === 443 ? '' : `:${at}`}`;
+  const phoneUrl = settings.HARNESS_PHONE_URL?.trim();
+  const app = start(process.execPath, [path.join(APP, 'node_modules', 'next', 'dist', 'bin', 'next'), ...devArgs], {
+    cwd: APP,
+    stdio: 'inherit',
+    env: { ...shell, ...devEnv, HARNESS_TAILNET_USERS: users.join(','), HARNESS_PHONE_URL: phoneUrl || url },
+  });
+  /** A program that ends by itself ends the other. The pause lets a Ctrl-C, which reaches all of them, be heard first. */
+  const endsAll = (one, what) => void one.end.then(async ({ code, how }) => { await sleep(200); await stop(code || 1, `${what} (${how}).`); });
+  endsAll(app, 'The app stopped');
+  while (!app.ended && !(await answers(port))) await sleep(200);
+  if (app.ended) return;
+
+  if (!before) {
+    // through with-parent.mjs, so that the way in closes even when this program is killed; its stdin is what tells
+    const serve = start(process.execPath, [path.join(APP, 'scripts', 'with-parent.mjs'), program, 'serve', `--https=${at}`, `http://127.0.0.1:${port}`], { env: tailscaleEnv, stdio: 'pipe' });
+    let said = '';
+    for (const s of [serve.child.stdout, serve.child.stderr]) s.on('data', (d) => { said += d; });
+    const until = Date.now() + START_MS;
+    while (!serve.ended && !stopping && !said.includes(`https://${host}`) && Date.now() < until) await sleep(100);
+    if (!said.includes(`https://${host}`)) return stop(1, `Tailscale did not open the way in. It said:\n${said.trim() || '(nothing)'}`);
+    endsAll(serve, 'Tailscale closed the way in, so the app stops too');
+  }
+  if (stopping || app.ended) return;
+
   mkdirSync(harness, { recursive: true });
   written = `${url}\n`;
   writeFileSync(phoneFile, written);
   console.log(`
-The app is on your phone, for ${users} only. Open there, with Tailscale on:
+The app is on your phone, for ${users.join(', ')} only. Open there, with Tailscale on:
 
 ${url}
 
-${before ? 'Tailscale already served the app, so that stays on when the app stops.' : 'It closes with the app: Ctrl-C.'}${phoneUrl && phoneUrl.replace(/\/$/, '') !== url ? `
+${before ? 'Tailscale already served the app, so that stays on when the app stops.' : 'It closes with the app: Ctrl-C.'}${login && !users.includes(login) ? `
+This Mac's own login, ${login}, is not in HARNESS_TAILNET_USERS (.env.local), so it does not get in. Capitals count.` : ''}${phoneUrl && phoneUrl.replace(/\/$/, '') !== url ? `
 Links for the phone start with ${phoneUrl} instead (HARNESS_PHONE_URL in .env.local).` : ''}
 `);
 }
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void stop(0));
+/** Whatever goes wrong, nothing it started stays on. */
+const failed = (e) => void stop(1, `npm run dev:remote stopped: ${e?.message ?? e}`);
+process.on('uncaughtException', failed);
+process.on('unhandledRejection', failed);
+main().catch(failed);

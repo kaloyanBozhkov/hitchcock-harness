@@ -48,12 +48,14 @@ function tailnetAddress(a: string): boolean {
   return /^fd7a:115c:a1e0:/i.test(a);
 }
 
+const tailnetUsers = (): string[] => (process.env.HARNESS_TAILNET_USERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
 /** Opt-in, off unless HARNESS_TAILNET_USERS names logins: a request that `tailscale serve` (your tailnet only) passed
  *  on from one of those logins needs no key. Tailscale writes who is asking (Tailscale-User-Login) and the tailnet
  *  address it came from (X-Forwarded-For); Funnel (the public internet) and any other tunnel or proxy still need the
  *  key, and so does a request whose forwarded address is not a tailnet one. */
 function tailnetOwner(request: NextRequest): boolean {
-  const allowed = (process.env.HARNESS_TAILNET_USERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const allowed = tailnetUsers();
   const user = request.headers.get('tailscale-user-login') ?? '';
   if (!allowed.length || !user || !allowed.includes(user)) return false;
   if (['forwarded', 'cf-connecting-ip', 'cf-ray', 'tailscale-funnel-request'].some((h) => request.headers.has(h))) return false;
@@ -89,9 +91,12 @@ export async function proxy(request: NextRequest) {
   if (LOCAL.test(host) && !viaElsewhere(request)) return NextResponse.next();
   if (tailnetOwner(request)) return NextResponse.next();
 
+  // the refusal names the login that came, as Tailscale writes it: other capitals would else look like a riddle
+  const login = request.headers.get('tailscale-user-login');
+  const as = login && !tailnetUsers().includes(login) ? ` Tailscale says this device is ${login}; HARNESS_TAILNET_USERS on the Mac does not name exactly that.` : '';
   const token = process.env.HARNESS_TUNNEL_TOKEN ?? '';
   if (token.length < 16) {
-    return new NextResponse('Hitchcock Harness: remote access is off (no HARNESS_TUNNEL_TOKEN set on the Mac).', { status: 401 });
+    return new NextResponse(`Hitchcock Harness: remote access is off (no HARNESS_TUNNEL_TOKEN set on the Mac).${as}`, { status: 401 });
   }
 
   const url = request.nextUrl;
@@ -108,7 +113,7 @@ export async function proxy(request: NextRequest) {
 
   const c = request.cookies.get(COOKIE)?.value ?? '';
   if (same(c, await cookieOf(token))) return NextResponse.next();
-  return new NextResponse('Hitchcock Harness: open the unlock link from the Mac once on this device.', { status: 401 });
+  return new NextResponse(`Hitchcock Harness: open the unlock link from the Mac once on this device.${as}`, { status: 401 });
 }
 
 export const config = {

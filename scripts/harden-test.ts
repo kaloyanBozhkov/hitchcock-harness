@@ -120,6 +120,8 @@ async function main(): Promise<void> {
   process.env.HARNESS_TAILNET_USERS = 'me@example.com';
   ok('tailnet: a named login from a tailnet address needs no key', (await proxy(viaTs(owner))).headers.get('x-middleware-next') === '1');
   ok('tailnet: another login still needs the key', (await proxy(viaTs({ ...owner, 'tailscale-user-login': 'you@example.com' }))).status === 401);
+  const refusal = async (login: string) => (await proxy(viaTs({ ...owner, 'tailscale-user-login': login, 'cf-ray': 'x' }))).text();
+  ok('tailnet: a refused login is told which one it is; a named one refused for another reason is not', (await refusal('Me@example.com')).includes('this device is Me@example.com;') && !(await refusal('me@example.com')).includes('this device is'));
   ok('tailnet: through Funnel still needs the key', (await proxy(viaTs({ ...owner, 'tailscale-funnel-request': '?1' }))).status === 401);
   ok('tailnet: through another tunnel (cf-ray) still needs the key', (await proxy(viaTs({ ...owner, 'cf-ray': 'x' }))).status === 401);
   ok('tailnet: a forwarded address off the tailnet still needs the key', (await proxy(viaTs({ ...owner, 'x-forwarded-for': '203.0.113.9' }))).status === 401);

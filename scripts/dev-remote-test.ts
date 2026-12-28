@@ -1,7 +1,7 @@
 // npx tsx scripts/dev-remote-test.ts
 // npm run dev:remote (scripts/dev-remote.mjs) with a stand-in `tailscale` and a stand-in `next` in a temporary copy of the
 // app's folder: what it says when Tailscale is not ready, what it starts and with which settings, that Funnel stops it,
-// that a way in from before stays, and that both programs end together. The real Tailscale is never asked, .env.local
+// that a way in from before stays, and that both programs end together, however it ends. The real Tailscale is never asked, .env.local
 // is this test's own, and only processes it started are ever stopped.
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -19,14 +19,15 @@ const URL_ = `https://${HOST}`;
 
 mkdirSync(path.join(app, 'scripts'), { recursive: true });
 mkdirSync(path.join(app, 'node_modules', 'next', 'dist', 'bin'), { recursive: true });
-copyFileSync('scripts/dev-remote.mjs', path.join(app, 'scripts', 'dev-remote.mjs'));
+for (const f of ['dev-remote.mjs', 'with-parent.mjs']) copyFileSync(path.join('scripts', f), path.join(app, 'scripts', f));
 copyFileSync('package.json', path.join(app, 'package.json'));
 symlinkSync(path.resolve('node_modules', '@next'), path.join(app, 'node_modules', '@next'));
 // the app: says how it was started, listens on the last -p, ends on a signal
 writeFileSync(path.join(app, 'node_modules', 'next', 'dist', 'bin', 'next'), `
 const a = process.argv.slice(2);
 require('fs').writeFileSync(${JSON.stringify(at('next.json'))}, JSON.stringify({ pid: process.pid, args: a, env: process.env }));
-process.on('SIGTERM', () => process.exit(0));
+const slow = require('fs').existsSync(${JSON.stringify(at('slow'))}) ? 1500 : 0;   // an app that is slow to end
+process.on('SIGTERM', () => setTimeout(() => process.exit(0), slow));
 require('net').createServer((s) => s.end()).listen(Number(a[a.lastIndexOf('-p') + 1]), '127.0.0.1');
 `);
 // tailscale: answers from two files, and stays open for \`serve\` as the real one does without --bg
@@ -50,9 +51,10 @@ chmodSync(FAKE, 0o755);
 
 // ids as long as Tailscale's can be: more digits than a JSON number keeps
 const ID = '9007199254740993123';
-type Status = { state?: string; name?: string; https?: boolean; tags?: string[] };
-const status = ({ state = 'Running', name = `${HOST}.`, https = true, tags }: Status = {}) =>
-  `{"BackendState":"${state}","CertDomains":${https ? `["${HOST}"]` : 'null'},"Self":{"DNSName":"${name}","UserID":${ID}${tags ? `,"Tags":${JSON.stringify(tags)}` : ''}},"User":{"12":{"LoginName":"other@example.com"},"${ID}":{"LoginName":"${tags ? 'tagged-devices' : 'me@example.com'}"}}}`;
+type Status = { state?: string; name?: string; https?: boolean; tags?: string[]; login?: string };
+const LOGIN = 'me@example.com';
+const status = ({ state = 'Running', name = `${HOST}.`, https = true, tags, login = LOGIN }: Status = {}) =>
+  `{"BackendState":"${state}","CertDomains":${https ? `["${HOST}"]` : 'null'},"Self":{"DNSName":"${name}","UserID":${ID}${tags ? `,"Tags":${JSON.stringify(tags)}` : ''}},"User":{"12":{"LoginName":"other@example.com"},"${ID}":{"LoginName":"${tags ? 'tagged-devices' : login}"}}}`;
 const web = (port: number, to: string, mount = '/') => ({ TCP: { [port]: { HTTPS: true } }, Web: { [`${HOST}:${port}`]: { Handlers: { [mount]: { Proxy: to } } } } });
 
 const freePort = () => new Promise<number>((resolve) => {
@@ -64,9 +66,11 @@ const until = async (what: string, f: () => boolean, ms = 15_000) => {
 };
 
 const spawned: ChildProcess[] = [];
-type World = { status?: string; serve?: unknown; open?: string; envLocal?: string; bin?: string; port?: number };
+type World = { status?: string; serve?: unknown; open?: string; envLocal?: string; bin?: string; port?: number; args?: string[]; slow?: boolean; keep?: boolean };
 async function dev(w: World = {}) {
-  for (const f of ['next.json', 'serve.pid', 'calls', 'app/harness']) rmSync(at(f), { recursive: true, force: true });
+  for (const f of ['next.json', 'serve.pid', 'calls', ...(w.keep ? [] : ['app/harness'])]) rmSync(at(f), { recursive: true, force: true });
+  rmSync(at('slow'), { force: true });
+  if (w.slow) writeFileSync(at('slow'), '');
   const envLocal = w.envLocal ?? '# nothing set\n';
   writeFileSync(at('status.json'), w.status ?? status());
   writeFileSync(at('serve.json'), typeof w.serve === 'string' ? w.serve : JSON.stringify(w.serve ?? {}));
@@ -75,7 +79,7 @@ async function dev(w: World = {}) {
   const port = w.port ?? await freePort();
   const env: NodeJS.ProcessEnv = { ...process.env, HARNESS_TAILSCALE_BIN: w.bin ?? FAKE };
   for (const k of ['HARNESS_TAILNET_USERS', 'HARNESS_PHONE_URL', 'HARNESS_DIR']) delete env[k];
-  const child = spawn(process.execPath, [path.join(app, 'scripts', 'dev-remote.mjs'), '-p', String(port)], { env, cwd: root });
+  const child = spawn(process.execPath, [path.join(app, 'scripts', 'dev-remote.mjs'), '-p', String(port), ...w.args ?? []], { env, cwd: root });
   spawned.push(child);
   const run = { said: '', code: undefined as number | null | undefined };
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { run.said += d; });
@@ -111,7 +115,11 @@ async function main(): Promise<void> {
     ['a tagged device, no login known', { status: status({ tags: ['tag:server'] }) }, /tagged device.*HARNESS_TAILNET_USERS/],
     ['Funnel shows the app', { port: p, serve: { ...web(443, appOn(p)), AllowFunnel: { [`${HOST}:443`]: true } } }, /Funnel shows the app to the whole internet \(port 443\)/],
     ['Funnel shows it from another terminal, under a path', { port: p, serve: { Foreground: { s1: { ...web(8443, `localhost:${p}`, '/hh'), AllowFunnel: { [`${HOST}:8443`]: true } } } } }, /whole internet \(port 8443\)/],
-    ['Funnel shows it as plain TCP', { port: p, serve: { TCP: { 10000: { TCPForward: `127.0.0.1:${p}` } }, AllowFunnel: { [`${HOST}:10000`]: true } } }, /whole internet \(port 10000\)/],
+    ['a plain TCP way in from before, open to the whole tailnet', { port: p, serve: { TCP: { 9000: { TCPForward: `localhost:${p}` } } } }, /passes port 9000 straight on to the app.*everybody in your Tailscale network/],
+    ['the same in a service of Tailscale\'s', { port: p, serve: { Services: { 'svc:x': { TCP: { 9001: { TCPForward: `127.0.0.1:${p}`, TerminateTLS: HOST } } } } } }, /passes port 9001 straight on/],
+    ['a login with a comma', { status: status({ login: 'me,other@example.com' }) }, /has a comma in it.*HARNESS_TUNNEL_TOKEN/],
+    ['a list of logins with nobody in it', { envLocal: 'HARNESS_TAILNET_USERS=", ,"\n' }, /names nobody/],
+    ['another address to listen on', { args: ['-H', '0.0.0.0'] }, /takes no -H/],
     ['no https port free', { serve: { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true }, 10000: { HTTPS: true } } } }, /already uses the ports 443, 8443, 10000/],
     ['the app\'s port is taken', { port: busyPort }, new RegExp(`already runs on port ${busyPort}`)],
   ];
@@ -121,7 +129,6 @@ async function main(): Promise<void> {
       await d.over();
       assert.equal(d.run.code, 1);
       assert.match(d.run.said, says);
-      assert.match(d.run.said, /then run npm run dev:remote again/);
       assert.ok(!existsSync(at('next.json')) && !existsSync(at('serve.pid')) && !existsSync(phoneFile), d.run.said);
     });
   }
@@ -191,6 +198,46 @@ async function main(): Promise<void> {
       assert.ok(!alive(rest) && !existsSync(phoneFile));
     });
   }
+
+  await ok('the address cannot be written: nothing stays on', async () => {
+    mkdirSync(at('locked'), { mode: 0o500 });
+    const d = await dev({ envLocal: `HARNESS_DIR=${at('locked')}\n` });
+    await d.over();
+    assert.equal(d.run.code, 1);
+    assert.match(d.run.said, /dev:remote stopped: EACCES/);
+    assert.ok(!alive(d.pid('serve')) && !alive(d.next().pid));
+  });
+
+  await ok('Ctrl-C while it starts, the app slow to end: Tailscale is never opened', async () => {
+    const d = await dev({ slow: true });
+    await until('the app', () => existsSync(at('next.json')));
+    d.kill('SIGINT');
+    await d.over();
+    await sleep(300);
+    assert.equal(d.run.code, 0);
+    assert.ok(!existsSync(at('serve.pid')) && !alive(d.next().pid), d.run.said);
+  });
+
+  await ok('killed with -9: the way in closes, and the next start clears the address left behind', async () => {
+    const d = await dev();
+    await d.up();
+    const serve = d.pid('serve');
+    d.kill('SIGKILL');
+    await until('the way in to close', () => !alive(serve));
+    process.kill(d.next().pid, 'SIGKILL');   // the app itself stays, on this Mac only
+    assert.ok(existsSync(phoneFile));
+    const again = await dev({ status: status({ state: 'Stopped' }), keep: true });
+    await again.over();
+    assert.ok(!existsSync(phoneFile), 'also when that start is refused');
+  });
+
+  await ok('this Mac\'s login in other capitals in .env.local: it says so', async () => {
+    const d = await dev({ envLocal: 'HARNESS_TAILNET_USERS=Me@Example.com\n' });
+    await d.up();
+    assert.match(d.run.said, /own login, me@example\.com, is not in HARNESS_TAILNET_USERS/);
+    d.kill('SIGINT');
+    await d.over();
+  });
 
   await ok('Tailscale refuses to serve: its own words, and the app stops', async () => {
     const d = await dev({ open: '!Access denied: serve config denied' });
