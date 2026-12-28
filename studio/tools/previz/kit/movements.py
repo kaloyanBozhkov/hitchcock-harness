@@ -484,7 +484,7 @@ def _holds(who, q, B, plan_):
             if fits(trial): return 'close_up(..., %r) holds it' % size
     for k in range(11, 31):
         far = lambda p: q['pt'] + (p - q['pt']) * k / 10
-        there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(q['move']['pos'])} if 'pos' in q['move'] else {})))
+        there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(Vector(q['move']['pos']))} if 'pos' in q['move'] else {})))
         if fits(there, 60): return 'a shot() from %.1f times as far holds it' % (k / 10)
     return 'no shot from there holds it: play it with the other hand, or smaller'
 
