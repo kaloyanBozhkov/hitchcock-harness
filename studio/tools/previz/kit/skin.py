@@ -26,6 +26,7 @@ def surfaces(film, key):
     if not os.path.isfile(blend): return None
     kept = lambda: [x for p in bpy.data.bl_rna.properties if p.type == 'COLLECTION' for x in getattr(bpy.data, p.identifier)]; was = {x.session_uid for x in kept()}
     try: return _read(key, pin, kind, blend)
+    except OSError as e: sys.exit('previz kit: play(): %s: its model %s can\'t be read: %s' % (key, os.path.basename(blend), str(e).strip()))
     finally: bpy.data.batch_remove([x for x in kept() if x.session_uid not in was])
 
 

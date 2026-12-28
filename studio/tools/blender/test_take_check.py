@@ -45,6 +45,10 @@ class Bodies(unittest.TestCase):
         round_ = lambda x, y, r: m.outline(np.array([[x + r * math.cos(a), y + r * math.sin(a)] for a in np.linspace(0, math.tau, 40)] + [[x, y]])); head = round_(0.5, 0.5, 0.2)
         self.assertEqual(m.covered(head, round_(0.85, 0.5, 0.1)), 0); self.assertAlmostEqual(m.covered(head, round_(0.5, 0.45, 0.1)), 0.25, 1); self.assertEqual(m.covered(head, None), 0)
 
+    def test_how_far_round_a_place_is_still_that_place(self):
+        """6 cm on 1.70 m, but on a small head no more than 0.3 of its width: the ear is no brow there either"""
+        self.assertAlmostEqual(tc.around(1.7), 0.06); self.assertAlmostEqual(tc.around(0.85), 0.03); self.assertAlmostEqual(tc.around(1.7, 0.3), 0.06); self.assertAlmostEqual(tc.around(1.7, 0.1), 0.03)
+
     def test_a_rod_through_a_body(self):
         """its corners are outside on both sides: what lies between them counts"""
         rod = box((-0.01, -0.4, 1.2), (0.01, 0.4, 1.22)); v, tris = rod.reshape(-1, 3), np.arange(36).reshape(-1, 3)

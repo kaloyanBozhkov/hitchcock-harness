@@ -32,6 +32,7 @@ ALONG = {'palm': 0.5, 'fingers': 0.9}      # where along a hand it touches
 THIN = 0.4                    # of a palm's thickness: a round hand's fingertips
 LIFT = 0.12                   # arms: how far off its place on the body a hand comes in and goes, before it is laid on it and after
 NEAR = 0.02                   # body units: a hand this near its place touches it
+PAST = 0.02                   # of the picture: a head this much farther past its edge than the scene has it is said
 LEFT = 0.45                   # of a hand's way in the movement: with less of it left, by a shot or a body in its way, it doesn't read
 JUMP = 0.05                   # body units a hand's speed changes by from one frame to the next, at most: a play that is quicker is slowed (take_check.py's limit is 0.055)
 RAISED = 0.3                  # of a play's size goes into how high the hand is held, all of it into its way from side to side
@@ -324,7 +325,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     """the person plays a movement of the film's from t, over what it does then: call it after stand, sit, walk and talk, and after the shots.
     side: the hand, 'L' or 'R' (default the one the shot holds, a free one first). size: 0.5 to 1.5, how far it goes. speed: 0.5 to 2.
     until: a movement with a loop repeats it, to end about then. part: 'upper', a whole-body movement's upper half alone. When the
-    shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it.
+    shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it; so when its head leaves the picture.
     Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s); an animal's None without until="""
     from .core import S, F, sec
     from .figures import FIGS, _fig, _body, _clips, fig_key
@@ -352,24 +353,28 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     busy = {s: ('other',) if _holding(arm, OTHER[s], F(t)) else () for s in ways}      # (the other hand keeps the thing it holds)
     make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]); best = None
     for s in ([side] if side else sorted('RL', key=free)):
-        plan_ = make(s, speed)
-        for shift in B.shifts:
-            moved = {}; cut = _cut(B, plan_, shots, moved, shift)
-            if best is None or len(cut) < len(best[0]): best = cut, plan_, shift, moved
-            if not cut or shift == AS_IS and not side and free(s)[0]: break                    # (a hand that is busy is taken only as it is)
+        plan_ = make(s, speed); moved = {}; cut = _cut(B, plan_, shots, moved, AS_IS)
+        if best is None or len(cut) < len(best[0]): best = cut, plan_, AS_IS, moved
+        if cut and not (free(s)[0] and not side):                                                 # (a hand that is busy is taken only as it is)
+            shift, moved = _place(B, plan_, shots, cut)
+            if shift: best = [], plan_, shift, moved
         if not best[0]: break
     cut, plan_, shift, moved = best; s = plan_['side']
-    if cut: shift, moved = AS_IS, {}; cut = _cut(B, plan_, shots, moved, shift)      # nowhere does: as the file has it, with a WARN
     asked = plan_['speed']
     while B.jump(plan_, moved, shift) > JUMP and plan_['speed'] > 0.5 * asked: plan_ = make(s, speed * 0.95 * plan_['speed'] / asked); moved = {}
     left = B.jump(plan_, moved, shift)
-    if cut: q, h, at, why = cut[0]; cut = 'shot %s: as %s plays %s, its %s hand %s at %.2fs: %s' % (q['id'], key, n, 'left' if h == 'L' else 'right', why, at, _holds(who, q, B, plan_))
+    out = _head_out(B, plan_, shots); warns = []
+    for q, at, what in ([(cut[0][0], cut[0][2], 'its %s hand %s' % ('left' if cut[0][1] == 'L' else 'right', cut[0][3]))] if cut else []) + ([(out[1], out[2], 'its head leaves the picture, by %.0f %% of its %s' % (100 * out[0], out[3]))] if out else []):
+        warns.append('shot %s: as %s plays %s, %s at %.2fs: %s' % (q['id'], key, n, what, at, warns[0].split(': ')[-1] if warns and q is cut[0][0] else _holds(who, q, B, plan_)))
     B.write(plan_, moved, shift, F(t), F(plan_['t1']))
-    hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], frames=(F(t), F(plan_['t1'])), name=n, hands=hands, file=path))
+    for p in PLAYED.get(key, ()) if 'head' in plan_['parts'] else ():
+        for h in p['touches']:
+            if h['on'] in FACE and h['hand'] not in plan_['parts'] and h['t'][0] < plan_['t1'] and h['t'][1] > t: warns.append('%s moves the head while the %s hand of %s is on its %s, from %.2fs: the hand stays where the head was. Play one after the other' % (n, 'left' if h['hand'] == 'L' else 'right', p['name'], h['on'], max(t, h['t'][0]))); break
+    hands = [h for h in 'LR' if h in plan_['parts']]; PLAYED.setdefault(key, []).append(dict(t0=t, t1=plan_['t1'], frames=(F(t), F(plan_['t1'])), name=n, hands=hands, file=path, touches=plan_['touches']))
     S.sc[NOTED] = json.dumps(record(json.loads(S.sc.get(NOTED) or '[]'), key, data, plan_, size)); felt = data.get('feel')
     print('previz kit: %s plays %s %.2f-%.2f s%s (%s)' % (key, n, t, plan_['t1'], ', its %s hand' % ('left' if s == 'L' else 'right') if len(hands) == 1 else '', files().origin(data)) + ('' if plan_['speed'] == asked else ', slowed to %.2f of the speed asked for: a hand would jump' % (plan_['speed'] / asked)))
     if felt: moods.feel(key, felt['mood'], t, plan_['t1'], felt.get('much', 1.0), [data.get('in', 0.25) / plan_['speed'], data.get('out', 0.35) / plan_['speed']])
-    if cut: print('previz kit: WARN %s' % cut)
+    for w in warns: print('previz kit: WARN %s' % w)
     if ways[s][1] > NEAR: print('previz kit: WARN %s does not suit %s: its arm is %.0f cm too short for its %s' % (n, key, 100 * ways[s][1] * arm.scale[0], ways[s][2]))
     if left > JUMP: print('previz kit: WARN %s is too quick for %s: its hand still jumps, by %.2f m a frame (at most %.2f). Give its moments more time' % (n, key, left * arm.scale[0], JUMP * arm.scale[0]))
     if plan_['t1'] > S.dur + 1e-6: print('previz kit: WARN %s ends at %.2f s, after the scene (%.2f s): %s is still in it on the last frame' % (n, plan_['t1'], S.dur, key))
@@ -399,21 +404,51 @@ def _at(q, t):
 def _spread(ps): return max((math.dist(p, q) for p in ps for q in ps), default=0.0)
 
 
-def _cut(B, plan_, shots, moved, shift):
+def _cut(B, plan_, shots, moved, shift, last=None):
     """[(shot, hand, t, why)]: where a hand the movement has up isn't whole in the shot that is on, or lies over the head in it; all of it when the way
-    it has left is too short to read (LEFT)"""
+    it has left is too short to read (LEFT). last: a dict, for a search: the first there is, looked for first where the last one was"""
     from .core import F, sec
-    out = []
-    for s in (s for s in 'LR' if s in plan_['parts']):
-        up = []; ups = [f for f in range(F(plan_['t0']), F(plan_['t1']) + 1, 2) if max(w for w, _ in part_at(plan_['parts'][s], sec(f))) >= UP]
-        for f in ups:
+    out = []; hands = [s for s in 'LR' if s in plan_['parts']]
+    for s in sorted(hands, key=lambda s: s not in (last or ())):
+        up = []; ups = [f for f in range(F(plan_['t0']), F(plan_['t1']) + 1, 2) if max(w for w, _ in part_at(plan_['parts'][s], sec(f))) >= UP]; full = None
+        for f in sorted(ups, key=lambda f: abs(f - last[s])) if last and s in last else ups:
             t = sec(f); q = next((q for q in shots if F(q['t0']) <= f < F(q['t1'])), None)
             if q is None: continue
             X = B.pose(plan_, f, moved, shift); whole = K.shown(_at(q, t), B.world(f), plan_['P'], s, *(tuple(v) for v in X['targets'][s]), 0.01) == 1
             up.append((q, s, t, 'is cut by the frame' if not whole else 'lies over the head' if not any(h['hand'] == s and h['on'] in FACE for h in plan_['touches']) and _hides(_at(q, t), t, B, f, s, X) else None, tuple(X['targets'][s][0])))
-        full = _spread([way(plan_, s, sec(f), B.under(s, sec(f)))[0] for f in ups])
+            if last is not None and up[-1][3]: last.clear(); last[s] = f; return [up[-1][:4]]
+        if shift != AS_IS: full = _spread([way(plan_, s, sec(f), B.under(s, sec(f)))[0] for f in ups])
         out += [u[:4] for u in up if u[3]] or ([(*u[:3], 'hardly moves') for u in up] if shift != AS_IS and full > NEAR and len(up) == len(ups) and _spread([u[4] for u in up]) < LEFT * full else [])
     return out
+
+
+def _place(B, plan_, shots, cut, most=None):
+    """(how far the hand's places are moved so that the shots hold it, what was worked out for that), (None, {}) when nowhere does. cut: _cut() of them as they are; most: only so many
+    are tried. A hand that is cut on its place on the body stays there, however far the others are moved"""
+    if any(w == 1 and v[13] == 1 for _, s, t, _ in cut for w, v in part_at(plan_['parts'][s], t)): return None, {}
+    last = {}
+    for shift in B.shifts[1:most]:
+        moved = {}
+        if not _cut(B, plan_, shots, moved, shift, last): return shift, moved
+    return None, {}
+
+
+def _head_out(B, plan_, shots):
+    """(how much of the picture the head is past its edge, the shot, t, its width or its height) where that is most, and more than the scene has it anyway by PAST; None when nowhere"""
+    from .core import F, sec
+    from .cameras import project
+    if not {'head', 'spine'} & set(plan_['parts']): return None
+    pts = [p for _, p in K._head_points(plan_['P'])]; worst = None
+    def past(q, t, f, torso, R):
+        xy = [project(_at(q, t), t, B.world(f) @ B.carry(torso, on_head(plan_['P'], R, p)))[:2] for p in pts]; xs, ys = zip(*xy); return max(0.0, -min(xs), max(xs) - 1), max(0.0, -min(ys))
+    for f in range(F(plan_['t0']) + 1, F(plan_['t1']), 2):
+        t = sec(f); q = next((q for q in shots if F(q['t0']) <= f < F(q['t1'])), None)
+        if q is None: continue
+        now = past(q, t, f, B.leant(plan_, f)[1], B.head(plan_, f)[2])
+        if max(now) <= max(PAST, worst[0] if worst else 0.0): continue
+        for a, b, what in zip(now, past(q, t, f, B.torso(f), B.bare(f)), ('width', 'height')):
+            if a > b + PAST and a > (worst[0] if worst else 0.0): worst = a, q, t, what
+    return worst
 
 
 def _hides(q, t, B, f, s, X):
@@ -430,11 +465,14 @@ def _hides(q, t, B, f, s, X):
 
 
 def _holds(who, q, B, plan_):
-    """in words, the close_up() size that holds the movement in the shot q, else how much farther off a shot() does"""
+    """in words, the close_up() size that holds the movement in the shot q, its hands and its head, else how much farther off a shot() does"""
     from .backdrop import _there
     from .cameras import SHOTS
     from .core import compass
     from .figures import facing_now
+    def fits(q, most=None):
+        if _head_out(B, plan_, [q]): return False
+        cut = _cut(B, plan_, [q], {}, AS_IS); return not cut or _place(B, plan_, [q], cut, most)[0] is not None
     if q.get('close_size'):
         aside = (compass(q['pos'] - q['pt']) - facing_now(who, q['t0']) + 180) % 360 - 180
         for size in list(K.CLOSE)[list(K.CLOSE).index(q['close_size']) + 1:]:
@@ -443,11 +481,11 @@ def _holds(who, q, B, plan_):
             with contextlib.redirect_stdout(io.StringIO()): K.close_up(who, size, q['t0'], q['t1'], id='trial', side=aside, alone=False)
             trial = SHOTS.pop()
             if plane: plane['hh_backdrop'] = words
-            if any(not _cut(B, plan_, [trial], {}, v) for v in B.shifts): return 'close_up(..., %r) holds it' % size
+            if fits(trial): return 'close_up(..., %r) holds it' % size
     for k in range(11, 31):
         far = lambda p: q['pt'] + (p - q['pt']) * k / 10
         there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(q['move']['pos'])} if 'pos' in q['move'] else {})))
-        if any(not _cut(B, plan_, [there], {}, v) for v in B.shifts[:60]): return 'a shot() from %.1f times as far holds it' % (k / 10)
+        if fits(there, 60): return 'a shot() from %.1f times as far holds it' % (k / 10)
     return 'no shot from there holds it: play it with the other hand, or smaller'
 
 
@@ -530,6 +568,11 @@ class _Body:
         change = (neck @ head).inverted() @ (now.inverted() @ look @ by); n = neck @ Quaternion().slerp(change, 0.0 if self.whole else K.NECK); h = n.inverted() @ neck @ head @ change
         sunk = tuple(Vector(self.has('sunk', f)) + B['head'].inverted() @ Vector((0, 0, K.sinks(self.P, n @ h) - K.sinks(self.P, neck @ head)))) if self.whole else None
         return n, h, tuple(tuple(row) for row in (n @ h).to_matrix()), sunk
+
+    def bare(self, f):
+        """the scene's own turn of the head on the torso at frame f, as on_head()'s rows"""
+        from mathutils import Euler
+        n, h = (self.B[b] @ Euler(self.has(b, f)).to_matrix() @ self.B[b].inverted() for b in ('neck', 'head')); return tuple(tuple(row) for row in n @ h)
 
     def jump(self, plan_, moved, shift):
         """the most a hand of the movement's changes its speed by from one frame to the next, more than the scene has it do anyway (body units)"""
