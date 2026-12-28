@@ -986,7 +986,8 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      lbs; `--skinning` is refused), paid (the rigging job's receipt, Meshy's)}`, the new proportions and
      `checks.weights: pass`. `checks.proportions` stays the import's landmark check (the style's T-pose and
      `head_to_height`), which path C does not need: both Meshy chibis fail the cute style's `head_to_height` and are
-     rigged;
+     rigged. Where the import found no T-pose to measure (an animal's tall ears taken for its neck, an A-pose), the rig's
+     own joints are judged in its place, by the style's `head_to_height`, so a good rig can be published;
      `check/rig.json` path C, the source file and its sha256, the family, `bones_unmapped`, the rig's joints at its
      rest, `rest_correction`, `mirrored_m`, the joint test and its static measures. It prints `RIG C01 vN ok (external,
      meshy)`.

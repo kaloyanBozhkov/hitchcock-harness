@@ -103,7 +103,6 @@ from kit.film import Film
 FORMATS = ('.glb', '.gltf', '.vrm', '.fbx', '.obj', '.blend')
 MERGE_M = 0.0001                    # merge by distance: 0.1 mm at the final scale
 OPEN = 0.005                        # more than this share of the edges open (boundary): the open-mesh WARN
-H2H_BAND = 0.25                     # head_to_height within +-25 % of the style's
 VIEW = 512
 VIEWS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))
 STRIP = models.STRIP                # --own: root motion forward or sideways over this share of the height is stripped
@@ -890,7 +889,7 @@ def fit(p, height, st, kept=False):
     angle = meshfit.tpose_angle(p, L)
     h2h = round(meshfit.head_to_height(L), 3)
     want = st['modelling'].get('head_to_height')
-    band = [round(want * (1 - H2H_BAND), 3), round(want * (1 + H2H_BAND), 3)] if want else None
+    band = [round(want * (1 - meshfit.H2H_BAND), 3), round(want * (1 + meshfit.H2H_BAND), 3)] if want else None
     facts = {'landmarks': {k: (round(v, 5) if isinstance(v, float) else v) for k, v in L.items()}, 'arm_angle_deg': angle,
              'head_to_height': {'value': h2h, 'style': want, 'band': band, 'head_by': L['head_by']}}
     if angle > meshfit.TPOSE:
