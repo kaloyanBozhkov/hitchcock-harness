@@ -62,7 +62,7 @@ def ff(x, *filters):
                         '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
     if r.returncode: raise RuntimeError(f'ffmpeg could not do {",".join(filters)}: {r.stderr.decode(errors="replace").strip()[-300:]}')
     y = np.frombuffer(r.stdout, '<f4').astype(float); y = np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
-    n = 2 * len(x); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
+    n = 1 << (2 * len(x)).bit_length(); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
     c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n); c = np.concatenate([c[-far:], c[:far + 1]]) if far else c[:1]
     late = int(np.argmax(c)) - far
     return np.pad(y[late:], (0, late)) if late >= 0 else np.pad(y[:late], (-late, 0))
@@ -219,7 +219,7 @@ def studio(x):
 
 def true_peak(x):
     """The peak between the samples too, in dBTP."""
-    n = len(x); X = np.fft.rfft(x); return dbfs(np.abs(np.fft.irfft(np.pad(X, (0, 2 * n + 1 - len(X))), 4 * n)).max() * 4) if n else -120.0
+    x = np.pad(x, (0, (1 << len(x).bit_length()) - len(x))); n = len(x); X = np.fft.rfft(x); return dbfs(np.abs(np.fft.irfft(np.pad(X, (0, 2 * n + 1 - len(X))), 4 * n)).max() * 4) if n else -120.0
 
 
 def finished(x, level):
