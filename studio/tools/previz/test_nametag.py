@@ -62,7 +62,16 @@ class Place(unittest.TestCase):
         self.assertEqual(N.held(1.2, 0.5, 0.3, 0.3, 0.05), 1.2)
 
     def test_a_turn_beside_a_cut_is_on_the_cut(self):
-        cuts = [0.0, 2.0, 5.0]; self.assertEqual([N.at_cuts(t, cuts, 24) for t in (1.96, 2.1, 3.0, 4.9)], [2.0, 2.0, 3.0, 5.0])
+        at = lambda *ts: [(q['name'], q.get('t', 0.0)) for q in N.at_cuts([dict(who='A', name='???')] + [dict(who='A', name='n%d' % i, t=t) for i, t in enumerate(ts)], [0.0, 2.0, 5.0], 24)]
+        self.assertEqual([at(t)[1][1] for t in (1.96, 2.1, 3.0, 4.96)], [2.0, 2.0, 3.0, 4.96], 'not at the end, where it would never show')
+
+    def test_one_character_never_has_two_tags_at_once(self):
+        """two that a cut brings to the same second: the last one said stays, from the first frame on"""
+        cuts = [0.0, 2.0, 5.0]; q = lambda *ts: [dict(who='A', name='???'), dict(who='B', name='b')] + [dict(who='A', name='n%d' % i, t=t) for i, t in enumerate(ts)]
+        for ts, names in (((0.2,), ['n0']), ((0.04,), ['n0']), ((1.9, 2.1), ['???', 'n1']), ((1.9, 3.0), ['???', 'n0', 'n1'])):
+            left = [t for t in N.spans(N.at_cuts(q(*ts), cuts, 24)) if t[0]['who'] == 'A']; self.assertEqual([t['name'] for t, _, _ in left], names, ts)
+            for i in range(120): self.assertEqual(sum(a <= i / 24 < b for _, a, b in left), 1, (ts, i))
+        self.assertEqual([t['name'] for t in N.at_cuts(q(0.2), cuts, 24) if t['who'] == 'B'], ['b'])
 
     def test_a_tag_that_turns_over(self):
         q = [dict(who='A', name='???'), dict(who='B', name='b'), dict(who='A', name='Ann', t=4.0), dict(who='A', name='Anna', t=6.0)]; self.assertEqual([(t['name'], a, b) for t, a, b in N.spans(q)], [('???', 0.0, 4.0), ('b', 0.0, math.inf), ('Ann', 4.0, 6.0), ('Anna', 6.0, math.inf)])

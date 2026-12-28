@@ -23,6 +23,7 @@ BEFORE = 0.35                   # a piece nearer the lens than this share of the
 CLOSE = 0.6                     # m: and one nearer than this
 HIDING = 0.7                    # m: who is at most this far from a piece, on its hiding mark's side, hides there
 GRID = (5, 9)                   # the rays that look for what stands right before the lens, across and up
+LEFT_OUT = re.compile(r'\..*|.*~|#.*#|.*\.pyc|Icon\r?')      # what editors and the Mac leave beside a set.py
 NAME = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 BLOCKS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
 KINDS = {'floor': 'floor', 'ceiling': 'ceiling'}
@@ -47,7 +48,7 @@ class Place(dict):
     def __init__(self, name, SET, files):
         dict.__init__(self); self.place = True; self.name = name; self.plan = {}; self.files = files; w, d, h = SET['size']; self.H, self.ceil_t = h, 0.1
         self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces')); self.whole = {}
-        self.air = SET['air']; self.by_hand = []; self.given = {}; self.out = {}; self.levels = {}
+        self.air = SET['air']; self.made_of = SET.get('sources', {}).get('place', {}).get('set.py'); self.by_hand = []; self.given = {}; self.out = {}; self.levels = {}
 
     def _named(self, what, name):
         d = getattr(self, what)
@@ -111,16 +112,17 @@ def sources(folder_):
     """what a built place was made from, each file's hash: {place: every file of its folder but what was built, blocks: this repo's}"""
     mine = {}
     for d, ds, fs in os.walk(folder_):
-        ds[:] = sorted(x for x in ds if not (d == folder_ and x == 'built') and x != '__pycache__')
-        mine.update({os.path.relpath(os.path.join(d, f), folder_): sha(os.path.join(d, f)) for f in sorted(fs) if not f.startswith('.')})
+        ds[:] = sorted(x for x in ds if not (d == folder_ and x == 'built') and x != '__pycache__' and not x.startswith('.'))
+        mine.update({os.path.relpath(p, folder_): sha(p) for f in sorted(fs) for p in [os.path.join(d, f)] if not LEFT_OUT.fullmatch(f) and os.path.isfile(p)})      # (a link that leads nowhere is no file)
     return dict(place=mine, blocks={f: sha(os.path.join(BLOCKS, f)) for f in ('realset.py', 'place.py')})
 
 
-def record(path):
-    """(a built place's record, what is wrong with it in words): the file whole, the very one that was built with it, or (None, why)"""
+def record(path, changes=None):
+    """(a built place's record, what is wrong with it in words): the file whole, the very one that was built with it and with these changes, or (None, why)"""
     try:
         with open(path[:-6] + '.json', encoding='utf-8') as fh: made = json.load(fh)
         if not all(k in made for k in ('blend', 'sources', 'pieces', 'lamps')) or 'place' not in made['sources']: return None, 'was built by an older build_place.py'
+        if changes is not None and made.get('changes') != json.loads(json.dumps(changes)): return None, 'has a built file with other changes under this name'
         return (made, None) if made['blend'] == sha(path) else (None, 'has a built file that is not the one its record was written with, or is cut off')
     except (OSError, ValueError, TypeError): return None, 'has a built file that can\'t be read'
 
@@ -135,7 +137,7 @@ def build(name, changes):
     if getattr(S.room, 'place', None): raise ValueError('the scene plays in %s already: one place a scene' % S.room.name)
     d = folder(name); path = built(d, name, changes, soft(S.film_dir)); how = 'build it first, not through blender_run.py: <blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film %s --place %s%s' % (S.film_dir, name, " --changes '%s'" % json.dumps(changes) if changes else '')
     if not os.path.isfile(path) or not os.path.isfile(path[:-6] + '.json'): sys.exit('previz kit: room(): %s is not built%s: %s' % (name, ' with these changes' if changes else '', how))
-    made, wrong = record(path); now = sources(d)
+    made, wrong = record(path, changes); now = sources(d)
     if wrong: sys.exit('previz kit: room(): %s %s: %s' % (name, wrong, how))
     other = sorted(f for f in {*made['sources']['place'], *now['place']} if made['sources']['place'].get(f) != now['place'].get(f))
     if other: sys.exit('previz kit: room(): %s changed since it was built (%s): %s' % (name, ', '.join(other), how))
@@ -143,6 +145,8 @@ def build(name, changes):
     from mathutils import Matrix, Vector
     was = _everything()
     with bpy.data.libraries.load(path, link=False) as (src, dst): names = list(src.objects); dst.objects = list(names)
+    if any(x.library for k in dir(bpy.data) for c in [getattr(bpy.data, k)] if isinstance(c, bpy.types.bpy_prop_collection) for x in c if x.as_pointer() not in was and isinstance(x, bpy.types.ID)):
+        sys.exit('previz kit: room(): %s has a built file that links to another file, and a place needs none: %s' % (name, how))
     _only_shapes(was)
     now_ = {n: o for n, o in zip(names, dst.objects) if o is not None}; mine = list(now_.values())
     for o in mine: S.sc.collection.objects.link(o)
@@ -150,6 +154,7 @@ def build(name, changes):
     for p in made['prints'].values(): p['object'] = now_[p['object']].name
     for o in mine: o.hide_viewport = o.hide_render = bool(o.get('hh_print'))          # (a print is seen once it has its picture)
     made['lamps'] = {k: [now_[n].name for n in v if n in now_] for k, v in made['lamps'].items()}; R = Place(name, made, [os.path.join(d, f) for f in now['place']] + [path, path[:-6] + '.json'])
+    bpy.context.view_layer.update()                              # (where the parts are, before a middle is taken)
     for piece, own in made['pieces'].items():                    # one handle for each piece, on the floor in its middle
         ps = [bpy.data.objects[n] for n in own + made['lamps'].get(piece, []) + [p['object'] for p in made['prints'].values() if p.get('piece', 'rest') == piece]]; c = [o.matrix_world @ Vector(q) for n in own for o in [bpy.data.objects[n]] for q in o.bound_box]
         e = bpy.data.objects.new('place-' + piece, None); e.empty_display_size = 0.1; e['hh_place'] = name; S.sc.collection.objects.link(e); e.location = [(min(q[i] for q in c) + max(q[i] for q in c)) / 2 for i in (0, 1)] + [0.0]; R.whole[piece] = e.name
@@ -329,6 +334,5 @@ def around(B):
                 full = o.data.energy
                 for q, (_, _, t0, _) in zip(dim, PLAN): o.data.energy = full * q; o.data.keyframe_insert('energy', frame=F(t0))
                 set_interp(o.data, 'CONSTANT')
-    made_of = sha(os.path.join(os.path.dirname(os.path.dirname(next(f for f in R.files if f.endswith('.blend')))), 'set.py'))
     warm = [round(0.75 + 0.25 * v / max(R.air[0]), 4) for v in R.air[0]] if R.air else [1, 1, 1]
-    return dict(kind='place', place=R.name, sha1=made_of, switches={k: v['now'] for k, v in R.switches.items()}, pictures=R.given, out=R.out, light=dict(rgb=warm, fill=warm))
+    return dict(kind='place', place=R.name, sha1=R.made_of, switches={k: v['now'] for k, v in R.switches.items()}, pictures=R.given, out=R.out, light=dict(rgb=warm, fill=warm))

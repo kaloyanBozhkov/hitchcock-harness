@@ -28,7 +28,7 @@ direction its sitter faces (the back is behind them), "back" the top of its back
 `room(...)` returns a Room: R.seat('chair') -> (x, y, seat_top, facing) for sit(); R.top('desk') the top surface height;
 R.at('desk'); R.obj('desk'); R.opening('win') (centre, inward normal, size); R.open_door('door', t, deg) (+ swings into the room);
 R.glow('drum') the emissive material for key_glow; R.lights[name]; R.bounds (lo, hi) for haze_to_box."""
-import bpy, math
+import bpy, math, os
 from mathutils import Vector, Matrix
 from .core import S, F, mat, grey, glow_mat, box, cyl, curve, empty, noshadow, heading, compass, k, set_exposure, world, haze
 from .lights import build_lights
@@ -226,6 +226,7 @@ def room(plan, name=None, **changes):
     if isinstance(plan, str) and places.folder(plan):
         if plan in S.film.locations: print('previz kit: NOTE %s is a place of the film and a location of film.json: room() takes the place' % plan)
         return places.build(plan, changes)
+    if isinstance(plan, str) and places.NAME.fullmatch(plan) and os.path.isdir(os.path.join(S.film_dir, 'places', plan)): raise ValueError('room(): places/%s has no set.py' % plan)
     if changes: raise ValueError('room(): %s: only a place of the film can be changed so (%s)' % (', '.join(changes), places.known()))
     plan = S.film.room_plan(plan) if isinstance(plan, str) else dict(plan)
     if name: plan['name'] = name

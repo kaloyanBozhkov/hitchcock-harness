@@ -77,9 +77,15 @@ def held(size, x, foot, wide, high):
     return max(1.0, min(size, 2 * (min(x, 1 - x) - 0.005) / wide, (foot - 0.005) / high))
 
 
-def at_cuts(since, cuts, fps):
-    """when a tag turns over: a turn that has no room before a cut or right after one happens on the cut, where no turn is seen"""
-    c = min(cuts, key=lambda c: abs(c - since)); return c if abs(c - since) * fps < 2 * FLIP else since
+def at_cuts(tags, cuts, fps):
+    """the tags with their turns where they are seen: one that has no room before a cut or right after it happens on the cut, where nothing turns
+    (never at the scene's end, where it would not show). Of one character's tags that then start together the last one said is left"""
+    out = {}
+    for t in tags:
+        since = t.get('t', 0.0)
+        if since: c = min(cuts[:-1], key=lambda c: abs(c - since)); since = c if abs(c - since) * fps < 2 * FLIP else since
+        out.pop((t['who'], since), None); out[t['who'], since] = dict({k: v for k, v in t.items() if k != 't'}, **(dict(t=since) if since else {}))
+    return list(out.values())
 
 
 def _way(head, others):
@@ -283,7 +289,7 @@ def build():
     def heads(i, n, frames): return _heads(SHOTS[i], n, frames)
     @functools.lru_cache(None)
     def limbs(i, n, frames): return _arms(SHOTS[i], n, frames)
-    cuts_ = sorted({t for _, _, a, b in PLAN for t in (a, b)}); tags = [dict(t, t=at_cuts(t['t'], cuts_, S.fps)) if t.get('t') else t for t in tags]
+    cuts_ = sorted({t for _, _, a, b in PLAN for t in (a, b)}); tags = at_cuts(tags, cuts_, S.fps)
     for t, since, till in spans(tags):
         me, wide, high, font = _letters(t); [me.materials.append(_paint('nametag-%s-%s' % (t['who'], k), t[k])) for k in ('colour', 'edge')]; done, no = [], []
         for lab, i, t0, t1 in PLAN:
