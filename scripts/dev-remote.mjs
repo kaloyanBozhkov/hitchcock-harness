@@ -163,7 +163,6 @@ function whoGetsIn(login) {
 
 async function main() {
   if (await answers(port)) refuse(`Something already runs on port ${port}. If it is the app, stop it with Ctrl-C in its window, ${AGAIN}.`);
-  rmSync(phoneFile, { force: true });           // left by a run that was killed: nothing is open now
 
   const program = programs.find((p) => !run(p, ['version']).error);
   if (!program) refuse(`Tailscale is not on this Mac${settings.HARNESS_TAILSCALE_BIN ? ` at HARNESS_TAILSCALE_BIN (${settings.HARNESS_TAILSCALE_BIN})` : ''}. Install it from https://tailscale.com/download and log in, ${AGAIN}.`);
@@ -208,7 +207,7 @@ async function main() {
   if (stopping || app.ended) return;
 
   mkdirSync(harness, { recursive: true });
-  written = `${url}\n`;
+  written = `${url}\n`;                         // over what a run that was killed left; not sooner, as another may still run
   writeFileSync(phoneFile, written);
   console.log(`
 The app is on your phone, for ${users.join(', ')} only. Open there, with Tailscale on:

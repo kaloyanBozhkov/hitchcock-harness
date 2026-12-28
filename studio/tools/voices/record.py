@@ -16,18 +16,18 @@ used whole and the line is marked to check (verified false). Every raw take stay
 kept in audio/takes/ and lines.json is snapshotted in audio/history/. Picks (note, chosen_take, alternates) survive.
 A character who speaks with a person's own recordings (pick.py --own): its lines are built from the takes own_voice.py cut
 from them (audio/raw/<VID>-<name>-<n>.own.wav), the whole line at its natural speed with its own pauses (no TEMPO, no
-BEAT), made as loud as the other characters' lines. A recording whose words are not the line's is never built: the run
-says what was said and what the script says, and the line stays as it was.
+BEAT), edited by polish.py from the recording itself (raw, clean or studio: voices/polish.json) and made as loud as the other
+characters' lines. A take filed before there was a choice is built as it was then. A recording whose words
+are not the line's is never built: the run says what was said and what the script says, and the line stays as it was.
 Writes audio/lines/<VID>-<name>.wav, audio/lines.json, audio/table-read-vN.wav/.mp3."""
 import json, os, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import film
+import film, polish
 from measure import f0, speech_edges, speech_level
 
 F = film.film_root(); S_ = film.load_spec(F)
 LINES = S_.LINES; GAP = getattr(S_, 'GAP', 0.5); BEAT = getattr(S_, 'BEAT', 0.8); GAP_BEFORE = getattr(S_, 'GAP_BEFORE', {})
 TEMPO = getattr(S_, 'TEMPO', 1.2); EQ = getattr(S_, 'EQUIV', {}); ALLOW = set(getattr(S_, 'ALLOW_EVENTS', ()))
-OWN_LEVEL = -20.0             # dBFS: how loud own recordings are made when no AI line is there to match
 LD = os.path.join(F, 'audio', 'lines'); TMP = os.path.join(F, 'audio', '.tmp')
 
 
@@ -84,11 +84,20 @@ def own_take(lid, text):
     return fn, heard, ok, dict(raw=os.path.relpath(fn, F), **note)
 
 
-def others_level(lines):
-    """How loud the AI voices' lines are, in the middle: what own recordings are made as loud as."""
-    got = [speech_level(film.path_of(F, l['file'])) for l in lines if not l.get('own') and l.get('file') and os.path.exists(film.path_of(F, l['file']))]
-    got = sorted(v for v in got if v is not None)
-    return got[len(got) // 2] if got else OWN_LEVEL
+def wanted(lid, cid, old):
+    """The edit an own line is to have: the one chosen, else polish.DEFAULT, or None (as it was made then) for a take filed before
+    there was a choice."""
+    then = any('clean' in t for t in old.get('takes') or [])
+    return polish.chosen(F, lid, cid) or (None if then else polish.DEFAULT)
+
+
+def build_own(fn, info, wav, how, level):
+    """An own line's file from its take, as loud as level: (its first and last sound). The edit starts from the recording and
+    not from the take, as the room is heard best in all of it."""
+    src, cut = os.path.join(F, info.get('recording') or ''), (info.get('cut_from'), info.get('cut_to'))
+    try: got = polish.polish(src, wav, how, *cut, level) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level)
+    except ValueError as e: sys.exit(f'{info["raw"]}: {e}')
+    info['polish'] = got; return tuple(got['speech'])
 
 
 def table_read(out, take_n):
@@ -129,6 +138,9 @@ def main():
     if missing and not (redo and not redo & {l for l, c, _, _ in LINES if c in missing}): sys.exit('no voice in voices/cast.json for ' + ' '.join(missing) + ' (pick.py records the approved voice)')
     lock = None if todo else film.lock_lines(F)          # held until this run ends
     done = {l['id']: l for l in film.load_lines(F)}
+    if any(film.own(r) for r in cast.values()):
+        try: polish.choices(F)
+        except ValueError as e: sys.exit(str(e))
     os.makedirs(LD, exist_ok=True); os.makedirs(TMP, exist_ok=True)
     out, stale, recorded, prev, snap, waiting, to_record, differs, level = [], [], [], None, None, [], [], [], None
     for lid, cid, tags, parts in LINES:
@@ -144,7 +156,7 @@ def main():
         have = bool(old) and os.path.exists(film.path_of(F, old['file']))
         moved = have and bool(old.get('own')) != own             # from an AI voice to own recordings, or back
         if have and (lid not in redo or read_only) and not (own and moved and not read_only):
-            same = not moved and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
+            same = not moved and (not own or polish.edited(old) == wanted(lid, cid, old)) and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
             if same or not changed_ok or read_only:
                 rec = dict(old)
                 if same: rec['sig'] = sig
@@ -168,19 +180,23 @@ def main():
         wav = os.path.join(LD, f'{lid}-{cast[cid]["name"].lower()}.wav')
         kept = film.keep_previous(F, film.path_of(F, old['file'])) if have else None
         pieces, trs, oks, info = [], [], [], []
-        for k, (t, ptags, before) in enumerate(P):
+        if own and level is None: level = polish.film_level(F, [*out, *done.values()])
+        polished = own and ('clean' not in spoken[0][3] or bool(polish.chosen(F, lid, cid)))
+        if polished: _, tr, ok, inf = spoken[0]; trs, oks, info = [tr], [ok], [inf]
+        for k, (t, ptags, before) in enumerate([] if polished else P):
             if k:
                 g = os.path.join(TMP, f'{lid}-{k}-gap.wav'); film.silence(before, g); pieces.append(g)
             fn, tr, ok, inf = spoken[k]
             pw = os.path.join(TMP, f'{lid}-{k}.wav'); film.trim(fn, pw); pieces.append(pw); trs.append(tr); oks.append(ok); info.append(inf)
-        joined = os.path.join(TMP, f'{lid}-joined.wav'); film.concat(pieces, joined)
+        joined = os.path.join(TMP, f'{lid}-joined.wav')
+        if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
-        if own:                                  # as loud as the others' lines, and nothing else done to it
-            if level is None: level = others_level([*out, *done.values()])
+        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
+        elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, wav, level - is_ if is_ is not None else 0.0)
         elif abs(tp - 1.0) > 1e-6: film.atempo(joined, wav, tp)
         else: shutil.copy(joined, wav)
-        s0, s1 = speech_edges(wav)
+        if not polished: s0, s1 = speech_edges(wav)
         rec = {k: old[k] for k in KEEP if old and k in old}
         rec.update(id=lid, character=cid, name=cast[cid]['name'], voice_id=vid, tags=tags, text=text, transcript=' | '.join(str(x) for x in trs),
                    verified=all(oks), seconds=round(film.dur(wav), 2), f0=f0(wav), file=os.path.relpath(wav, F), tempo=tp,
@@ -192,6 +208,9 @@ def main():
         if kept: rec['previous'] = list(rec.get('previous', [])) + [kept]
         out.append(rec); recorded.append(lid); prev = plain
         print(lid, cast[cid]['name'], 'OK ' if rec['verified'] else 'CHECK', rec['seconds'], 's', rec['f0'], 'Hz', repr(rec['transcript'])[:90], flush=True)
+        if polished:
+            g = info[0]['polish']; print(f'  {g["how"]}: {", ".join(g["did"]) or "as recorded, its ends trimmed"}; noise {g["before"]:.0f} dB under the voice'
+                                         + (f', now {g["after"]:.0f}' if g['how'] != 'raw' else '') + ('' if g['rating'] == 'good' else f'\n  {g["words"]}'), flush=True)
         film.save_lines(F, out + [l for l in done.values() if l['id'] not in {o['id'] for o in out}])
     dropped = [i for i in done if i not in {o['id'] for o in out}]
     if waiting:
@@ -204,10 +223,10 @@ def main():
         print(f'{lid} {name}: NOT BUILT, the recording has other words than the script\n    script:    "{plain}"\n    recording: "{heard}"  ({inf["raw"]})\n'
               '    change the line in voices/spec.py and script.md to what was said and run this again, or record the line again')
     if dropped and not todo: print('no longer in the spec, dropped from lines.json (kept in audio/history/):', ' '.join(dropped))
-    if stale: print('spec changed but NOT re-recorded (pass --redo ' + ' '.join(stale) + ', or --changed):', ' '.join(stale))
+    if stale: print('changed (the spec, or the edit chosen) but NOT built again (pass --redo ' + ' '.join(stale) + ', or --changed):', ' '.join(stale))
     if todo:
         shutil.rmtree(TMP, ignore_errors=True); return
-    now = others_level(out) if recorded else None    # the AI lines may have come after the own recordings, or changed
+    now = polish.film_level(F, out) if recorded else None    # the AI lines may have come after the own recordings, or changed
     for l in [l for l in out if recorded and l.get('own') and abs(l['level'] - now) > 2]:
         wav = film.path_of(F, l['file']); tmp = os.path.join(TMP, 'level.wav')
         film.even(wav, tmp, now - l['level']); shutil.move(tmp, wav); l['level'] = now

@@ -128,9 +128,11 @@ class Own(unittest.TestCase):
         cast = self.cast(); self.put('voices/cast.json', json.dumps({'C01': cast['C01']}))          # Bram has no voice yet
         self.ok('own_voice.py', *note, '--lines', 'V01')
         self.put('voices/cast.json', json.dumps(cast))
-        self.assertIs(self.lines()['V01']['takes'][0]['clean'], True)
-        self.ok('own_voice.py', *note, '--no-clean', '--lines', 'V01')
-        self.assertIs(self.lines()['V01']['takes'][0]['clean'], False)
+        how = lambda: self.lines()['V01']['takes'][0]['polish']['how']
+        self.assertEqual(how(), 'clean')
+        self.ok('own_voice.py', *note, '--no-clean', '--lines', 'V01'); self.assertEqual(how(), 'raw')
+        self.ok('own_voice.py', *note, '--lines', 'V01'); self.assertEqual(how(), 'raw')              # the choice is kept
+        self.ok('own_voice.py', *note, '--lines', 'V01', '--how', 'studio'); self.assertEqual(how(), 'studio')
         self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), ['note.ogg', 'note.stt.json'])      # one recording, kept once
         self.ok('own_voice.py', *self.recording('note.mp3', [0.6, 'The lamp has not gone out.', 0.6]), '--lines', 'V04')
         self.assertTrue(os.path.isfile(os.path.join(self.film, 'audio', 'own', 'note-2.mp3')))         # its words are not note.ogg's
