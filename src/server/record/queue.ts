@@ -7,10 +7,9 @@ import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { childEnv } from '../childEnv';
 import { pythonBin } from '../config';
+import { shared } from './shared';
 
-/** On globalThis: every route bundle that loads this module has to see the same queue. */
-const G = globalThis as unknown as { __hhRecordQueue?: { waiting: { run: () => Promise<void>; rank: number }[]; busy: boolean } };
-const queue = (G.__hhRecordQueue ??= { waiting: [], busy: false });
+const queue = shared('__hhRecordQueue', 1, { waiting: [] as { run: () => Promise<void>; rank: number }[], busy: false });
 
 /** What goes first: the sound of a recording that has just come up, whose owner waits to hear it; then other sounds, which take
  *  seconds; then the rest. */

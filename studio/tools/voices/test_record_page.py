@@ -108,6 +108,8 @@ class TheList(Film):
         self.make(); L = [l for s in self.sheet()['scenes'] for l in s['lines']]
         for l in L:
             self.assertIn(l['words'].split()[0], SCRIPT.split('\n')[l['at']['script.md'] - 1]); self.assertIn(l['id'], SPEC.split('\n')[l['at']['voices/spec.py'] - 1])
+        self.assertEqual([l['gap'] for l in L], [0.5] * 5); self.put('voices/spec.py', SPEC + "GAP_BEFORE = {'V03': 2.0, 'V05': -0.2}\n"); self.make()
+        self.assertEqual([l['gap'] for s in self.sheet()['scenes'] for l in s['lines']], [0.5, 0.5, 2.0, 0.5, -0.2])
         self.put('voices/spec.py', SPEC.replace('LINES = [', 'LINES = [(i, *r) for i, *r in [').replace('\n]\nGAP', '\n]]\nGAP').replace("('V01',", "('V0' + '1',")); self.make()
         self.assertEqual([sorted(l['at']) for s in self.sheet()['scenes'] for l in s['lines']][0], ['script.md'])       # not written out: not guessed
 

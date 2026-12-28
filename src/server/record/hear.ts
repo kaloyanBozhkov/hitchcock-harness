@@ -14,6 +14,7 @@ import { harnessConfig } from '../config';
 import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import { pokeFilm } from '../films/watcher';
 import { inQueue, RANK, voiceTool } from './queue';
+import { shared } from './shared';
 import { RecordRefused } from './sheet';
 
 export const HOWS = ['raw', 'clean', 'studio'] as const;
@@ -29,9 +30,8 @@ const MAKE_MS = 120_000;
 const AGAIN_MS = 5 * 60_000;
 /** `heard`: with the words Whisper heard, by which a tap on Stop is told from a last short word. */
 type Made = { sound: LineSound; key?: string; at: number; heard?: boolean };
-/** On globalThis: every route bundle that loads this module has to see the same. `wanted`: the last one asked for of each line. */
-const G = globalThis as unknown as { __hhRecordHear?: { made: Map<string, Made>; wanted: Map<string, string>; building: Map<string, { more: boolean }> } };
-const now = (G.__hhRecordHear ??= { made: new Map(), wanted: new Map(), building: new Map() });
+/** `wanted`: the last one asked for of each line. */
+const now = shared('__hhRecordHear', 1, { made: new Map<string, Made>(), wanted: new Map<string, string>(), building: new Map<string, { more: boolean }>() });
 
 // ---- the choice
 
