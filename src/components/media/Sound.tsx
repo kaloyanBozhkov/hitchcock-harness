@@ -99,7 +99,7 @@ export function ListenButton({ path, seconds, label, disabled, className }: { pa
   useDrawn(src);
   return (
     <button type="button" disabled={disabled} onClick={() => toggle(src)} aria-label={`${s.playing ? 'Pause' : 'Listen to'} ${label}`}
-      className={cn('inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge-strong bg-transparent px-4 text-[15px] font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50', className)}>
+      className={cn('inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge-strong bg-transparent px-3 text-[15px] font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50', className)}>
       <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{s.playing ? <><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></> : <path d="M2 1l7 4-7 4z" />}</svg>
       {s.failed ? 'It did not play' : s.playing ? 'Pause' : 'Listen'}
       <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || s.t) ? s.t : seconds)}</span>

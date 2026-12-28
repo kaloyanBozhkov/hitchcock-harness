@@ -26,7 +26,7 @@ export function SendBar({ sheet, own, store, busy }: { sheet: RecordSheet; own: 
   const also = ai.length ? `An AI voice for ${list(ai.map((c) => c.name))}: Alma will ask before it costs anything.` : '';
   const said = sheet.filing ? 'Sent. Your Mac is putting them in.'
     : sheet.changed ? 'The script changed: wait for the new list, then send.'
-      : ready || ai.length ? [missing.length && `Missing: ${missing.join('; ')}`, also].filter(Boolean).join(' ')
+      : ready || ai.length ? [ready && missing.length && `Missing: ${missing.join('; ')}.`, also].filter(Boolean).join(' ')
         : left ? 'Record your lines, then send them.' : 'All your lines are in the film.';
   return (
     <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">

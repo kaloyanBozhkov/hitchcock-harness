@@ -44,13 +44,14 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
   if (pending?.state === 'failed') return { text: `Not saved: ${pending.why} The recording stays here until you close the page.`, bad: true };
   if (pending) return { text: pending.why ?? 'Record it again.', bad: true };
   const full = mic.line === line.id && mic.full ? ' It stopped by itself at 3 minutes.' : '';
+  const kept = line.kept ? ' The one before stays in the film.' : '';
   switch (line.step) {
     case 'todo': return line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
     case 'recorded': return { text: `Recorded.${full}` };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
     case 'in': return { text: 'In the film.' };
-    case 'words': return { text: 'Not used: you said it in other words. Record it again.', bad: true };
-    case 'nothing': return { text: 'Not used: no words were heard in it. Record it again.', bad: true };
+    case 'words': return { text: `Not used: you said it in other words. Record it again.${kept}`, bad: true };
+    case 'nothing': return { text: `Not used: no words were heard in it. Record it again.${kept}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
     case 'cut': return { text: 'Not finished: the app stopped before this line’s turn. The recording is safe.', bad: true };
   }

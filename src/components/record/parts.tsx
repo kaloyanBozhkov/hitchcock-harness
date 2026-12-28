@@ -15,7 +15,7 @@ export function Note({ children, alert, className }: { children: React.ReactNode
 
 /** At least 44 px high. */
 export function Tap({ className, ...rest }: React.ComponentProps<typeof Btn>) {
-  return <Btn className={cn('h-auto min-h-11 rounded-full px-4 text-[15px]', className)} {...rest} />;
+  return <Btn className={cn('h-auto min-h-11 rounded-full px-3 text-[15px]', className)} {...rest} />;
 }
 
 /** The words, with a written pause and a change of feeling set apart: neither is said. */
@@ -30,7 +30,7 @@ function CopyAddress() {
   return (
     <>
       <code className="select-all text-[13px] text-ink-3 [overflow-wrap:anywhere]">{window.location.href}</code>
-      <Tap onClick={() => { void navigator.clipboard?.writeText(window.location.href).then(() => setDone(true)).catch(() => undefined); }}>{done ? 'Copied' : 'Copy the address'}</Tap>
+      <Tap className="px-4" onClick={() => { void navigator.clipboard?.writeText(window.location.href).then(() => setDone(true)).catch(() => undefined); }}>{done ? 'Copied' : 'Copy the address'}</Tap>
     </>
   );
 }
@@ -43,6 +43,6 @@ const MIC: Record<Exclude<Problem, 'none' | 'silent' | 'cut'>, string> = {
 /** What stands between the page and the microphone, and what to do. */
 export function MicNote({ problem, onTry }: { problem: Exclude<Problem, 'silent' | 'cut'>; onTry: () => void }) {
   if (problem === 'none') return <Note alert><span>There is no microphone to ask for here. Open this page in Safari.</span><CopyAddress /></Note>;
-  return <Note alert><span>{MIC[problem]}</span><Tap onClick={onTry}>Try again</Tap></Note>;
+  return <Note alert><span>{MIC[problem]}</span><Tap className="px-4" onClick={onTry}>Try again</Tap></Note>;
 }
 export const isMic = (p: Problem | undefined): p is Exclude<Problem, 'silent' | 'cut'> => p === 'none' || p === 'refused' || p === 'missing' || p === 'busy';

@@ -38,13 +38,13 @@ function Characters({ speakers, store, off }: { speakers: RecordCharacter[]; sto
           <li key={c.id} className="flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Face who={c} className="size-10" />
-              <span className="min-w-0 flex-[1_1_120px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
+              <span className="min-w-0 flex-[1_1_100px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
               <span role="group" aria-label={`Who speaks ${c.name}`} className="flex flex-none rounded-full border border-edge-strong p-0.5">
                 {([['own', 'My voice'], ['ai', 'AI voice']] as const).map(([voice, word]) => {
                   const on = (voice === 'own') === !!c.own;
                   return (
                     <button key={voice} type="button" aria-pressed={on} disabled={off} onClick={() => { if (!on) void store.choose(c.id, voice); }}
-                      className={cn('min-h-11 cursor-pointer rounded-full border-0 px-3.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', on ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
+                      className={cn('min-h-11 cursor-pointer rounded-full border-0 px-2.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', on ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
                   );
                 })}
               </span>
@@ -110,7 +110,7 @@ function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean })
   return (
     <Note>
       <span>This page needs your microphone. Recordings go to your Mac and nowhere else.</span>
-      <Tap primary disabled={asking} onClick={() => void recorder.allow()}>Turn on the microphone</Tap>
+      <Tap primary className="px-4" disabled={asking} onClick={() => void recorder.allow()}>Turn on the microphone</Tap>
     </Note>
   );
 }
@@ -158,9 +158,9 @@ export function RecordPage() {
       <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 py-3">
         <h1 className="m-0 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{film.title}</h1>
         {sheet && <p className="m-0 text-[13px] text-sub">{count(sheet, all)}</p>}
+        {error && <p role="alert" className="m-0 mt-1.5 text-[13px] leading-normal text-warn">{error} What you see here may be old.</p>}
       </header>
       <div className="flex flex-1 flex-col gap-4 px-4 pb-8 pt-4">
-        {error && <Note alert>{error} What you see here may be old.</Note>}
         {sheet ? <Sheet sheet={sheet} all={all} tools={tools} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
       </div>
       {sheet && <SendBar sheet={sheet} own={(id) => !!all.get(id)?.own} store={store} busy={open} />}

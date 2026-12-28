@@ -13,6 +13,9 @@ const AWAY = 'Your Mac did not answer. It may be asleep, or the app is not runni
 const AWAY_MS = 4000;
 const FILING_MS = 2000;
 
+/** The answers of `tailscale serve` while the app is not running on the Mac. */
+const NOT_THERE = [502, 503, 504];
+
 /** A recording on its way up. `refused`: the Mac will not have it, so it is to be recorded again. */
 export interface Pending { url: string; seconds: number; state: 'saving' | 'failed' | 'refused'; why?: string }
 interface Held { take: Take; url: string; /** Its name with the app, once it is up. */ file?: string }
@@ -23,6 +26,7 @@ async function ask(url: string, body?: object): Promise<Answer> {
   try {
     r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   } catch { return { ok: false, away: true, error: AWAY }; }
+  if (NOT_THERE.includes(r.status)) return { ok: false, away: true, error: AWAY };
   const d = (await r.json().catch(() => undefined)) as (RecordView & { error?: string; stale?: boolean }) | undefined;
   if (r.ok && d) return { ok: true, view: d };
   return { ok: false, status: r.status, error: d?.error ?? AWAY, ...(d?.stale ? { stale: true as const } : {}) };
@@ -88,7 +92,7 @@ export function useRecord(slug: string) {
     say('saving');
     if (!h.file) {
       const up = await sendUpload(slug, new File([h.take.blob], `${line}.${h.take.ext}`, { type: h.take.blob.type }));
-      if (!up.ok) { say('failed', 'your Mac did not answer.'); return; }
+      if (!up.ok) { say('failed', 'your Mac did not answer.'); void read(); return; }
       h.file = up.file.file;
     }
     const before = linesOf(seen.current).find((l) => l.id === line)?.recording?.path;
@@ -99,7 +103,7 @@ export function useRecord(slug: string) {
     if (a.stale) say('failed', 'this line was recorded in another tab too. Try again keeps this one.');
     else if (a.away || (a.status ?? 0) >= 500) say('failed', 'your Mac did not answer.');
     else { h.file = undefined; say('refused', a.error); }
-  }, [change, letGo, mark, slug]);
+  }, [change, letGo, mark, read, slug]);
 
   /** A recording that has just ended. The line's last one stays the film's until this one is there. */
   const keep = useCallback((take: Take) => {
@@ -108,9 +112,14 @@ export function useRecord(slug: string) {
     void sendUp(take.line);
   }, [letGo, sendUp]);
 
+  /** A press of a button: a second tap before the first is answered is the same press. */
+  const pressing = useRef(false);
   const press = useCallback(async (act: 'voice' | 'send', body: object) => {
+    if (pressing.current) return;
+    pressing.current = true;
     setNotice(undefined);
     const a = await change(act, body);
+    pressing.current = false;
     if (!a.ok) setNotice(a.error);
   }, [change]);
 

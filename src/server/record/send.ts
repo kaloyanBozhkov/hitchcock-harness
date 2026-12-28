@@ -50,12 +50,14 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
       now.jobs.delete(slug);
       throw e;
     }
-    void file(film, list, sub).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); });
+    const newly = [...new Set(sheet.characters.filter((c) => c.untold).map((c) => personOf(c.id)))];
+    void file(film, list, sub, newly).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); });
     return recordView(slug);
   });
 }
 
-async function file(film: FilmTarget, list: List, sub: Submission): Promise<void> {
+/** `newly`: who is to have an AI voice since the last submission. */
+async function file(film: FilmTarget, list: List, sub: Submission, newly: string[]): Promise<void> {
   const w = new Writer('record page', film.show);
   const cast = ((await readJson(path.join(film.dir, 'voices', 'cast.json'))) ?? {}) as Record<string, { voice_type?: string } | undefined>;
   for (const cid of new Set(sub.lines.map((l) => l.character))) {
@@ -69,18 +71,19 @@ async function file(film: FilmTarget, list: List, sub: Submission): Promise<void
       { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), timeout: limitMs(sub.lines.length), maxBuffer: 4 << 20 },
       (err, _out, stderr) => { if (err && err.code !== 1) console.error(`[record page] ${film.slug}, submission ${sub.submission}: ${stderr.trim().split('\n').at(-1) || err.message}`); done(); });
   });
-  await tell(film, list, sub);
+  await tell(film, list, sub, newly);
 }
 
 /** What the film's Alma hears once the lines are filed; undefined when there is nothing for her to do. */
-export function messageFor(list: List, sub: Submission, filed: { line: string; state: string; heard?: string; script?: string; why?: string }[], missing: string[]): string | undefined {
+export function messageFor(list: List, sub: Submission, filed: { line: string; state: string; heard?: string; script?: string; why?: string }[], missing: string[], newly: string[]): string | undefined {
   const name = (id: string) => list.characters.find((c) => c.id === id)?.name ?? id;
   const of = (state: string) => filed.filter((f) => f.state === state);
+  const done = of('in').map((f) => f.line);
   const failed = [...of('failed').map((f) => `${f.line} (${f.why ?? 'no word why'})`), ...sub.lines.filter((l) => !filed.some((f) => f.line === l.line)).map((l) => `${l.line} (the filing stopped before it)`)];
+  const toRecord = missing.filter((l) => !failed.some((f) => f.startsWith(`${l} (`)));
   const where = `${DIR}/filed-${sub.submission}.json`;
   const tag = (inFilm: number) => `<harness-action kind="lines-recorded" count="${inFilm}" sent="${sub.lines.length}"/>`;
   const mend = failed.length ? `These could not be put in: ${failed.join('; ')}. Their recordings are safe in audio/own/ and the page has Try again: put right what stopped them, then tell the user to press it. ` : '';
-  const done = of('in').map((f) => f.line);
   if (sub.goes_on === 'director') return failed.length ? `${tag(done.length)} ${defuse(`The user sent lines from the record page. ${mend}Only that is yours: the director goes on with this film, not you. ${where} has the rest.`)}` : undefined;
   const words = of('words').map((f) => `${f.line}: the script says “${f.script}”, they said “${f.heard}”`);
   return `${tag(done.length)} ${defuse(
@@ -88,13 +91,13 @@ export function messageFor(list: List, sub: Submission, filed: { line: string; s
     `${done.length ? `In the film: ${done.join(', ')}. ` : ''}` +
     `${words.length ? `Said in other words, so not used: ${words.join('; ')}. The page shows them both versions and asks for that line again; change the script only when they say so. ` : ''}` +
     `${of('nothing').length ? `Nothing was heard in: ${of('nothing').map((f) => f.line).join(', ')}. The page asks for them again. ` : ''}${mend}` +
-    `${sub.ai.length ? `They want an AI voice for ${sub.ai.map((id) => `${name(id)} (${id})`).join(' and ')}: nothing was quoted or paid. Go on as the recipe says for a character without a voice, with the price on its card first. ` : ''}` +
-    `${missing.length ? `Still to record: ${missing.join(', ')}. Wait for them before you time their scenes, and run nothing that writes audio/lines.json while the page is filing.` : done.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
+    `${newly.length ? `They want an AI voice for ${newly.map((id) => `${name(id)} (${id})`).join(' and ')}: nothing was quoted or paid. Go on as the recipe says for a character without a voice, with the price on its card first. ` : ''}` +
+    `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes, and run nothing that writes audio/lines.json while the page is filing.` : done.length && !failed.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
 }
 
-async function tell(film: FilmTarget, list: List, sub: Submission): Promise<void> {
+async function tell(film: FilmTarget, list: List, sub: Submission, newly: string[]): Promise<void> {
   const mine = (await submissions(film)).find((s) => s.submission === sub.submission);
-  const message = messageFor(list, sub, mine?.filed ?? [], mine?.missing ?? []);
+  const message = messageFor(list, sub, mine?.filed ?? [], mine?.missing ?? [], newly);
   now.unheard.delete(film.slug);
   if (!message) return;
   try {

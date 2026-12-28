@@ -23,7 +23,7 @@ export type Step = 'todo' | 'recorded' | 'sent' | 'in' | 'words' | 'nothing' | '
 /** The steps from which a line goes with the next Send. */
 export const SENDABLE: readonly Step[] = ['recorded', 'failed', 'cut'];
 
-export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; recording?: { path: string; seconds: number } }
+export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** An earlier recording of these words is in the film, and stays there. */ kept?: true; recording?: { path: string; seconds: number } }
 export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; people: string[]; /** The place's picked background. */ picture?: string; lines: RecordLine[] }
 export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Alma did not hear of the last lines. */ unheard?: true }
@@ -96,14 +96,15 @@ export async function submissions(film: FilmTarget): Promise<Sent[]> {
 }
 
 const RESULT: Record<string, Step> = { in: 'in', words: 'words', nothing: 'nothing' };
-function stands(line: ListLine, take: Take | undefined, sent: Sent[]): Pick<RecordLine, 'step' | 'was' | 'heard'> {
+function stands(line: ListLine, take: Take | undefined, sent: Sent[]): Pick<RecordLine, 'step' | 'was' | 'heard' | 'kept'> {
   if (!take) return { step: 'todo' };
   if (take.fold !== line.fold && take.words !== line.words) return { step: 'todo', was: take.words };
   const last = sent.findLast((s) => s.lines.some((l) => l.line === line.id && l.recording === take.file));
   if (!last) return { step: 'recorded' };
   const got = last.filed.find((f) => f.line === line.id);
   if (!got) return { step: last.running ? 'sent' : 'cut' };
-  return { step: RESULT[got.state] ?? 'failed', ...(got.state === 'words' && asString(got.heard) ? { heard: got.heard } : {}) };
+  const kept = got.state !== 'in' && sent.some((s) => s.lines.some((l) => l.line === line.id && l.words === line.words) && s.filed.some((f) => f.line === line.id && f.state === 'in'));
+  return { step: RESULT[got.state] ?? 'failed', ...(kept ? { kept: true as const } : {}), ...(got.state === 'words' && asString(got.heard) ? { heard: got.heard } : {}) };
 }
 
 /** Everything a change needs to know, read once in its turn. */
