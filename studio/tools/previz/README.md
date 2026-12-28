@@ -542,6 +542,7 @@ shows the one asked for; the previz has the same tag in its place, a little pale
   one's head and tag, above the subtitles, before a hand that is raised across it, and smaller when it has to be (down to 0.62). A shot with
   `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
+- **On a busy wall** a wider dark line holds the letters together: `rim=2`.
 - **It turns over** to another one at a second of the scene: `nametag(baker, '???')`, then `nametag(baker, 'bruno', t=4.2)`.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
   place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
@@ -603,7 +604,8 @@ R.picture('poster', 'locations/poster.png')                       # a picture of
   `blender_run.py`, nor through the Mac's job runner, where nothing git does not know may choose what runs (`scripts/blender-runner/README.md`).
 - **Previz and finished shot load the same file,** so a seat or a mark is in both where it is in one. The previz shows it grey.
 - **Light:** the place's lamps light the room, the look's key lights the characters, with a hint of the room's colour in it. They throw their shadows in the
-  room. Behind one or two in a close view the room is a little darker (`QUIET`), so the faces are the brightest thing.
+  room. Behind one or two in a close view the room is a little darker (`QUIET`), so the faces are the brightest thing;
+  in a `shot()` of your own say so: `R.light(0.6, '3')`.
 - **What stands in the way** of a face, or right before the lens, a wall or a lamp, is out of that shot alone, and a line says so; so is another
   character in a `close_up(alone=False)`. What somebody hides behind stays, for who stands at one of the place's hiding marks (`R.hides`).
   `R.keep('sofa', '3')` and `R.hide('plant-1', '3')` decide it by hand.

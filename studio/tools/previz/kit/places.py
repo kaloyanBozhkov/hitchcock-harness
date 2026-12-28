@@ -14,7 +14,7 @@ room's colour in it, or a face would change with every step. The characters thro
 A camera may stand where a wall or a lamp is: open_up() takes each piece that hides a face from the lens, or stands right before it, out of that
 shot alone, as a film set's wall is rolled away. A piece that somebody hides behind on purpose stays: whoever stands at one of the
 place's hiding marks (R.hides), or R.keep('sofa', '3'). R.hide('plant-1', '3') takes one out by hand. In a shot of one or two faces the room is a little darker (QUIET), so the
-faces are what the eye goes to. Plain Python but for what touches the scene: tools/previz/test_places.py."""
+faces are what the eye goes to; R.light(0.6, '3') says how much in a shot of your own. Plain Python but for what touches the scene: tools/previz/test_places.py."""
 import hashlib, json, math, os, re, sys
 
 QUIET = {1: 0.72, 2: 0.86}      # the room's light in a shot of one and of two, as a share of what it is
@@ -46,7 +46,7 @@ class Place(dict):
     def __init__(self, name, SET, files):
         dict.__init__(self); self.place = True; self.name = name; self.plan = {}; self.files = files; w, d, h = SET['size']; self.H, self.ceil_t = h, 0.1
         self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces'))
-        self.air = SET['air']; self.by_hand = []; self.given = {}; self.out = {}
+        self.air = SET['air']; self.by_hand = []; self.given = {}; self.out = {}; self.levels = {}
 
     def _named(self, what, name):
         d = getattr(self, what)
@@ -67,6 +67,10 @@ class Place(dict):
         return bpy.data.objects[self._named('pieces', name)[0]]
     def hide(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), True) for s in shots]
     def keep(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), False) for s in shots]
+    def light(self, share, *shots):
+        """the room's own light in these shots, as a share of what it is (0.2 to 1.5): lower, the characters stand out more. Left out, QUIET"""
+        if not 0.2 <= share <= 1.5: raise ValueError('light(): 0.2 to 1.5 (got %r)' % (share,))
+        self.levels.update({str(s): float(share) for s in shots})
     def picture(self, name, file):
         """a picture of the film's (a path in its folder) on the place's print `name`, the whole surface filled, cut where it is too wide or too high"""
         import bpy
@@ -262,8 +266,8 @@ def around(B):
     from .core import S, F, set_interp
     from .cameras import SHOTS, PLAN
     mats = {s.material for o in S.sc.objects if o.get('hh_place') and o.type == 'MESH' and not o.hide_viewport for s in o.material_slots if s.material}; _air(R.air, mats)
-    dim = [QUIET.get(len(SHOTS[i].get('close_up') or ()), 1.0) for _, i, _, _ in PLAN]
-    if min(dim, default=1.0) < 1.0:
+    dim = [R.levels.get(SHOTS[i]['id'], QUIET.get(len(SHOTS[i].get('close_up') or ()), 1.0)) for _, i, _, _ in PLAN]
+    if any(q != 1.0 for q in dim):
         what = [(m.node_tree, n.inputs['Strength' if n.type == 'EMISSION' else 'Emission Strength']) for m in mats for n in m.node_tree.nodes if n.type in ('EMISSION', 'BSDF_PRINCIPLED')]
         for tree, socket in what:
             if socket.is_linked:                                  # (a halo's: its colour is darkened instead)

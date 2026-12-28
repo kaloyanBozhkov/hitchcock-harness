@@ -8,6 +8,7 @@
                   lacks come out as empty boxes, and a WARN names them
         colour    '#rrggbb' of the letters (COLOUR)
         edge      '#rrggbb' of the line round them (left out: dark round light letters, light round dark ones)
+        rim       how wide that line is, times the normal one (1 to 4): on a busy wall a wide one holds the letters together
         t         from this second on: the tag it had till then turns over to this one (nametag(baker, '???'), then nametag(baker, 'bruno', t=4.2))
 
 It is as large in every picture, so it reads on a phone whatever the shot; it turns with the lens, goes softly with the head,
@@ -42,7 +43,7 @@ SOFT = 8                # frames before and after over which the head's way is e
 
 
 # ---------------------------------------------------------------- where (plain Python)
-def tall(tag): return SIZE * tag['size'] * (0.85 + 2 * RIM + (LINE + 0.17 if tag['second'] else 0.25))         # about: its letters aren't made yet
+def tall(tag): return SIZE * tag['size'] * (0.85 + 2 * RIM * tag.get('rim', 1) + (LINE + 0.17 if tag['second'] else 0.25))         # about: its letters aren't made yet
 def clear(tag): return SIZE * tag['size'] * LINE * CLEAR
 def room(tag, ink=0.0):
     """how far down the frame a head's top must stand for the tag (nametag()'s record) to fit over it; ink: the line round the head"""
@@ -126,7 +127,7 @@ def _ink():
     return line['width_px'] * (1 + (line.get('uneven') or 0)) / 1080 * min(S.aspect) / S.aspect[1] if line['on'] else 0.0      # (one drawn by hand is wider in places)
 
 
-def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=None, t=0.0):
+def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=None, t=0.0, rim=1.0):
     """a name over fig's head in every shot of the scene that has room for it (the module's doc)"""
     from . import picture
     from .cameras import SHOTS
@@ -139,13 +140,14 @@ def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=
     try: big = SIZES.get(size) or float(size)
     except (TypeError, ValueError): big = 0.0
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t < S.dur: sys.exit('previz kit: nametag(%s): t is a second of the scene, 0 to %.2f (got %r)' % (who, S.dur, t))
+    if isinstance(rim, bool) or not isinstance(rim, (int, float)) or not 1 <= rim <= 4: sys.exit('previz kit: nametag(%s): rim is a number from 1 to 4 (got %r)' % (who, rim))
     if not 0.6 <= big <= 3: sys.exit('previz kit: nametag(%s): size is %s, or a number from 0.6 to 3 (got %r)' % (who, ', '.join(map(repr, SIZES)), size))
     rgb = []
     for c in (colour or COLOUR, edge):
         try: rgb.append(None if c is None else [float(v) for v in picture.rgb(c)])
         except ValueError as e: sys.exit('previz kit: nametag(%s): %s' % (who, e))
     if rgb[1] is None: rgb[1] = [0.004, 0.02, 0.004] if 0.2126 * rgb[0][0] + 0.7152 * rgb[0][1] + 0.0722 * rgb[0][2] > 0.12 else [0.9] * 3
-    S.sc[KEY] = json.dumps([q for q in _tags() if q['who'] != who or q.get('t', 0) < t] + [dict(who=who, name=name, second=second, size=big, font=font or FONT, colour=rgb[0], edge=rgb[1], **(dict(t=float(t)) if t else {}))])
+    S.sc[KEY] = json.dumps([q for q in _tags() if q['who'] != who or q.get('t', 0) < t] + [dict(who=who, name=name, second=second, size=big, font=font or FONT, colour=rgb[0], edge=rgb[1], **(dict(t=float(t)) if t else {}), **(dict(rim=float(rim)) if rim != 1 else {}))])
     late = [s['id'] for s in SHOTS if who in s.get('close_up', ())]
     if late: print('previz kit: WARN nametag(%s) comes after shot %s: they left no room for it (say it after figure(), before the shots)' % (who, ', '.join(late)))
 
@@ -186,7 +188,7 @@ def _letters(tag):
     font, called = _font(tag['font']); lost = _lacks(font, tag['name'] + tag['second']); pts, tris, mats = [], [], []; n = 0
     if lost: print('previz kit: WARN name tag "%s": %s has no %s: %s shown as %s. Take another font=, or other letters' % (tag['name'], called, ' '.join(lost), 'it is' if len(lost) == 1 else 'they are', 'an empty box' if len(lost) == 1 else 'empty boxes'))
     for text, size, y in [(tag['name'], 1.0, 0.0)] + ([('<%s>' % tag['second'], SECOND, -LINE)] if tag['second'] else []):
-        for k, grow, back in ((1, RIM / size, -0.03), (0, 0.0, 0.0)):                     # (the edge behind the letters; as wide on both lines)
+        for k, grow, back in ((1, RIM * tag.get('rim', 1) / size, -0.03), (0, 0.0, 0.0)):                     # (the edge behind the letters; as wide on both lines)
             v, t = _flat(font, text, grow); v = v * size + (0, y); pts += [(a, b, back) for a, b in v]; tris += [[i + n for i in q] for q in t]; mats += [k] * len(t); n += len(v)
     if not pts: sys.exit('previz kit: nametag(%s): the font "%s" has no letters for "%s"' % (tag['who'], called, tag['name']))
     p = np.array(pts); lo, hi = p[:, :2].min(0), p[:, :2].max(0); p[:, :2] -= (lo[0] + hi[0]) / 2, lo[1]
