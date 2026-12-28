@@ -43,7 +43,7 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
     const lines = mine.filter((l) => SENDABLE.includes(l.step)).map((l) => {
       const take = page.lines[l.id];
       // words of theirs that the script has now are the script's
-      return { line: l.id, character: l.character, recording: take.file, words: l.words, ...(take.answer && !l.yours ? { answer: take.answer, ...(take.answer === 'mine' ? { heard: take.check?.heard } : {}) } : {}) };
+      return { line: l.id, character: l.character, recording: take.file, words: l.words, ...(take.answer && !l.yours ? { answer: take.answer, heard: take.check?.heard } : {}) };
     });
     if (!lines.length && !sheet.characters.some((c) => c.untold)) throw new RecordRefused('There is nothing new to send.', 409, true);
     // everyone who is to have an AI voice, those told before too: the last submission says how it is

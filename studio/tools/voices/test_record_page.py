@@ -257,6 +257,7 @@ class Filing(Film):
         for line, words, want in (('V01', 'Who has my spoon?', dict(state='right')), ('V04', 'I paid 40 dollars for it.', dict(state='right')),
                                   ('V01', 'Who took my spoon?', dict(state='words', heard='Who took my spoon?', fold='who took my spoon')),
                                   ('V01', 'I paid 40 dollars for it.', dict(state='words', heard='I paid 40 dollars for it.', fold='i paid forty dollars for it', another=True)),
+                                  ('V01', 'Bring me the hat.', dict(state='words', heard='Bring me the hat.', fold='bring me the hat', another=True)),
                                   ('V01', '', dict(state='nothing'))):
             with self.subTest(words=words):
                 before = sorted(os.listdir(os.path.join(self.film, 'voices'))); shutil.rmtree(os.path.join(self.film, 'audio'), True)
@@ -269,8 +270,15 @@ class Filing(Film):
         with open(p[:-4] + '.said.json', 'w') as fh: json.dump(W, fh)
         self.assertEqual(self.check(dict(line='V01', recording='audio/own/V01-page-2.wav'))['state'], 'right')
 
+    def test_a_check_that_hangs_ends_by_itself(self):
+        sent = self.record('V01', 'Who has my spoon?'); open(os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow'), 'w').close(); began = time.time()
+        p = subprocess.Popen([sys.executable, TOOL, 'check', '--film', self.film, '--take', sent['recording'], '--line', 'V01'], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env={**os.environ, 'HARNESS_APP': self.root, 'HARNESS_UV': self.uv, 'HARNESS_RECORD_CHECK_SECONDS': '2'})
+        self.assertNotEqual(p.wait(20), 0); self.assertLess(time.time() - began, 15); time.sleep(0.3)
+        self.assertEqual(subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout, b'')            # Whisper went with it
+
     def test_heard_wrong_and_words_of_their_own(self):
-        said = dict(self.record('V01', 'Who has my spool?'), answer='script'); mine = dict(self.record('V03', 'Come in. Who told you?'), answer='mine', heard='Come in. Who told you?')
+        said = dict(self.record('V01', 'Who has my spool?'), answer='script', heard='Who has my spool'); mine = dict(self.record('V03', 'Come in. Who told you?'), answer='mine', heard='Come in. Who told you?')
         self.check(said); self.submit(1, said, mine); self.assertIn('V01 in, V03 mine', self.file(1, code=1)); one, three = self.filed(1)['lines']
         self.assertEqual((one['state'], one['transcript']), ('in', 'Who has my spool?')); self.assertEqual(self.filed(1)['missing'], ['V04'])
         self.assertEqual((three['script'], three['heard']), ('Come in. Who SENT you?', 'Come in. Who told you?'))
@@ -281,8 +289,11 @@ class Filing(Film):
         self.make(); self.assertEqual(self.sheet()['own'], ['C01']); l = [l for s in self.sheet()['scenes'] for l in s['lines'] if l['id'] == 'V03'][0]
         self.assertEqual(l['fold'], 'come in who told you'); self.assertEqual(self.check(mine)['state'], 'right')
         self.submit(2, dict(line='V03', character='C01', recording=mine['recording'], words=l['words'])); self.file(2); self.assertEqual(self.filed(2)['lines'][0]['state'], 'in')
+        # what Whisper hears now is not what they were shown: asked again, never filed
+        self.submit(4, dict(self.record('V01', 'Who had my spoon?', 2), answer='script', heard='Who has my spoons?')); self.file(4, code=1)
+        self.assertEqual({k: self.filed(4)['lines'][0].get(k) for k in ('state', 'heard')}, dict(state='words', heard='Who had my spoon?'))
         # another line's words cannot be vouched for
-        other = dict(self.record('V04', 'Who has my spoon?'), answer='script'); self.submit(3, other); self.file(3, code=1)
+        other = dict(self.record('V04', 'Who has my spoon?'), answer='script', heard='Who has my spoon?'); self.submit(3, other); self.file(3, code=1)
         self.assertEqual({k: self.filed(3)['lines'][0].get(k) for k in ('state', 'another')}, dict(state='words', another=True))
 
     def test_a_changed_script_files_nothing(self):

@@ -76,8 +76,11 @@ can have an AI voice.
   command again) or record the line again. With few or no words in common, a line is still told by its place between the
   lines around it. The tool never edits the script. When Whisper only misheard a name, and the
   person says so, `--said V05` files the stretch that was shown for the line, and nothing else, for exactly the script's words
-  of now (what was shown is kept in `audio/own/<recording>.shown.json`). 0 to 99 count the same in digits
-  and in words; the film's other numbers go in `EQUIV`.
+  of now (what was shown is kept in `audio/own/<recording>.shown.json`). The film's own spellings go in `EQUIV`.
+- **The same words in another spelling are the same words** (`film.py` `canon`, `as_written`; the record page's check uses them too): 0 to 99 in
+  digits and in English or Bulgarian words, contractions ("I'm", "I am"; "don't", "do not"), and a name of the cast of four letters or more with one letter
+  off, which then stands as the cast has it. An "um", "uh" or "ъ" right before a line is left out of it, and so is a "Thank you." at the end that Whisper
+  wrote over silence. Everything else is asked about: "gonna" for "going to", "една" for "един", an "um" inside the line.
 - **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
   ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some
   lines were recorded, name them with `--lines`.
@@ -136,7 +139,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   `speech_start`, `speech_end`, `transcript`), `mine` (their own words are to stand, below), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
   record; and `ai`, the characters the person wants an AI voice for after all.
 - **Each recording is checked as it comes up** (`record_page.py check --take <file> --line V05`, which the app runs): against the list's words, never with
-  `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`.
+  `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`, when what is heard at filing is what
+  they were shown; else they are asked again.
 - **"Keep my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with

@@ -77,7 +77,7 @@ export function parseContext(film: string, v: unknown): HarnessContext | undefin
   };
 }
 
-/** sendToAlma, and then whether her process took the message: true once it did, however long her turns before
+/** sendToAlma, and then whether she has the message: true once she does, however long her turns before
  *  it take; false when it was dropped on the way, or nobody knows of it any more. */
 export async function sendAndSee(film: string, text: string, key?: string): Promise<boolean> {
   const { event } = await sendToAlma(film, text, undefined, key);

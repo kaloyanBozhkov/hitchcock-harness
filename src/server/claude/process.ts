@@ -353,8 +353,8 @@ export class AlmaSession {
     return ev;
   }
 
-  /** What became of the messages that left the queue, the last few dozen: taken by her process, which has said something
-   *  since, or dropped (she could not start, stopped, or was interrupted). Made at its first use, so a session from before a hot reload has it too. */
+  /** What became of the messages that left the queue, the last few dozen: had by her, who has said something since,
+   *  or dropped (she could not start, stopped, or was interrupted). Made at its first use, so a session from before a hot reload has it too. */
   private fates?: Map<string, 'out' | 'dropped'>;
   private leaves(fate: 'out' | 'dropped', ...gone: Queued[]): void {
     const fates = (this.fates ??= new Map());
@@ -365,7 +365,7 @@ export class AlmaSession {
     this.leaves('dropped', ...this.queue);
     this.queue = [];
   }
-  /** Where a message is that send() took: waiting, `out` (her process has it) or dropped. Undefined for one this session
+  /** Where a message is that send() took: waiting, `out` (she has it) or dropped. Undefined for one this session
    *  does not know, as after a restart, which loses the queue. */
   messageAt(id: string): 'waiting' | 'out' | 'dropped' | undefined {
     return this.queue.some((q) => q.id === id) ? 'waiting' : this.fates?.get(id) ?? (this.inFlight?.id === id ? 'waiting' : undefined);
@@ -398,7 +398,7 @@ export class AlmaSession {
       message: { role: 'user', content: [{ type: 'text', text: prefixContext(next.make ? '' : next.text, next.context, note) }] },
     };
     child.stdin.write(JSON.stringify(line) + '\n');
-    // it counts as hers with her process's first word after it (onLine): one that never started takes a line as well
+    // it counts as hers with her first word after it (onLine): one that never started takes a line as well
   }
 
   /** HARNESS_ALMA_DRYRUN=1 (test servers): each message is appended to a file instead of reaching a claude process,
@@ -585,17 +585,19 @@ export class AlmaSession {
     child.on('error', (e) => {
       this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: redact(`Alma's process failed: ${e.message}`) });
       // one that never came to be has no `exit`: without this her turn would go on for ever
-      if (child.pid === undefined) this.onExit(child, null, null);
+      if (child.pid === undefined) this.onExit(child, null, null, true);
     });
     child.on('exit', (code, signal) => this.onExit(child, code, signal));
   }
 
   private onLine(line: string): void {
-    if (this.inFlight && !this.fates?.has(this.inFlight.id)) this.leaves('out', this.inFlight);
     if (!line.trim()) return;
     if (this.onRaw) this.onRaw(redact(line));
     if (line.startsWith('{"type":"control_response"')) return this.onControlResponse(line);
     const { events, signals } = this.parser.line(line);
+    // the message is hers with her first words or tool after it, or with a turn that ended well; not with a line the program
+    // writes by itself (its start, "Please run /login", a sub-agent of the turn before)
+    if (this.inFlight && !this.fates?.has(this.inFlight.id) && (signals.hers || signals.result)) this.leaves(signals.hers || signals.result?.ok ? 'out' : 'dropped', this.inFlight);
     if (signals.init) {
       recordInit(this.film, signals.init);  // the MCP states the Settings page shows
       if (signals.init.model && signals.init.model !== this.servedModel) {
@@ -702,7 +704,7 @@ export class AlmaSession {
     } catch { /* not ours */ }
   }
 
-  private onExit(child: ChildProcessWithoutNullStreams, code: number | null, signal: NodeJS.Signals | null): void {
+  private onExit(child: ChildProcessWithoutNullStreams, code: number | null, signal: NodeJS.Signals | null, /** Why is in the thread already. */ said = false): void {
     if (child.pid) void recordExit(this.film, child.pid);
     if (this.child !== child) return;
     this.child = null;
@@ -718,7 +720,7 @@ export class AlmaSession {
       this.inFlight = null;
     } else if (this.inFlight || (code !== 0 && code !== null)) {
       const tail = this.stderrTail.filter(Boolean).slice(-3).join(' · ');
-      this.emit({ kind: 'error', id: randomUUID(), at, text: redact(`Alma stopped (${signal ?? `exit ${String(code)}`})${tail ? ` · ${tail}` : ''}`).slice(0, 600) });
+      if (!said) this.emit({ kind: 'error', id: randomUUID(), at, text: redact(`Alma stopped (${signal ?? `exit ${String(code)}`})${tail ? ` · ${tail}` : ''}`).slice(0, 600) });
       // the turn in flight is lost; messages queued behind it are dropped too (the user sends again)
       this.inFlight = null;
       this.dropQueue();

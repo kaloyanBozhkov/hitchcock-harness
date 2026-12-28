@@ -2,7 +2,8 @@
 - film_root(): the film folder, from --film PATH or the FILM environment variable
 - load_spec(): the film's own tables in <film>/voices/spec.py (copy spec_template.py there)
 - lines.json read/write, lock_lines() for a run that does both, a snapshot before a run changes it, and keep_previous() for a file about to be replaced
-- canon(): transcript folding so "23" matches "twenty-three"
+- canon(): transcript folding so "23" matches "twenty-three" and "I'm" matches "I am"; as_written(): the words of a recording in
+  the script's spelling, where only the spelling differs (a number in Bulgarian, a name of the cast: names_of())
 - stt_words(), stt_text(), words_of(): word times from Whisper on this Mac (tools/lib/stt.py); words_of() caches them in
   a <file>.stt.json beside the file; words_for(): cached in audio/caption-words.json under "LID:seconds"
 - the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
@@ -202,6 +203,21 @@ def keep_previous(F, path, tag='t'):
 # spellings and numbers the transcriber may choose for the same spoken words; a film adds its own numbers in
 # spec.EQUIV ('100': 'a hundred'); 0 to 99 are known (number())
 EQUIV = {'summarize': 'summarise', 'summarized': 'summarised', 'neighbor': 'neighbour', 'honor': 'honour', 'ok': 'okay'}
+# a Bulgarian number's short form is the long one: двайсет, единайсет
+EQUIV.update({'двайсет': 'двадесет', 'трийсет': 'тридесет', 'четирийсет': 'четиридесет', 'шейсет': 'шестдесет'},
+             **{f'{n}найсет': f'{n}надесет' for n in 'еди два три четири пет шест седем осем девет'.split()})
+CONTRACTED = {"can't": 'can not', 'cannot': 'can not', "won't": 'will not', "shan't": 'shall not', "let's": 'let us', "i'm": 'i am'}
+IS = {"it's", "he's", "she's", "that's", "there's", "here's", "what's", "who's", "where's", "how's", "when's", "why's"}      # no name's: Agnes's
+
+
+def whole(t):
+    """A contraction as the words it stands for ("don't": "do not"); anything else as it is, and so are words of their own (gonna,
+    ain't). "It's" is "it is", "I'd" is "I would": said for "it has", "I had", they are asked about."""
+    if t in CONTRACTED: return CONTRACTED[t]
+    if t in IS: return t[:-2] + ' is'
+    m = re.fullmatch(r"(\w+)(n't|'re|'ve|'ll)", t)
+    if m and t != "ain't": return f'{m[1]} ' + {"n't": 'not', "'re": 'are', "'ve": 'have', "'ll": 'will'}[m[2]]
+    return re.sub(r"^(i|you|he|she|it|we|they)'d$", r'\1 would', t)
 
 
 ONES = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen '
@@ -245,7 +261,63 @@ def canon(text, extra=None):
         t = t.strip("'")
         if t == unit: unit = None; continue          # the film's own {'5': 'five dollars'} has said it already
         unit = next((w for w in eq[t].split()[-1:] if w.rstrip('s') in MONEY.values()), None) if t in eq else None
-        for u in eq.get(t, t).split() if t else (): out.extend(number(u).split())
+        for u in eq.get(t, whole(t)).split() if t else (): out.extend(number(u).split())
+    return out
+
+
+def _bulgarian():
+    """{0 to 99: [its words, one form a gender]}"""
+    ones = [['нула'], ['един', 'една', 'едно'], ['два', 'две'], ['три'], ['четири'], ['пет'], ['шест'], ['седем'], ['осем'], ['девет']]
+    out = {n: [(w,) for w in ws] for n, ws in enumerate(ones)}; out[10] = [('десет',)]
+    out.update({10 + n: [(w + 'надесет',)] for n, w in enumerate('еди два три четири пет шест седем осем девет'.split(), 1)})
+    for t, w in enumerate('двадесет тридесет четиридесет петдесет шестдесет седемдесет осемдесет деветдесет'.split(), 2):
+        out[10 * t] = [(w,)]
+        out.update({10 * t + n: [(w, 'и', one) for one in ones[n]] for n in range(1, 10)})
+    return out
+
+
+BULGARIAN = _bulgarian()
+BULGARIAN_IS = {form: n for n, forms in BULGARIAN.items() for form in forms}
+
+
+def names_of(F):
+    """{a word as it is compared: as it is written} of the cast's names, from script.md's ID table and voices/cast.json; only words
+    of four letters or more, since a shorter one is a letter away from too many others (Jim, him)."""
+    import script_md                                 # tools/lib
+    names, sp, cp = [], os.path.join(F, 'script.md'), os.path.join(F, 'voices', 'cast.json')
+    if os.path.exists(cp):
+        with open(cp, encoding='utf-8') as fh: names += [str(r.get('name') or '') for r in json.load(fh).values() if isinstance(r, dict)]
+    if os.path.exists(sp):
+        with open(sp, encoding='utf-8') as fh: names += script_md.names_in(fh.read().splitlines()).values()
+    return {t[0]: w for n in names for w in re.findall(r"[\w'’]+", n) for t in [canon(w)] if len(t) == 1 and len(t[0]) >= 4 and t[0].isalpha()}
+
+
+def a_letter_off(a, b):
+    """Whether one letter is changed, left out or put in between two words that begin alike."""
+    if a == b or a[0] != b[0] or abs(len(a) - len(b)) > 1: return False
+    a, b = sorted((a, b), key=len); i = next((k for k in range(len(a)) if a[k] != b[k]), len(a))
+    return a[i + (len(a) == len(b)):] == b[i + 1:]
+
+
+def as_written(W, texts, names=None, extra=None):
+    """The words heard in a recording as the script spells them, where Whisper has another spelling of the same word: a number of
+    0 to 99 in digits or in Bulgarian words, whichever of the two the lines have ("5", "пет"; "една" is never "един"), and a
+    name of the cast with one letter off (Бобби, Боби), unless what was heard is a word of the lines itself. texts: the
+    lines' words. Everything else stays, for the person to be asked about."""
+    lines = [' ' + ' '.join(canon(t, extra)) + ' ' for t in texts]; has = lambda toks: any(f' {" ".join(toks)} ' in l for l in lines)
+    out, i = [], 0
+    while i < len(W):
+        w, step = W[i], 1; toks = canon(w['text'], extra); bare = words(w['text'])
+        for k in (3, 1):
+            form = tuple(t for x in W[i:i + k] for t in canon(x['text'], extra)); n = BULGARIAN_IS.get(form)
+            if n is not None and not has(form) and has(canon(str(n))): w, step = dict(w, text=str(n), end=W[i + k - 1]['end']), k; break
+        else:
+            if len(bare) == 1 and re.fullmatch(r'\d|[1-9]\d', bare[0]) and not has(toks):
+                w = dict(w, text=next((' '.join(f) for f in BULGARIAN[int(bare[0])] if has(f)), w['text']))
+            elif len(toks) == 1 and len(toks[0]) >= 4 and toks[0] not in (names or {}) and not has(toks):
+                name = next((n for n in names or {} if has([n]) and a_letter_off(toks[0], n)), None)
+                if name: w = dict(w, text=re.sub(r"[\w'’]+", lambda _: names[name], w['text'], count=1))
+        out.append(w); i += step
     return out
 
 

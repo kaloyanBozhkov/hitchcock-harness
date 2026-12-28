@@ -75,7 +75,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
     case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
     case 'in': return { text: 'In the film.' };
-    case 'words': return { text: `${line.another ? 'That sounds like another line.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
+    case 'words': return { text: `${line.another ? 'You said something else.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
     case 'nothing': return { text: `No words were heard in it. Record it again.${stays}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
     case 'cut': return { text: 'Not finished: the app stopped before this line’s turn. The recording is safe.', bad: true };

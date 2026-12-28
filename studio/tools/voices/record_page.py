@@ -17,7 +17,7 @@ harness/phone-url while it runs, else with $HARNESS_URL, the running app's own (
 The app runs it on each recording as it comes up: does it say the line? Whisper hears it once (the words are kept beside it, for
 filing), and the line is looked for as own_voice.py looks for it, among the list's lines and never with spec.py. It writes
 nothing else, and prints one line of JSON: line, state "right", "words" (said otherwise: heard, and fold, the same as they are
-compared; "another": true when it says another line instead, which own_voice.py cannot be told to take for this one) or
+compared; "another": true when it cannot be this line heard wrong: it says another one, or hardly a word fits) or
 "nothing" (nobody speaks in it). Exit 0; anything else: it could not listen.
 
     FILM=<film> .venv/bin/python tools/voices/record_page.py file --submission N
@@ -55,6 +55,7 @@ import film, person, scene_id, script_md
 WHO = ('alma', 'director')
 SOURCES = ('script.md', 'voices/spec.py')
 VERSION = 1
+CHECK_SECONDS = int(os.environ.get('HARNESS_RECORD_CHECK_SECONDS') or 200)    # the app stops a check at 180 s; this is for when the app is gone
 LINE_SECONDS = 300               # one line: Whisper on a busy Mac, and its first run
 
 
@@ -221,6 +222,12 @@ def heard_in(src):
     return ' '.join(w['text'] for w in (d['words'] if isinstance(d, dict) else d) if w.get('type', 'word') == 'word')
 
 
+def give_up(*_):
+    """A check that hangs, with nobody left to stop it: this run, and all it started when it leads its own group (the app's do)."""
+    if os.getpgid(0) == os.getpid(): os.killpg(0, signal.SIGKILL)
+    os._exit(1)
+
+
 def check(F, take, line):
     """Whether a recording says its line, as own_voice.py will find it later: see "check" above."""
     import own_voice                                                          # numpy: the list needs none
@@ -231,13 +238,20 @@ def check(F, take, line):
     theirs = {base(mine['character'])} | {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
     pool = sorted((l for l in lines if base(l['character']) in theirs and speaks[l['character']] == language), key=lambda l: l['id'] != line)
     src = os.path.join(F, take); x = own_voice.samples(src)
-    got = own_voice.listen(x, film.words_of(src, language=language)) if len(x) else None
+    got = own_voice.listen(x, film.words_of(src, language=language), [l['words'] for l in lines], film.names_of(F), eq) if len(x) else None
     if not got: return dict(line=line, state='nothing')
     W, gaps, _, _ = got
     found, other, _ = own_voice.find(W, [b - a for a, b in gaps], [(l['id'], l['words']) for l in pool], eq, [l['id'] for l in lines], [line], set(), [line])
     if line in found: return dict(line=line, state='right')
     i, j = other.get(line, (0, len(W) - 1)); heard = ' '.join(w['text'] for w in W[i:j + 1])
-    return dict(line=line, state='words', heard=heard, fold=' '.join(folded(heard, eq)), **({} if line in other else {'another': True}))
+    return dict(line=line, state='words', heard=heard, fold=' '.join(folded(heard, eq)), **({} if line in other and could_be(mine['fold'], folded(heard, eq)) else {'another': True}))
+
+
+def could_be(fold, heard):
+    """Whether a line can have been heard as this. Whisper can miss every word of a short one (Niamh, Neve); of four words or more
+    it gets at least one in four."""
+    want = fold.split()
+    return len(want) < 4 or len(heard) < 3 or 4 * len(set(want) & set(heard)) >= len(set(want))
 
 
 def one_line(F, l, S, sums):
@@ -250,7 +264,8 @@ def one_line(F, l, S, sums):
         return dict(out, state='mine', script=l['words'], heard=l['heard'], at=at or {})
     src = os.path.join(F, l['recording'])
     got = hand_in(F, src, l, ['--lines', l['line']])
-    if got['state'] == 'words' and l.get('answer') == 'script': got = hand_in(F, src, l, ['--said', l['line']])      # it goes by what the first run showed
+    if got['state'] == 'words' and l.get('answer') == 'script' and folded(got['heard'], eq) == folded(l.get('heard') or '', eq):      # what they were shown, and nothing else
+        got = hand_in(F, src, l, ['--said', l['line']])
     if got['state'] == 'words': got['fold'] = ' '.join(folded(got['heard'], eq))
     return dict(out, **got)
 
@@ -355,7 +370,9 @@ def main():
         sys.exit('the record page is for a Blender film ("- Video: Blender" in the brief): on Higgsfield the video model speaks the lines itself')
     if A.do == 'file': sys.exit(file_(F, A.submission))
     try:
-        if A.do == 'check': print(json.dumps(check(F, A.take, A.line), ensure_ascii=False)); return
+        if A.do == 'check':
+            signal.signal(signal.SIGALRM, give_up); signal.alarm(CHECK_SECONDS)
+            print(json.dumps(check(F, A.take, A.line), ensure_ascii=False)); return
         S = sheet(F, A.own, A.goes_on)
     except Differs as e:
         sys.exit(f'{e}\nNothing was written.')

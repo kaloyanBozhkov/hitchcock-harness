@@ -46,12 +46,35 @@ async function main(): Promise<void> {
   check('interrupted while it waits: it did not reach her', !(await lost) && !has('three'));
   check('a message nobody knows of: not said to be with her', (await alma('a').messageAt('nobody')) === undefined);
   process.env.HARNESS_CLAUDE_BIN = path.join(root, 'no-such-claude');
-  check('there is no claude to start: it did not reach her', !(await sendAndSee('b', 'four')) && !has('four'));
+  const errors = () => alma('b').liveEvents().filter((e) => e.kind === 'error').length;
+  const wrong = errors();
+  check('there is no claude to start: it did not reach her, said in one line', !(await sendAndSee('b', 'four')) && !has('four') && errors() === wrong + 1, alma('b').liveEvents().filter((e) => e.kind === 'error'));
   const dies = path.join(root, 'dies');
   writeFileSync(dies, '#!/bin/sh\nsleep 0.3; echo "not logged in" >&2; exit 1\n');
   chmodSync(dies, 0o755);
   process.env.HARNESS_CLAUDE_BIN = dies;
   check('it starts and ends without a word: it did not reach her', !(await sendAndSee('b', 'five')));
+  /** A claude that reads one line, says these, and ends. */
+  const says = (...lines: object[]) => {
+    const file = path.join(root, `says-${Math.random().toString(36).slice(2)}`);
+    writeFileSync(file, `#!/usr/bin/env node\nprocess.stdin.once('data', () => { for (const l of ${JSON.stringify(lines)}) console.log(JSON.stringify({ session_id: 's', uuid: String(Math.random()), ...l })); setTimeout(() => process.exit(1), 200); });\n`);
+    chmodSync(file, 0o755);
+    process.env.HARNESS_CLAUDE_BIN = file;
+  };
+  const init = { type: 'system', subtype: 'init', mcp_servers: [] };
+  const words = (text: string, more: object = {}, model = 'claude') => ({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm', role: 'assistant', model, content: [{ type: 'text', text }] }, ...more });
+  const result = (ok: boolean) => ({ type: 'result', subtype: ok ? 'success' : 'error_during_execution', is_error: !ok, result: 'x' });
+  for (const [what, lines, had] of [
+    ['logged out, said by the program in her place', [init, words('Not logged in · Please run /login', { error: 'authentication_failed' }, '<synthetic>'), result(false)], false],
+    ['logged out, a result alone', [init, result(false)], false],
+    ['its start, and a late line of a sub-agent from the turn before', [init, { type: 'system', subtype: 'task_notification', task_id: 't', status: 'completed' }, { ...words('step'), parent_tool_use_id: 'toolu_1' }], false],
+    ['her words, and then it fails', [init, words('Looking at the lines'), result(false)], true],
+    ['her first letters', [init, { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'L' } } }], true],
+    ['a turn that ended well without a word', [init, result(true)], true],
+  ] as [string, object[], boolean][]) {
+    says(...lines);
+    check(`${what}: ${had ? 'she has it' : 'it did not reach her'}`, (await sendAndSee('b', what)) === had);
+  }
   clearInterval(open);
   console.log(`\n${checks} checks passed`);
 }

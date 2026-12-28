@@ -177,6 +177,15 @@ async function unit(): Promise<void> {
   const lines = fakeRecs().filter((r) => r.kind === 'line' && r.text?.includes('only once please')).length - before;
   check('3 · the same key three times: one message, one event id, one line to the CLI', e1.id === e2.id && e2.id === e3.id && lines === 1, { ids: [e1.id, e2.id, e3.id], lines });
   check('3 · where a message is, asked through the keeper: with her once it went out, unknown for any other', (await m.messageAt(e1.id)) === 'out' && (await m.messageAt('nobody')) === undefined, [await m.messageAt(e1.id)]);
+  // one that was dropped was none: its key sends it again, and only then
+  await m.send('slow #steps:8:200', undefined, 'k-slow');
+  const gone = await m.send('dropped, then sent', undefined, 'k-gone');
+  await m.interrupt();
+  await until(async () => (await m.messageAt(gone.id)) === 'dropped', 5000);
+  const anew = await Promise.all([m.send('dropped, then sent', undefined, 'k-gone'), m.send('dropped, then sent', undefined, 'k-gone')]);
+  await until(async () => (await m.messageAt(anew[0].id)) === 'out', 8000);
+  const went = fakeRecs().filter((r) => r.kind === 'line' && r.text?.includes('dropped, then sent')).length;
+  check('3 · a message dropped on its way: the same key sends it anew, once', anew[0].id !== gone.id && anew[0].id === anew[1].id && went === 1, { gone: gone.id, anew: anew.map((e) => e.id), went });
   // two pages whose keys happen to match: another film, or other words, is another message
   const e4 = await s1.client.mirror('mem1').send('only once please', undefined, 'k-dup');
   const e5 = await m.send('other words, same key', undefined, 'k-dup');
