@@ -17,6 +17,7 @@ import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
 import { hearing, listenTo, type Check } from './check';
 import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, type How, type LineSound } from './hear';
+import { shared } from './shared';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
 
@@ -54,11 +55,10 @@ export interface Sent extends Submission { filed: Filed[]; finished: boolean; mi
 
 export const DIR = 'voices/record';
 const OWN = 'audio/own';
-/** Submissions this server is filing now, by film; on globalThis, since every route bundle that loads this module has to see
- *  the same. `telling`: films whose Alma is being told; `heard`: the last submission she has, also when page.json could not take
- *  it; `unheard`: films where telling her did not work, how often, and until when she is left alone. */
-const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; heard: Map<string, number>; unheard: Map<string, { tries: number; until: number }> } };
-export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), heard: new Map(), unheard: new Map() });
+/** `jobs`: submissions this server is filing now, by film; `telling`: films whose Alma is being told; `heard`: the last submission
+ *  she has, also when page.json could not take it; `unheard`: films where telling her did not work, how often, and until when she is
+ *  left alone. */
+export const now = shared('__hhRecord', 1, { jobs: new Map<string, number>(), turns: new Map<string, Promise<unknown>>(), telling: new Set<string>(), heard: new Map<string, number>(), unheard: new Map<string, { tries: number; until: number }>() });
 
 /** One change of a film's page at a time. */
 export function inTurn<T>(slug: string, run: () => Promise<T>): Promise<T> {

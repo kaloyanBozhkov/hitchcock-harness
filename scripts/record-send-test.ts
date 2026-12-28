@@ -4,7 +4,7 @@
 // sound recording (by ffprobe, whatever its name), too long, or somebody else's file is refused; a page older than the film's
 // state is refused and told to look again; each is listened to in its turn, and words said otherwise are asked about (#220): kept,
 // or only heard wrong, or the answer taken back; a name only spelt by ear (alike.ts); its sound before and after the edit chosen, which lines in the film get too (#225); My voice and AI voice; Send writes one submission however often it is pressed,
-// answers at once, marks the character, runs the studio's tool without the server's keys, and only while spec.py is the one the
+// answers at once, marks the character, works on after an update of the running app (shared.ts), runs the studio's tool without the server's keys, and only while spec.py is the one the
 // list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
 // that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
 // run, nothing is paid. Needs ffmpeg and ffprobe. The temp folder is deleted after.
@@ -25,6 +25,9 @@ Object.assign(process.env, {
   HARNESS_ALMA_DRYRUN: '1', HARNESS_ALMA_DRYRUN_FILE: told, HARNESS_NO_CUT_WATCH: '1', FAL_KEY: 'secret-fal', HARNESS_TUNNEL_TOKEN: 'secret-tunnel-token',
 });
 delete process.env.MOCK;
+// what an app that was updated while it ran still holds from the code before (story 3's checks, a state with a part missing): every
+// check below goes on with it there (shared.ts)
+Object.assign(globalThis, { __hhRecordChecks: { tail: Promise.resolve(), files: new Set() }, __hhRecordHear: { made: new Map(), wanted: new Map() }, __hhRecordQueue: [] });
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -545,6 +548,34 @@ async function main(): Promise<void> {
   v = await look('sound');
   a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
   check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
+
+  // ---- the app updated while it runs, and what nobody foresaw
+  const { shared } = await import('../src/server/record/shared');
+  const G = globalThis as unknown as Record<string, unknown>;
+  type Kept = { files: Set<string>; jobs: Map<string, number>; busy: boolean };
+  const none = (): Kept => ({ files: new Set(), jobs: new Map(), busy: false });
+  const running = shared('__hhTest', 1, none());
+  running.files.add('a'); running.jobs.set('film', 3); running.busy = true;
+  const next = shared('__hhTest', 1, none());
+  check('the same shape: the very same state, with all that runs in it', next === running && next.files.has('a') && next.jobs.get('film') === 3 && next.busy);
+  for (const [what, old] of [['a set where parts are now', new Set()], ['a part missing', { files: new Set(), busy: false }], ['a part of another kind', { ...none(), files: new Map() }], ['nothing in it', null], ['a number', 7]] as [string, unknown][]) {
+    G.__hhTest = old;
+    const got = shared('__hhTest', 1, none());
+    check(`an older shape, ${what}: it starts fresh, and everybody after has the same`, got !== old && got.files instanceof Set && got.jobs instanceof Map && shared('__hhTest', 1, none()) === got);
+  }
+  G.__hhTest = running;
+  check('another version: fresh, and the one before is left as it is', shared('__hhTest', 2, none()).files.size === 0 && G.__hhTest === running && running.files.has('a'));
+
+  film('odd', '--own', 'C01');
+  const { now: state } = await import('../src/server/record/state');
+  const { unheard } = state;
+  Object.assign(state, { unheard: undefined });
+  const { BROKE, PRESS_BROKE } = await import('../src/lib/broke');
+  const lost = await scoped(() => GET(new Request('https://my-mac.example'), { params: Promise.resolve({ slug: 'odd' }) } as never));
+  check('an error nobody foresaw: what to do, and not the error', lost.status === 500 && ((await lost.json()) as { error: string }).error === BROKE);
+  a = await press('odd', 'voice', { character: 'C01', voice: 'ai', rev: 0 });
+  check('…at a press, too: to try again, since a reload can lose a recording', a.status === 500 && a.body.error === PRESS_BROKE && !/reload/.test(PRESS_BROKE), a);
+  Object.assign(state, { unheard });
 
   const { inQueue, RANK } = await import('../src/server/record/queue');
   const order: string[] = [];
