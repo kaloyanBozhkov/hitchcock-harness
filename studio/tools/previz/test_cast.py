@@ -261,6 +261,15 @@ def turn(axis, deg):
     return M
 
 
+class Worn(unittest.TestCase):
+    def test_a_part_by_its_material(self):
+        from types import SimpleNamespace as N
+        mesh = lambda *names: N(data=N(materials=[n and N(name=n) for n in names])); body, hat, two = mesh('fur', 'skin'), mesh('hat'), mesh('hat.001', None)
+        self.assertEqual(cast.worn([body, hat, two], 'hat', 'BAKER'), [hat, two])
+        self.assertEqual(cast.worn([body, hat], 'skin', 'BAKER'), [body])
+        with self.assertRaisesRegex(cast.CastError, 'BAKER wears nothing called scarf: its model has fur, hat, skin'): cast.worn([body, hat], 'scarf', 'BAKER')
+
+
 class Follow(unittest.TestCase):
     """cast.follow(): a driven bone's turn from its corrected rest against its kit bone's turn from rest (path C, #13)"""
     K0 = np.stack([turn('x', 30), turn('z', -80)])                 # two kit bones at rest

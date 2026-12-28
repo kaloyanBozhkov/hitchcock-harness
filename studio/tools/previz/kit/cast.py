@@ -293,6 +293,14 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     return rig
 
 
+def worn(meshes, name, key):
+    """those of a character's meshes that are of the material called name (Blender's own .001 aside); CastError, with the names there are, when none is"""
+    own = lambda o: {m.name.rpartition('.')[0] if m.name[-4:-3] == '.' and m.name[-3:].isdigit() else m.name for m in o.data.materials if m}
+    out = [o for o in meshes if name in own(o)]
+    if not out: raise CastError('%s wears nothing called %s: its model has %s' % (key, name, ', '.join(sorted(set().union(*map(own, meshes)))) or 'no materials'))
+    return out
+
+
 def quiet_keys(meshes):
     """the author's own clips on these meshes' shape keys off (action, NLA): the scene plays the character, and a clip would
     play over it and over a face's keys (#22). Those keys at 0, the rest (their values may be a frame of the clip's); a driver

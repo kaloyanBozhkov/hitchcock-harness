@@ -255,6 +255,14 @@ def hide_figure(fig, hidden=True):
     arm = _fig(fig)[0]; pr = [o for o in bpy.data.objects if o.get('fig') == arm.name]
     for o in list(arm.children_recursive) + pr + [c for p_ in pr for c in p_.children_recursive]:
         if not o.get('beauty_hidden'): o.hide_render = hidden
+def part(fig, name):
+    """something a pinned character wears that is a mesh of its own in its model, by the name of its material: its sunglasses, a hat, a drop of sweat.
+    For show(): show(part(who, 'glasses'), 3.0, False) takes them off at 3 s. Empty in the grey previz, where nobody wears anything"""
+    from . import cast as _cast
+    arm = _fig(fig)[0]
+    if not _cast.beauty(): return []
+    try: return _cast.worn([o for o in arm.children_recursive if o.type == 'MESH' and not o.get('beauty_hidden')], name, arm.name)
+    except _cast.CastError as e: sys.exit('previz kit: part: %s' % e)
 def remove_figure(fig):
     """take a figure (and the props it holds) out of the scene altogether: for someone of the location's shared file who is not
     in this scene. Cheaper than hiding: a hidden rig is still evaluated on every frame change."""
