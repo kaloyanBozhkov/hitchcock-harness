@@ -2,26 +2,33 @@
 // A scene heard and seen: its rough clip at the top, and all of its lines that have a sound one after the other, the line that
 // plays lit and in view. Which files, in what order and with what pauses is heard.ts's.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { RecordCharacter, RecordScene } from '@/server/record/state';
+import type { RecordScene, RecordSheet } from '@/server/record/state';
 import { mediaUrl, useReleasingRef } from '@/components/media/Media';
-import { hush, onSoundEnd, onSoundStart, startSound } from '@/components/media/Sound';
-import { createRow, soundOfLine, turnsOf, type Playing, type Row } from './heard';
+import { hush, onSoundStart, onSoundStop, startSound, useSoundHeld } from '@/components/media/Sound';
+import { createRow, soundOfLine, turnAfter, type Playing, type Row, type Turn } from './heard';
 import { plural, Tap } from './parts';
-import type { RecordStore } from './useRecord';
+import { sceneWords } from './scene';
+import type { Pending } from './useRecord';
 
-/** What plays a scene through, and the line it is at. */
-export interface Through { row: Row; playing?: Playing }
+type SoundOf = (line: RecordScene['lines'][number]) => ReturnType<typeof soundOfLine>;
+/** What plays a scene through, the line it is at, and what each line sounds like now. */
+export interface Through { row: Row; playing?: Playing; soundOf: SoundOf }
 
 /** The page's one row. The line it is at comes into view. */
-export function useThrough(): Through {
-  const [row] = useState(() => createRow({ start: startSound, hush, ended: onSoundEnd, taken: onSoundStart }));
+export function useThrough(sheet: RecordSheet | null | undefined, pending: ReadonlyMap<string, Pending>): Through {
+  const soundOf: SoundOf = (l) => soundOfLine(l, !!sheet?.characters.find((c) => c.id === l.character)?.own, pending.get(l.id));
+  const look = (id: string, last?: Turn) => { const scene = sheet?.scenes.find((s) => s.id === id); return scene && turnAfter(scene, soundOf, last); };
+  const [row] = useState(() => createRow({ start: startSound, hush, stopped: onSoundStop, taken: onSoundStart }));
+  // the page as it is when a line's turn comes, not as it was at the press
+  useEffect(() => { row.sees(look); });
   const playing = useSyncExternalStore(row.subscribe, row.get, () => undefined);
   useEffect(() => () => row.stop(), [row]);
   const line = playing?.line;
   useEffect(() => {
     if (line) document.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, [line]);
-  return { row, playing };
+  useSoundHeld(playing?.path);
+  return { row, playing, soundOf };
 }
 
 /** The newest quick look at the scene, in the page and not over the whole screen. It is one of the page's players: a line that is
@@ -40,19 +47,30 @@ export function Clip({ path, off }: { path: string; off: boolean }) {
   );
 }
 
+const Sign = ({ stop }: { stop: boolean }) => <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{stop ? <rect x="1.5" y="1.5" width="7" height="7" rx="1" /> : <path d="M2 1l7 4-7 4z" />}</svg>;
+
 /** Every line of the scene that has a sound, one after the other: does the talk work? Only where there are two or more to hear. */
-export function PlayScene({ scene, all, store, off, through: { row, playing } }: { scene: RecordScene; all: Map<string, RecordCharacter>; store: RecordStore; off: boolean; through: Through }) {
-  const turns = turnsOf(scene, (l) => soundOfLine(l, !!all.get(l.character)?.own, store.pending.get(l.id)));
+export function PlayScene({ scene, off, through: { row, playing, soundOf } }: { scene: RecordScene; off: boolean; through: Through }) {
+  const heard = scene.lines.filter(soundOf).length;
   const on = playing?.scene === scene.id;
-  if (turns.length < 2 && !on) return null;
-  const whole = turns.length === scene.lines.length;
+  if (heard < 2 && !on) return null;
+  const whole = heard === scene.lines.length;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Tap disabled={off} onClick={() => (on ? row.stop() : row.play(scene.id, turns))} className="px-4">
-        <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{on ? <rect x="1.5" y="1.5" width="7" height="7" rx="1" /> : <path d="M2 1l7 4-7 4z" />}</svg>
-        {on ? 'Stop' : whole ? 'Play the scene' : 'Play the scene so far'}
-      </Tap>
-      {!whole && <span className="text-[13px] text-sub">{turns.length} of {plural(scene.lines.length, 'line')}</span>}
+      <Tap disabled={off} onClick={() => (on ? row.stop() : row.play(scene.id))} className="px-4"><Sign stop={on} />{on ? 'Stop' : whole ? 'Play the scene' : 'Play the scene so far'}</Tap>
+      {!whole && <span className="text-[13px] text-sub">{heard} of {plural(scene.lines.length, 'line')}</span>}
+    </div>
+  );
+}
+
+/** Stop, at the foot of the page while a scene plays: its own button goes out of view with the lines. */
+export function StopBar({ sheet, through: { row, playing } }: { sheet: RecordSheet; through: Through }) {
+  const scene = playing && sheet.scenes.find((s) => s.id === playing.scene);
+  if (!scene) return null;
+  return (
+    <div className="flex items-center gap-3 border-t border-line bg-bg px-4 py-2">
+      <span className="min-w-0 flex-1 text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">{sceneWords(scene)}, line <span className="tabular-nums">{scene.lines.findIndex((l) => l.id === playing.line) + 1}</span> of <span className="tabular-nums">{scene.lines.length}</span></span>
+      <Tap onClick={row.stop} aria-label="Stop the scene" className="flex-none px-4"><Sign stop />Stop</Tap>
     </div>
   );
 }

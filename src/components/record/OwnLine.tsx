@@ -2,7 +2,7 @@
 // A line the owner speaks: its words, large, and under them one row to record, stop, listen and record again, with where the
 // line stands in words; and, when they said it otherwise, both versions and the question which one stays. While one records, every other button of the page is off.
 import { useState } from 'react';
-import type { RecordCharacter, RecordLine } from '@/server/record/state';
+import type { RecordCharacter, RecordLine, Spoken } from '@/server/record/state';
 import { hush, ListenButton, switchSound, usePlaying } from '@/components/media/Sound';
 import { cn } from '@/lib/utils';
 import { speltByEar } from './alike';
@@ -104,9 +104,13 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
   const filing = !!store.view?.sheet?.filing;
   const at = standing(line, pending, mic, filing, old);
   const [which, setWhich] = useState<Which>('after');
-  // the recording as it came plays on to its end, also when the Mac has the other two ready meanwhile
-  const asItCame = usePlaying(line.recording?.path ?? '') && !pending;
-  const sound = pending?.state === 'refused' ? undefined : asItCame ? line.recording : heardOf(line, pending, which);
+  // what plays goes on to its end, also when the Mac has the recording, or the two sounds made of it, meanwhile
+  const [here, setHere] = useState<Spoken>();
+  if (pending && pending.url !== here?.path) setHere({ path: pending.url, seconds: pending.seconds });
+  const [herePlays, itPlays] = [usePlaying(here?.path ?? ''), usePlaying(line.recording?.path ?? '')];
+  const asItCame = pending ? undefined : herePlays ? here : itPlays ? line.recording : undefined;
+  // without a recording of this page's, what the film has: one that came through the chat
+  const sound = pending?.state === 'refused' ? undefined : asItCame ?? heardOf(line, pending, which) ?? line.spoken;
   const made = !pending && !asItCame && line.sound?.state === 'ready' ? line.sound : undefined;
   const verdict = made && made.rating !== 'good' && line.step !== 'in' && line.step !== 'nothing' ? made : undefined;
   const record = () => { hush(); void recorder.start(line.id); };

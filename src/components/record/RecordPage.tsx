@@ -18,7 +18,7 @@ import { Choice, isMic, LIT, MicNote, Note, plural, Tap, Words } from './parts';
 import type { Recorder, RecorderState, Take } from './recorder';
 import { sceneWords } from './scene';
 import { SendBar } from './SendBar';
-import { Clip, PlayScene, useThrough, type Through } from './Through';
+import { Clip, PlayScene, StopBar, useThrough, type Through } from './Through';
 import { useRecord, type RecordStore } from './useRecord';
 import { useMicBefore, useRecorder } from './useRecorder';
 
@@ -93,7 +93,7 @@ function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: P
             {people.map((c) => <li key={c.id} className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3"><Face who={c} /><span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span></li>)}
           </ul>
         )}
-        <PlayScene scene={scene} all={all} store={tools.store} off={off} through={through} />
+        <PlayScene scene={scene} off={off} through={through} />
       </div>
       {scene.lines.length > 0 && (
         <ol role="list" className="m-0 flex list-none flex-col gap-1 border-t border-line px-0 py-2">
@@ -126,10 +126,9 @@ function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean })
   );
 }
 
-function Sheet({ sheet, all, tools }: { sheet: RecordSheet; all: People; tools: Tools }) {
+function Sheet({ sheet, all, tools, through }: { sheet: RecordSheet; all: People; tools: Tools; through: Through }) {
   const { store, recorder, mic } = tools;
   const before = useMicBefore();
-  const through = useThrough();
   const spoken = new Set(sheet.scenes.flatMap((s) => s.lines.map((l) => l.character)));
   // one row a person: a look of theirs (C01b) has the same voice
   const speakers = sheet.characters.filter((c) => spoken.has(c.id)).filter((c, i, L) => L.findIndex((x) => personOf(x.id) === personOf(c.id)) === i);
@@ -162,6 +161,7 @@ export function RecordPage() {
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, []);
+  const through = useThrough(view?.sheet, store.pending);
   const tools = useMemo(() => ({ store, recorder, mic }), [store, recorder, mic]);
   if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Reading your lines…" />}</main>;
   const { film, sheet } = view;
@@ -174,9 +174,14 @@ export function RecordPage() {
         {error && <p role="alert" className="m-0 mt-1.5 text-[13px] leading-normal text-warn">{error} What you see here may be old.</p>}
       </header>
       <div className="flex flex-1 flex-col gap-4 px-4 pb-8 pt-4">
-        {sheet ? <Sheet sheet={sheet} all={all} tools={tools} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
+        {sheet ? <Sheet sheet={sheet} all={all} tools={tools} through={through} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
       </div>
-      {sheet && <SendBar sheet={sheet} own={(id) => !!all.get(id)?.own} store={store} busy={open} />}
+      {sheet && (
+        <div className="sticky bottom-0 z-10">
+          <StopBar sheet={sheet} through={through} />
+          <SendBar sheet={sheet} own={(id) => !!all.get(id)?.own} store={store} busy={open} />
+        </div>
+      )}
     </main>
   );
 }

@@ -32,7 +32,8 @@ export type Step = 'todo' | 'listening' | 'right' | 'words' | 'nothing' | 'recor
 /** The steps from which a line goes with the next Send. */
 export const SENDABLE: readonly Step[] = ['recorded', 'right', 'mine', 'said', 'failed', 'cut'];
 
-/** A line's file in the film, and how long it is quiet before its first word and after its last, in seconds. */
+/** A line's sound (its place in the repo, or an address of the app's), and how long it is quiet before its first word and after its
+ *  last, in seconds. */
 export interface Spoken { path: string; seconds: number; lead?: number; tail?: number }
 export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** It says another line, so it was not heard wrong. */ another?: true; /** An earlier recording of these words is in the film, and stays there. */ stays?: true; /** The script has the owner's own words now. */ yours?: true; /** It was to be checked, and could not be. */ unchecked?: true; recording?: { path: string; seconds: number };
   /** What the film has of it, when it says these words: an AI voice, or the owner's own, where they speak the character. */ spoken?: Spoken;
@@ -43,7 +44,7 @@ export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScen
 /** `sheet`: null while there is no list yet. */
 export interface RecordView { film: { slug: string; title: string }; rev: number; sheet: RecordSheet | null }
 
-interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string; check?: Check; answer?: Said }
+interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string; check?: Check; answer?: Said; /** The last submission there was when it was answered. */ after?: number }
 /** `voices`: by person (C01, never a look of theirs). */
 interface PageFile { version: 1; rev: number; /** The last submission that Alma has heard of, or that was none of hers (send.ts). */ told?: number; /** One she is being told of: found by an app that did not begin it, it may never have reached her, and is told again. */ telling?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
 export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string; answer?: Said; heard?: string }[] }
@@ -153,7 +154,7 @@ function stands(line: ListLine, take: Take | undefined, { sent, there }: { sent:
     case 'mine': return { step: 'kept', heard: take.check?.heard };
     case 'nothing': return { step: 'nothing', ...stays };
     // answered since, or to be asked (again)
-    case 'words': return answered && take.answer !== last!.lines.find((l) => l.line === line.id)!.answer ? answered : { ...asked(got), ...stays };
+    case 'words': return answered && (take.after ?? 0) >= last!.submission ? answered : { ...asked(got), ...stays };
     default: return { step: 'failed', ...(yours ? { yours: true as const } : {}) };
   }
   if (answered) return answered;
@@ -196,8 +197,12 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
   // a file that says other words than the script does now, or in the voice the owner took over, is no line of this scene
   const spoken = new Map((await Promise.all(list.scenes.flatMap((s) => s.lines).map(async (l): Promise<[string, Spoken][]> => {
     const b = built.get(l.id);
-    if (!b || b.words !== l.words || (mine.has(l.character) && !b.own) || !(await exists(path.join(film.dir, b.file)))) return [];
-    return [[l.id, { path: film.show(path.join(film.dir, b.file)), seconds: b.seconds, ...(b.lead !== undefined ? { lead: b.lead, tail: b.tail } : {}) }]];
+    if (!b || b.words !== l.words || (mine.has(l.character) && !b.own)) return [];
+    const file = path.join(film.dir, b.file);
+    const s = await fs.stat(file).catch(() => undefined);
+    if (!s) return [];
+    // a line made again has the same name, and a browser keeps a file for an hour (sendMedia.ts): its time and size make it another address
+    return [[l.id, { path: `/api/media?${new URLSearchParams({ p: film.show(file), v: `${Math.round(s.mtimeMs)}-${s.size}` })}`, seconds: b.seconds, ...(b.lead !== undefined ? { lead: b.lead, tail: b.tail } : {}) }]];
   }))).flat());
   return {
     characters: list.characters.map((c) => {
@@ -284,13 +289,13 @@ function keepCheck(slug: string, line: string, file: string, check: Check): Prom
  *  again. Nothing is changed in the script here: their words are told with Send. */
 export function answerWords(slug: string, input: { line?: unknown; answer?: unknown; rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
-    const { list, page, stand, save } = await readFor(slug, input.rev);
+    const { list, page, sent, stand, save } = await readFor(slug, input.rev);
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     const at = line && stand(line);
     if (!line || !at || !['words', 'mine', 'said'].includes(at.step) || (input.answer !== 'mine' && input.answer !== 'script' && input.answer !== 'none') || (input.answer === 'script' && at.another) || !at.heard)
       throw new RecordRefused('That answer does not fit the line any more. Look again.', 409, true);
     const check: Check = { state: 'words', heard: at.heard, fold: at.fold ?? '', ...(at.another ? { another: true as const } : {}) };
-    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { ...page.lines[line.id], check, answer: input.answer === 'none' ? undefined : input.answer } } }, `${line.id}: ${input.answer === 'mine' ? 'the owner’s words are to stand' : input.answer === 'script' ? 'it was only heard wrong' : 'the answer was taken back'}`);
+    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { ...page.lines[line.id], check, answer: input.answer === 'none' ? undefined : input.answer, after: sent.at(-1)?.submission ?? 0 } } }, `${line.id}: ${input.answer === 'mine' ? 'the owner’s words are to stand' : input.answer === 'script' ? 'it was only heard wrong' : 'the answer was taken back'}`);
     return recordView(slug);
   });
 }

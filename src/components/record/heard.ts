@@ -24,54 +24,69 @@ export function soundOfLine(line: RecordLine, own: boolean, pending: Pending | u
 /** The silence a line's file begins and ends with when nobody measured it: what the studio's trim leaves (film.py). */
 const LEAD = 0.1;
 const TAIL = 0.35;
-export interface Turn { line: string; path: string; /** Seconds of silence before it starts. */ wait: number }
-/** A scene's lines that have a sound, in order, with the script's pauses: from the last word of one to the first of the next. One
- *  that is to cut in comes right after the other, since one player plays them. */
-export function turnsOf(scene: Pick<RecordScene, 'lines'>, soundOf: (line: RecordLine) => Spoken | undefined): Turn[] {
-  const heard = scene.lines.flatMap((l) => { const s = soundOf(l); return s ? [{ l, s }] : []; });
-  return heard.map(({ l, s }, i) => ({ line: l.id, path: s.path, wait: i ? Math.max(0, Math.round((l.gap - (heard[i - 1].s.tail ?? TAIL) - (s.lead ?? LEAD)) * 100) / 100) : 0 }));
+export interface Turn { line: string; path: string; /** Seconds of silence before it starts, and at its file's end. */ wait: number; tail: number }
+/** The next line of a scene that has a sound, after the one of `last`, with the script's pause: from the last word of one to the first
+ *  of the next. One that is to cut in comes right after the other, since one player plays them. */
+export function turnAfter(scene: Pick<RecordScene, 'lines'>, soundOf: (line: RecordLine) => Spoken | undefined, last?: Turn): Turn | undefined {
+  const at = last ? scene.lines.findIndex((l) => l.id === last.line) : -1;
+  if (last && at < 0) return undefined;
+  for (const l of scene.lines.slice(at + 1)) {
+    const s = soundOf(l);
+    if (s) return { line: l.id, path: s.path, wait: last ? Math.max(0, Math.round((l.gap - last.tail - (s.lead ?? LEAD)) * 100) / 100) : 0, tail: s.tail ?? TAIL };
+  }
+  return undefined;
 }
 
 export interface Player {
-  /** Starts a file; false when it does not play. */
-  start: (path: string) => Promise<boolean>;
+  /** Starts a file. `dead`: this one does not play; `refused`: nothing may play now. */
+  start: (path: string) => Promise<'plays' | 'dead' | 'refused'>;
   /** Everything else on the page goes quiet. */
   hush: () => void;
-  /** Calls back when the file has come to its end. */
-  ended: (f: () => void) => () => void;
+  /** Calls back when the file has come to its end, broken off or been paused, by whoever. */
+  stopped: (f: (how: 'end' | 'broke' | 'paused') => void) => () => void;
   /** Calls back when something else starts to play or to record. */
   taken: (f: () => void) => () => void;
 }
-export interface Playing { scene: string; line: string }
+export interface Playing { scene: string; line: string; path: string }
 
-/** Plays a scene through, one at a time on the page. It stops at its end, by stop(), and when anything else wants to be heard. */
+type Look = (scene: string, last?: Turn) => Turn | undefined;
+/** Plays a scene through, one at a time on the page. `sees` gives it the page as it is now: the line after one, or the first. It asks at
+ *  each line's turn, since a file can get another address, or be there at last, while the scene plays. It stops at its end, by stop(), when the sound is paused from
+ *  outside, and when anything else wants to be heard. */
 export function createRow(player: Player) {
+  let look: Look = () => undefined;
   let now: Playing | undefined;
   let end = (): void => undefined;
   const listeners = new Set<() => void>();
   const set = (p: Playing | undefined) => { now = p; listeners.forEach((f) => f()); };
 
-  function play(scene: string, turns: Turn[]): void {
+  function play(scene: string): void {
     player.hush();                                         // a scene that plays is stopped by it, too
-    let at = -1;
+    let at: Turn | undefined;
+    let plays = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const undo = [player.ended(() => next()), player.taken(() => over())];
+    // a file that does not play at all is start's to say
+    const undo = [player.stopped((how) => { if (how === 'end' || (how === 'broke' && plays)) next(); else if (how === 'paused') over(); }), player.taken(() => over())];
     const over = () => { if (end !== over) return; end = () => undefined; clearTimeout(timer); undo.forEach((f) => f()); set(undefined); };
-    const start = async (t: Turn) => {
-      set({ scene, line: t.line });
-      // a file that does not play is passed over; where the first does not, the browser lets nothing play
-      if (!(await player.start(t.path)) && end === over && now?.line === t.line) { if (at) next(); else over(); }
+    const start = async () => {
+      const t = look(scene, at);
+      if (!t) { over(); return; }
+      at = t;
+      set({ scene, line: t.line, path: t.path });
+      const got = await player.start(t.path);
+      if (end !== over || at !== t) return;
+      if (got === 'plays') plays = true; else if (got === 'dead') next(); else over();
     };
     const next = () => {
       if (end !== over) return;
-      const t = turns[++at];
-      if (!t) over();
-      else if (t.wait) timer = setTimeout(() => void start(t), t.wait * 1000);
-      else void start(t);
+      plays = false;
+      const wait = look(scene, at)?.wait;
+      if (wait) timer = setTimeout(() => void start(), wait * 1000);
+      else void start();
     };
     end = over;
-    next();
+    void start();
   }
-  return { play, stop: () => { end(); player.hush(); }, get: () => now, subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; } };
+  return { sees: (l: Look) => { look = l; }, play, stop: () => { end(); player.hush(); }, get: () => now, subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; } };
 }
 export type Row = ReturnType<typeof createRow>;
