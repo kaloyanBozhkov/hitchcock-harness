@@ -10,6 +10,7 @@ import { readPreviz } from './read/previz';
 import { publishedIn, readPublishedNote } from './read/release';
 import { cells, exists, isoDay, list, listSlow, natCmp, readJson, readText, titleCase, VIDEO_RE, Warnings, type FilmCtx } from './util';
 import { isAspect } from '@/lib/frame';
+import { projectAs, projectsOf } from '@/lib/project';
 import { cleanLeft, LEFT_REL, postBrief, publishingDone } from '@/components/edit/left';
 import { tellFilmGroups } from './groups';
 import { finalCutsLabel, notAnswering, onPlaceChange, registerPlace, runInPlace } from './optional';
@@ -248,6 +249,10 @@ export async function buildRegistry(cfg: HarnessConfig = harnessConfig()): Promi
     }
   }
 
+  // one project, one spelling: its earliest film's, so "night shift" goes with "Night Shift" however the line was written
+  const inProject = films.filter((f) => f.project).sort((a, b) => natCmp(a.started ?? '9999', b.started ?? '9999'));
+  inProject.forEach((f, i) => { f.project = projectAs(f.project!, projectsOf(inProject.slice(0, i))); });
+
   // delivered cuts: "<date> <Title>" matched to a film by title, working title or folder name
   const cuts = await readFinalCuts(cfg, driveUp, warn);
   const used = new Set<string>();
@@ -355,6 +360,7 @@ async function filmRef(slug: string, dir: string, repo: string, flow: Flow, warn
     started: brief?.started,
     status: 'in-progress',
     aspect: ratio,
+    project: brief?.project,
     more: { record, deliveryFolders: [], series, layout },
   };
 }

@@ -14,6 +14,7 @@ import { getRegistry, invalidateRegistry, type FilmRefX } from '../films/registr
 import type { AlmaModel } from '../types';
 import { isAlmaModel, setAlmaModel } from '../claude/model';
 import { CODE_RE, RATIOS, RESERVED_SLUGS, codeOf, setupLine, slugOf, SETUP_DEFAULTS, type NewFilmSetup, type Ratio } from '@/lib/newFilm';
+import { PROJECT_MAX, projectAs, projectName, projectTooLong, projectsOf } from '@/lib/project';
 import { defuse } from '@/lib/defuse';
 import { flowNoteOf } from '@/lib/flow-version';
 import { liveFlowSync } from '../flow';
@@ -38,6 +39,8 @@ export interface NewFilmInput {
   /** '' with no title and no code typed: made from the title startFilm makes. */
   code: string;
   budgetCredits: number | null;
+  /** The project the film belongs to (lib/project.ts); absent: none. */
+  project?: string;
   voices?: string;
   elements?: string;
   upscale?: string;
@@ -122,6 +125,8 @@ export function parseNewFilm(body: Record<string, unknown>): NewFilmInput {
     if (!Number.isInteger(n) || n < 1 || n > 1_000_000) throw new NewFilmError('the budget must be a whole number of credits');
     budgetCredits = n;
   }
+  const project = projectName(str(body.project));
+  if (projectTooLong(project)) throw new NewFilmError(`the project is longer than ${PROJECT_MAX} characters`);
   const opt = (v: unknown, max = 120) => {
     const s = str(v).replace(/\s+/g, ' ');
     return s ? s.slice(0, max) : undefined;
@@ -138,7 +143,7 @@ export function parseNewFilm(body: Record<string, unknown>): NewFilmInput {
       pending = { id, files: [...new Set(files as string[])] };
     }
   }
-  return { title, idea, ratio, code, budgetCredits, voices: opt(body.voices), elements: opt(body.elements), upscale: opt(body.upscale), model: isAlmaModel(body.model) ? body.model : undefined, pending };
+  return { title, idea, ratio, code, budgetCredits, project: project || undefined, voices: opt(body.voices), elements: opt(body.elements), upscale: opt(body.upscale), model: isAlmaModel(body.model) ? body.model : undefined, pending };
 }
 
 const filesWord = (n: number) => (n === 1 ? 'a file' : `${n} files`);
@@ -229,10 +234,12 @@ export async function startFilm(input: NewFilmInput, opts: { repo?: string } = {
 
   inFlight.add(slug);
   try {
-    // exactly the flow's command (Flow v3 - 1 step 3): $PY $T/film/new_film.py $FILM --title … --code … --ratio … [--budget-credits N]
+    // exactly the flow's command (Flow v3 - 1 step 3): $PY $T/film/new_film.py $FILM --title … --code … --ratio … [--budget-credits N] [--project=…]
     const script = path.join(repo, 'tools', 'film', 'new_film.py');
     const args = [dir, '--title', title, '--code', code, '--ratio', input.ratio];
     if (input.budgetCredits) args.push('--budget-credits', String(input.budgetCredits));
+    // one argument, so a name that starts with "-" is not read as an option; a project used before keeps its spelling
+    if (input.project) args.push(`--project=${projectAs(input.project, projectsOf((await getRegistry()).films))}`);
     const py = pythonBin();
     const cmd = `${py === path.join(/*turbopackIgnore: true*/ repo, '.venv', 'bin', 'python') ? '.venv/bin/python' : py} tools/film/new_film.py ${shown} ${args.slice(1).map(q).join(' ')}`;
     const writer = new Writer(`new film ${slug}`, showPathFor(repo, dir));
