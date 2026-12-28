@@ -5,6 +5,7 @@
 // with a path in it opens nothing.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { personOf } from '@/lib/person';
 import { isSceneId, sceneLabel } from '@/lib/scene-id';
 import { filmTarget, type FilmTarget } from '../actions/film';
 import { readCharacters } from '../films/read/cast';
@@ -13,7 +14,7 @@ import { sceneNamesOfFilm } from '../films/read/sceneNames';
 import { abs, asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
 
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
- *  `words`: only what is said. */
+ *  `words`: only what is said, nothing for a line that is only a sound ("[laughs]"). */
 export interface RecordLine { id: string; character: string; feeling: string; words: string; read: string }
 export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; /** From the front, or their face; as the media route takes it. */ picture?: string }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's picked background. */ picture?: string; lines: RecordLine[] }
@@ -31,7 +32,8 @@ const VERSION = 1;
 const LINE_ID = /^V\d+[A-Za-z]?$/;
 const CHARACTER_ID = /^C\d+[a-z]?$/;
 const PLACE_ID = /^L\d+$/;
-const PICK_UP = /^FIX-[\w-]+(?:\.\d+[\w-]*)*$/;
+/** A pick-up's id, in any alphabet, as the studio reads it (tools/lib/scene_id.py FIX_NAME). */
+const PICK_UP = /^FIX-[\p{L}\p{N}_-]+(?:\.\p{Nd}+[\p{L}\p{N}_-]*)*$/u;
 const SOURCES = ['script.md', 'voices/spec.py'];
 
 interface Listed extends RecordSheet { places: Map<string, string>; sums: Record<string, unknown> }
@@ -52,7 +54,7 @@ export function parseSheet(raw: unknown): Listed | undefined {
   const lineOf = (x: unknown): RecordLine | undefined => {
     const l = asRecord(x);
     const [id, character, feeling, words, read] = [l?.id, l?.character, l?.feeling, l?.words, l?.read].map(asString);
-    if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || !words || !read) return undefined;
+    if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || words === undefined || !read) return undefined;
     lineIds.add(id);
     return { id, character, feeling, words, read };
   };
@@ -88,11 +90,12 @@ async function dressed(film: FilmTarget, { characters, scenes, places, sums }: L
     olderThan(ctx, sums),
   ]);
   const media = (rel?: string) => (rel ? { picture: film.show(path.join(film.dir, rel)) } : {});
-  const faceOf = (id: string) => { const c = cast.find((x) => x.id === id) ?? cast.find((x) => x.id === id.replace(/[a-z]$/, '')); return c?.model?.picture ?? c?.picks?.face ?? c?.sheet?.path; };
+  const faceOf = (id: string) => { const c = cast.find((x) => x.id === id) ?? cast.find((x) => x.id === personOf(id)); return c?.model?.picture ?? c?.picks?.face ?? c?.sheet?.path; };
   const placeOf = (scene: string) => { const l = locations.find((x) => x.id === places.get(scene)); return l?.master?.picked ? l.master.path : undefined; };
-  const speaksOwn = (id: string) => asRecord(asRecord(voices)?.[id])?.voice_type === 'own';
+  // every look of a person (C01b) has their voice
+  const own = new Set(Object.entries(asRecord(voices) ?? {}).filter(([, row]) => asRecord(row)?.voice_type === 'own').map(([id]) => personOf(id)));
   return {
-    characters: characters.map((c) => ({ ...c, ...(speaksOwn(c.id) ? { own: true as const } : {}), ...media(faceOf(c.id)) })),
+    characters: characters.map((c) => ({ ...c, ...(own.has(personOf(c.id)) ? { own: true as const } : {}), ...media(faceOf(c.id)) })),
     scenes: scenes.map((s) => ({ ...s, label: sceneLabel(names, s.id), ...media(placeOf(s.id)) })),
     ...(changed ? { changed: true as const } : {}),
   };

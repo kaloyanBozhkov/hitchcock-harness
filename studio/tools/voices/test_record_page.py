@@ -123,6 +123,21 @@ class Page(unittest.TestCase):
         self.put('script.md', SCRIPT.replace('**AGNES:** "Not me."\n', '**AGNES:** "Not me."\n**AGNES:** "Ask Jim."\n'))
         self.assertIn('S3 line 3  Agnes: "Ask Jim."', self.make(code=1))
 
+    def test_two_people_with_one_name_and_two_looks_of_one(self):
+        two = lambda table: SCRIPT.replace('C02 Agnes', table)
+        self.put('script.md', two('C02 Agnes · C04 Agnes')); self.put('voices/spec.py', SPEC.replace("('V05', 'C02'", "('V05', 'C04'"))
+        self.make('--own', 'C04'); S = self.sheet(); self.assertEqual(([l['character'] for l in S['scenes'][2]['lines']], S['own']), (['C01', 'C04'], ['C04']))
+        self.put('script.md', SCRIPT.replace("the spoon's owner", "the spoon's owner · C01a lil jimmy jim-jam, wet")); self.put('voices/spec.py', SPEC.replace("('V04', 'C01'", "('V04', 'C01a'"))
+        for own in ('C01', 'C01a'):
+            self.make('--own', own); self.assertEqual(self.sheet()['own'], ['C01', 'C01a'])
+        self.make('--own'); self.assertEqual(self.sheet()['own'], [])
+        self.put('voices/cast.json', json.dumps({'C01': {'voice_type': 'own'}})); self.make(); self.assertEqual(self.sheet()['own'], ['C01', 'C01a'])
+
+    def test_a_scene_id_twice_or_of_other_digits_and_an_empty_line(self):
+        self.put('script.md', SCRIPT.replace('### S3 ·', '### S1 ·')); self.assertIn('the heading of S1 more than once', self.make(code=1))
+        self.put('script.md', SCRIPT.replace('### S3 ·', '### S٣ ·')); self.assertIn('S٣: a scene', self.make(code=1))
+        self.put('script.md', SCRIPT); self.put('voices/spec.py', SPEC.replace('"Not me."]),\n]', '" "]),\n]')); self.assertIn('V05: a line with nothing in it', self.make(code=1))
+
     def test_who_is_own_and_who_goes_on_are_kept(self):
         self.make('--own', 'C01', 'C02', '--goes-on', 'director')
         self.put('script.md', SCRIPT.replace('A quiet minute', 'A loud minute')); self.make()

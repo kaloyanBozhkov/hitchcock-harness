@@ -59,8 +59,8 @@ def scenes(path):
             m = GEN.match(s); on = bool(m)
             if on:
                 parts = [p for p in re.split(r'\s*·\s*', s[m.end():].lstrip(' ·:—–-')) if p]
-                at = next((p for p in parts if re.match(r'L\d+\b', p)), '')
-                lid = re.match(r'L\d+|', at).group(0)
+                at = next((p for p in parts if re.match(r'L[0-9]+\b', p)), '')
+                lid = re.match(r'L[0-9]+|', at).group(0)
                 out.append(dict(gen=m.group(1), title=next((p for p in parts if p != at), ''), place=lid, placed=at[len(lid):].strip(), action=[]))
         elif on and s and not re.match(r'\*\*|\*(?:\w+ )*card\b|\*v\d|\||#|>|<!--|-{3,}', s, re.I):     # no spoken row, title card, note or table
             said = re.sub(r'\s+', ' ', re.sub(r'`?\[[^\]]*\]`?|[*`]', ' ', s)).strip()

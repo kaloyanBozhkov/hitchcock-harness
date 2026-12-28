@@ -27,3 +27,6 @@ export function findPerson<T>(who: string, people: readonly T[], nameOf: (p: T) 
   }
   return undefined;
 }
+
+/** The person behind a character's id: a look (C01b) is its person's (C01). */
+export const personOf = (id: string): string => id.replace(/[a-z]$/, '');
