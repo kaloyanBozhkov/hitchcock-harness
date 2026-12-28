@@ -64,6 +64,7 @@ THIGH_R = 0.062       # seated, the thighs rest on the cushion: sit() puts the h
 KNEE_R = 0.052        # the knee's ball: kneeling, the knee rests on the floor this far below the joint
 SIDES = (('L', 1), ('R', -1))
 SOURCES = ('landmarks', 'rig', 'manual')
+EYES_ON_TOP = 20             # degrees: from_record(), a face of its own shape keys
 KEYS = ('source', 'fit', 'bones', 'eyes', 'head_top', 'thigh_r', 'half_width', 'half_depth')   # the record's
 REACH = 0.98          # a hand or foot target is kept inside this much of its chain's length
 FOLD = 0.85           # the CLEAR presets on a thick body (fold()): the fingertips at most this much of the arm from the shoulder
@@ -211,13 +212,16 @@ def from_record(block, height=None, extents=None, rigid=False, own_face=False):
     version's extents file (metres at the same height) when it has one; rigid: its rig is rigid parts (rigid_parts()),
     which only its grey head's shape reads, P['rigid'] (kept only with extents). own_face: its face moves by its own shape keys (own_face()),
     so its eyes are where it blinks. When that is below the middle of the head, the middle comes down to their height: straight ahead is
-    level then, and look_at() doesn't tip the head up to bring a line that points at the floor onto the lens"""
+    level then, and look_at() doesn't tip the head up to bring a line that points at the floor onto the lens. Where they sit on top of the head (a frog's:
+    seen from the middle, more than EYES_ON_TOP over level), it goes up to theirs, or the head would bow deep to look at anything"""
     h = float(height or block['head_top']); k = H / h
     b = {n: (_mul(_tup(block['bones'][n][0]), k), _mul(_tup(block['bones'][n][1]), k)) for n in BONES}
     E = {n: dict({k_: float(v) * k for k_, v in e.items() if k_ in EXTENT_KEYS}, vertices=int(e['vertices'])) for n, e in extents['bones'].items()} if extents else None
     P = _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
                 float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E, rigid)
-    return dict(P, head_c=(min(P['head_c'][0], P['eyes'][0]), P['head_c'][1])) if own_face else P
+    if not own_face: return P
+    (mid, back), (up, ahead) = P['head_c'], P['eyes']; on_top = math.degrees(math.atan2(up - mid, ahead + back)) > EYES_ON_TOP
+    return dict(P, head_c=(up if on_top else min(mid, up), back))
 
 
 def own_face(model):
