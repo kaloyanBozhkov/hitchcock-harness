@@ -43,6 +43,7 @@ export interface FilmRef {
   copies?: { date: string; folder: string }[];
   stage?: Stage;                // the stage the film is at, when derivable
   aspect?: Aspect;              // the brief's aspect ratio (src/lib/frame.ts: the cut's frame follows it)
+  project?: string;             // the brief's project (src/lib/project.ts), in the one spelling its films share
   supersededBy?: string;        // slug of the film that carried this draft folder on; the sidebar hides it (integration, 8 Nov)
 }
 
