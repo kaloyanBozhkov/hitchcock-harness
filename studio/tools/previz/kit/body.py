@@ -220,7 +220,7 @@ def from_record(block, height=None, extents=None, rigid=False, own_face=False):
     P = _derive(b, _mul(_tup(block['eyes']), k), float(block['head_top']) * k, float(block['thigh_r']) * k,
                 float(block['half_width']) * k, float(block['half_depth']) * k, block.get('source', 'manual'), block.get('fit', ''), E, rigid)
     if not own_face: return P
-    (mid, back), (up, ahead) = P['head_c'], P['eyes']; on_top = math.degrees(math.atan2(up - mid, ahead + back)) > EYES_ON_TOP
+    (mid, back), (up, ahead) = P['head_c'], P['eyes']; on_top = ahead > back and math.degrees(math.atan2(up - mid, ahead - back)) > EYES_ON_TOP          # (behind the joint there is no ahead to look along)
     return dict(P, head_c=(up if on_top else min(mid, up), back))
 
 

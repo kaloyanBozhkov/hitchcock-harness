@@ -140,6 +140,7 @@ class Units(unittest.TestCase):
         P = body.from_record(low, own_face=True); self.assertAlmostEqual(up(P), 0.0); self.assertLess(up(body.from_record(low)), -20)
         self.assertEqual({k for k in P if P[k] != body.from_record(low)[k]}, {'head_c'}); self.assertEqual(body.from_record(r, own_face=True), body.from_record(r))      # (eyes over the middle: as it was)
         top = dict(r, eyes=[r['eyes'][0], r['bones']['head'][0][1] - 0.06, r['head_top'] - 0.03]); self.assertGreater(up(body.from_record(top)), 45); self.assertAlmostEqual(up(body.from_record(top, own_face=True)), 0.0)          # a frog's
+        behind = dict(top, eyes=[r['eyes'][0], r['bones']['head'][0][1] + 0.02, top['eyes'][2]]); self.assertEqual(body.from_record(behind, own_face=True), body.from_record(behind))          # (behind the head's joint: left as it is)
         self.assertEqual([body.own_face(m) for m in ({'face': {'mouth': 'shape_keys'}}, {'face': {'mouth': 'texture'}}, {'face': None}, {})], [True, False, False, False])
 
     def test_record_or_proportions(self):
