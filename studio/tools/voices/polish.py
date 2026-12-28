@@ -421,9 +421,14 @@ def voice_of(F, cid):
     return settings(F)[1].get(cid)
 
 
+def polished(l):
+    """What polish() and said_in() said of a line; {} for an AI line, or one from before there was a choice."""
+    return next((t['polish'] for t in l.get('takes') or [] if t.get('polish')), {})
+
+
 def said_as(l):
     """The voice an own line was built in, or was to be (record.py: other words came out); None for the person's own."""
-    return next((t['polish'].get('said_as') for t in l.get('takes') or [] if t.get('polish')), None)
+    return polished(l).get('said_as')
 
 
 def edit_of(l, raw):
@@ -433,7 +438,7 @@ def edit_of(l, raw):
 
 def edited(l):
     """How an own line was edited, or None: an AI line, or one from before there was a choice."""
-    return next((t['polish']['how'] for t in l.get('takes') or [] if t.get('polish')), None)
+    return polished(l).get('how')
 
 
 def choose(F, ids, how):

@@ -623,6 +623,10 @@ async function main(): Promise<void> {
   v = await see('the second go', (x) => line(x, 'V01').film !== 'changing');
   check('…Try again says it once more: right', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && json<{ takes: { polish: { said_as: string } }[] }[]>('girl', 'audio/lines.json')[0].takes[0].polish.said_as === 'warm-girl', v);
 
+  put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'warm-girl', not_built: { how: 'studio', why: 'it stopped', verified: true } } }] }]);
+  v = await look('girl');
+  check('in its voice, and the new edit could not be built: in the film as it sounded before, with Try again', line(v, 'V01').step === 'in' && line(v, 'V01').how === 'studio' && line(v, 'V01').film === 'old' && line(v, 'V01').came === undefined, v);
+
   // several lines, and what waits for them
   a = await press('girl', 'take', { line: 'V03', file: await up('girl', m4a), rev: v.rev });
   await see('both in it', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));

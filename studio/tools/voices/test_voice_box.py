@@ -94,6 +94,27 @@ class InAVoice(InAFilm):
         self.assertIn('is no voice of the voice box: warm-girl', self.tool('polish.py', 'voice', 'C01', 'nobody', code=1)); self.assertIn('name characters', self.tool('polish.py', 'voice', 'V01', 'own', code=1))
         self.put('voices/polish.json', '{"V01": {"voice": "warm-girl"}}'); self.assertIn("a voice is a character's (C01)", self.tool('record.py', '--changed', code=1))
 
+    def test_a_box_that_fails_leaves_the_line_in_its_voice(self):
+        """The film's line is in the voice already, and another edit is wanted: without the box it stays, with the edit it had."""
+        self.tool('polish.py', 'voice', 'C01', 'warm-girl'); self.tool('record.py'); files = ('audio/lines/V01-agnes.wav', 'audio/plain/V01-agnes.wav')
+        good, sound = self.lines()['V01'], [self.read(f) for f in files]; self.tool('polish.py', 'choose', 'V01', 'studio')
+        works = lambda: self.installed(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts())
+        for what, why, fail, mend in (('missing', 'not on this Mac yet', lambda: os.remove(os.path.join(self.box, 'installed.json')), works),
+                                      ('killed', 'ran out of memory', lambda: self.mark('killed'), lambda: os.remove(os.path.join(self.box, 'killed')))):
+            with self.subTest(what):
+                fail(); out = self.tool('record.py', *(['--changed'] if what == 'missing' else ['--redo', 'V01'])); self.assertIn('NOT BUILT AGAIN, warm-girl could not be made', out); self.assertIn('still clean and not studio', out); self.assertIn(why, out)
+                l = self.lines()['V01']; p = l['takes'][0]['polish']; self.assertEqual([self.read(f) for f in files], sound)
+                self.assertEqual((l['verified'], p['how'], p['said_as'], p['not_built']['how'], p['not_built']['verified'], 'no_voice' in p), (False, 'clean', 'warm-girl', 'studio', True, False)); self.assertIn(why, p['not_built']['why'])
+                self.assertEqual({k: v for k, v in l.items() if k not in ('verified', 'takes', 'start')}, {k: v for k, v in good.items() if k not in ('verified', 'takes', 'start')})
+                self.assertFalse(json.loads(self.tool('polish.py', 'preview', self.own, '--line', 'V01', '--voice', 'own'))['in_film'])
+                out = self.tool('record.py', '--changed'); self.assertIn('0 built, 1 lines to check', out); self.assertNotIn('NOT BUILT', out); mend()
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'audio', 'takes'))); self.assertIn('0 built', self.tool('record.py', '--changed'))      # not by itself, though it works now
+        self.tool('polish.py', 'choose', 'V01', 'default'); self.tool('record.py', '--changed'); l = self.lines()['V01']; self.assertEqual((l['verified'], l['takes']), (True, good['takes']))      # wanted as it is: nothing to check
+        self.tool('polish.py', 'choose', 'V01', 'studio'); self.mark('killed'); self.tool('record.py', '--changed'); os.remove(os.path.join(self.box, 'killed'))
+        self.assertIn('said as warm-girl', self.tool('record.py', '--redo', 'V01')); l = self.lines()['V01']; self.assertEqual((l['verified'], l['takes'][0]['polish']['how'], 'not_built' in l['takes'][0]['polish']), (True, 'studio', False)); self.assertNotEqual(self.read(files[0]), sound[0])
+        # another voice than the line has: there is no such line to keep
+        self.tool('polish.py', 'voice', 'C01', 'easy-man'); self.mark('killed'); self.assertIn('STILL IN THEIR OWN VOICE', self.tool('record.py', '--redo', 'V01'))
+
     def test_a_line_from_before_there_was_a_choice(self):
         """Its character has a voice now: it is built with it once, and not at every run."""
         for i in ('V01', 'V02'): self.put(f'audio/raw/{i}-agnes-1.own.stt.json', json.dumps(dict(json.loads(self.read(f'audio/raw/{i}-agnes-1.own.stt.json')), clean=True)))
