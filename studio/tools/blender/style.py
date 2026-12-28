@@ -112,6 +112,8 @@ SCHEMA = {
             'bands': integer(2, 2, 4),
             'shadow_tint': colour([0.6, 0.6, 0.75]),
             'rim': number(0, 0, 1),
+            'rim_color': colour([1.0, 1.0, 1.0]),
+            'shadow_edge': number(0, 0, 0.5),
         },
         'outline': {
             'on': flag(False),

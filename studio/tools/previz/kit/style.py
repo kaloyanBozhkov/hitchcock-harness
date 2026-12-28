@@ -10,8 +10,8 @@ shot: the light stays where it is through the cut. The levels are set so that a 
 colours at LIT, a little under white: skin is not blown out by any style.
 The shaders, on the characters' and the scene's own materials (their base colour and alpha are kept, the rest is replaced):
     flat        matte: the key, its shadows and the world's light on a plain diffuse surface
-    toon        the key's share of the light in `bands` steps: the last at the light's colour, the first at shadow_tint and
-                fill_ratio, so the shadow is a colour, not a darkness; a rim of light on the edge away from the key. It draws its
+    toon        the key's share of the light in `bands` steps, as soft as shadow_edge: the last at the light's colour, the first at shadow_tint and
+                fill_ratio, so the shadow is a colour, not a darkness; a rim of light (rim_color) on the edge away from the key. It draws its
                 own fill and rim: the rig gives the key's direction and size
     principled  the body's materials stay as they are; the rig lights them
 On the way in the base colour is balanced (white_balance: a generated texture has warm light painted into it, so its whites are
@@ -26,7 +26,8 @@ The outline is the body's shell, pushed out along its normals and seen from insi
 distance and lens (outline()). With outline.uneven it is a line drawn by hand (DRAWN): wider here and thinner there, by where it is on
 the body, so it stays there as the body moves; with outline.redraw drawn anew every so many frames, the same in every render. A
 character's own black parts are then drawn along with it, by their material's name (drawn_parts()).
-Left alone: what stands behind (hh_backdrop), glows, volumes; the view's exposure; the lens.
+Left alone: what stands behind (hh_backdrop), glows, volumes; a character's own unlit parts (a black base that gives off its colour or
+picture: a drawn eye, the inside of a mouth); the view's exposure; the lens.
 The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/previz/test_style_look.py."""
 import itertools, math, re, shlex, zlib
 
@@ -166,7 +167,7 @@ def levels(style, light=None, turn=None):
     warm = max(1.0, (front * tint[0] + fill * sky[0]) / (front + fill))      # (a warm light adds red, and red is what blows skin out)
     key = top / (front + fill) / warm if m['shader'] != 'toon' else 1.0
     return dict(key=key, ambient=0.0 if m['shader'] == 'toon' else key * fill, tint=tint, sky=sky, lit=[top * c for c in tint],
-                dark=[top * math.sqrt(fill) * a * min(1.15, (1 + b) / 2) for a, b in zip(m['toon']['shadow_tint'], sky)], rim=min(1.0, rim))
+                rim_tint=[0.95 * a * b for a, b in zip(tint, m['toon']['rim_color'])], dark=[top * math.sqrt(fill) * a * min(1.15, (1 + b) / 2) for a, b in zip(m['toon']['shadow_tint'], sky)], rim=min(1.0, rim))
 
 
 def balance(texels, amount, tone=None):
@@ -325,7 +326,7 @@ def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
     if mt['shader'] == 'flat': link(c, diff.inputs['Color']); surf = diff.outputs[0]
     else:
         diff.inputs['Color'].default_value = (1, 1, 1, 1); rgb = new('ShaderNodeShaderToRGB'); link(diff.outputs[0], rgb.inputs[0])
-        k = _dot(nt, rgb.outputs['Color'], (1 / 3,) * 3); n = mt['toon']['bands'] - 1; w = EDGE[style['lighting']['shadows']]     # k: the key's share, its shadows in it
+        k = _dot(nt, rgb.outputs['Color'], (1 / 3,) * 3); n = mt['toon']['bands'] - 1; w = mt['toon']['shadow_edge'] or EDGE[style['lighting']['shadows']]     # k: the key's share, its shadows in it
         steps = [_ramp(nt, k, e - w, e + w) for e in (STEP + (0.92 - STEP) * i / n for i in range(n))]; band = steps[0]
         for s in steps[1:]: band = _math(nt, 'ADD', band, s)
         lit = _mix(nt, _math(nt, 'DIVIDE', band, n), _mix(nt, 1.0, c, L['dark'], 'MULTIPLY'), _mix(nt, 1.0, c, L['lit'], 'MULTIPLY'))
@@ -334,7 +335,7 @@ def shade(m, style, L, gains=(1, 1, 1), card=None, eyes=()):
             face = new('ShaderNodeLayerWeight'); face.inputs['Blend'].default_value = 0.5
             if card: link(normal, face.inputs['Normal'])
             edge = _math(nt, 'MULTIPLY', _ramp(nt, face.outputs['Facing'], 0.60, 0.80), _ramp(nt, _dot(nt, normal, L['rim_from']), 0.05, 0.45))
-            c = _mix(nt, _math(nt, 'MULTIPLY', edge, L['rim']), c, [0.95 * x for x in L['tint']])
+            c = _mix(nt, _math(nt, 'MULTIPLY', edge, L['rim']), c, L['rim_tint'])
         for e in eyes: c = _mix(nt, _glint(nt, *e), c, (0.95, 0.95, 0.95))
         em = new('ShaderNodeEmission'); link(c, em.inputs['Color']); surf = em.outputs[0]
     for a, clear in alphas:
@@ -869,7 +870,7 @@ def dress(style, L, tag, meshes, height):
         sit(o, patches, skin)
         if o['hh_face'] in ('mouth', 'lids'): calm(home, patches, skin)          # (what a mood brings leaves the face at rest as it is)
         if o['hh_face'] == 'cover': laid = patches, onto, skin, pixel
-    mine, left = {}, []
+    mine, left, flat = {}, [], []
     for o in body + cards:          # (on copies: another character may wear the same material)
         for sl in o.material_slots:
             m = sl.material
@@ -877,13 +878,14 @@ def dress(style, L, tag, meshes, height):
             if m.name in mine: sl.material = mine[m.name]; continue
             m = mine[m.name] = sl.material = m.copy(); uv = o.data.uv_layers[0].name if o in cards else None; sift(m, style, uv)
             if own and uv: settle(m, uv)
+            elif not own and shining(m): flat.append(m.name)          # (drawn, not lit: it stays as the model has it)
             elif not own and base(m): shade(m, style, L, gains, uv, eyes if o is home else ())
             elif not own: left.append(m.name)
     bare = [dict(part=n, share=round(k, 3)) for g in glass.values() for n, k in g] if mt['outline']['on'] else []
     parts = outline(style, body, height) if mt['outline']['on'] else {}; own_parts = {k: sorted(v) for k, v in parts.items() if v}
     if own_parts: print('previz kit: %s: by their material\'s name, %s' % (tag, '; '.join(dict(line='drawn as lines themselves: %s', ink='black already, no line round them: %s')[k] % ', '.join(v) for k, v in own_parts.items())))
     if bare: print('previz kit: NOTE %s: no outline round what is see-through: %s' % (tag, ', '.join('%s (%s)' % (b['part'], 'all of it' if b['share'] > 0.995 else '%.2g %% of it' % (100 * b['share'])) for b in bare)))
-    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare, **(dict(drawn_parts=own_parts) if own_parts else {}))
+    return dict(white=list(gains), glints=len(eyes), unshaded=left, unlined=bare, **(dict(drawn_parts=own_parts) if own_parts else {}), **(dict(unlit=sorted(set(flat))) if flat else {}))
 
 
 def _off(body, card):
