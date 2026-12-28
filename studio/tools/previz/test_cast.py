@@ -263,11 +263,26 @@ def turn(axis, deg):
 
 class Worn(unittest.TestCase):
     def test_a_part_by_its_material(self):
-        from types import SimpleNamespace as N
-        mesh = lambda *names: N(data=N(materials=[n and N(name=n) for n in names])); body, hat, two = mesh('fur', 'skin'), mesh('hat'), mesh('hat.001', None)
-        self.assertEqual(cast.worn([body, hat, two], 'hat', 'BAKER'), [hat, two])
-        self.assertEqual(cast.worn([body, hat], 'skin', 'BAKER'), [body])
-        with self.assertRaisesRegex(cast.CastError, 'BAKER wears nothing called scarf: its model has fur, hat, skin'): cast.worn([body, hat], 'scarf', 'BAKER')
+        body, hat, two = mesh('fur', 'skin'), mesh('hat', 'band'), mesh('hat.001', None)
+        self.assertEqual(cast.worn([body, hat, two], 'hat', 'BAKER'), ([hat, two], ['band']))
+        self.assertEqual(cast.worn([body, two], 'hat', 'BAKER'), ([two], []))
+        with self.assertRaisesRegex(cast.CastError, 'BAKER wears nothing called scarf: its model has band, fur, hat, skin'): cast.worn([body, hat], 'scarf', 'BAKER')
+
+    def test_not_a_part_of_its_face(self):
+        face = cast.face_keys({'face': {'shapes': {'A': 'viseme_PP', 'X': {}, 'D': {'jawOpen': 0.7}}, 'blink_key': ['blinkL', 'blinkR'], 'moods': {'sad': {'brows': {'browDown': 1.0}, 'eyes': 'open'}}}})
+        self.assertEqual(face, {'viseme_PP', 'jawOpen', 'blinkL', 'blinkR', 'browDown'}); self.assertEqual(cast.face_keys({}), set())
+        head, hat = mesh('fur', 'mouth', keys=['Basis', 'viseme_PP']), mesh('hat', keys=['Basis', 'dented'])
+        with self.assertRaisesRegex(cast.CastError, 'mouth of BAKER is a part of its face, with fur'): cast.worn([head, hat], 'mouth', 'BAKER', face)
+        self.assertEqual(cast.worn([head, hat], 'hat', 'BAKER', face), ([hat], []))
+
+    def test_it_is_there_before_it_comes_off(self):
+        keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first(['hat', 'drop'], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
+        self.assertEqual(keys, {'hat': [(0.0, True)], 'drop': [(0.0, False)]})
+
+
+def mesh(*names, keys=None):
+    from types import SimpleNamespace as N
+    return N(data=N(materials=[n and N(name=n) for n in names], shape_keys=keys and N(key_blocks=[N(name=k) for k in keys])))
 
 
 class Follow(unittest.TestCase):

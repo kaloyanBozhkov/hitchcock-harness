@@ -293,12 +293,28 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     return rig
 
 
-def worn(meshes, name, key):
-    """those of a character's meshes that are of the material called name (Blender's own .001 aside); CastError, with the names there are, when none is"""
+def worn(meshes, name, key, face=()):
+    """(those of a character's meshes that are of the material called name (Blender's own .001 aside), the other materials that go along with them).
+    CastError when none is, with the names there are, or when one moves with the face (it has one of the shape keys face): that is no thing to take off"""
     own = lambda o: {m.name.rpartition('.')[0] if m.name[-4:-3] == '.' and m.name[-3:].isdigit() else m.name for m in o.data.materials if m}
+    keys = lambda o: {k.name for k in o.data.shape_keys.key_blocks} if o.data.shape_keys else set()
     out = [o for o in meshes if name in own(o)]
     if not out: raise CastError('%s wears nothing called %s: its model has %s' % (key, name, ', '.join(sorted(set().union(*map(own, meshes)))) or 'no materials'))
-    return out
+    if any(keys(o) & set(face) for o in out): raise CastError('%s of %s is a part of its face, with %s: that cannot be hidden' % (name, key, ', '.join(sorted(set().union(*map(own, out)) - {name})) or 'the mouth'))
+    return out, sorted(set().union(*map(own, out)) - {name})
+
+
+def face_keys(data):
+    """the names of the shape keys a model's face speaks, blinks and feels with, in its record"""
+    def names(x): return {x} if isinstance(x, str) else set().union(*map(names, x)) if isinstance(x, (list, tuple)) else set(x).union(*(names(v) for v in x.values() if isinstance(v, (dict, list)))) if isinstance(x, dict) else set()
+    f = data.get('face') or {}; return set().union(*(names(v) for v in (f.get('shapes') or {}).values()), names(f.get('blink_key') or ()), *(names(m.get(k) or {}) for m in (f.get('moods') or {}).values() for k in ('brows', 'lids', 'mouth', 'talk')))
+
+
+def there_first(objs, keyed, show):
+    """what may come off or on later is there from the first frame: a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
+    for o in objs:
+        if not keyed(o): show(o, 0.0, True)
+    return objs
 
 
 def quiet_keys(meshes):
