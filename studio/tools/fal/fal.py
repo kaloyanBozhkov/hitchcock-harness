@@ -114,9 +114,9 @@ def main():
             p = fal.price(ep, items if isinstance(items, list) else [items])
             print(f'${fal.cents(p["usd"])} (€{fal.cents(p["eur"])}) · {fal.price_words(p)}')
         elif A.command == 'quote':
-            if fal.endpoint(A.endpoint).get('kind') in ('voice', 'voice-clone'):
+            if fal.endpoint(A.endpoint).get('kind') in ('voice', 'voice-clone', fal.CHANGE):
                 raise fal.FalError(f'{A.endpoint} makes a voice: voices are quoted with tools/voices/fal_tts.py, which keeps '
-                                   'the clone rule (studio-made voices only); nothing written')
+                                   'the clone rule (studio-made voices only) and sends no raw recording; nothing written')
             r = fal.quote(A.film, A.endpoint, _read_input(A.input), A.for_, A.kind, A.what, A.stage, A.label, A.go, A.at,
                           A.dry_run)
             if A.dry_run:

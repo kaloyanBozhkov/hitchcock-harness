@@ -19,6 +19,8 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
     s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order;  s.jobs: {request id:
       (its endpoint id, its body)}.
     s.estimates: the JSON body of each pricing/estimate call, in order.
+    s.headers: X-Fal-Object-Lifecycle-Preference and X-Fal-Store-IO of each upload start and submission, in order: (path, {name:
+      value}).  s.deleted: the file URLs that were deleted.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms, custom_voice_id "standin-voice-<n>" and rig_task_id "standin-rig-<n>" (n: the job's
       place in s.payloads), beside the 3D models' keys and a picture's images list; a rigging job's animations, one
@@ -60,6 +62,7 @@ class StandIn:
                          'unit': 'request', 'billed': {}, 'refuse': None, 'redirect': None, 'page': 100,
                          'cursor_loop': False}
         self.payloads, self.rids, self.audio, self.estimates, self.jobs = [], [], FILE_BYTES, [], {}
+        self.headers, self.deleted = [], []
         self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
@@ -108,6 +111,8 @@ class StandIn:
                 stand.log.append((method, path, self._auth()))
                 body = self._body()
                 base = stand.url
+                if method == 'POST' and path.startswith(('/queue/', '/rest/storage/upload')):
+                    stand.headers.append((path, {k: self.headers[k] for k in ('X-Fal-Object-Lifecycle-Preference', 'X-Fal-Store-IO') if self.headers[k]}))
                 keyed = path.startswith(('/queue/', '/api/', '/rest/'))
                 if keyed and self._auth() != 'key':
                     return self._send(401, {'detail': 'Authentication required'})
@@ -180,6 +185,9 @@ class StandIn:
                     uid = uuid.uuid4().hex
                     return self._send(200, {'upload_url': f'{base}/cdn-upload/{uid}',
                                             'file_url': f'{base}/cdn/{uid}-{j.get("file_name")}'})
+                if method == 'POST' and path == '/rest/storage/files/delete':
+                    stand.deleted.append(json.loads(body or b'{}').get('file_url'))
+                    return self._send(200, {})
                 if method == 'PUT' and path.startswith('/cdn-upload/'):
                     stand.uploads[path.split('/')[-1]] = body
                     return self._send(200, {})

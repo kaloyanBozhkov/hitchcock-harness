@@ -65,6 +65,8 @@ class Fal(unittest.TestCase):
         self.stand.audio = FILE_BYTES
         self.stand.uploads.clear()
         self.stand.billing_calls.clear()
+        self.stand.headers.clear()
+        self.stand.deleted.clear()
         self.stand.estimates.clear()
         self.env = {k: v for k, v in os.environ.items() if k not in SETTINGS}
         self.env.update({'HARNESS_APP': self.app, 'FAL_KEY': KEY, 'HARNESS_FAL_TEST_URL': self.stand.url,

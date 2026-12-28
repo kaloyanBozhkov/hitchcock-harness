@@ -83,6 +83,16 @@
    "fields": { "text": "text", "voice": "voice" }, "defaults": { "high_quality_audio": true }, "output": "audio", "ext": ".wav",
    "price": { "usd": 0.04, "unit": "1000 characters", "by": "text", "note": "a preset, or a film file as audio_url (a zero-shot copy that takes precedence); no tags", "checked": "2026-12-21", "page": "https://fal.ai/models/resemble-ai/chatterboxhd/text-to-speech" }
   },
+  "fal-ai/elevenlabs/voice-changer": {
+   "label": "ElevenLabs voice changer", "kind": "voice-change", "on": true, "default_for": "voice-change",
+   "fields": { "audio": "audio_url", "voice": "voice" }, "defaults": {}, "output": "audio", "ext": ".mp3",
+   "price": { "usd": 0.30, "unit": "minute", "by": "audio", "note": "a minute of the recording sent; the page names no smallest price a request; a preset name or an ElevenLabs voice id", "checked": "2026-12-28", "page": "https://fal.ai/models/fal-ai/elevenlabs/voice-changer" }
+  },
+  "resemble-ai/chatterboxhd/speech-to-speech": {
+   "label": "Chatterbox HD voice changer", "kind": "voice-change", "on": true,
+   "fields": { "audio": "source_audio_url", "voice": "target_voice" }, "defaults": { "high_quality_audio": true }, "output": "audio", "ext": ".wav",
+   "price": { "usd": 0.02, "unit": "minute", "by": "audio", "note": "a minute of the recording sent; Chatterbox's own presets", "checked": "2026-12-28", "page": "https://fal.ai/models/resemble-ai/chatterboxhd/speech-to-speech" }
+  },
   "fal-ai/kokoro/american-english": {
    "label": "Kokoro (American English)", "kind": "voice", "on": true,
    "fields": { "text": "prompt", "voice": "voice" }, "defaults": { "speed": 1 }, "output": "audio", "ext": ".wav",

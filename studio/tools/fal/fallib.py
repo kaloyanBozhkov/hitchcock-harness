@@ -20,8 +20,9 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     Price
     item_eur(usd, rate), items_eur(per_item_usd, rate, items=None)   € per request, rounded as its row; their sum
     eur_amount(x)                                € kept to four places
-    price(endpoint, items, s=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
-                                                 per request, or per characters (the catalogue's price "by")
+    price(endpoint, items, s=None, film=None) -> {usd, eur, per_item_usd, per_item_units, source, checked, unit, unit_usd, old}
+                                                 per request, or per characters or minute (the catalogue's price "by"; a
+                                                 minute is counted on the film's WAV file)
     Quotes
     quote(film, endpoint, items, for_, kind, what, stage, label=None, go=None, at=None, dry_run=False, note=None,
           pending_eur=0, pending_from='batch') -> dict   pending_eur: the batch's earlier quotes (or the film's open ones,
@@ -40,8 +41,8 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     run(film, qid, out_dir, name, timeout=900) -> [receipt]   the catalogue's "keep" result keys in its "result"
     settle(film) -> (settled, not_billed)
     Transport
-    upload(path, key) -> url, submit(endpoint, input, key) -> job, wait(job, key, deadline) -> result,
-    download(file_obj, dest), billing(job_ids, start, key) -> {job_id: usd}
+    upload(path, key, private=False) -> url, submit(endpoint, input, key, private=False) -> job, wait(job, key, deadline) -> result,
+    remove(url, key) -> bool, download(file_obj, dest), billing(job_ids, start, key) -> {job_id: usd}
     Spend
     add_row(film, row), set_cost(film, job_id, cell) -> bool, money(x), eur(x)
     Words
@@ -51,7 +52,7 @@ whether a covered job asks are settings in .env.local. The CLI is tools/fal/fal.
     FalError (exit 1), NoFilm (2), Waiting and Closed (3), NoKey (4), StillRunning (5), NoBalance (6),
     SentUnknown and NetError (1)
 Standard library only (urllib). Tested by tools/fal/test_fal.py against tools/fal/standin.py, never the real fal."""
-import contextlib, datetime, fcntl, hashlib, http.client, json, mimetypes, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, datetime, fcntl, hashlib, http.client, json, mimetypes, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request, wave
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -67,7 +68,9 @@ from schema import day
 CATALOGUE = os.path.join(HERE, 'endpoints.json')
 HOSTS = {'queue': 'https://queue.fal.run', 'api': 'https://api.fal.ai', 'rest': 'https://rest.fal.ai'}
 TEST_URL = re.compile(r'^http://(?:127\.0\.0\.1|localhost):\d{1,5}$')
-KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'sfx', 'list')   # list: free, read, never quoted
+KINDS = ('3d-text', '3d-image', 'rig', 'image', 'voice', 'voice-clone', 'voice-change', 'sfx',
+         'list')                                    # list: free, read, never quoted
+CHANGE = 'voice-change'                             # a person's own recording is sent, spoken again in another voice: _private
 ASKS = ('uncovered', 'always')                      # HARNESS_FAL_ASK: a covered job runs, or every job waits
 DEFAULT_SETTINGS = {'3d-text': 'HARNESS_FAL_DEFAULT_3D_TEXT', '3d-image': 'HARNESS_FAL_DEFAULT_3D_IMAGE',
                     'image': 'HARNESS_FAL_DEFAULT_IMAGE', 'voice': 'HARNESS_FAL_DEFAULT_VOICE'}
@@ -82,8 +85,10 @@ FEED_PLACES = ('story', 'loc', 'views', 'previz', 'faces', 'clothing', 'sheet', 
                'finish', 'sound', 'release')        # the app's FEED_PLACES (src/server/types.ts)
 SECTION = 'Paid jobs on fal.ai'
 ROLE_WORDS = {'image': 'the picture', 'model': 'the model', 'voice': 'the voice', 'text': 'the words',
-              'reference': 'the voice to copy'}
+              'reference': 'the voice to copy', 'audio': 'the recording'}
 PER_CHARACTERS = re.compile(r'^\s*(\d+)?\s*(k)?\s*characters?\s*$', re.I)   # a price unit by the text's length: "1000 characters"
+PER_MINUTE = re.compile(r'^\s*(?:1\s*)?minutes?\s*$', re.I)           # or by the recording's: "minute"
+PRIVATE_LIFE = 3600                                 # s: how long fal keeps what goes up and comes back in a private job
 PLACEHOLDER = 'https://example.com/placeholder'     # a film file as the estimate sees it (never sent to a job)
 OLD_DAYS = 90
 NUMBER = re.compile(r'^\d+(?:\.\d+)?$')
@@ -292,8 +297,8 @@ def catalogue_problems(cat):
                         isinstance(a, dict) and set(a) == {'usd', 'priced_as'} and _num(a['usd']) and a['usd'] >= 0
                         and isinstance(a['priced_as'], dict) and a['priced_as'] for a in p['also'])):
                     out.append(f'{at}.price.also: a list of {{"usd", "priced_as"}}, the price for other inputs, beside a priced_as')
-                if ('by' in p) != bool(PER_CHARACTERS.match(str(p.get('unit', '')))):
-                    out.append(f'{at}.price: a unit of characters ("1000 characters") goes with by, and by with it')
+                if ('by' in p) != _by_length(p.get('unit', '')):
+                    out.append(f'{at}.price: a unit of characters ("1000 characters") or "minute" goes with by, and by with it')
         out += _style_fields_problems(at, e.get('style_fields'))
         if 'keep' in e and not (isinstance(e['keep'], list) and all(isinstance(k, str) and k for k in e['keep'])):
             out.append(f'{at}.keep: a list of result keys to keep in the receipt (a dotted path allowed, * for each item of a list)')
@@ -606,7 +611,7 @@ def _json(b):
         return None
 
 
-def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEOUT):
+def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEOUT, headers=None):
     """One request: (status, bytes). The key goes only as "Authorization: Key …", only where _guard allows."""
     _guard(url, bool(key))
     if body is not None:
@@ -616,6 +621,8 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
         req.add_header('Authorization', f'Key {key}')
     if ctype:
         req.add_header('Content-Type', ctype)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
     handlers = [_NoRedirect()] if key or _bases()[1] else []
     if _bases()[1]:
         handlers.append(urllib.request.ProxyHandler({}))
@@ -638,13 +645,21 @@ def _call(method, url, key=None, body=None, data=None, ctype=None, timeout=TIMEO
         raise NetError(e)
 
 
-def upload(path, key):
-    """A film file to fal's storage: initiate (with the key), then PUT the bytes (without it); the file's fal URL."""
+def _private(submitting=False):
+    """The headers of a job with a person's own recording: fal deletes what goes up and what comes back after PRIVATE_LIFE, and
+    keeps no copy of the request in its history (90 days otherwise)."""
+    return {'X-Fal-Object-Lifecycle-Preference': json.dumps({'expiration_duration_seconds': PRIVATE_LIFE}),
+            **({'X-Fal-Store-IO': '0'} if submitting else {})}
+
+
+def upload(path, key, private=False):
+    """A film file to fal's storage: initiate (with the key), then PUT the bytes (without it); the file's fal URL. private: it
+    lives there for PRIVATE_LIFE at most, under a name that says nothing."""
     bases = _bases()[0]
-    name = os.path.basename(path)
+    name = 'recording' + os.path.splitext(path)[1] if private else os.path.basename(path)
     ctype = mimetypes.guess_type(name)[0] or 'application/octet-stream'
     _, b = _call('POST', f'{bases["rest"]}/storage/upload/initiate?storage_type=fal-cdn-v3', key,
-                 body={'file_name': name, 'content_type': ctype})
+                 body={'file_name': name, 'content_type': ctype}, headers=_private() if private else None)
     j = _json(b) or {}
     if not (isinstance(j.get('upload_url'), str) and isinstance(j.get('file_url'), str)):
         raise FalError(f'fal gave no upload address for {name}')
@@ -657,6 +672,16 @@ def upload(path, key):
     return j['file_url']
 
 
+def remove(url, key):
+    """Delete a file from fal's storage; whether fal did. A key without the assets:write permission cannot: the file then goes
+    when its life there is over."""
+    try:
+        _call('POST', f'{_bases()[0]["rest"]}/storage/files/delete', key, body={'file_url': url})
+        return True
+    except FalError:
+        return False
+
+
 def _queue_path(url):
     """A status or result URL as a path on the queue host; FalError when it is on any other host."""
     q = _bases()[0]['queue']
@@ -665,14 +690,14 @@ def _queue_path(url):
     return url[len(q):]
 
 
-def submit(eid, payload, key):
+def submit(eid, payload, key, private=False):
     """Send one job to fal's queue: {request_id, status_path, response_path, cancel_path}. Retried only when fal said
     429 or 5xx, or the connection was refused before sending; anything after sending raises SentUnknown."""
     url = f'{_bases()[0]["queue"]}/{eid}'
     for n, pause in enumerate((0,) + SUBMIT_WAITS):
         time.sleep(pause * _pace())
         try:
-            _, b = _call('POST', url, key, body=payload)
+            _, b = _call('POST', url, key, body=payload, headers=_private(True) if private else None)
             break
         except HttpError as e:
             if (e.status == 429 or e.status >= 500) and n < len(SUBMIT_WAITS):
@@ -831,16 +856,38 @@ def items_eur(per_item_usd, rate, items=None):
     return round(sum(item_eur(per_item_usd[i - 1], rate) for i in which), 6)
 
 
-def _characters(ep, items):
-    """The characters each item's priced text has (the catalogue's price "by" role), or None when not priced by them."""
-    by = (ep.get('price') or {}).get('by')
-    if not by:
+def _by_length(unit):
+    """Whether a price unit goes by how long an input is: its characters, or its minutes."""
+    return bool(PER_CHARACTERS.match(str(unit)) or PER_MINUTE.match(str(unit)))
+
+
+def _seconds(film, v):
+    """How long a film's WAV file is, from its own header: what a price by the minute counts."""
+    if not film or not is_file(v):
+        raise FalError('this endpoint is priced by the minute of its recording, a film file: quote it for a film')
+    rel = film_file(film, v['file'])
+    try:
+        with wave.open(os.path.join(os.path.realpath(film), rel), 'rb') as w:
+            return round(w.getnframes() / w.getframerate(), 3)
+    except (wave.Error, EOFError, ZeroDivisionError):
+        raise FalError(f'{rel}: not a plain WAV file, so its length, and the price, is not known')
+
+
+def _lengths(ep, items, film=None):
+    """How long each item's priced input is (the catalogue's price "by" role), in characters or in seconds, or None when the
+    price does not go by that."""
+    p = ep.get('price') or {}
+    if not p.get('by'):
         return None
-    return [len(t) if isinstance(t := dig(i, ep['fields'][by]), str) else 0 for i in items]
+    vs = [dig(i, ep['fields'][p['by']]) for i in items]
+    return [_seconds(film, v) for v in vs] if PER_MINUTE.match(str(p.get('unit'))) else [len(v) if isinstance(v, str) else 0 for v in vs]
 
 
-def _by_characters(usd, unit, chars):
-    """A price per <n> characters made per item: usd × the item's characters / n."""
+def _by_unit(usd, unit, lengths):
+    """A price per <n> characters, or per minute, made per item: usd × the item's characters / n, or its seconds / 60."""
+    if PER_MINUTE.match(unit or ''):
+        return [usd * s / 60 for s in lengths], [f'{s:g} s' for s in lengths]
+    chars = lengths
     m = PER_CHARACTERS.match(unit or '')
     size = int(m.group(1) or 1) * (1000 if m.group(2) else 1)
     return [usd * c / size for c in chars], [f'{c} characters' for c in chars]
@@ -863,21 +910,24 @@ def _also(ep, item):
     return next((a for a in (ep.get('price') or {}).get('also') or () if all(dig(full, k) == v for k, v in a['priced_as'].items())), None)
 
 
-def price(ep, items, s=None):
+def price(ep, items, s=None, film=None):
     """The job's price: fal's estimate for these inputs (film files as placeholder links), else fal's unit price when it
     is per characters and the catalogue prices by them (a voice), else the catalogue's (with its date). fal's other
     units ("units", "credits", "generations") are not a request's price, so they are never used. A price per characters
-    is the unit's price × the item's characters, and each item's units say how many."""
+    is the unit's price × the item's characters, and each item's units say how many. A price per minute goes the same way by the
+    seconds of the film's file, and is never asked of fal's estimate, which sees no file."""
     s = s or settings()
     k = key()
     eid, n = ep['id'], len(items)
-    chars = _characters(ep, items)
+    lengths = _lengths(ep, items, film)
+    timed = lengths is not None and bool(PER_MINUTE.match(ep['price']['unit']))
     per, units, source, unit, checked, unit_usd = None, [None] * n, None, 'request', None, None
     if k:
         api = _bases()[0]['api']
         try:
-            _, b = _call('POST', f'{api}/v1/models/pricing/estimate', k,
-                         body={'items': [{'endpoint_id': eid, 'input': _estimable(i)} for i in items]})
+            _, b = (None, b'null') if timed else _call(
+                'POST', f'{api}/v1/models/pricing/estimate', k,
+                body={'items': [{'endpoint_id': eid, 'input': _estimable(i)} for i in items]})
             got = (_json(b) or {}).get('items') or []
             if len(got) == n and all(isinstance(g, dict) and not g.get('error') and g.get('cost_subtotal') is not None for g in got):
                 per, source = [float(g['cost_subtotal']) for g in got], 'estimate'
@@ -888,13 +938,13 @@ def price(ep, items, s=None):
                         units[x] = _units(c)
         except (FalError, ValueError, TypeError):    # a refused key too: the table's price, as with no key
             pass
-        if per is None and chars is not None:
+        if per is None and lengths is not None:
             try:
                 _, b = _call('GET', f'{api}/v1/models/pricing?{urllib.parse.urlencode({"endpoint_id": eid})}', k)
                 p = next((p for p in (_json(b) or {}).get('prices') or [] if p.get('endpoint_id') == eid), None)
-                if p and _num(p.get('unit_price')) and PER_CHARACTERS.match(str(p.get('unit') or '')):
-                    unit_usd, source, unit = float(p['unit_price']), 'unit price', p['unit']
-                    per, units = _by_characters(unit_usd, unit, chars)
+                if p and _num(p.get('unit_price')) and (PER_MINUTE if timed else PER_CHARACTERS).match(str(p.get('unit') or '')):
+                    unit_usd, source, unit = float(p['unit_price']), 'unit price', ep['price']['unit'] if timed else p['unit']
+                    per, units = _by_unit(unit_usd, unit, lengths)
             except (FalError, ValueError, TypeError):
                 pass
     if per is None:
@@ -903,8 +953,8 @@ def price(ep, items, s=None):
             raise FalError(f'no price for {eid}: fal gave none{"" if k else " (no FAL_KEY)"} and the catalogue has none')
         unit_usd, source, unit, checked = float(table['usd']), 'price table', table.get('unit', 'request'), table.get('checked')
         per = [float((_also(ep, i) or table)['usd']) for i in items]
-        if chars is not None:
-            per, units = _by_characters(unit_usd, unit, chars)
+        if lengths is not None:
+            per, units = _by_unit(unit_usd, unit, lengths)
     per = [round(x, 6) for x in per]
     usd = round(sum(per), 6)
     read_on = day(checked)
@@ -1081,10 +1131,10 @@ def quote(film, eid, items, for_, kind, what, stage, label=None, go=None, at=Non
         raise FalError(f'--for names a character, scene or "film" (C01, S3, film); got {for_!r}')
     if not _slug(kind or ''):
         raise FalError('--kind says what the job makes (model, rig, voice)')
-    place = at or ('voices' if ep['kind'] in ('voice', 'voice-clone', 'sfx') else 'sheet')
+    place = at or ('voices' if ep['kind'] in ('voice', 'voice-clone', CHANGE, 'sfx') else 'sheet')
     if place not in FEED_PLACES:
         raise FalError(f'--at must be one of {", ".join(FEED_PLACES)} (got {place!r})')
-    p = price(ep, payloads, s)
+    p = price(ep, payloads, s, film)
     if p['source'] == 'price table':
         _priced_as(ep, payloads)
     eur_cap, cap_from, warnings = cap(film, s)
@@ -1307,8 +1357,9 @@ def quotes(film):
 
 def own_voice(film, q):
     """Whether a quote makes a voice for a character who now speaks with a person's own recordings (voices/cast.json, marked by
-    tools/voices/pick.py --own): nothing of it is sent any more, whatever was approved before."""
-    if not str((catalogue()['endpoints'].get(q.get('endpoint')) or {}).get('kind')).startswith('voice'):
+    tools/voices/pick.py --own): nothing of it is sent any more, whatever was approved before. Not one that changes the voice of
+    those recordings: it makes no words, and is for such a character only."""
+    if (catalogue()['endpoints'].get(q.get('endpoint')) or {}).get('kind') not in ('voice', 'voice-clone'):
         return False
     try:
         with open(os.path.join(film, 'voices', 'cast.json'), encoding='utf-8') as fh:
@@ -1436,7 +1487,7 @@ def _within(film, rel):
 def _row(q, i, job_cell):
     """The spend.md row of item i of a quote, written when it is submitted."""
     usd = q['price']['per_item_usd'][i - 1]
-    by_unit = q['price'].get('unit_usd') is not None and PER_CHARACTERS.match(q['price']['unit'])
+    by_unit = q['price'].get('unit_usd') is not None and _by_length(q['price']['unit'])
     units = (q['price'].get('per_item_units') or [None] * len(q['jobs']))[i - 1] or '1 request'
     rate = f'${cents(q["price"]["unit_usd"])} a {q["price"]["unit"]}' if by_unit else f'${cents(usd)} a request'
     return {'date': datetime.date.today().isoformat(), 'stage': q['stage'], 'service': q['service'], 'job id': job_cell,
@@ -1555,6 +1606,7 @@ def _run(film, qid, out_dir, name, timeout):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name or ''):
         raise FalError(f'--name is a plain file stem (got {name!r})')
     ep = endpoint(q['endpoint'])
+    private = ep['kind'] == CHANGE
     if not _fal_rows(film)[1]:
         raise FalError(NO_TABLE)                    # before anything is sent: every submission gets its row
     out = _within(film, out_dir)
@@ -1584,13 +1636,16 @@ def _run(film, qid, out_dir, name, timeout):
             raise FalError(f'{os.path.relpath(dest, film)} exists already: give another --name')
         usd = q['price']['per_item_usd'][i - 1]
         eur_i = item_eur(usd, q['price']['eur_per_usd'])
+        up = []                                     # where its own files went: known to this run only, never written down
         if job['state'] == 'quoted':
             payload = {}
             for key_, v in q['items'][i - 1]['input'].items():
                 if isinstance(v, dict) and 'file' in v and not is_file(v):
                     raise FalError(f'item {i}: {key_} is not a film file as written ({{"file": …}} alone); quote it again')
                 # checked again here: a file swapped for a link out of the film since the quote is refused
-                payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k) if is_file(v) else v
+                payload[key_] = upload(os.path.join(os.path.realpath(film), film_file(film, v['file'])), k, private) if is_file(v) else v
+                if is_file(v):
+                    up.append(payload[key_])
             with _alone(film, 'submit', wait_for=True):              # two quotes at once: each counts the other's row
                 if _held(film, q, job):                         # marked while its files went up
                     held.append(i)
@@ -1600,7 +1655,7 @@ def _run(film, qid, out_dir, name, timeout):
                 claim = _claim(film, q, i)
                 try:
                     try:
-                        sent = submit(q['endpoint'], payload, k)
+                        sent = submit(q['endpoint'], payload, k, private)
                     except SentUnknown:
                         raise
                     except FalError:
@@ -1624,6 +1679,7 @@ def _run(film, qid, out_dir, name, timeout):
                 save_quote(film, q)
                 add_row(film, _row(q, i, sent['request_id']))
         result = wait(job, k, deadline)
+        gone = private and bool(up) and all([remove(u, k) for u in up])      # fal has read it: no reason to leave it there
         if 'error_type' in result:
             job.update({'state': 'failed', 'error_type': result['error_type'], 'error': result['error'], 'finished': _now()})
             set_cost(film, job['job_id'], f'about $0 (failed: {result["error_type"]}, refund unconfirmed)')   # settle reads it
@@ -1636,6 +1692,8 @@ def _run(film, qid, out_dir, name, timeout):
                    'cost': {'amount': usd, 'currency': 'USD'}, 'cost_eur': eur_i, 'cost_from': f'about ({price_words(q["price"])})',
                    'quote': q['id'], 'submitted': job['submitted'], 'finished': _now(), 'inference_s': result['inference_s'],
                    'file': os.path.basename(dest), 'inputs': inputs}
+        if private:
+            receipt['upload'] = 'deleted at fal' if gone else f'deleted at fal within {PRIVATE_LIFE // 60} minutes'
         kept = {path: _kept(dig(result['output'], path)) for path in ep.get('keep') or []}
         if kept:
             receipt['result'] = kept
