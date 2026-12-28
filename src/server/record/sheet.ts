@@ -4,7 +4,6 @@
 // The list names no file. Its ids are checked, and every picture is found by them among the film's own files, so a list
 // with a path in it opens nothing.
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isSceneId, sceneLabel } from '@/lib/scene-id';
 import { filmTarget, type FilmTarget } from '../actions/film';
@@ -73,7 +72,7 @@ export function parseSheet(raw: unknown): Listed | undefined {
 
 /** Whether the script or the lines' table is another one than the list was made from. */
 async function olderThan(film: FilmTarget, sums: Record<string, unknown>): Promise<boolean> {
-  const now = await Promise.all(SOURCES.map((rel) => fs.readFile(path.join(film.dir, rel)).then((b) => `sha256:${createHash('sha256').update(b).digest('hex')}`, () => undefined)));
+  const now = await Promise.all(SOURCES.map((rel) => readText(path.join(film.dir, rel)).then((text) => (text === undefined ? undefined : `sha256:${createHash('sha256').update(text).digest('hex')}`))));
   return now.some((sum, i) => sum !== sums[SOURCES[i]]);
 }
 
