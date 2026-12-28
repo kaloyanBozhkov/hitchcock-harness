@@ -1,0 +1,10 @@
+{
+ "warm-girl": {
+  "name": "Warm girl", "file": "warm-girl.wav", "licence": "Apache-2.0",
+  "source": "a computer voice: af_heart of Kokoro-82M v1.0 (hexgrad), speaking words written here"
+ },
+ "easy-man": {
+  "name": "Easy man", "file": "easy-man.wav", "licence": "Apache-2.0",
+  "source": "a computer voice: am_michael of Kokoro-82M v1.0 (hexgrad), speaking words written here"
+ }
+}
