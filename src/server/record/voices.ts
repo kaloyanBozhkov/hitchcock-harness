@@ -29,7 +29,8 @@ export async function sampleOf(film: FilmTarget, id: string): Promise<string | u
 
 /** Whether the voice box is on this Mac, with the parts that belong to it now (voice_box.py missing()). */
 export async function boxHere(film: FilmTarget): Promise<boolean> {
-  const [got, parts] = await Promise.all([read(path.join(home(), 'installed.json')), fs.readFile(path.join(box(film), 'requirements.txt')).catch(() => undefined)]);
+  const got = await read(path.join(home(), 'installed.json'));
+  const parts = await fs.readFile(path.join(box(film), path.basename(asString(got.converter) ?? '-'), 'requirements.txt')).catch(() => undefined);
   return !!parts && got.parts === createHash('sha256').update(parts).digest('hex');
 }
 

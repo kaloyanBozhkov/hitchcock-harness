@@ -349,11 +349,11 @@ class Filing(Film):
 
     def test_a_line_said_in_another_voice_is_in(self):
         """The recording had the right words: that nobody could listen to the line in its other voice makes it no failure."""
-        import voice_box, test_voice_box; box = os.path.join(self.root, 'box'); os.makedirs(os.path.join(box, 'env', 'bin')); py = os.path.join(box, 'env', 'bin', 'python')
+        import voice_box, test_voice_box; box = os.path.join(self.root, 'box'); home = os.path.join(box, voice_box.CONVERTER); os.makedirs(os.path.join(home, 'env', 'bin')); py = os.path.join(home, 'env', 'bin', 'python')
         with open(py, 'w') as fh: fh.write(test_voice_box.CHANGER.format(python=sys.executable, at=box, here=HERE))
         os.chmod(py, 0o755)
-        with open(os.path.join(box, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])
-        with open(os.path.join(box, 'installed.json'), 'w') as fh: json.dump(dict(model=voice_box.MODEL['sha256'], parts=voice_box._parts()), fh)
+        with open(os.path.join(home, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])
+        with open(os.path.join(box, 'installed.json'), 'w') as fh: json.dump(dict(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts()), fh)
         self.put('voices/polish.json', '{"C01": {"voice": "warm-girl"}}'); self.submit(1, self.record('V01', 'Who has my spoon?'))
         with mock.patch.dict(os.environ, HARNESS_VOICE_BOX=box): self.file(1)
         import film; l = film.load_lines(self.film)[0]; self.assertEqual((self.filed(1)['lines'][0]['state'], l['takes'][0]['polish']['said_as'], l['verified']), ('in', 'warm-girl', False))

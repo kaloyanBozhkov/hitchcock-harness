@@ -567,13 +567,14 @@ async function main(): Promise<void> {
   const homeOf = path.join(root, 'harness/voice-box');
   mkdirSync(path.join(box, 'voices'), { recursive: true });
   mkdirSync(homeOf, { recursive: true });
-  writeFileSync(path.join(box, 'requirements.txt'), 'torch');
+  mkdirSync(path.join(box, 'chatterbox'), { recursive: true });
+  writeFileSync(path.join(box, 'chatterbox/requirements.txt'), 'torch');
   writeFileSync(path.join(box, 'voices/voices.json'), JSON.stringify({ 'warm-girl': { name: 'Warm girl', file: 'warm-girl.wav' }, sly: { name: 'Sly', file: '../../../pick.py' } }));
   writeFileSync(path.join(box, 'voices/warm-girl.wav'), 'a warm girl');
   film('girl', '--own', 'C01');
   a = await press('girl', 'take', { line: 'V01', file: await up('girl', m4a), rev: 0 });
   check('without the voice box: no word of other voices, and none can be chosen', a.body.sheet!.voices === undefined && (await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: a.body.rev })).status === 409 && !existsSync(path.join(films, 'girl/voices/polish.json')), a);
-  writeFileSync(path.join(homeOf, 'installed.json'), JSON.stringify({ parts: createHash('sha256').update('torch').digest('hex') }));
+  writeFileSync(path.join(homeOf, 'installed.json'), JSON.stringify({ converter: 'chatterbox', parts: createHash('sha256').update('torch').digest('hex') }));
   writeFileSync(path.join(homeOf, 'speed.json'), JSON.stringify({ use: 'mps', devices: { mps: { load: 9, a_line: 2, a_second: 5 } } }));
   v = await see('its own sound', (x) => line(x, 'V01').sound?.state === 'ready');
   check('with it: the voices, each with a sample', JSON.stringify(v.sheet!.voices?.map((x) => x.name)) === '["Warm girl","Sly"]' && (await (await sample('girl', 'warm-girl')).text()) === 'a warm girl', v.sheet);
