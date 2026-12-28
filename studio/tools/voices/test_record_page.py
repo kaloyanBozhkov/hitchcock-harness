@@ -332,14 +332,14 @@ class Filing(Film):
 
     def test_ctrl_c_and_a_run_that_is_killed(self):
         l = self.record('V01', 'Who has my spoon?'); slow = os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow')
-        busy = lambda: subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout
+        busy = lambda: subprocess.run(['pgrep', '-f', 'whisper_words.py .*' + self.film + '.*V01-page-1.wav'], capture_output=True).stdout      # Whisper itself, in its stand-in
         def wait(what):
             for _ in range(200):
                 if what(): return True
                 time.sleep(0.05)
         for n, sig in enumerate((signal.SIGINT, signal.SIGHUP, signal.SIGKILL), 1):
             with self.subTest(sig=sig):
-                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy)); time.sleep(0.3)
+                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy))
                 p.send_signal(sig); p.wait(); p.stdout.close()
                 if sig != signal.SIGKILL: self.assertTrue(wait(lambda: not busy()))
                 else: self.assertTrue(busy())                                                    # nobody could stop it: the next run waits for it
@@ -349,6 +349,7 @@ class Filing(Film):
     def test_two_runs_never_write_the_lines_at_once(self):
         self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
         import film; held = film.lock_lines(self.film); self.submit(2, self.record('V03', 'Come in. Who sent you?')); p = self.run_file(2)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--film', self.film, '--redo', 'V01', '--no-wait'], capture_output=True, text=True); self.assertEqual((r.returncode, 'another run' in r.stderr), (75, True), r)
         time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
         os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
 
