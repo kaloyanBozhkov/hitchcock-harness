@@ -272,7 +272,7 @@ async function main(): Promise<void> {
     assert.equal(readFileSync(phoneFile, 'utf8'), 'https://another.example\n', 'it could not start, so it changes nothing');
     const again = await dev({ keep: true });
     await again.up();
-    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}\n`);
+    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}:${again.phone}\n`);
     again.kill('SIGINT');
     await again.over();
     assert.ok(!existsSync(phoneFile));
