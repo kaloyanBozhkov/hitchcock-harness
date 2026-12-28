@@ -37,7 +37,7 @@ recording, so the spec matches the file.
 | `fal_tts.py` | `fal_tts.py preview quote <CID> --round r1 --voice <endpoint>#<voice> …` · `clone quote <CID> --from <file>` · `record quote [<CID> …] [--redo V05 …] [--dry-run]` · `run --quote <QID>` · `voices` | a Blender film's voices on fal.ai (On fal.ai, below) |
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
 | `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--no-clean] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
-| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `file --submission N` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
+| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -132,8 +132,14 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
   with `finished` at the end. Whoever goes on with the film reads that file: for each line its `state`, `in` (with `file`, `seconds`,
-  `speech_start`, `speech_end`, `transcript`), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
+  `speech_start`, `speech_end`, `transcript`), `mine` (their own words are to stand, below), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
   record; and `ai`, the characters the person wants an AI voice for after all.
+- **Each recording is checked as it comes up** (`record_page.py check --take <file> --line V05`, which the app runs): against the list's words, never with
+  `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`.
+- **"Keep my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
+  as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
+  "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
+  their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
 - **While lines are being filed** (`started` and no `finished`) nobody runs `record.py`, `own_voice.py` or anything else that writes
   `audio/lines.json`: it has no lock.
 - Not for an episode of a series, nor for a film that is not on Blender (exit 1).

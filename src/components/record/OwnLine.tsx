@@ -1,9 +1,10 @@
 'use client';
 // A line the owner speaks: its words, large, and under them one row to record, stop, listen and record again, with where the
-// line stands in words. While one records, every other button of the page is off.
+// line stands in words; and, when they said it otherwise, both versions and the question which one stays. While one records, every other button of the page is off.
 import type { RecordCharacter, RecordLine } from '@/server/record/state';
 import { ListenButton, pauseSound } from '@/components/media/Sound';
 import { cn } from '@/lib/utils';
+import { differ, type Piece } from './differ';
 import { isMic, MicNote, Tap, Words } from './parts';
 import type { Recorder, RecorderState } from './recorder';
 import type { Pending, RecordStore } from './useRecord';
@@ -31,6 +32,26 @@ function Meter({ recorder }: { recorder: Recorder }) {
 
 const Mark = ({ stop }: { stop?: boolean }) => <span aria-hidden="true" className={cn('size-3 flex-none', stop ? 'rounded-[2px] bg-bg' : 'rounded-full bg-bad')} />;
 
+const Said = ({ pieces }: { pieces: Piece[] }) => pieces.map((p, i) => <span key={i} className={cn(p.differs ? 'font-medium text-ink' : 'text-sub')}>{i > 0 && ' '}{p.text}</span>);
+
+/** "You said it differently": the script's words and theirs, the ones that differ brighter, and three ways to go on. The answer
+ *  can be changed until it is sent. */
+function Asked({ line, about, off, onAnswer, onRecord }: { line: RecordLine; about: string; off: boolean; onAnswer: (answer: 'mine' | 'script') => void; onRecord: () => void }) {
+  const [script, theirs] = differ(line.words, line.heard ?? '');
+  const choice = (on: boolean) => cn('w-full justify-start rounded-[12px] px-4 text-left whitespace-normal', on && 'border-ink bg-raised');
+  return (
+    <div role="group" aria-label={`What you said differently, ${about}`} className="mt-2 flex flex-col gap-2 rounded-[9px] border border-edge-strong p-3">
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[15px] leading-normal [overflow-wrap:anywhere]">
+        <dt className="text-[13px] leading-[22px] text-sub">The script</dt><dd className="m-0" dir="auto"><Said pieces={script} /></dd>
+        <dt className="text-[13px] leading-[22px] text-sub">You said</dt><dd className="m-0" dir="auto"><Said pieces={theirs} /></dd>
+      </dl>
+      <Tap disabled={off} aria-pressed={line.step === 'mine'} onClick={() => onAnswer('mine')} className={choice(line.step === 'mine')}>Keep my words</Tap>
+      <Tap disabled={off} onClick={onRecord} className={choice(false)}><Mark />Record again</Tap>
+      {!line.another && <Tap disabled={off} aria-pressed={line.step === 'said'} onClick={() => onAnswer('script')} className={choice(line.step === 'said')}>I did say the script</Tap>}
+    </div>
+  );
+}
+
 /** Where the line stands, in one sentence. */
 function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderState, filing: boolean): { text: string; bad?: true } | undefined {
   if (mic.line === line.id) {
@@ -44,14 +65,19 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
   if (pending?.state === 'failed') return { text: `Not saved: ${pending.why} The recording stays here until you close the page.`, bad: true };
   if (pending) return { text: pending.why ?? 'Record it again.', bad: true };
   const full = mic.line === line.id && mic.full ? ' It stopped by itself at 3 minutes.' : '';
-  const kept = line.kept ? ' The one before stays in the film.' : '';
+  const stays = line.stays ? ' Until then the one before stays in the film.' : '';
   switch (line.step) {
     case 'todo': return line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
-    case 'recorded': return { text: `Recorded.${full}` };
+    case 'recorded': return { text: `Recorded.${line.unchecked ? ' Your Mac could not listen to it now: the words are checked when you send.' : ''}${full}` };
+    case 'listening': return { text: `Listening to it… You can go on with the next line.${full}` };
+    case 'right': return { text: line.yours ? 'Your words are in the script now. Send it: you need not record it again.' : `That’s the line.${full}` };
+    case 'mine': return { text: 'Your words will stand. The script changes to them after you send.' };
+    case 'said': return { text: 'It goes in as you said it.' };
+    case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
     case 'in': return { text: 'In the film.' };
-    case 'words': return { text: `Not used: you said it in other words. Record it again.${kept}`, bad: true };
-    case 'nothing': return { text: `Not used: no words were heard in it. Record it again.${kept}`, bad: true };
+    case 'words': return { text: `${line.another ? 'That sounds like another line.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
+    case 'nothing': return { text: `No words were heard in it. Record it again.${stays}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
     case 'cut': return { text: 'Not finished: the app stopped before this line’s turn. The recording is safe.', bad: true };
   }
@@ -66,12 +92,13 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
   const sound = pending?.state === 'refused' ? undefined : heardOf(line, pending);
   const record = () => { pauseSound(); void recorder.start(line.id); };
   const about = `line ${n}, ${who.name}`;
+  const asks = !pending && !mine && (line.step === 'words' || line.step === 'mine' || line.step === 'said');
   return (
     <li data-line={line.id} data-own="" data-step={pending?.state ?? line.step} className="flex flex-col gap-1 border-l-2 border-ink px-4 py-3">
       <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className="sr-only">Your line. </span><span className="tabular-nums">{n}</span> · <span className="font-medium text-ink-2">{who.name}</span>{line.feeling && ` · ${line.feeling}`}</span>
       <p lang={who.language} dir="auto" className="m-0 text-[20px] leading-[1.4] text-ink [overflow-wrap:anywhere]"><Words line={line} /></p>
       {line.was !== undefined && !pending && <p className="m-0 mt-1 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><span className="text-ink-2">The words changed.</span> You recorded: “{line.was}”</p>}
-      {line.heard !== undefined && !pending && <p className="m-0 mt-1 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><span className="text-ink-2">You said:</span> “{line.heard}”</p>}
+      {line.step === 'kept' && !pending && <p className="m-0 mt-1 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><span className="text-ink-2">Your words:</span> “{line.heard}”</p>}
       {line.words && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {mine ? (
@@ -84,12 +111,13 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
               {sound && <ListenButton path={sound.path} seconds={sound.seconds} label={about} disabled={off} />}
               {pending?.state === 'failed' && <Tap primary disabled={off} onClick={() => void store.again(line.id)}>Try again</Tap>}
               {!pending && (line.step === 'failed' || line.step === 'cut') && !old && <Tap disabled={off || filing} onClick={() => void store.send()}>Try again</Tap>}
-              {pending?.state !== 'saving' && <Tap disabled={off} onClick={record} aria-label={`${sound ? 'Record again' : 'Record'} ${about}`} className={cn(!sound && 'px-6')}><Mark />{sound ? 'Again' : 'Record'}</Tap>}
+              {pending?.state !== 'saving' && !asks && <Tap disabled={off} onClick={record} aria-label={`${sound ? 'Record again' : 'Record'} ${about}`} className={cn(!sound && 'px-6')}><Mark />{sound ? 'Again' : 'Record'}</Tap>}
             </>
           )}
         </div>
       )}
       <p role="status" className={cn('m-0 text-[13px] leading-normal empty:hidden', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
+      {asks && <Asked line={line} about={about} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} onRecord={record} />}
       {mic.line === line.id && isMic(mic.problem) && <MicNote problem={mic.problem} onTry={record} />}
     </li>
   );

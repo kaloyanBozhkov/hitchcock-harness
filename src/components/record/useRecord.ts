@@ -1,9 +1,9 @@
 'use client';
-// The record page's state: read from the app, and changed by its three presses (a recording, a voice, Send). The film's files
+// The record page's state: read from the app, and changed by its presses (a recording, a voice, an answer, Send). The film's files
 // are the truth (src/server/record/state.ts); the page keeps only a recording that is not in them yet.
 // - Every change carries the `rev` it saw, one at a time and in order. An older page is refused, and looks again.
-// - Read again when the page comes back into view, every few seconds while the Mac does not answer, and while what was sent is
-//   being put in.
+// - Read again when the page comes back into view, every few seconds while the Mac does not answer, and while it listens to a
+//   recording or puts in what was sent.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RecordLine, RecordView } from '@/server/record/state';
 import { sendUpload } from '@/components/lib/uploads';
@@ -11,7 +11,7 @@ import type { Take } from './recorder';
 
 const AWAY = 'Your Mac did not answer. It may be asleep, or the app is not running there.';
 const AWAY_MS = 4000;
-const FILING_MS = 2000;
+const BUSY_MS = 1500;
 
 /** The answers of `tailscale serve` while the app is not running on the Mac. */
 const NOT_THERE = [502, 503, 504];
@@ -62,15 +62,15 @@ export function useRecord(slug: string) {
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, [read]);
-  const filing = !!view?.sheet?.filing;
+  const working = !!view?.sheet?.filing || linesOf(view).some((l) => l.step === 'listening');
   useEffect(() => {
-    if (!away && !filing) return;
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, away ? AWAY_MS : FILING_MS);
+    if (!away && !working) return;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, away ? AWAY_MS : BUSY_MS);
     return () => clearInterval(t);
-  }, [away, filing, read]);
+  }, [away, working, read]);
 
   /** One change, after those before it. */
-  const change = useCallback((act: 'take' | 'voice' | 'send', body: object): Promise<Answer> => {
+  const change = useCallback((act: 'take' | 'voice' | 'answer' | 'send', body: object): Promise<Answer> => {
     const mine = queue.current.then(async () => {
       const a = await ask(`${base}/${act}`, { ...body, rev: seen.current?.rev });
       changes.current++;
@@ -114,7 +114,7 @@ export function useRecord(slug: string) {
 
   /** A press of a button: a second tap before the first is answered is the same press. */
   const pressing = useRef(false);
-  const press = useCallback(async (act: 'voice' | 'send', body: object) => {
+  const press = useCallback(async (act: 'voice' | 'answer' | 'send', body: object) => {
     if (pressing.current) return;
     pressing.current = true;
     setNotice(undefined);
@@ -126,6 +126,7 @@ export function useRecord(slug: string) {
   return useMemo(() => ({
     view, error, notice, pending, keep, again: sendUp,
     choose: (character: string, voice: 'own' | 'ai') => press('voice', { character, voice }),
+    answer: (line: string, answer: 'mine' | 'script') => press('answer', { line, answer }),
     send: () => press('send', {}),
   }), [view, error, notice, pending, keep, sendUp, press]);
 }

@@ -21,7 +21,7 @@ import { pythonBin } from '../config';
 import { pokeFilm } from '../films/watcher';
 import { readJson } from '../library/sources';
 import { isOld, RecordRefused, type List } from './sheet';
-import { DIR, inTurn, now, readFor, recordView, SENDABLE, submissions, type RecordView, type Submission } from './state';
+import { DIR, inTurn, now, readFor, recordView, SENDABLE, submissions, type Filed, type RecordView, type Submission } from './state';
 
 const TOOL = path.join('tools', 'voices', 'record_page.py');
 /** The tool stops a line by itself after 300 s; this is for a tool that hangs. */
@@ -34,8 +34,15 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
     if (await isOld(film, list)) throw new RecordRefused('Not sent. The script changed since this list was made. Your recordings are kept: send them when the new list is here.', 409, true);
     const sheet = (await recordView(slug)).sheet!;
     const own = new Set(sheet.characters.filter((c) => c.own).map((c) => c.id));
-    const lines = sheet.scenes.flatMap((s) => s.lines).filter((l) => own.has(l.character) && SENDABLE.includes(l.step))
-      .map((l) => ({ line: l.id, character: l.character, recording: page.lines[l.id].file, words: l.words }));
+    const mine = sheet.scenes.flatMap((s) => s.lines.map((l, i) => ({ ...l, where: `${s.label.replace(/^S(?=\d)/, 'Scene ')}, line ${i + 1}` }))).filter((l) => own.has(l.character));
+    const asked = mine.filter((l) => l.step === 'words');
+    if (asked.length) throw new RecordRefused(`Not sent. Answer first what you said differently: ${asked.map((l) => l.where).join('; ')}.`, 409, true);
+    if (mine.some((l) => l.step === 'listening')) throw new RecordRefused('Not sent. Your Mac is still listening to the last recording. Send again in a moment.', 409, true);
+    const lines = mine.filter((l) => SENDABLE.includes(l.step)).map((l) => {
+      const take = page.lines[l.id];
+      // words of theirs that the script has now are the script's
+      return { line: l.id, character: l.character, recording: take.file, words: l.words, ...(take.answer && !l.yours ? { answer: take.answer, ...(take.answer === 'mine' ? { heard: take.check?.heard } : {}) } : {}) };
+    });
     if (!lines.length && !sheet.characters.some((c) => c.untold)) throw new RecordRefused('There is nothing new to send.', 409, true);
     // everyone who is to have an AI voice, those told before too: the last submission says how it is
     const before = new Set(sent.at(-1)?.ai);
@@ -75,7 +82,7 @@ async function file(film: FilmTarget, list: List, sub: Submission, newly: string
 }
 
 /** What the film's Alma hears once the lines are filed; undefined when there is nothing for her to do. */
-export function messageFor(list: List, sub: Submission, filed: { line: string; state: string; heard?: string; script?: string; why?: string }[], missing: string[], newly: string[]): string | undefined {
+export function messageFor(list: List, sub: Submission, filed: Filed[], missing: string[], newly: string[]): string | undefined {
   const name = (id: string) => list.characters.find((c) => c.id === id)?.name ?? id;
   const of = (state: string) => filed.filter((f) => f.state === state);
   const done = of('in').map((f) => f.line);
@@ -85,14 +92,17 @@ export function messageFor(list: List, sub: Submission, filed: { line: string; s
   const tag = (inFilm: number) => `<harness-action kind="lines-recorded" count="${inFilm}" sent="${sub.lines.length}"/>`;
   const mend = failed.length ? `These could not be put in: ${failed.join('; ')}. Their recordings are safe in audio/own/ and the page has Try again: put right what stopped them, then tell the user to press it. ` : '';
   if (sub.goes_on === 'director') return failed.length ? `${tag(done.length)} ${defuse(`The user sent lines from the record page. ${mend}Only that is yours: the director goes on with this film, not you. ${where} has the rest.`)}` : undefined;
+  const at = (f: Filed) => Object.entries(f.at ?? {}).map(([file, n]) => `${file} line ${n}`).join(' and ');
+  const mine = of('mine').map((f) => `${f.line}: “${f.heard}” instead of “${f.script}”${at(f) && ` (${at(f)})`}, own_voice.py ${f.recording} --lines ${f.line}`);
   const words = of('words').map((f) => `${f.line}: the script says “${f.script}”, they said “${f.heard}”`);
   return `${tag(done.length)} ${defuse(
     `The user recorded lines on the record page and sent them; the app has filed them (${where} has each one's file, length, and first and last word). ` +
     `${done.length ? `In the film: ${done.join(', ')}. ` : ''}` +
-    `${words.length ? `Said in other words, so not used: ${words.join('; ')}. The page shows them both versions and asks for that line again; change the script only when they say so. ` : ''}` +
+    `${words.length ? `Said in other words, so not used: ${words.join('; ')}. The page shows them both versions and asks what they want; change the script only when they say so. ` : ''}` +
+    `${mine.length ? `Their own words are to stand, and that is their yes to these words, for these lines alone: ${mine.join('; ')}. Put them into both files (script.md as a new version), run record_page.py make, then hand the same recording in with own_voice.py as given. Never ask for it to be recorded again. ` : ''}` +
     `${of('nothing').length ? `Nothing was heard in: ${of('nothing').map((f) => f.line).join(', ')}. The page asks for them again. ` : ''}${mend}` +
     `${newly.length ? `They want an AI voice for ${newly.map((id) => `${name(id)} (${id})`).join(' and ')}: nothing was quoted or paid. Go on as the recipe says for a character without a voice, with the price on its card first. ` : ''}` +
-    `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes, and run nothing that writes audio/lines.json while the page is filing.` : done.length && !failed.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
+    `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes, and run nothing that writes audio/lines.json while the page is filing.` : done.length && !failed.length && !mine.length && !words.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
 }
 
 async function tell(film: FilmTarget, list: List, sub: Submission, newly: string[]): Promise<void> {

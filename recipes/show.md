@@ -276,7 +276,7 @@ followed by one line that names the card, the option and what the harness alread
 3. Do the work the answer starts. A go covers the quote on that card and nothing else.
 4. Commit, as after any change that matters.
 
-`<harness-action kind="lines-recorded" count="…" sent="…"/>` comes from the record page (`/record/<film>`): the user spoke lines on their phone and pressed Send. The app has filed them; the message says which are in the film, which were not used and why, and what is still to record. What to do then: the Blender film recipe, "A person's own voice".
+`<harness-action kind="lines-recorded" count="…" sent="…"/>` comes from the record page (`/record/<film>`): the user spoke lines on their phone and pressed Send. The app has filed them; the message says which are in the film, which were not used and why, where their own words are to stand in the script, and what is still to record. What to do then: the Blender film recipe, "A person's own voice".
 
 A `<harness-action kind="pick" …/>` message is the same thing from an asset's own page (a face, clothing, a sheet, a voice, a location, a prop or a take picked there); the line after it says what the harness wrote. Continue the flow from there.
 
