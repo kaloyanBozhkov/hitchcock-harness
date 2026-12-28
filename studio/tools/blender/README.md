@@ -287,7 +287,7 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim suns. `soft_key`: one large soft key and a bright world. With `toon` the shader draws the fill and the rim itself, and the rig gives the key's direction and size |
 | `key_power` | number 0.1–10 | `1.0` | Multiplies the rig's normal key strength (not watts) |
 | `fill_ratio` | number 0–1 | `0.5` | Fill strength as a share of the key |
-| `backdrop_tint` | number 0–1 | `1.0` | How much the light on the characters takes the colour of what stands behind them (`backdrop()`). `1`: a warm room makes them warm, a blue sky cool. `0`: white light everywhere, so a character with much white in it keeps its own white |
+| `backdrop_tint` | number 0–1 | `1.0` | How much the light on the characters takes the colour of what stands behind them (`backdrop()`). `1`: a warm room makes them warm, a blue sky cool. `0`: no colour from the backdrop, so a character with much white in it keeps its own white |
 | `world` | colour | `[0.05, 0.05, 0.05]` | The world's colour: half of it tints the fill (its brightness does not count), and it is what shows where nothing stands behind |
 | `shadows` | `hard` \| `soft` | `soft` | Small or large light radius |
 
