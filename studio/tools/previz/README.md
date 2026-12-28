@@ -824,7 +824,7 @@ and its mouth cues first, made from its previz take:
 - **Ears and a tail move along by themselves** (`kit/trails.py`) on a model whose record names them (`rig.trails`; `rig.py --path C` finds them:
   `tools/blender/README.md`, Rigging, Path C). A scene does nothing for it. Each bone hangs on a damped spring, so it comes a little late when the body
   speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
-  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Nothing jumps: the spring follows the body's path
+  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down when it is sad, and a short round tail wags only a little. Nothing jumps: the spring follows the body's path
   evened out over half a second, and a bone bends only a few degrees off its place however fast the head turns. What stands clear of the head, the torso and the
   thighs at rest does not go into them, and nothing goes under the floor (z 0): the chain is bent only as far as there is room, and gets there slowly, before it is needed. So who
   lies down on the side the tail is curled to has it straighter behind meanwhile. They don't know the furniture or the character's own arms: look at a sit.
