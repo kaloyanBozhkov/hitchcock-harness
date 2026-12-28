@@ -5,6 +5,7 @@ the planned timing: GAP s word to word between lines, longer (or negative, for a
 writes it (GAP_BEFORE). Calls no service.
     FILM=<film> .venv/bin/python tools/voices/record.py                    build every line that has a take and no record yet
     FILM=<film> .venv/bin/python tools/voices/record.py --redo V05 V07     rebuild these from their newest raw takes (old kept)
+    … --redo V05 --no-wait     does nothing, and exits 75, while another run writes audio/lines.json (the app, which asks again)
     FILM=<film> .venv/bin/python tools/voices/record.py --changed          rebuild every line whose text or voice changed
     FILM=<film> .venv/bin/python tools/voices/record.py --read [--take N]  only rebuild the table read and the 'start' times
     FILM=<film> .venv/bin/python tools/voices/record.py --todo             list the takes still to speak, with their text
@@ -28,6 +29,7 @@ from measure import f0, speech_edges, speech_level
 F = film.film_root(); S_ = film.load_spec(F)
 LINES = S_.LINES; GAP = getattr(S_, 'GAP', 0.5); BEAT = getattr(S_, 'BEAT', 0.8); GAP_BEFORE = getattr(S_, 'GAP_BEFORE', {})
 TEMPO = getattr(S_, 'TEMPO', 1.2); EQ = getattr(S_, 'EQUIV', {}); ALLOW = set(getattr(S_, 'ALLOW_EVENTS', ()))
+TAKEN = 75                    # --no-wait: try again
 LD = os.path.join(F, 'audio', 'lines'); TMP = os.path.join(F, 'audio', '.tmp')
 
 
@@ -136,7 +138,8 @@ def main():
     cast = json.load(open(os.path.join(F, 'voices', 'cast.json')))
     missing = sorted({c for _, c, _, _ in LINES} - set(cast))
     if missing and not (redo and not redo & {l for l, c, _, _ in LINES if c in missing}): sys.exit('no voice in voices/cast.json for ' + ' '.join(missing) + ' (pick.py records the approved voice)')
-    lock = None if todo else film.lock_lines(F)          # held until this run ends
+    lock = None if todo else film.lock_lines(F, '--no-wait' not in a)          # held until this run ends
+    if lock is None and not todo: print('audio/lines.json is being written by another run', file=sys.stderr); sys.exit(TAKEN)
     done = {l['id']: l for l in film.load_lines(F)}
     if any(film.own(r) for r in cast.values()):
         try: polish.choices(F)

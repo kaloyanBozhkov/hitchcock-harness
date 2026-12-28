@@ -13,7 +13,7 @@ import { Writer } from '../actions/writes';
 import { harnessConfig } from '../config';
 import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import { pokeFilm } from '../films/watcher';
-import { inQueue, voiceTool } from './queue';
+import { inQueue, RANK, voiceTool } from './queue';
 import { RecordRefused } from './sheet';
 
 export const HOWS = ['raw', 'clean', 'studio'] as const;
@@ -69,12 +69,17 @@ export async function saveChoices(film: FilmTarget, { text, broken }: Choices, h
 
 const previews = (): string => path.join(harnessConfig().harnessDir, 'voice-previews');
 const KEY = /^[0-9a-f]{20}$/;
-/** A sound the page plays, by the name hearLine() gave it; undefined for any other. */
-export const previewFile = (key: string, name: string): string | undefined => (KEY.test(key) && (name === 'before.wav' || name === 'after.wav') ? path.join(previews(), key, name) : undefined);
+const previewFile = (key: string, name: string): string | undefined => (KEY.test(key) && (name === 'before.wav' || name === 'after.wav') ? path.join(previews(), key, name) : undefined);
+/** A sound the page of this film plays, by the name hearLine() gave it; undefined for any other, and for another film's. */
+export async function previewOf(film: FilmTarget, key: string, name: string): Promise<string | undefined> {
+  const file = previewFile(key, name);
+  if (!file) return undefined;
+  try { return asRecord(JSON.parse((await readText(path.join(path.dirname(file), 'preview.json'))) ?? ''))?.film === film.slug ? file : undefined; } catch { return undefined; }
+}
 
 /** A line's recording before and after its edit: there, or being made from now on. `heard`: it was listened to. One made before
  *  that is made again behind the page, which goes on with the one it has unless the length is another now. */
-export async function hearLine(film: FilmTarget, line: string, take: string, how: How, heard: boolean): Promise<LineSound> {
+export async function hearLine(film: FilmTarget, line: string, take: string, how: How, heard: boolean, newest = false): Promise<LineSound> {
   const id = `${path.join(film.dir, take)} ${how}`;
   const whose = `${film.dir} ${line}`;
   now.wanted.set(whose, id);
@@ -86,7 +91,7 @@ export async function hearLine(film: FilmTarget, line: string, take: string, how
       inQueue(async () => {
         const got = await make(film, line, take, how);
         if (got.sound.state === 'ready' && had.sound.state === 'ready' && got.sound.seconds !== had.sound.seconds && now.made.get(id) === had) now.made.set(id, { ...got, at: Date.now(), heard });
-      }, true);
+      }, RANK.sound);
     }
     return had.sound;
   }
@@ -94,7 +99,7 @@ export async function hearLine(film: FilmTarget, line: string, take: string, how
   inQueue(async () => {
     if (now.wanted.get(whose) !== id) { now.made.delete(id); return; }       // recorded or chosen anew meanwhile
     now.made.set(id, { ...(await make(film, line, take, how)), at: Date.now(), heard });
-  }, true);
+  }, newest ? RANK.newest : RANK.sound);
   return { state: 'preparing' };
 }
 
@@ -120,6 +125,8 @@ async function make(film: FilmTarget, line: string, take: string, how: How): Pro
 // ---- a line that is in the film already
 
 const LINE_MS = 60_000;
+/** record.py --no-wait: another run (Alma's, say) is writing the film's lines. */
+const TAKEN = 75;
 export const isBuilding = (film: FilmTarget): boolean => now.building.has(film.slug);
 
 /** Builds lines again behind the answer, after what is being filed. `which`: looks at the film when its turn comes, and names
@@ -135,8 +142,10 @@ export function buildAgain(film: FilmTarget, which: () => Promise<{ lines: strin
       const { lines, filing } = await which();
       if (filing) { setTimeout(() => inQueue(turn), 1000); return; }
       if (lines.length) {
+        const got = await voiceTool(film, 'record.py', ['--film', film.dir, '--no-wait', '--redo', ...lines], LINE_MS + lines.length * LINE_MS);
+        // it waits for them outside the queue, where it holds up nobody
+        if ('why' in got && got.code === TAKEN) { setTimeout(() => inQueue(turn), 1000); return; }
         await new Writer('record page', film.show).ran(`tools/voices/record.py --redo ${lines.join(' ')}`, film.show(path.join(film.dir, 'audio')));
-        const got = await voiceTool(film, 'record.py', ['--film', film.dir, '--redo', ...lines], LINE_MS + lines.length * LINE_MS);
         if ('why' in got) console.error(`[record page] ${film.slug}: ${lines.join(', ')} not built again: ${got.why}`);
         pokeFilm(film.slug);
       }

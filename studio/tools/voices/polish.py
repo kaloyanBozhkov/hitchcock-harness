@@ -378,7 +378,7 @@ def preview(F, src, line=None, how=None):
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
     how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
-    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, cut, level, words_beside(src))).encode()).hexdigest()[:20]
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, cut, level, words_beside(src))).encode()).hexdigest()[:20]
     home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
@@ -389,7 +389,7 @@ def preview(F, src, line=None, how=None):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
             polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level)
-            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(got, fh, indent=1, ensure_ascii=False)
+            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(dict(got, film=os.path.basename(F)), fh, indent=1, ensure_ascii=False)     # whose it is: the app gives it for no other
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

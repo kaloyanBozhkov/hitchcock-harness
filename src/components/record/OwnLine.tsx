@@ -132,12 +132,13 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
             <Choice name={`What you hear of ${about}`} options={WHICH} value={which} off={off} className="flex-none"
               onPick={(w) => { switchSound(made[which], made[w]); setWhich(w); }} />
           )}
-          {!made && !asItCame && line.sound?.state === 'preparing' && <span role="status" className="text-[13px] text-sub">Preparing the sound…</span>}
+          {/* there all the time, so that a screen reader says it when its words come */}
+          <span role="status" className="text-[13px] text-sub empty:sr-only">{!made && !asItCame && line.sound?.state === 'preparing' ? 'Preparing the sound…' : ''}</span>
           <LineSoundChoice line={line} who={who} about={about} store={store} off={off || !!store.view?.sheet?.unread} />
         </div>
       )}
       <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
-      {!mine && verdict && <p role="status" className="m-0 text-[13px] leading-normal text-ink-2">{verdict.words}{verdict.rating === 'again' && ' Or send it as it is.'}</p>}
+      <p role="status" className="m-0 text-[13px] leading-normal text-ink-2 empty:sr-only">{!mine && verdict ? `${verdict.words}${verdict.rating === 'again' ? ' Or send it as it is.' : ''}` : ''}</p>
       {asks && <Asked line={line} about={about} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}
       {mic.line === line.id && isMic(mic.problem) && <MicNote problem={mic.problem} onTry={record} />}
     </li>
