@@ -132,6 +132,7 @@ SCHEMA = {
         'rig': one_of('three_point', 'sun_sky', 'three_point', 'soft_key'),
         'key_power': number(1.0, 0.1, 10),
         'fill_ratio': number(0.5, 0, 1),
+        'backdrop_tint': number(1.0, 0, 1),
         'world': colour([0.05, 0.05, 0.05]),
         'shadows': one_of('soft', 'hard', 'soft'),
     },
