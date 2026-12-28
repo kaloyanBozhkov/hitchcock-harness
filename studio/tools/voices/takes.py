@@ -18,7 +18,7 @@ F = film.film_root(); S_ = film.load_spec(F, required=False); EQ = getattr(S_, '
 a = sys.argv[1:]
 if not a or a[0] in ('-h', '--help'): print(__doc__); sys.exit(0)
 lid = a[0]
-L = film.load_lines(F); idx = next(k for k, x in enumerate(L) if x.get('id') == lid); l = L[idx]
+lock = film.lock_lines(F); L = film.load_lines(F); idx = next(k for k, x in enumerate(L) if x.get('id') == lid); l = L[idx]
 if l.get('own'): sys.exit(f'{lid} is a person\'s own recording: hand another one in with own_voice.py (the newest is the line)')
 D = os.path.join(F, 'audio', 'takes'); os.makedirs(D, exist_ok=True)
 takes, texts, i = [], {}, 1

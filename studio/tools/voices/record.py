@@ -134,6 +134,7 @@ def main():
     cast = json.load(open(os.path.join(F, 'voices', 'cast.json')))
     missing = sorted({c for _, c, _, _ in LINES} - set(cast))
     if missing and not (redo and not redo & {l for l, c, _, _ in LINES if c in missing}): sys.exit('no voice in voices/cast.json for ' + ' '.join(missing) + ' (pick.py records the approved voice)')
+    lock = None if todo else film.lock_lines(F)          # held until this run ends
     done = {l['id']: l for l in film.load_lines(F)}
     os.makedirs(LD, exist_ok=True); os.makedirs(TMP, exist_ok=True)
     out, stale, recorded, prev, snap, waiting, to_record, differs, level = [], [], [], None, None, [], [], [], None

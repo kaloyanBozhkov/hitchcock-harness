@@ -21,7 +21,7 @@ preview) read as they are. A
 fal option (fal_tts.py's) is reusable as it is: its voice_id "fal:<endpoint>#<voice>", voice_type fal, the endpoint's
 label as model and its "fal" block (endpoint, voice, settings) go into cast.json; a --voice-id fal:… builds the block from
 the id, with the endpoint's own settings. --own: voice_type "own", source "own recording" and nothing else: no voice id, no
-preview, so nothing can speak in it and nobody asks for a voice; picking any voice later takes the character back. The character's name comes from options.json, else cast.json, else its folder (cast/C01-agnes: Agnes).
+preview, so nothing can speak in it and nobody asks for a voice; picking any voice later takes the character back. The character's name comes from options.json, else cast.json, else its folder (cast/C01-agnes: Agnes), else --name.
   --test   prints how to hear the picked voice on the character's sample lines, from voices/spec.py (no call is made
            here); only --test loads spec.py, which is the film's own Python: a plain pick, which the harness runs on
            every press, never runs it"""
@@ -37,7 +37,7 @@ def opt(name, default=None):
     if name in a:
         i = a.index(name); v = a[i + 1]; del a[i:i + 2]; return v
     return default
-note = opt('--note', ''); preview_arg = opt('--preview'); vid = opt('--voice-id'); vtype = opt('--voice-type'); source = opt('--source')
+note = opt('--note', ''); preview_arg = opt('--preview'); vid = opt('--voice-id'); vtype = opt('--voice-type'); source = opt('--source'); called = opt('--name')
 test, own = '--test' in a, '--own' in a; a = [x for x in a if x not in ('--test', '--own')]
 S_ = film.load_spec(F, required=False) if test else None
 SPEC = getattr(S_, 'SPEC', {}) if S_ else {}
@@ -68,7 +68,7 @@ def folder_name(cid):
             return ' '.join(w[:1].upper() + w[1:] for w in re.split(r'[-_ ]+', n[len(cid) + 1:]) if w) or None
     return None
 name = ((SPEC.get(cid) or {}).get('name') or (O.get(cid) or {}).get('name') or (C.get(cid) or {}).get('name')
-        or folder_name(cid) or cid)
+        or folder_name(cid) or called or cid)
 model = None
 fal = None
 

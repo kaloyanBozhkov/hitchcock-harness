@@ -1,0 +1,145 @@
+// npx tsx scripts/record-mic-test.ts
+// The record page's recorder (#219, src/components/record/recorder.ts) with a browser stood in: a recording that ends as it
+// should, and every way it can end otherwise: refused, no microphone, taken by another app, nothing heard, too short, cut off
+// (the page out of sight, the microphone gone or muted, the browser's recorder failing or stopping by itself, one that never
+// ends), 3 minutes, the page left, before and after the microphone came. After each one the microphone, the wake lock and the
+// meter are given back, and nothing is kept but a good recording. The real microphone is tried by hand.
+import { mock } from 'node:test';
+import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Take } from '../src/components/record/recorder';
+
+let checks = 0;
+function check(what: string, ok: boolean, got?: unknown): void {
+  checks++;
+  if (!ok) { console.log(`FAIL · ${what}${got === undefined ? '' : ` · ${JSON.stringify(got)}`}`); throw new Error(`failed: ${what}`); }
+  console.log(`ok · ${what}`);
+}
+mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+let clock = 0;
+const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+const pass = (s: number) => { for (let i = 0; i < Math.round(s * 20); i++) { clock += 50; mock.timers.tick(50); } };
+
+class Track extends EventTarget { live = true; stop() { this.live = false; } }
+type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean }>;
+/** One recorder on a browser made for the case. */
+function stage(odd: Odd = {}) {
+  const track = new Track();
+  const got: Take[] = [];
+  const on = { lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
+  class Fake {
+    state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void; onerror?: () => void;
+    start() { if (odd.noStart) throw new Error('no'); this.state = 'recording'; }
+    stop() { if (this.state === 'inactive') throw new Error('inactive'); this.state = 'inactive'; if (!odd.silentEnd) void Promise.resolve().then(() => { if (!odd.empty) this.ondataavailable?.({ data: new Blob(['sound']) }); this.onstop?.(); }); }
+  }
+  const mic: Mic = {
+    there: () => odd.there ?? true,
+    type: () => ('type' in odd ? undefined : { mime: 'audio/mp4', ext: 'm4a' }),
+    open: async () => {
+      if (odd.refuse) throw Object.assign(new Error('x'), { name: odd.refuse });
+      if (wait) await new Promise<void>((r) => { on.letIn = r; });
+      on.opened++;
+      return { getTracks: () => [track] } as unknown as MediaStream;
+    },
+    record: () => (on.recorder = new Fake()) as unknown as MediaRecorder,
+    meter: () => { on.meter++; return { watch: () => { if (odd.noMeter) throw new Error('sample rates differ'); }, level: () => ('loud' in odd ? odd.loud : 0.1), close: () => { on.meter--; } }; },
+    awake: async () => { on.lock++; return { release: async () => { on.lock--; } }; },
+    hidden: (cb) => { on.hide = cb; if (odd.hidden) cb(); return () => { on.hide = undefined; }; },
+    now: () => clock,
+  };
+  let wait = false;
+  const r = createRecorder(mic, (t) => got.push(t));
+  const clean = () => (on.opened === 0 || !track.live) && on.lock === 0 && on.meter === 0 && !on.hide;
+  return { r, got, on, track, clean, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
+}
+
+async function main(): Promise<void> {
+  // ---- as it should be
+  let s = stage();
+  await s.start();
+  check('a tap: recording, with the microphone, the meter and the screen kept on', s.r.get().phase === 'recording' && s.r.get().line === 'V05' && s.on.lock === 1 && s.on.meter === 1 && s.track.live);
+  pass(2.3);
+  check('…the seconds count and the bar moves', s.r.running().seconds === 2 && s.r.running().level > 0.5, s.r.running());
+  await s.start('V06');
+  check('…another line cannot start meanwhile', s.r.get().line === 'V05' && s.on.opened === 1);
+  s.r.stop(); s.r.stop();
+  check('Stop: stopping', s.r.get().phase === 'stopping');
+  s.on.hide?.();
+  await settle();
+  check('…one recording, with its length, though the screen locked right after', s.got.length === 1 && s.got[0].line === 'V05' && s.got[0].ext === 'm4a' && Math.abs(s.got[0].seconds - 2.3) < 0.06 && s.got[0].blob.size === 5 && !s.r.get().problem, s.got);
+  check('…and everything is given back', s.clean() && s.r.get().phase === 'idle');
+  await s.start('V07'); pass(1); s.r.stop(); await settle();
+  check('…the next one works', s.got.length === 2 && s.got[1].line === 'V07' && s.clean());
+
+  s = stage();
+  await s.start(); pass(MAX_SECONDS + 1); await settle();
+  check('3 minutes: it stops by itself, keeps the recording and says so', s.got.length === 1 && s.got[0].seconds >= MAX_SECONDS && s.got[0].seconds < MAX_SECONDS + 0.2 && s.r.get().full === true && s.clean(), s.got[0]?.seconds);
+  await s.start(); check('…forgotten with the next', !s.r.get().full); s.r.leave();
+
+  // ---- it does not start
+  for (const [what, odd, problem] of [
+    ['http, or an app\'s own browser', { there: false }, 'none'], ['a browser that records nothing we take', { type: undefined }, 'none'],
+    ['the owner said no', { refuse: 'NotAllowedError' }, 'refused'], ['no microphone', { refuse: 'NotFoundError' }, 'missing'], ['another app has it', { refuse: 'NotReadableError' }, 'busy'],
+  ] as [string, Odd, string][]) {
+    s = stage(odd);
+    await s.start();
+    check(`${what}: ${problem}`, s.r.get().problem === problem && s.r.get().phase === 'idle' && s.r.get().line === 'V05' && s.clean(), s.r.get());
+    check(`…asked for at the top: ${problem}`, !(await s.r.allow()) && s.r.get().problem === problem && s.clean());
+  }
+  check('what an error means', problemOf(undefined) === 'busy' && problemOf({ name: 'SecurityError' }) === 'refused');
+  s = stage();
+  check('turned on at the top: given back at once, and not asked for there again', (await s.r.allow()) && s.r.get().used === true && s.clean() && s.got.length === 0);
+  s = stage({ noStart: true });
+  await s.start(); await settle();
+  check('a recorder that will not start: cut off', s.r.get().problem === 'cut' && s.clean(), s.r.get());
+
+  // ---- nothing in it
+  for (const [what, odd, secs] of [['a flat level', { loud: 0.0002 }, 2], ['a meter of nothing but zeros', { loud: 0 }, 2], ['under half a second', {}, 0.3]] as [string, Odd, number][]) {
+    s = stage(odd);
+    await s.start(); pass(secs); s.r.stop(); await settle();
+    check(`${what}: heard nothing, not kept`, s.r.get().problem === 'silent' && !s.got.length && s.clean(), s.r.get());
+  }
+  s = stage({ loud: undefined });
+  await s.start(); pass(2); s.r.stop(); await settle();
+  check('a meter that never ran says nothing: kept', s.got.length === 1 && s.clean());
+
+  s = stage({ noMeter: true, loud: undefined });
+  await s.start(); pass(2); s.r.stop(); await settle();
+  check('a meter that cannot start: the recording goes on without it', s.got.length === 1 && !s.r.get().problem && s.clean(), s.r.get());
+
+  // ---- cut off
+  const CUTS: [string, (x: typeof s) => void][] = [
+    ['the page out of sight (screen locked, another app)', (x) => x.on.hide!()], ['the microphone gone', (x) => x.track.dispatchEvent(new Event('ended'))], ['a call: the microphone muted', (x) => x.track.dispatchEvent(new Event('mute'))],
+    ['the browser\'s recorder fails', (x) => x.on.recorder!.onerror!()], ['the browser\'s recorder stops by itself', (x) => x.on.recorder!.onstop!()],
+  ];
+  for (const [what, cut] of CUTS) {
+    s = stage();
+    await s.start(); pass(2); cut(s); await settle();
+    check(`${what}: cut off, thrown away, all given back`, s.r.get().problem === 'cut' && s.r.get().phase === 'idle' && !s.got.length && s.clean(), s.r.get());
+    s.r.stop(); await s.start(); pass(1); s.r.stop(); await settle();
+    check('…and it can be recorded again', s.got.length === 1 && !s.r.get().problem && s.clean());
+  }
+  s = stage({ silentEnd: true });
+  await s.start(); pass(2); s.r.stop(); pass(5); await settle();
+  check('a recorder that never ends: cut off after a while', s.r.get().problem === 'cut' && s.clean());
+  s = stage({ empty: true });
+  await s.start(); pass(2); s.r.stop(); await settle();
+  check('a recording with nothing in the file: cut off', s.r.get().problem === 'cut' && s.clean());
+  s = stage({ hidden: true });
+  await s.start(); await settle();
+  check('out of sight before it began: nothing is recorded', s.r.get().problem === 'cut' && s.on.recorder!.state === 'inactive' && s.clean(), s.r.get());
+
+  // ---- the page is left
+  s = stage();
+  await s.start(); pass(2); s.r.leave(); await settle();
+  check('left while it records: nothing kept, nothing said', !s.got.length && !s.r.get().problem && s.r.get().phase === 'idle' && s.clean());
+  s = stage();
+  await s.start(); pass(2); s.r.stop(); s.r.leave(); await settle();
+  check('left while it stops: the same', !s.got.length && !s.r.get().problem && s.clean());
+  s = stage(); s.hold();
+  await s.start(); s.r.leave(); s.on.letIn!(); await settle();
+  check('left while the browser asks: a microphone that comes late is given back', s.on.opened === 1 && !s.on.recorder && s.r.get().phase === 'idle' && s.clean());
+
+  check('the bar: silence is empty, speech shows, loud is not over the end', barOf(0) === 0 && barOf(0.01) > 0.3 && barOf(0.01) < 0.5 && barOf(1) === 1);
+  console.log(`\n${checks} checks passed`);
+}
+
+main().then(() => process.exit(0), (e: unknown) => { console.error(e); process.exit(1); });

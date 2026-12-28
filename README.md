@@ -128,13 +128,15 @@ These are instructions she follows, not locks. To lower the risk:
 
 ## Your phone
 
-With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. On a Blender film it is also how you get to the record page (`/record/<film>`), which shows the lines you speak yourself, scene by scene. In the app's folder, start the app with this instead of `npm run dev`:
+With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. On a Blender film it is also how you get to the record page (`/record/<film>`), where you record the lines you speak yourself, scene by scene. In the app's folder, start the app with this instead of `npm run dev`:
 
 ```bash
 npm run dev:remote
 ```
 
 It prints an address like `https://my-mac.something.ts.net`. Open it on the phone. It works while the Mac is awake and that Terminal window stays open; Ctrl-C stops the app and closes the address. When Tailscale is not ready (not installed, not logged in, HTTPS not switched on), it says in a sentence what to do. HTTPS is switched on once, on a web page of Tailscale's; the Mac's Tailscale name then stands in a public list of certificates, and the name alone lets nobody in.
+
+On a record page, tap **Turn on the microphone**, then Allow. Safari may ask again after a minute or so without recording. To allow it for good: the page menu in the address bar, Website Settings, Microphone, Allow.
 
 This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet, and `npm run dev:remote` stops when it finds the app there.
 

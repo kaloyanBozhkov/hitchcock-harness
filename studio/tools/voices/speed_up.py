@@ -17,7 +17,7 @@ factor0 = float(a[a.index('--factor') + 1]) if '--factor' in a else None
 target = float(a[a.index('--target') + 1]) if '--target' in a else None
 every = '--all' in a; verify = '--no-verify' not in a
 if every and (target is not None or factor0 is None): sys.exit('--all takes --factor only')
-L = film.load_lines(F); key = lambda x: x.get('id') or f"{x.get('shot')}-{x.get('idx')}"
+lock = film.lock_lines(F); L = film.load_lines(F); key = lambda x: x.get('id') or f"{x.get('shot')}-{x.get('idx')}"
 todo = [l for l in L if l.get('file')] if every else [next(x for x in L if key(x) == a[0])]
 own = [key(l) for l in todo if l.get('own')]
 if own: print('left as they are, a person\'s own recordings are never sped up:', ' '.join(own))

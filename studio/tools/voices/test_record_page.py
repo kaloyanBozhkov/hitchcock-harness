@@ -1,11 +1,12 @@
-"""Offline tests of the record page's list (record_page.py make) and of the scenes it reads from script.md
-(tools/lib/script_md.py scenes()).
+"""Offline tests of the record page's list (record_page.py make), of the scenes it reads from script.md
+(tools/lib/script_md.py scenes()), and of filing what was sent (record_page.py file).
     PYTHONDONTWRITEBYTECODE=1 python3 tools/voices/test_record_page.py [-v]
-Standard library only, as the tool: the tool is run with this python3, wherever that is. Each case makes a tiny film in a
-temp folder, removed after."""
-import hashlib, json, os, shutil, subprocess, sys, tempfile, unittest
+The list's tests need the standard library only, as the tool does: it is run with this python3, wherever that is. Filing goes
+through own_voice.py and record.py, so its tests need numpy and ffmpeg (skipped without numpy). Whisper never runs: a stand-in for
+uv gives each recording the words written beside it. Each case makes a tiny film in a temp folder, removed after."""
+import hashlib, json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 TOOL = os.path.join(HERE, 'record_page.py')
 BRIEF = '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n'
 SCRIPT = '''# The Spoon: script
@@ -66,7 +67,7 @@ LANGUAGE = {'C01': 'bg', 'default': 'en'}
 '''
 
 
-class Page(unittest.TestCase):
+class Film(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='record-page-'); self.addCleanup(shutil.rmtree, self.root, True)
         self.film = os.path.join(self.root, 'assets', 'films', 'the-spoon'); os.makedirs(os.path.join(self.film, 'voices'))
@@ -84,6 +85,8 @@ class Page(unittest.TestCase):
     def sheet(self):
         with open(os.path.join(self.film, 'voices', 'record', 'sheet.json'), encoding='utf-8') as fh: return json.load(fh)
 
+
+class TheList(Film):
     def test_every_scene_and_line_in_the_scripts_order(self):
         out = self.make('--own', 'C01'); S = self.sheet()
         self.assertEqual([(s['id'], s['title'], s['place'], [l['id'] for l in s['lines']]) for s in S['scenes']],
@@ -131,7 +134,10 @@ class Page(unittest.TestCase):
         for own in ('C01', 'C01a'):
             self.make('--own', own); self.assertEqual(self.sheet()['own'], ['C01', 'C01a'])
         self.make('--own'); self.assertEqual(self.sheet()['own'], [])
-        self.put('voices/cast.json', json.dumps({'C01': {'voice_type': 'own'}})); self.make(); self.assertEqual(self.sheet()['own'], ['C01', 'C01a'])
+        self.put('voices/cast.json', json.dumps({'_note': 'x', 'C01': {'voice_type': 'own'}})); self.make(); self.assertEqual(self.sheet()['own'], ['C01', 'C01a'])
+        # Zoe and Zoë are two people, and each says their own
+        self.put('script.md', two('C02 Zoe · C04 Zoë').replace('**AGNES** ', '**ZOE** ').replace('**AGNES:** "Not me."', '**ZOË:** "Not me."')); self.put('voices/spec.py', SPEC.replace("('V05', 'C02'", "('V05', 'C04'")); self.make()
+        self.put('voices/spec.py', SPEC); self.assertIn('V05', self.make(code=1))
 
     def test_a_scene_id_twice_or_of_other_digits_and_an_empty_line(self):
         self.put('script.md', SCRIPT.replace('### S3 ·', '### S1 ·')); self.assertIn('the heading of S1 more than once', self.make(code=1))
@@ -174,6 +180,140 @@ class Page(unittest.TestCase):
         self.put('brief.md', BRIEF); ep = os.path.join(self.film, 'ep1'); shutil.copytree(self.film, ep, ignore=lambda *_: ['ep1'])
         self.assertIn('not an episode', self.make(code=1, film=ep))
         os.remove(os.path.join(self.film, 'script.md')); self.assertIn('no script.md yet', self.make(code=1))
+
+
+try:
+    import numpy
+except ImportError:
+    numpy = None
+UV = """#!{python}
+import json, os, sys, time
+a = sys.argv; k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py')); said = os.path.splitext(a[k + 1])[0] + '.said.json'
+if os.path.exists(said + '.slow'): time.sleep(60)
+json.dump(json.load(open(said)), open(a[k + 2], 'w'))
+"""
+
+
+@unittest.skipUnless(numpy, 'needs numpy')
+class Filing(Film):
+    """What the app runs after Send."""
+    def setUp(self):
+        super().setUp(); from test_own_voice import tones, write
+        self.tones, self.write = tones, write
+        self.put('voices/cast.json', json.dumps({'C01': dict(name='jimmy', voice_type='own'), 'C02': dict(name='Agnes', voice_type='fal', voice_id='x')}))
+        self.uv = os.path.join(self.root, 'uv')
+        with open(self.uv, 'w') as fh: fh.write(UV.format(python=sys.executable))
+        os.chmod(self.uv, 0o755); self.make('--own', 'C01', '--goes-on', 'director')
+
+    def record(self, line, words, n=1, loud=0.3):
+        """A recording as the page keeps it, and what Whisper hears in it."""
+        rel = f'audio/own/{line}-page-{n}.wav'; p = os.path.join(self.film, rel); os.makedirs(os.path.dirname(p), exist_ok=True)
+        x, W = self.tones([0.5, words or 'hm', 0.5], loud=loud); self.write(p, x)
+        with open(p[:-4] + '.said.json', 'w') as fh: json.dump(W if words else [], fh)
+        return dict(line=line, character='C01', recording=rel, words={l['id']: l['words'] for s in self.sheet()['scenes'] for l in s['lines']}[line])
+
+    def submit(self, n, *lines, **more):
+        S = self.sheet(); self.put(f'voices/record/submitted-{n}.json', json.dumps(dict(version=1, submission=n, goes_on=S['goes_on'], sums=S['sums'], ai=[], lines=lines, **more)))
+
+    def run_file(self, n):
+        return subprocess.Popen([sys.executable, TOOL, 'file', '--film', self.film, '--submission', str(n)], env={**os.environ, 'HARNESS_APP': self.root, 'HARNESS_UV': self.uv},
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def file(self, n, code=0):
+        p = self.run_file(n); out, _ = p.communicate(); self.assertEqual(p.returncode, code, out); return out
+
+    def filed(self, n):
+        with open(os.path.join(self.film, f'voices/record/filed-{n}.json'), encoding='utf-8') as fh: return json.load(fh)
+
+    def test_right_other_words_another_line_and_nothing(self):
+        self.submit(1, self.record('V01', 'Who has my spoon?'), self.record('V03', 'Come in. Who told you?'), self.record('V04', 'Who has my spoon?'))
+        self.assertIn('V01 in, V03 words, V04 words', self.file(1, code=1)); d = self.filed(1); one, three, four = d['lines']
+        self.assertEqual({k: one[k] for k in ('line', 'character', 'recording', 'state', 'file', 'transcript')},
+                         dict(line='V01', character='C01', recording='audio/own/V01-page-1.wav', state='in', file='audio/lines/V01-jimmy.wav', transcript='Who has my spoon?'))
+        self.assertTrue(0 < one['speech_start'] < one['speech_end'] <= one['seconds'] and os.path.isfile(os.path.join(self.film, one['file'])))
+        self.assertEqual((three['state'], three['script'], three['heard']), ('words', 'Come in. Who SENT you?', 'Come in. Who told you?'))
+        self.assertEqual((four['state'], four['heard']), ('words', 'Who has my spoon?'))                    # another line's words are not nothing
+        self.assertEqual((d['goes_on'], d['missing'], bool(d['finished'])), ('director', ['V03', 'V04'], True))
+        self.submit(2, self.record('V03', 'Come in. Who sent you?', 2), self.record('V04', '', 2)); self.file(2, code=1)
+        self.assertEqual([l['state'] for l in self.filed(2)['lines']], ['in', 'nothing']); self.assertEqual(self.filed(2)['missing'], ['V04'])
+        self.submit(3, self.record('V04', 'I paid 40 dollars for it.', 3)); self.file(3); self.assertEqual(self.filed(3)['missing'], [])
+        self.assertEqual(self.filed(1), d)                                                                   # what was filed is never changed
+        self.assertIn('was filed already', self.file(3, code=2)); self.assertIn('no submission 9', self.file(9, code=2))
+
+    def test_a_changed_script_files_nothing(self):
+        sent = self.record('V01', 'Who has my spoon?')
+        for rel, text in (('script.md', SCRIPT + ' '), ('voices/spec.py', SPEC + f"open({os.path.join(self.root, 'ran')!r}, 'w')\n")):
+            self.put('script.md', SCRIPT); self.put('voices/spec.py', SPEC); n = 1 if rel == 'script.md' else 2
+            self.submit(n, sent); self.put(rel, text); self.file(n, code=1); l = self.filed(n)['lines'][0]
+            self.assertEqual(l['state'], 'failed'); self.assertIn('changed after the lines were sent', l['why'])
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'ran')))                                     # another spec.py never ran
+        self.assertFalse(os.path.exists(os.path.join(self.film, 'audio', 'lines.json')))
+
+    def test_a_character_not_marked_and_an_ai_voice_alone(self):
+        self.put('voices/cast.json', '{}'); self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1, code=1)
+        l = self.filed(1)['lines'][0]; self.assertEqual(l['state'], 'failed'); self.assertIn('not marked as speaking with own recordings', l['why'])
+        S = self.sheet(); self.put('voices/record/submitted-2.json', json.dumps(dict(submission=2, goes_on='alma', sums=S['sums'], ai=['C01'], lines=[]))); self.file(2)
+        d = self.filed(2); self.assertEqual((d['ai'], d['lines'], d['missing'], bool(d['finished'])), (['C01'], [], [], True))
+
+    def test_cut_off_halfway_one_at_a_time_and_a_line_that_hangs(self):
+        a, b = self.record('V01', 'Who has my spoon?'), self.record('V03', 'Come in. Who sent you?')
+        open(os.path.join(self.film, 'audio/own/V03-page-1.said.json.slow'), 'w').close(); self.submit(1, a, b)
+        p = self.run_file(1); at = os.path.join(self.film, 'voices/record/filed-1.json')
+        for _ in range(600):
+            if os.path.exists(at) and len(self.filed(1)['lines']) == 1: break
+            time.sleep(0.05)
+        self.submit(2, b); two = self.run_file(2); time.sleep(0.7); self.assertIsNone(two.poll()); self.assertFalse(os.path.exists(at.replace('-1', '-2')))    # it waits
+        os.remove(os.path.join(self.film, 'audio/own/V03-page-1.said.json.slow')); p.send_signal(signal.SIGTERM); p.communicate(); d = self.filed(1)
+        self.assertEqual(([l['line'] for l in d['lines']], d['pid'], 'finished' in d), (['V01'], p.pid, False))
+        for _ in range(40):                                                                                  # what it had started stops with it
+            left = subprocess.run(['pgrep', '-f', self.film + '.*V03-page-1.wav'], capture_output=True).stdout
+            if not left: break
+            time.sleep(0.05)
+        self.assertEqual(left, b'')
+        two.communicate(); self.assertEqual(self.filed(2)['lines'][0]['state'], 'in')
+
+    def test_ctrl_c_and_a_run_that_is_killed(self):
+        l = self.record('V01', 'Who has my spoon?'); slow = os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow')
+        busy = lambda: subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout
+        def wait(what):
+            for _ in range(200):
+                if what(): return True
+                time.sleep(0.05)
+        for n, sig in enumerate((signal.SIGINT, signal.SIGHUP, signal.SIGKILL), 1):
+            with self.subTest(sig=sig):
+                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy)); time.sleep(0.3)
+                p.send_signal(sig); p.wait(); p.stdout.close()
+                if sig != signal.SIGKILL: self.assertTrue(wait(lambda: not busy()))
+                else: self.assertTrue(busy())                                                    # nobody could stop it: the next run waits for it
+        self.submit(9, l); nine = self.run_file(9); time.sleep(0.7); self.assertIsNone(nine.poll()); self.assertFalse(os.path.exists(os.path.join(self.film, 'voices/record/filed-9.json')))
+        subprocess.run(['pkill', '-KILL', '-f', self.film + '.*V01-page-1']); os.remove(slow); nine.communicate(); self.assertEqual(self.filed(9)['lines'][0]['state'], 'in')
+
+    def test_two_runs_never_write_the_lines_at_once(self):
+        self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
+        import film; held = film.lock_lines(self.film); self.submit(2, self.record('V03', 'Come in. Who sent you?')); p = self.run_file(2)
+        time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
+        os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
+
+    def test_a_line_that_is_only_a_sound_is_not_waited_for(self):
+        self.put('script.md', SCRIPT.replace('"I paid 40 dollars for it."', '"[laughs]"')); self.put('voices/spec.py', SPEC.replace('"I paid $40 for it."', '"[laughs]"')); self.make()
+        self.submit(1, self.record('V01', 'Who has my spoon?'), self.record('V03', 'Come in. Who sent you?')); self.file(1); d = self.filed(1)
+        self.assertEqual((d['missing'], d['sounds']), ([], ['V04']))
+
+    def test_a_character_with_no_folder_has_their_name(self):
+        os.remove(os.path.join(self.film, 'voices', 'cast.json'))
+        pick = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, 'pick.py'), *a], env={**os.environ, 'FILM': self.film}, capture_output=True, text=True)
+        def cast():
+            with open(os.path.join(self.film, 'voices', 'cast.json'), encoding='utf-8') as fh: return json.load(fh)
+        pick('C01', '--own', '--name', 'lil jimmy jim-jam'); self.assertEqual(cast()['C01']['name'], 'lil jimmy jim-jam')
+        os.makedirs(os.path.join(self.film, 'cast', 'C02-agnes')); pick('C02', '--own', '--name', 'somebody'); self.assertEqual(cast()['C02']['name'], 'Agnes')
+
+    def test_a_line_has_its_time(self):
+        import record_page
+        l = self.record('V01', 'Who has my spoon?'); open(os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow'), 'w').close()
+        os.environ['HARNESS_UV'] = self.uv; self.addCleanup(os.environ.pop, 'HARNESS_UV'); was, record_page.LINE_SECONDS = record_page.LINE_SECONDS, 1; began = time.time()
+        try: got = record_page.one_line(self.film, l, self.sheet()['sums'])
+        finally: record_page.LINE_SECONDS = was
+        self.assertEqual((got['state'], time.time() - began < 20), ('failed', True)); self.assertIn('was stopped', got['why'])
 
 
 if __name__ == '__main__':
