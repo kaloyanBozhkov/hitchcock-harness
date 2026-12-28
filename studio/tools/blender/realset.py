@@ -1,20 +1,25 @@
-"""A place as a real 3D set that a whole scene plays in: characters sit on its sofa, stand behind it, and the cameras look at it from every
-side (#144). It is made of place.py's blocks and the ones below, in the film's own style, and costs nothing.
+"""A place as a real 3D set that whole scenes play in, again and again, in any film (#235, #144): characters sit on its sofa, stand and
+hide behind it, and the cameras look at it from every side. Made of place.py's blocks and the ones below; it costs nothing.
 
-A set is a script of its own, $FILM/locations/<LID>-<name>/<name>_set.py. It says what stands where, in metres (x to the right, y away
-from the front, z up; the middle of the floor is 0, 0), and is run by the scene (kit/stage.py: stage('L01')), so the grey previz and the
-finished shot have the same room, its seats and marks where the script put them:
+A place is a folder of its own, $FILM/places/<name>/, with a set.py that says what stands where, in metres (x to the right, y away from
+the front, z up; the middle of the floor is 0, 0). It has no character and no film's name in it. The scene script builds it by name, with
+what it wants changed (kit/places.py), so the grey previz and the finished shot have one and the same room:
 
-    from realset import *
+    R = room('living-room', time='evening', sofa='#2f7f86')
+
+    from realset import *                                      set.py
+    o = switches(time=('night', 'evening', 'day'), sofa='#dd5877', party=True)      what a scene may change, and what it is otherwise:
+                                                               one of several (the first), a colour, on or off
     room(6.4, 5.4, 3.0, walls='#6b4a72', floor='#a8683f')      first: floor, ceiling and four walls
     with on('N'): window(-1.2, 1.2, 1.1, 1.3, '#f3e7cd')      place.py's blocks for a back wall, on any wall: 'N' the far one, 'S' the front,
                                                                'W' the left, 'E' the right; there x runs to the right as you face that wall
-    sofa('sofa', (0, 0.6), 2.4, '#c2476a')                     named pieces: seats and tops come from them
-    mark('middle', 0, -0.8)                                    where somebody can stand
-    view('wide', (0, -2.5, 1.0), (0, 0.6, 0.7), 63)            a camera place: from, at, lens
+    sofa('sofa', (0, 0.6), 2.4, o.sofa)                        named pieces: seats and tops come from them
+    mark('middle', 0, -0.8)                                    where somebody can stand (or hide='sofa': out of sight behind it)
+    view('wide', (0, -2.5, 1.0), (0, 0.6, 0.7), 63)            a camera place: from, at, lens (degrees across the picture's diagonal)
 
 What gives off light (string_lights, floor_lamp, lamp) lights the room too. on(), room() and the registry are here, the pieces below."""
 import bpy, contextlib, math, random
+from types import SimpleNamespace
 from mathutils import Matrix, Vector
 import place as P
 from place import ball, box, window, shelf, lamp, counter, tree, _boxes, _mesh, _paint
@@ -25,10 +30,10 @@ SET = {}                                            # what the set is: size, sea
 TURN = dict(N=0, W=90, S=180, E=-90)                # deg: a back wall turned to that side
 
 
-def begin(name, soft):
-    """a new set: nothing drawn yet"""
+def begin(name, soft, **asked):
+    """a new set, nothing drawn yet; asked: what the scene wants changed (switches())"""
     P.S.update(soft=soft, rnd=random.Random(name), px=(1080, 1920), side=None); SET.clear()
-    SET.update(name=name, size=None, seats={}, tops={}, marks={}, views={}, pieces={}, lights=[])
+    SET.update(name=name, size=None, seats={}, tops={}, marks={}, hides={}, views={}, pieces={}, lights=[], asked=asked, switches={})
 
 
 @contextlib.contextmanager
@@ -55,7 +60,22 @@ def at(x, y, turn=0.0, name=None):
     return _made(name, Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(turn), 4, 'Z'))
 
 
-def mark(name, x, y, facing=270): SET['marks'][name] = (x, y, facing)
+def switches(**known):
+    """what a scene may change here, with what it is otherwise; the scene's own words (begin()) laid over it. A tuple: one of these"""
+    asked, out = SET['asked'], {k: v[0] if isinstance(v, tuple) else v for k, v in known.items()}
+    for k, v in asked.items():
+        if k not in known: raise ValueError('this place has no switch %r; it has %s' % (k, ', '.join(known)))
+        w = known[k]
+        if isinstance(w, tuple) and v not in w: raise ValueError('%s is one of %s (got %r)' % (k, ', '.join(map(repr, w)), v))
+        if isinstance(w, bool) and not isinstance(v, bool): raise ValueError('%s is True or False (got %r)' % (k, v))
+        if isinstance(w, str): rgb(v)
+        out[k] = v
+    SET['switches'] = {k: dict(now=out[k], of=list(v) if isinstance(v, tuple) else None) for k, v in known.items()}; return SimpleNamespace(**out)
+
+
+def mark(name, x, y, facing=270, hide=None):
+    """where somebody can stand, facing a compass direction; hide: the piece that hides who crouches there"""
+    SET['marks'][name] = (x, y, facing); SET['hides'].update({name: hide} if hide else {})
 def view(name, pos, to, lens=63): SET['views'][name] = (tuple(pos), tuple(to), lens)
 
 
@@ -124,7 +144,7 @@ def sofa(name, at_, width, colour, cushions=('#f2c14e', '#6fb7b0', '#f0dcc0'), t
             u = (-0.5 + (i + 0.5) / len(cushions)) * (width - 0.8); o = box((0, 0, 0), (0.3, 0.1, 0.3), c, bevel=0.05); o.location = (u, deep / 2 - 0.36, seat + 0.03); o.rotation_euler = (math.radians(-18), math.radians((-14, 9, 17)[i % 3]), 0)
     a = math.radians(turn); put = lambda u, v: (x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a))
     for i in range(n): SET['seats']['%s-%d' % (name, i + 1)] = (*put((i - (n - 1) / 2) * s, -0.02), seat, (270 + turn) % 360)
-    SET['marks'][name + '-behind'] = (*put(0, deep / 2 + 0.3), (270 + turn) % 360); SET['tops'][name] = back
+    mark(name + '-behind', *put(0, deep / 2 + 0.3), (270 + turn) % 360, hide=name); SET['tops'][name] = back
 
 
 def table(name, at_, size, colour, height=0.45, turn=0.0, cloth=None):
@@ -153,7 +173,7 @@ def string_lights(points, colours, sag=0.22, step=0.2, power=5.0, wire='#3a2a30'
             a, b = Vector(a), Vector(b); n = max(2, round((b - a).length / step)); way = [a.lerp(b, i / n) - Vector((0, 0, 4 * sag * (i / n) * (1 - i / n))) for i in range(n + 1)]; tube([tuple(p) for p in way], 0.006, wire, 'wire')
             for p in way[:-1]:
                 c = colours[k % len(colours)]; k += 1; box((p.x, p.y, p.z - 0.03), (0.022, 0.022, 0.03), wire, bevel=0.004); ball((p.x, p.y, p.z - 0.03 - 2.3 * bulb), bulb, c, (1, 1, 1.2), glow=3.0); halo((p.x, p.y, p.z - 0.03 - 1.1 * bulb), 4.2 * bulb, c, 0.4)
-            for u in (0.25, 0.75): p = a.lerp(b, u) - Vector((0, 0, 3 * sag * 0.25 + 0.16)); _light('string', p, '#ffcf8f', power, 0.35)
+            for u in (0.25, 0.75): p = a.lerp(b, u) - Vector((0, 0, 3 * sag * 0.25 + 0.16)); _light('string', p, '#ffcf8f', power, 0.35, False)
 
 
 def floor_lamp(at_, colour='#f2c14e', pole='#5a3a2a', height=1.35, power=22, name='floor-lamp'):
@@ -161,7 +181,7 @@ def floor_lamp(at_, colour='#f2c14e', pole='#5a3a2a', height=1.35, power=22, nam
     x, y = at_
     with _made(name):
         lathe((x, y, 0), [(0.0, 0.035), (0.15, 0.035), (0.17, 0.02), (0.17, 0.0)][::-1], pole); lathe((x, y, 0.02), [(0.016, 0), (0.016, height - 0.2)], pole)
-        lathe((x, y, height - 0.3), [(0.25, 0), (0.17, 0.3)], colour, 1.15); lathe((x, y, height - 0.3), [(0.24, 0.0), (0.16, 0.3)][::-1], '#ffe9c4', 1.6); halo((x, y, height - 0.16), 0.62, '#ffcf8f', 0.22); _light('lamp', (x, y, height - 0.12), '#ffc98a', power, 0.2)
+        lathe((x, y, height - 0.3), [(0.25, 0), (0.17, 0.3)], colour, 0.75); lathe((x, y, height - 0.3), [(0.24, 0.0), (0.16, 0.3)][::-1], '#ffd9a0', 1.0); halo((x, y, height - 0.16), 0.62, '#ffb870', 0.2); _light('lamp', (x, y, height - 0.12), '#ffbe7a', power, 0.2)
 
 
 def balloon(at_, colour, r=0.16, string=0.7):
@@ -236,6 +256,32 @@ def cup(at_, colour, drink='#8a4b2a', straw=None):
     if straw: tube([(x + 0.01, y, z + 0.03), (x - 0.03, y, z + 0.17)], 0.005, straw, 'straw')
 
 
+def pizza_box(at_, turn=0.0, colour='#e9d3ae', print_='#cf4f3f', size=0.34):
+    """an open pizza box with what is left of a pizza"""
+    x, y, z = at_; s = size; near = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, 'Z'); new = [box((0, 0, 0), (s, s, 0.012), colour, bevel=0)]
+    new += [box((i * s / 2, 0, 0), (0.008, s, 0.035), colour, bevel=0) for i in (-1, 1)] + [box((0, i * s / 2, 0), (s, 0.008, 0.035), colour, bevel=0) for i in (-1, 1)]
+    for r, h, c in ((0.44 * s, 0.018, '#d99a4e'), (0.39 * s, 0.024, '#f6c452')): ring = [(r * math.cos(a), r * math.sin(a)) for a in (math.radians(20 + 250 * i / 24) for i in range(25))]; n = len(ring); new.append(_mesh('pizza', [(0, 0, h)] + [(*p, h) for p in ring] + [(*p, 0.012) for p in ring] + [(0, 0, 0.012)], [(0, i, i + 1) for i in range(1, n)] + [(i, i + n, i + n + 1, i + 1) for i in range(1, n)] + [(0, 1, n + 1, 2 * n + 1), (0, 2 * n + 1, 2 * n, n)], [_paint(c)]))
+    for a, r in ((50, 0.24), (95, 0.3), (130, 0.16), (165, 0.29), (215, 0.27), (245, 0.14)): new.append(ball((r * s * math.cos(math.radians(a)), r * s * math.sin(math.radians(a)), 0.02), 0.018, print_, (1, 1, 0.3)))
+    lid = Matrix.Translation((0, s / 2, 0.035)) @ Matrix.Rotation(math.radians(-68), 4, 'X') @ Matrix.Translation((0, -s / 2, 0)); top = [box((0, 0, 0), (s, s, 0.01), colour, bevel=0), ball((0, 0, 0.0), 0.09, print_, (1, 1, 0.13))]
+    for o in new: o.matrix_basis = near @ o.matrix_basis
+    for o in top: o.matrix_basis = near @ lid @ o.matrix_basis
+
+
+def party_hat(at_, colour, dots, h=0.17, lean=0.0, turn=0.0):
+    """a paper hat, standing or (lean) tipped over"""
+    M = Matrix.Translation(at_) @ Matrix.Rotation(math.radians(turn), 4, 'Z') @ Matrix.Rotation(math.radians(lean), 4, 'Y'); new = [lathe((0, 0, 0), [(0.0, 0.0), (0.075, 0.0), (0.0, h)], colour), ball((0, 0, h - 0.02), 0.022, dots)]
+    for i in range(9): a, t = i * 2.4, 0.12 + 0.075 * i; new.append(ball((0.075 * (1 - t) * math.cos(a), 0.075 * (1 - t) * math.sin(a), t * h - 0.009), 0.009, dots))
+    for o in new: o.matrix_basis = M @ o.matrix_basis
+
+
+def confetti(box_, colours, n=90, name='confetti'):
+    """bits of paper on the floor in (x0, y0, x1, y1), none on top of each other's colour: calm, not a carpet"""
+    r = P.S['rnd']; x0, y0, x1, y1 = box_; v, f, w = [], [], []
+    for i in range(n):
+        x, y, a, s = r.uniform(x0, x1), r.uniform(y0, y1), r.uniform(0, math.tau), r.uniform(0.012, 0.022); k = len(v); v += [(x + s * math.cos(a + b) * c, y + s * math.sin(a + b) * c, 0.036) for b, c in ((0, 1), (1.1, 0.8), (math.pi, 1), (math.pi + 1.1, 0.8))]; f.append((k, k + 1, k + 2, k + 3)); w.append(r.randrange(len(colours)))
+    with _made(name, shadow=False): return _mesh('confetti', v, f, [_paint(c) for c in colours], w)
+
+
 def bowl(at_, colour, inside, r=0.1, n=26):
     """a bowl full of round snacks in the colours of inside"""
     x, y, z = at_; R = P.S['rnd']; lathe((x, y, z), [(0.0, 0.0), (0.5 * r, 0.0), (0.85 * r, 0.3 * r), (r, 0.62 * r), (0.93 * r, 0.62 * r), (0.6 * r, 0.3 * r), (0.0, 0.28 * r)], colour)
@@ -262,6 +308,15 @@ def door(x, w, h, colour, knob='#f2c14e', trim='#f0dcc0'):
     box((x, BACK - 0.02, 0), (w + 0.18, 0.05, h + 0.09), trim, bevel=0.015); box((x, BACK - 0.045, 0.01), (w, 0.05, h), colour, bevel=0.012)
     for z0, k in ((0.12, 0.36), (0.55, 0.38)): [box((x + i * w * 0.23, BACK - 0.066, z0 * h), (w * 0.34, 0.025, k * h), colour, bevel=0.01) for i in (-1, 1)]
     ball((x + 0.4 * w, BACK - 0.1, 0.47 * h), 0.032, knob)
+
+
+def air(colour, share=0.2):
+    """the light that comes from everywhere: every colour of the set gives off a little of itself, so no corner is black. (The world's own
+    light would fall on the characters too, whose light is the film's.) Last, when all is built"""
+    t = rgb(colour)
+    for m in {s.material for o in bpy.data.objects if o.type == 'MESH' for s in o.material_slots if s.material}:
+        b = m.node_tree.nodes.get('Principled BSDF')
+        if b and not b.inputs['Emission Strength'].default_value: b.inputs['Emission Color'].default_value = (*(a * c for a, c in zip(b.inputs['Base Color'].default_value, t)), 1); b.inputs['Emission Strength'].default_value = share
 
 
 def soft_light(at_, to, power, colour, size=2.5, shadow=True):
