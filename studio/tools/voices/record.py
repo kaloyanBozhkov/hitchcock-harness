@@ -91,11 +91,11 @@ def wanted(lid, cid, old):
     return polish.chosen(F, lid, cid) or (None if then else polish.DEFAULT)
 
 
-def build_own(fn, info, wav, how, level):
+def build_own(fn, info, wav, how, pitch, level):
     """An own line's file from its take, as loud as level: (its first and last sound). The edit starts from the recording and
     not from the take, as the room is heard best in all of it."""
     src, cut = os.path.join(F, info.get('recording') or ''), (info.get('cut_from'), info.get('cut_to'))
-    try: got = polish.polish(src, wav, how, *cut, level) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level)
+    try: got = polish.polish(src, wav, how, *cut, level, pitch) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level, pitch=pitch)
     except ValueError as e: sys.exit(f'{info["raw"]}: {e}')
     info['polish'] = got; return tuple(got['speech'])
 
@@ -191,7 +191,7 @@ def main():
         joined = os.path.join(TMP, f'{lid}-joined.wav')
         if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
-        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
+        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, *(polish.chosen(F, lid, cid) or polish.DEFAULT), level)
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, wav, level - is_ if is_ is not None else 0.0)
         elif abs(tp - 1.0) > 1e-6: film.atempo(joined, wav, tp)

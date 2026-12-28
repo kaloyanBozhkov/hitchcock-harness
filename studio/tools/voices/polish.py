@@ -1,24 +1,25 @@
 """The standard edit of a person's own recording, the way a sound editor does it by hand, with ffmpeg's own filters. Runs on
 this Mac and calls no service. The recording is only read: the file in audio/own/ is never changed.
-    polish(src, dst, how, start=None, end=None, level=LEVEL) -> what was measured, and what was done
+    polish(src, dst, how, start=None, end=None, level=LEVEL, pitch=0) -> what was measured, and what was done
 how is one of
     raw       as recorded: the ends trimmed, and as loud as the film's lines
     clean     also: overloaded peaks rebuilt, the rumble under LOW Hz cut, clicks and mouth sounds taken out, a hum and the
               room's steady noise taken down, by what is heard of them in the pauses
     studio    also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft
               words nearer to each other (3:1), with breaths and pauses held down
-All three end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
+Then, for each of them, the pitch: some half-tones higher or lower, for a small or a big creature. The voice's body goes along half the way
+(BODY). All end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
 measured in that recording, and a step with nothing to do is left out. All three are cut at the same place, and no step moves a
 word: they have the same length and the same word times. The clicks go before the noise and not after it, as a click in a
 pause would count as the room.
 
     FILM=<film> .venv/bin/python tools/voices/polish.py check <recording>                        is it good enough? (JSON)
-    FILM=<film> .venv/bin/python tools/voices/polish.py preview <recording> [--line V05] [--how studio]     (JSON)
+    FILM=<film> .venv/bin/python tools/voices/polish.py preview <recording> [--line V05] [--how studio] [--pitch 8]     (JSON)
         before.wav and after.wav, both as loud as the film's line, kept in the app's harness folder and never in the film.
         after.wav is made by the function that makes the film's line. --line: that line's part of the recording once it is
         filed, and its choice (else the default) when --how is not given
-    FILM=<film> .venv/bin/python tools/voices/polish.py choose V05|C01 raw|clean|studio|default
-        kept in voices/polish.json, a line's own choice before its character's; then record.py --redo V05 builds it
+    FILM=<film> .venv/bin/python tools/voices/polish.py choose V05|C01 raw|clean|studio|8|-3|default
+        kept in voices/polish.json, a line's own choice before its character's; a number is the pitch, in half-tones; then record.py --redo V05 builds it
 How well it works: fixtures/polish/measure_polish.py. Needs numpy and ffmpeg."""
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 sys.dont_write_bytecode = True
@@ -28,8 +29,8 @@ import film, speech
 from measure import level_of, samples, speech_level
 
 HOW = ('raw', 'clean', 'studio')
-DEFAULT = 'clean'
-VERSION = 3                              # of what these settings make: a new one makes the previews again
+DEFAULT = 'clean', 0                    # how, and the pitch
+VERSION = 4                              # of what these settings make: a new one makes the previews again
 LEVEL = -20.0                            # dBFS over the voice, when no AI line is there to match
 RATE = speech.RATE
 FULL = 32768                             # samples() are 16-bit numbers; here 1.0 is the loudest
@@ -48,6 +49,8 @@ MUD, PRESENCE = 3.2, -11.6               # dB: 200-400 Hz and 3-5 kHz against 50
 FALL, ECHO = 15, 0.25                    # dB, and s: in a dry room a voice falls away this far at 0.1 s for 60 dB or quicker
 ESS = -9                                 # dB: s sounds louder than this under the voice are hard
 TOO_NEAR = 20                            # dB: with noise nearer than this after the clean-up, the studio steps make words harder to hear
+BODY = 0.5                               # how much of a change of pitch the voice's body (its formants) goes along with
+MOST_PITCH = 12                          # half-tones, up or down
 PEAK = -1.0                              # dBTP
 APART, KNOCK, NO_WORD = 200, 90, 150     # ms: a sound this far from the speech is no part of it when it is as short as a knock, or as
                                          # NO_WORD where Whisper heard no word: a short "no" lasts longer than either
@@ -57,17 +60,51 @@ SOFT = 250                               # ms: no first sound before a word is l
 def dbfs(v): return 20 * np.log10(max(float(v), 1e-6))
 
 
-def ff(x, *filters):
-    """The samples through ffmpeg's filters: as many as before and at the same time, whatever a filter delays them."""
-    if not filters or not len(x): return x
+def through(x, *filters):
+    """The samples through ffmpeg's filters, as they come out: a filter may be late, and give a few more or fewer."""
     r = subprocess.run([film.FFMPEG, '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-af', ','.join(filters),
                         '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
     if r.returncode: raise RuntimeError(f'ffmpeg could not do {",".join(filters)}: {r.stderr.decode(errors="replace").strip()[-300:]}')
-    y = np.frombuffer(r.stdout, '<f4').astype(float); y = np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
-    n = 1 << (2 * len(x)).bit_length(); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
-    c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n); c = np.concatenate([c[-far:], c[:far + 1]]) if far else c[:1]
-    late = int(np.argmax(c)) - far
-    return np.pad(y[late:], (0, late)) if late >= 0 else np.pad(y[:late], (-late, 0))
+    return np.frombuffer(r.stdout, '<f4').astype(float)
+
+
+def behind(y, x, far):
+    """How many places y is behind x, looked for within far."""
+    far = min(far, len(x) - 1); n = 1 << (2 * max(len(x), len(y))).bit_length()
+    c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n); return int(np.argmax(np.concatenate([c[-far:], c[:far + 1]]) if far else c[:1])) - far
+
+
+def laid(y, late, n):
+    """y put back by late, n samples of it."""
+    y = y[late:] if late >= 0 else np.pad(y, (-late, 0)); return np.pad(y, (0, max(0, n - len(y))))[:n]
+
+
+def ff(x, *filters):
+    """The samples through ffmpeg's filters: as many as before and at the same time, whatever a filter delays them."""
+    if not filters or not len(x): return x
+    y = through(x, *filters); return laid(y, behind(y, x, RATE // 16), len(x))
+
+
+def pitched(x, pitch):
+    """x pitch half-tones higher (or lower), as long as before and its words where they were. The voice's body goes BODY of the way
+    with it: with all of it it sounds like a tape played fast, with none like the same person speaking high."""
+    if not pitch or not len(x): return x
+    r = 2 ** (pitch / 12); tape, tempo = (f'asetrate={RATE * r:.3f}', f'aresample={RATE}'), f'atempo={1 / r:.6f}'
+    y = through(x, *((tempo, *tape) if r > 1 else (*tape, tempo)))             # this way round the words move least
+    # laid on x again by its loudness, every ms: the waves are others now
+    ms = RATE // 1000; loud = lambda v: (lambda e: e - e.mean())(np.log(np.convolve(v ** 2, np.hanning(20 * ms), 'same')[::ms] + 1e-7))
+    return body(laid(y, behind(loud(y), loud(x), 90) * ms, len(x)), r ** (BODY - 1))
+
+
+def body(x, k):
+    """x as from a body k times smaller, its pitch as it is: the shape of its spectrum moved, and nothing else. Every 10 ms."""
+    if abs(k - 1) < 0.005: return x
+    n, step = 2048, 512; w = np.sqrt(np.hanning(n + 1)[:-1]); y = np.pad(x, (n, 2 * n)); at = range(0, len(y) - n, step)
+    S = np.fft.rfft(np.stack([y[i:i + n] * w for i in at]), axis=1); c = np.fft.irfft(np.log(np.abs(S) + 1e-7), axis=1)
+    keep = np.interp(np.minimum(np.arange(n), n - np.arange(n)), [60, 80], [1, 0]); shape = np.fft.rfft(c * keep, axis=1).real     # without the pitch's own lines
+    f = np.arange(S.shape[1]); S *= np.exp(np.clip(np.stack([np.interp(f / k, f, e) for e in shape]) - shape, -3, 3)); out = np.zeros(len(y))
+    for i, part in zip(at, np.fft.irfft(S, n, axis=1) * w): out[i:i + n] += part
+    return out[n:n + len(x)] / 2
 
 
 def clicks_in(x):
@@ -286,8 +323,8 @@ def without_knocks(x, words=None):
     return lo, hi
 
 
-def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
-    """The recording src, or its part from start to end (s), edited into the wav dst. Returns {how, did, rating, words, before and
+def polish(src, dst, how=DEFAULT[0], start=None, end=None, level=LEVEL, pitch=0):
+    """The recording src, or its part from start to end (s), edited into the wav dst, pitch half-tones higher. Returns {how, pitch, did, rating, words, before and
     after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear()."""
     if how not in HOW: raise ValueError(f'{how} is no edit of a recording: {", ".join(HOW)}')
     x, m = measured(src)
@@ -302,6 +339,7 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     a = max(0.0, max(speech.cut_from(part * FULL, ab[0]), ab[0] - SOFT) / 1000 - film.LEAD); b = min(ab[1] / 1000 + film.TAIL, len(part) / RATE)
     if how == 'raw': y, did = raw, []
     elif how == 'studio': y, more = studio(y); did = did + more
+    if pitch: y = pitched(y, pitch); did = did + [f'{abs(pitch)} half-tones {"higher" if pitch > 0 else "lower"}']
     y = y[first - at + int(a * RATE):first - at + int(b * RATE)]
     n = min(int(film.FADE * RATE), len(y) // 2); y = y * np.concatenate([np.linspace(0, 1, n), np.ones(len(y) - 2 * n), np.linspace(1, 0, n)])
     y = finished(y, level)
@@ -312,7 +350,7 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
         if over <= 0: break
         y = y * 10 ** (-(over + 0.05) / 20)
     hops, e, _ = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
-    return dict(how=how, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
+    return dict(how=how, pitch=pitch, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
                 seconds=round(len(y) / RATE, 3), speech=[round(ab[0] / 1000 - a, 3), round(ab[1] / 1000 - a, 3)], level=round(now, 1),
                 **{k: m[k] for k in ('voice', 'noise', 'peak', 'clicks', 'hum', 'echo')}, clipped=round(m['clipped'], 5))
 
@@ -324,7 +362,8 @@ def previews():
 # ---- the choice, and how loud the film's lines are
 
 def choices(F):
-    """voices/polish.json, {line or character: how}. ValueError for one that does not read: it holds somebody's choices, so it is
+    """voices/polish.json, {line or character: {how, pitch}, only what was chosen}. In the file an entry is the word alone when that is
+    all: {"C01": "studio", "C02": {"how": "clean", "pitch": 8}, "C03": {"pitch": -3}}. ValueError for one that does not read: it holds somebody's choices, so it is
     neither passed over nor written over."""
     p = os.path.join(F, 'voices', 'polish.json')
     try:
@@ -334,25 +373,31 @@ def choices(F):
     except (OSError, ValueError) as e:
         raise ValueError(f'voices/polish.json can\'t be read ({e}). It holds the edits chosen: put it right by hand, or delete it to begin again')
     if not isinstance(got, dict): raise ValueError('voices/polish.json has to be a list of choices, {"C01": "studio", "V05": "raw"}: put it right by hand')
-    got = {k: v.lower() if isinstance(v, str) else v for k, v in got.items()}; bad = [f'"{k}": {json.dumps(v)}' for k, v in got.items() if v not in HOW]
-    if bad: raise ValueError(f'voices/polish.json has {", ".join(bad)}, which is none of {", ".join(HOW)}: put it right by hand')
-    return got
+    out, bad = {}, []
+    for k, v in got.items():
+        e = v if isinstance(v, dict) else dict(how=v); e = {x: y.lower() if isinstance(y, str) else y for x, y in e.items()}; p = e.get('pitch', 0)
+        if set(e) <= {'how', 'pitch'} and e.get('how', HOW[0]) in HOW and type(p) in (int, float) and abs(p) <= MOST_PITCH: out[k] = e
+        else: bad.append(f'"{k}": {json.dumps(v)}')
+    if bad: raise ValueError(f'voices/polish.json has {", ".join(bad)}, which is none of {", ".join(HOW)}, nor a pitch of {-MOST_PITCH} to {MOST_PITCH}: put it right by hand')
+    return out
 
 
 def chosen(F, lid, cid):
-    """The edit somebody chose for a line: its own choice, else its character's; None when nobody did."""
-    got = choices(F); return got.get(lid) or got.get(cid)
+    """The edit somebody chose for a line, (how, pitch): each its own, else its character's, else DEFAULT's; None when nobody chose."""
+    got = choices(F); e = {**got.get(cid, {}), **got.get(lid, {})}
+    return (e.get('how', DEFAULT[0]), e.get('pitch', DEFAULT[1])) if e else None
 
 
 def edited(l):
-    """How an own line was edited, or None: an AI line, or one from before there was a choice."""
-    return next((t['polish']['how'] for t in l.get('takes') or [] if t.get('polish')), None)
+    """How an own line was edited, (how, pitch), or None: an AI line, or one from before there was a choice."""
+    return next(((t['polish']['how'], t['polish'].get('pitch', 0)) for t in l.get('takes') or [] if t.get('polish')), None)
 
 
-def choose(F, ids, how):
-    """Keeps the choice of lines or characters in voices/polish.json; 'default' takes it back."""
-    got = {k: v for k, v in choices(F).items() if k not in ids}
-    if how != 'default': got.update({i: how for i in ids})
+def choose(F, ids, how=None, pitch=None):
+    """Keeps a choice of lines or characters in voices/polish.json, how or pitch: the other stays. how 'default' takes both back."""
+    got = choices(F)
+    for i in ids: got[i] = {} if how == 'default' else {**got.get(i, {}), **({} if how is None else dict(how=how)), **({} if pitch is None else dict(pitch=pitch))}
+    got = {k: v['how'] if set(v) == {'how'} else v for k, v in got.items() if v}
     p = os.path.join(F, 'voices', 'polish.json'); os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
     os.replace(p + '.tmp', p)
@@ -370,15 +415,15 @@ def film_level(F, lines):
 KEEP_DAYS = 14                           # a preview not asked for again in this time goes
 
 
-def preview(F, src, line=None, how=None):
+def preview(F, src, line=None, how=None, pitch=None):
     """before.wav and after.wav of a recording, or of a line's part of it once that is filed, in the harness folder."""
     note, line_ = {}, None
     if line:
         take = film.own_take(F, line); note = film.take_note(take) if take else {}
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
-    how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
-    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, cut, level, words_beside(src))).encode()).hexdigest()[:20]
+    now = chosen(F, line, (line_ or {}).get('character')) or DEFAULT; how = how or now[0]; pitch = now[1] if pitch is None else pitch; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, pitch, cut, level, words_beside(src))).encode()).hexdigest()[:20]
     home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
@@ -388,31 +433,36 @@ def preview(F, src, line=None, how=None):
     if not os.path.exists(js):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
-            polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level)
+            polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level, pitch)
             with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(got, fh, indent=1, ensure_ascii=False)
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     os.utime(d)
-    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), in_film=bool(note and line_ and edited(line_) == how), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
+    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), in_film=bool(note and line_ and edited(line_) == (how, pitch)), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
+
+
+def half_tones(s):
+    if not re.fullmatch(r'[+-]?\d+', s) or abs(int(s)) > MOST_PITCH: raise argparse.ArgumentTypeError(f'{s}: one of {", ".join(HOW)}, or half-tones from {-MOST_PITCH} to {MOST_PITCH}')
+    return int(s)
 
 
 def main():
     F = film.film_root()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
     sub.add_parser('check').add_argument('recording')
-    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', type=str.lower, choices=HOW)
-    c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', type=str.lower, choices=(*HOW, 'default'))
+    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', type=str.lower, choices=HOW); p.add_argument('--pitch', type=half_tones)
+    c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', type=lambda s: s.lower() if s.lower() in (*HOW, 'default') else half_tones(s), metavar='raw|clean|studio|default|HALF-TONES')
     A = ap.parse_args()
     if A.do == 'choose':
         bad = [i for i in A.ids if not re.fullmatch(r'[VC]\d+[A-Za-z]?', i)]
         if bad: sys.exit(f'{", ".join(bad)}: name lines (V05) or characters (C01)')
-        try: choose(F, A.ids, A.how)
+        try: choose(F, A.ids, A.how) if isinstance(A.how, str) else choose(F, A.ids, pitch=A.how)
         except ValueError as e: sys.exit(str(e))
         print(f'{" ".join(A.ids)}: {A.how}. A line that is built already changes with: record.py --redo <line>'); return
     if not os.path.isfile(A.recording): sys.exit(f'no such recording: {A.recording}')
     try:
-        if A.do == 'preview': got = preview(F, A.recording, A.line, A.how)
+        if A.do == 'preview': got = preview(F, A.recording, A.line, A.how, A.pitch)
         else:
             x, m = measured(A.recording); rating, words = verdict(m) if len(x) else ('again', UNREADABLE)
             got = dict(rating=rating, words=words, **{k: v for k, v in (m or {}).items() if k != 'profile'})
