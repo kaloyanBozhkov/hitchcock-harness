@@ -172,6 +172,15 @@ def between(silences, W, i):
     return max(((max(p, a), min(q, b)) for p, q in silences if q > a and p < b), key=lambda s: s[1] - s[0], default=(edge, edge))
 
 
+def listen(x, W):
+    """What was heard in a recording x, made ready for find(): (its words on their sound, the silence between each two of them as
+    (from, to) in ms, how loud the voice is and the room, in dBFS); None when nobody speaks in it. W: what Whisper wrote."""
+    W = [w for w in W if w.get('type', 'word') == 'word']
+    if not W or speech.empty(x): return None
+    silences, loud, floor = silences_of(x, W); W = on_sound(W, silences)
+    return W, [between(silences, W, i) for i in range(len(W) - 1)], loud, floor
+
+
 def keep_original(F, src):
     """The recording copied into audio/own/ as it came, never over another; its path there (the same bytes are kept once).
     No two share a name but for the ending, as each has its words in <name>.stt.json."""
@@ -263,10 +272,9 @@ def main():
     else:
         if language != 'en': print(f'Whisper listens in "{language}" (the first time, it downloads a model of about 1.6 GB)', flush=True)
         W = film.words_of(kept, language=language)
-    W = [w for w in W if w.get('type', 'word') == 'word']
-    if not W or speech.empty(x): sys.exit('no speech was heard in it: listen to it, and record it again')
-    silences, loud, floor = silences_of(x, W); W = on_sound(W, silences)
-    gaps = [between(silences, W, i) for i in range(len(W) - 1)]
+    heard = listen(x, W)
+    if not heard: sys.exit('no speech was heard in it: listen to it, and record it again')
+    W, gaps, loud, floor = heard
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])
     seen, said = shown(kept), {}
     for lid in wanted:           # what was shown for it, and nothing else that may be found now; once vouched for, it stays so

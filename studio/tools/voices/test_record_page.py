@@ -104,6 +104,13 @@ class TheList(Film):
         self.assertEqual((L['V02']['feeling'], L['V02']['words'], L['V02']['read']), ('dry', 'Not me. Never.', 'Not me. (beat) [softer] Never.'))
         self.assertEqual((L['V03']['words'], L['V03']['read']), ('Come in. Who SENT you?', 'Come in. [suddenly wary] Who SENT you?'))
 
+    def test_where_each_line_stands_in_both_files(self):
+        self.make(); L = [l for s in self.sheet()['scenes'] for l in s['lines']]
+        for l in L:
+            self.assertIn(l['words'].split()[0], SCRIPT.split('\n')[l['at']['script.md'] - 1]); self.assertIn(l['id'], SPEC.split('\n')[l['at']['voices/spec.py'] - 1])
+        self.put('voices/spec.py', SPEC.replace('LINES = [', 'LINES = [(i, *r) for i, *r in [').replace('\n]\nGAP', '\n]]\nGAP').replace("('V01',", "('V0' + '1',")); self.make()
+        self.assertEqual([sorted(l['at']) for s in self.sheet()['scenes'] for l in s['lines']][0], ['script.md'])       # not written out: not guessed
+
     def test_a_line_that_is_not_in_the_script_is_named_and_nothing_is_written(self):
         self.put('voices/spec.py', SPEC.replace('Who SENT you?', 'Who are you?'))
         out = self.make(code=1)
@@ -224,6 +231,44 @@ class Filing(Film):
         self.assertEqual(self.filed(1), d)                                                                   # what was filed is never changed
         self.assertIn('was filed already', self.file(3, code=2)); self.assertIn('no submission 9', self.file(9, code=2))
 
+    def check(self, sent, code=0):
+        env = {**os.environ, 'HARNESS_APP': self.root, 'HARNESS_UV': self.uv}
+        r = subprocess.run([sys.executable, TOOL, 'check', '--film', self.film, '--take', sent['recording'], '--line', sent['line']], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr); return json.loads(r.stdout) if not code else r.stderr
+
+    def test_the_words_are_checked_without_the_films_python(self):
+        self.put('voices/spec.py', f"open({os.path.join(self.root, 'ran')!r}, 'w')\n" + SPEC)
+        for line, words, want in (('V01', 'Who has my spoon?', dict(state='right')), ('V04', 'I paid 40 dollars for it.', dict(state='right')),
+                                  ('V01', 'Who took my spoon?', dict(state='words', heard='Who took my spoon?', fold='who took my spoon')),
+                                  ('V01', 'I paid 40 dollars for it.', dict(state='words', heard='I paid 40 dollars for it.', fold='i paid forty dollars for it', another=True)),
+                                  ('V01', '', dict(state='nothing'))):
+            with self.subTest(words=words):
+                before = sorted(os.listdir(os.path.join(self.film, 'voices'))); shutil.rmtree(os.path.join(self.film, 'audio'), True)
+                sent = self.record(line, words); self.assertEqual(self.check(sent), dict(line=line, **want))
+                self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), [f'{line}-page-1.said.json', f'{line}-page-1.stt.json', f'{line}-page-1.wav'])
+                self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'voices'))), before)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'ran'))); self.assertIn('no line V09', self.check(dict(sent, line='V09'), code=1))
+        # said twice in one go: the last one counts, and a false start does not
+        x, W = self.tones([0.5, 'Who took', 1.2, 'Who has my spoon?', 0.5]); p = os.path.join(self.film, 'audio/own/V01-page-2.wav'); self.write(p, x)
+        with open(p[:-4] + '.said.json', 'w') as fh: json.dump(W, fh)
+        self.assertEqual(self.check(dict(line='V01', recording='audio/own/V01-page-2.wav'))['state'], 'right')
+
+    def test_heard_wrong_and_words_of_their_own(self):
+        said = dict(self.record('V01', 'Who has my spool?'), answer='script'); mine = dict(self.record('V03', 'Come in. Who told you?'), answer='mine', heard='Come in. Who told you?')
+        self.check(said); self.submit(1, said, mine); self.assertIn('V01 in, V03 mine', self.file(1, code=1)); one, three = self.filed(1)['lines']
+        self.assertEqual((one['state'], one['transcript']), ('in', 'Who has my spool?')); self.assertEqual(self.filed(1)['missing'], ['V04'])
+        self.assertEqual((three['script'], three['heard']), ('Come in. Who SENT you?', 'Come in. Who told you?'))
+        # what whoever goes on with the film does: those lines of both files, the list again, and the same recording is right
+        for rel, was, now in (('script.md', 'Who sent you?', 'Who told you?'), ('voices/spec.py', '[suddenly wary] Who SENT you?', 'Who told you?')):
+            with open(os.path.join(self.film, rel), encoding='utf-8') as fh: L = fh.read().split('\n')
+            k = three['at'][rel] - 1; self.assertIn(was, L[k]); L[k] = L[k].replace(was, now); self.put(rel, '\n'.join(L))
+        self.make(); self.assertEqual(self.sheet()['own'], ['C01']); l = [l for s in self.sheet()['scenes'] for l in s['lines'] if l['id'] == 'V03'][0]
+        self.assertEqual(l['fold'], 'come in who told you'); self.assertEqual(self.check(mine)['state'], 'right')
+        self.submit(2, dict(line='V03', character='C01', recording=mine['recording'], words=l['words'])); self.file(2); self.assertEqual(self.filed(2)['lines'][0]['state'], 'in')
+        # another line's words cannot be vouched for
+        other = dict(self.record('V04', 'Who has my spoon?'), answer='script'); self.submit(3, other); self.file(3, code=1)
+        self.assertEqual({k: self.filed(3)['lines'][0].get(k) for k in ('state', 'another')}, dict(state='words', another=True))
+
     def test_a_changed_script_files_nothing(self):
         sent = self.record('V01', 'Who has my spoon?')
         for rel, text in (('script.md', SCRIPT + ' '), ('voices/spec.py', SPEC + f"open({os.path.join(self.root, 'ran')!r}, 'w')\n")):
@@ -260,7 +305,7 @@ class Filing(Film):
         import record_page
         l = self.record('V01', 'Who has my spoon?'); open(os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow'), 'w').close()
         os.environ['HARNESS_UV'] = self.uv; self.addCleanup(os.environ.pop, 'HARNESS_UV'); was, record_page.LINE_SECONDS = record_page.LINE_SECONDS, 1; began = time.time()
-        try: got = record_page.one_line(self.film, l, self.sheet()['sums'])
+        try: got = record_page.one_line(self.film, l, self.sheet(), self.sheet()['sums'])
         finally: record_page.LINE_SECONDS = was
         self.assertEqual((got['state'], time.time() - began < 20), ('failed', True)); self.assertIn('was stopped', got['why'])
 
