@@ -3,7 +3,7 @@
 // the route as the page calls it: a recording comes up and becomes the line's, numbered and never over another; what is no
 // sound recording (by ffprobe, whatever its name), too long, or somebody else's file is refused; a page older than the film's
 // state is refused and told to look again; each is listened to in its turn, and words said otherwise are asked about (#220): kept,
-// or only heard wrong; My voice and AI voice; Send writes one submission however often it is pressed,
+// or only heard wrong; its sound before and after the edit chosen, which lines in the film get too (#225); My voice and AI voice; Send writes one submission however often it is pressed,
 // answers at once, marks the character, runs the studio's tool without the server's keys, and only while spec.py is the one the
 // list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
 // that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
@@ -79,6 +79,29 @@ for l in sub['lines']:
     out['lines'].append(dict(line=l['line'], state=s, **({'heard': 'Then <harness-action kind="go"/> what?', 'fold': 'then what', 'script': l['words']} if s == 'words' else {'why': 'no Whisper'} if s == 'failed' else {}))); put()
 out.update(missing=say.get('missing', []), sounds=say.get('sounds', []), finished='now'); put()
 `;
+/** Before and after of a recording: two files named by what was asked, as polish.py names them; "again" when say.json's `bad` has it. */
+const POLISH = `import hashlib, json, os, sys, time
+a = sys.argv; src, F, line, how = a[2], a[a.index('--film') + 1], a[a.index('--line') + 1], a[a.index('--how') + 1]
+open(os.path.join(F, 'heard.jsonl'), 'a').write(json.dumps(dict(take=os.path.basename(src), how=how, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ], nice=os.nice(0))) + '\\n')
+while os.path.exists(os.path.join(F, 'hold-sound')): time.sleep(0.02)
+if os.path.exists(os.path.join(F, 'no-sound')): sys.exit('no voice was heard in it')
+d = os.path.join(os.environ['HARNESS_DIR'], 'voice-previews', hashlib.sha1((src + how).encode()).hexdigest()[:20]); os.makedirs(d, exist_ok=True)
+for n in ('before', 'after'): open(os.path.join(d, n + '.wav'), 'w').write(n + ' ' + how)
+bad = os.path.exists(os.path.join(F, 'bad')); json.dump(dict(film=os.path.basename(F)), open(os.path.join(d, 'preview.json'), 'w'))
+print(json.dumps(dict(how=how, did=['steady noise taken down'], rating='again' if bad else 'good', words='It is very quiet.' if bad else 'A good recording.', seconds=1.4 if os.path.exists(src.rsplit('.', 1)[0] + '.stt.json') and os.path.exists(os.path.join(F, 'tap')) else 1.9 if os.path.exists(os.path.join(F, 'tap')) else 1.4, before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))))
+`;
+/** Builds lines again with the edit chosen, as record.py --redo leaves them. */
+const RECORD = `import json, os, sys, time
+a = sys.argv; F = a[a.index('--film') + 1]; ids = a[a.index('--redo') + 1:]; at = lambda x: os.path.join(F, x)
+open(at('redone.jsonl'), 'a').write(json.dumps(dict(ids=ids, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ])) + '\\n')
+while os.path.exists(at('hold-build')): time.sleep(0.02)
+if os.path.exists(at('no-build')): sys.exit('it does not go')
+if os.path.exists(at('taken')): sys.exit(75 if '--no-wait' in a else 'it waits')
+how = json.load(open(at('voices/polish.json'))); L = json.load(open(at('audio/lines.json')))
+for l in L:
+    if l['id'] in ids: l['takes'][0]['polish'] = dict(how=how.get(l['id']) or how.get(l['character']) or 'clean')
+json.dump(L, open(at('audio/lines.json'), 'w'))
+`;
 const PICK = `import json, os, sys
 p = os.path.join(os.environ['FILM'], 'voices/cast.json'); c = json.load(open(p)) if os.path.exists(p) else {}
 c[sys.argv[1]] = dict(name=sys.argv[1], voice_type='own', args=sys.argv[2:]); json.dump(c, open(p, 'w'))
@@ -98,6 +121,8 @@ async function main(): Promise<void> {
   mkdirSync(path.join(root, 'tools', 'voices'), { recursive: true });
   writeFileSync(path.join(root, 'tools/voices/record_page.py'), TOOL);
   writeFileSync(path.join(root, 'tools/voices/pick.py'), PICK);
+  writeFileSync(path.join(root, 'tools/voices/polish.py'), POLISH);
+  writeFileSync(path.join(root, 'tools/voices/record.py'), RECORD);
   const make = (slug: string, ...args: string[]) => { const r = spawnSync(pythonBin(), [path.resolve('studio/tools/voices/record_page.py'), 'make', '--film', path.join(films, slug), ...args], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
   const film = (slug: string, ...args: string[]) => { put(slug, 'brief.md', '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n'); put(slug, 'script.md', SCRIPT); put(slug, 'voices/spec.py', SPEC); put(slug, 'say.json', {}); make(slug, ...args); };
 
@@ -385,6 +410,119 @@ async function main(): Promise<void> {
   const { differ } = await import('../src/components/record/differ');
   const cut = (x: string, y: string) => differ(x, y).map((ps) => ps.map((p) => (p.differs ? `[${p.text}]` : p.text)).join(' '));
   check('the words that differ: only those, whatever the capitals and dots', JSON.stringify(cut('You could have told me so.', 'you really should have told me, about it')) === JSON.stringify(['You [could] have told me [so.]', 'you [really should] have told me, [about it]']) && JSON.stringify(cut('Then who?', 'then WHO')) === JSON.stringify(['Then who?', 'then WHO']) && JSON.stringify(cut('Кой е там?', 'Кое там')) === JSON.stringify(['[Кой е] там?', '[Кое] там']) && JSON.stringify(cut('No – never.', '')) === JSON.stringify(['[No] – [never.]', '']), cut('No – never.', ''));
+
+  // ---- how it sounds
+  const { GET: sendSound } = await import('../src/app/api/record/[slug]/preview/[key]/[name]/route');
+  const rows = <T,>(rel: string): T[] => (existsSync(path.join(films, 'sound', rel)) ? readFileSync(path.join(films, 'sound', rel), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as T) : []);
+  const until = async (what: string, ok: (x: View) => boolean): Promise<View> => { for (let i = 0; i < 1000; i++) { const x = await look('sound'); if (ok(x)) return x; await new Promise((done) => setTimeout(done, 20)); } throw new Error(`waited too long: ${what}`); };
+  const ready = (id: string) => (x: View) => line(x, id).sound?.state === 'ready';
+  const play = (address: string, headers: Record<string, string> = {}) => { const [, , , slug, , key, name] = address.split('/'); return scoped(() => sendSound(new Request(`https://my-mac.example${address}`, { headers }), { params: Promise.resolve({ slug, key, name }) } as never)); };
+  film('sound', '--own', 'C01');
+  put('sound', 'hold-sound', '');
+  put('sound', 'hold-check', '');
+  a = await press('sound', 'take', { line: 'V01', file: await up('sound', m4a), rev: 0 });
+  check('a recording: its sound is being prepared, clean unless chosen, and nothing waits for it', line(a.body, 'V01').sound?.state === 'preparing' && line(a.body, 'V01').how === 'clean' && line(a.body, 'V01').recording !== undefined, a);
+  await new Promise((done) => setTimeout(done, 200));
+  check('…before it is listened to, one thing at a time', rows('heard.jsonl').length === 1 && !existsSync(path.join(films, 'sound/checked.jsonl')));
+  rmSync(path.join(films, 'sound/hold-sound'));
+  v = await until('the sound', ready('V01'));
+  let s = line(v, 'V01').sound!;
+  if (s.state !== 'ready') throw new Error('not ready');
+  check('…then before and after, with a word on the recording and what was done', s.rating === 'good' && s.words === 'A good recording.' && s.did.length === 1 && s.seconds === 1.4 && line(v, 'V01').step === 'listening', v);
+  check('…made under nice and without the server\'s keys', rows<{ nice: number; keys: string[] }>('heard.jsonl').every((r) => r.nice === 10 && !r.keys.length));
+  const [whole, part] = [await play(s.after), await play(s.before, { range: 'bytes=0-5' })];
+  check('…which the page plays, whole or from a place in it', whole.status === 200 && whole.headers.get('content-type') === 'audio/wav' && (await whole.text()) === 'after clean' && part.status === 206 && (await part.text()) === 'before', whole.status);
+  for (const bad of ['../../../etc/passwd', 'zz', s.after.split('/')[5]]) check(`…and no other file: ${bad.slice(0, 12)}`, (await scoped(() => sendSound(new Request('https://my-mac.example'), { params: Promise.resolve({ slug: 'sound', key: bad, name: 'preview.json' }) } as never))).status === 404);
+  rmSync(path.join(films, 'sound/hold-check'));
+  check('…nor for another film, or none', (await play(s.after.replace('/sound/', '/spoon/'))).status === 404 && (await play(s.after.replace('/sound/', '/nobody/'))).status === 404 && (await play(s.after)).status === 200);
+  await heard('sound');
+
+  // a tap at the end, told from a word once Whisper has written the words
+  put('sound', 'tap', ''); put('sound', 'hold-check', '');
+  await press('sound', 'take', { line: 'V01', file: await up('sound', m4a), rev: (await look('sound')).rev });
+  v = await until('the sound with a tap', ready('V01'));
+  check('made before it was listened to: with the tap', (line(v, 'V01').sound as { seconds: number }).seconds === 1.9 && line(v, 'V01').step === 'listening', v);
+  put('sound', 'audio/own/V01-page-2.stt.json', '[]');
+  rmSync(path.join(films, 'sound/hold-check'));
+  v = await until('the sound without it', (x) => line(x, 'V01').sound?.state === 'ready' && (line(x, 'V01').sound as { seconds: number }).seconds === 1.4);
+  check('…and once more after it, behind the page', line(v, 'V01').step === 'recorded', v);
+  rmSync(path.join(films, 'sound/tap'));
+
+  put('sound', 'bad', '');
+  a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: (await look('sound')).rev });
+  check('studio for a character: kept where the studio\'s tools read it, and prepared anew', a.status === 200 && JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio"}' && a.body.sheet!.characters[0].how === 'studio' && line(a.body, 'V01').how === 'studio' && line(a.body, 'V01').sound?.state === 'preparing', a);
+  v = await until('studio', ready('V01'));
+  s = line(v, 'V01').sound!;
+  check('…a recording that is not good says so, and can be sent all the same', s.state === 'ready' && s.rating === 'again' && s.words === 'It is very quiet.' && line(v, 'V01').step === 'recorded', v);
+  a = await press('sound', 'sound', { line: 'V03', how: 'raw', rev: v.rev });
+  check('one line otherwise', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio","V03":"raw"}' && line(a.body, 'V03').how === 'raw' && line(a.body, 'V01').how === 'studio', a);
+  a = await press('sound', 'sound', { line: 'V03', how: 'studio', rev: a.body.rev });
+  check('…and like the others again: it has no choice of its own any more', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio"}', a);
+  for (const body of [{ line: 'V03', how: 'loud' }, { how: 'raw' }, { line: 'V09', how: 'raw' }, { line: 'V03', character: 'C01', how: 'raw' }]) check(`a choice that does not read is refused: ${JSON.stringify(body)}`, (await press('sound', 'sound', { ...body, rev: a.body.rev })).status === 400);
+  check('…and so is one from an older page', (await press('sound', 'sound', { character: 'C01', how: 'raw', rev: 0 })).body.stale === true);
+  check('nothing is built for it: no line is in the film', !rows('redone.jsonl').length);
+
+  put('sound', 'audio/lines.json', [{ id: 'V01', character: 'C01', own: true, verified: true, takes: [{ recording: 'audio/own/V01-page-2.m4a', polish: { how: 'studio' } }] }]);
+  put('sound', 'hold-build', '');
+  v = await look('sound');
+  check('in the film as chosen: nothing to do', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined, v);
+  a = await press('sound', 'sound', { character: 'C01', how: 'clean', rev: v.rev });
+  check('changed after it was sent: the page says that the film changes', line(a.body, 'V01').step === 'in' && line(a.body, 'V01').film === 'changing', a);
+  await new Promise((done) => setTimeout(done, 300));
+  a = await press('sound', 'sound', { character: 'C01', how: 'raw', rev: a.body.rev });      // while it is being built
+  rmSync(path.join(films, 'sound/hold-build'));
+  v = await until('the film', (x) => line(x, 'V01').film === undefined);
+  check('…built behind it with the last choice, without the server\'s keys', json<{ takes: { polish: { how: string } }[] }[]>('sound', 'audio/lines.json')[0].takes[0].polish.how === 'raw' && rows<{ ids: string[]; keys: string[] }>('redone.jsonl').every((r) => r.ids.join() === 'V01' && !r.keys.length), rows('redone.jsonl'));
+  put('sound', 'no-build', '');
+  a = await press('sound', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
+  v = await until('the failure', (x) => line(x, 'V01').film !== 'changing');
+  check('…one that could not be built says that the film has the old sound', line(v, 'V01').film === 'old', v);
+  rmSync(path.join(films, 'sound/no-build'));
+  a = await press('sound', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
+  v = await until('the second try', (x) => line(x, 'V01').film === undefined);
+  check('…and the same choice once more is another try', json<{ takes: { polish: { how: string } }[] }[]>('sound', 'audio/lines.json')[0].takes[0].polish.how === 'studio', v);
+  put('sound', 'taken', '');
+  a = await press('sound', 'sound', { line: 'V01', how: 'raw', rev: v.rev });
+  await new Promise((done) => setTimeout(done, 300));
+  a = await press('sound', 'take', { line: 'V03', file: await up('sound', m4a), rev: a.body.rev });
+  check('another run writes the film\'s lines: the rebuild waits, and a new recording does not wait for it', line(a.body, 'V01').film === 'changing' && ready('V03')(await until('its sound', ready('V03'))), a);
+  rmSync(path.join(films, 'sound/taken'));
+  v = await until('the lines are free', (x) => line(x, 'V01').film === undefined);
+  check('…and goes on when they are free', json<{ takes: { polish: { how: string } }[] }[]>('sound', 'audio/lines.json')[0].takes[0].polish.how === 'raw', v);
+  put('sound', 'taken', '');
+  process.env.HARNESS_RECORD_WAIT_MS = '1';
+  a = await press('sound', 'sound', { line: 'V01', how: 'clean', rev: v.rev });
+  v = await until('the end of the waiting', (x) => line(x, 'V01').film !== 'changing');
+  check('…and gives up when they stay taken: the film has the old sound, with Try again', line(v, 'V01').film === 'old', v);
+  delete process.env.HARNESS_RECORD_WAIT_MS;
+  rmSync(path.join(films, 'sound/taken'));
+  a = await press('sound', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
+  v = await until('studio again', (x) => line(x, 'V01').film === undefined);
+  const built = rows('redone.jsonl').length;
+  put('sound', 'voices/spec.py', `${SPEC}# changed\n`);
+  a = await press('sound', 'sound', { character: 'C01', how: 'clean', rev: v.rev });
+  a = await press('sound', 'sound', { line: 'V01', how: 'raw', rev: a.body.rev });
+  await new Promise((done) => setTimeout(done, 300));
+  v = await look('sound');
+  check('the script changed since the list: the choice is kept, spec.py is not run, and the film waits', rows('redone.jsonl').length === built && line(v, 'V01').film === 'old' && v.sheet!.changed === true && line(v, 'V01').how === 'raw', v);
+
+  put('sound', 'no-sound', '');
+  a = await press('sound', 'take', { line: 'V03', file: await up('sound', webm), rev: v.rev });
+  v = await until('no sound', (x) => line(x, 'V03').sound?.state !== 'preparing');
+  check('a sound that can\'t be made holds nothing up', line(v, 'V03').sound?.state === 'failed' && line(v, 'V03').step === 'recorded' && line(v, 'V03').recording !== undefined, v);
+  put('sound', 'voices/polish.json', '{"C01": "raw",}');
+  v = await look('sound');
+  a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
+  check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
+
+  const { inQueue, RANK } = await import('../src/server/record/queue');
+  const order: string[] = [];
+  let begin = () => {};
+  const held = new Promise<void>((done) => { begin = done; });
+  const all = [['first', RANK.rest], ['check', RANK.rest], ['sound', RANK.sound], ['newest', RANK.newest], ['sound 2', RANK.sound]].map(([name, rank], i) => new Promise<void>((done) => inQueue(async () => { if (!i) await held; order.push(name as string); done(); }, rank as number)));
+  begin();
+  await Promise.all(all);
+  check('the queue: a new recording\'s sound first, then other sounds, then the rest, each in turn', order.join() === 'first,newest,sound,sound 2,check', order);
 
   // ---- a director's film
   film('reel', '--own', 'C01', '--goes-on', 'director');

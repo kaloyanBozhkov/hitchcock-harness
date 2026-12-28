@@ -11,7 +11,8 @@ import { Loading } from '@/components/shell/StageTitle';
 import { personOf } from '@/lib/person';
 import { cn } from '@/lib/utils';
 import { OwnLine } from './OwnLine';
-import { isMic, MicNote, Note, plural, Tap, Words } from './parts';
+import { CharacterSound } from './HowItSounds';
+import { Choice, isMic, MicNote, Note, plural, Tap, Words } from './parts';
 import type { Recorder, RecorderState, Take } from './recorder';
 import { sceneWords } from './scene';
 import { SendBar } from './SendBar';
@@ -29,8 +30,10 @@ function Face({ who, className }: { who: RecordCharacter; className?: string }) 
     : <span aria-hidden="true" className={cn(box, 'flex items-center justify-center bg-raised text-[13px] font-medium text-sub')}>{Array.from(who.name)[0]?.toUpperCase()}</span>;
 }
 
-/** Who speaks, and in whose voice: a choice for the whole character, since one with two voices sounds like two people. */
-function Characters({ speakers, store, off }: { speakers: RecordCharacter[]; store: RecordStore; off: boolean }) {
+const VOICES = [['own', 'My voice'], ['ai', 'AI voice']] as const;
+
+/** Who speaks, in whose voice and how it sounds: a choice for the whole character, since one with two voices sounds like two people. */
+function Characters({ speakers, store, off, unread }: { speakers: RecordCharacter[]; store: RecordStore; off: boolean; unread: boolean }) {
   return (
     <Card aria-label="Characters">
       <ul role="list" className="m-0 list-none p-0">
@@ -39,16 +42,9 @@ function Characters({ speakers, store, off }: { speakers: RecordCharacter[]; sto
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Face who={c} className="size-10" />
               <span className="min-w-0 flex-[1_1_100px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
-              <span role="group" aria-label={`Who speaks ${c.name}`} className="flex flex-none rounded-full border border-edge-strong p-0.5">
-                {([['own', 'My voice'], ['ai', 'AI voice']] as const).map(([voice, word]) => {
-                  const on = (voice === 'own') === !!c.own;
-                  return (
-                    <button key={voice} type="button" aria-pressed={on} disabled={off} onClick={() => { if (!on) void store.choose(c.id, voice); }}
-                      className={cn('min-h-11 cursor-pointer rounded-full border-0 px-2.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', on ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
-                  );
-                })}
-              </span>
+              <Choice name={`Who speaks ${c.name}`} options={VOICES} value={c.own ? 'own' : 'ai'} off={off} onPick={(voice) => void store.choose(c.id, voice)} className="flex-none" />
             </div>
+            {c.own && <CharacterSound who={c} store={store} off={off || unread} />}
             {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}
           </li>
         ))}
@@ -129,9 +125,10 @@ function Sheet({ sheet, all, tools }: { sheet: RecordSheet; all: People; tools: 
     <>
       {sheet.changed && <Note alert>The script changed since this list was made. Some of these lines may be old.</Note>}
       {sheet.unheard && <Note alert>Your lines are in, but Alma did not hear of it. Tell her in the chat.</Note>}
+      {sheet.unread && <Note alert>How your lines are to sound can’t be read: the file with the choices is broken. Tell Alma, or whoever gave you the link, before you send.</Note>}
       {!mine && <Note>Choose “My voice” for the character you want to speak.</Note>}
       {mine && (trouble ? <MicNote problem={trouble} onTry={() => void recorder.allow()} /> : before === 'ask' && !mic.used && <MicFirst recorder={recorder} asking={mic.phase === 'asking'} />)}
-      <Characters speakers={speakers} store={store} off={mic.phase !== 'idle'} />
+      <Characters speakers={speakers} store={store} off={mic.phase !== 'idle'} unread={!!sheet.unread} />
       {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} />)}
     </>
   );

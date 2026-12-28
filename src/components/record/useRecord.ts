@@ -1,10 +1,11 @@
 'use client';
-// The record page's state: read from the app, and changed by its presses (a recording, a voice, an answer, Send). The film's files
+// The record page's state: read from the app, and changed by its presses (a recording, a voice, an answer, how it sounds, Send). The film's files
 // are the truth (src/server/record/state.ts); the page keeps only a recording that is not in them yet.
 // - Every change carries the `rev` it saw, one at a time and in order. An older page is refused, and looks again.
 // - Read again when the page comes back into view, every few seconds while the Mac does not answer, and while it listens to a
-//   recording or puts in what was sent.
+//   recording, prepares its sound or puts lines in.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { How } from '@/server/record/hear';
 import type { RecordLine, RecordView } from '@/server/record/state';
 import { sendUpload } from '@/components/lib/uploads';
 import type { Take } from './recorder';
@@ -62,7 +63,7 @@ export function useRecord(slug: string) {
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, [read]);
-  const working = !!view?.sheet?.filing || linesOf(view).some((l) => l.step === 'listening');
+  const working = !!view?.sheet?.filing || linesOf(view).some((l) => l.step === 'listening' || l.sound?.state === 'preparing' || l.film === 'changing');
   useEffect(() => {
     if (!away && !working) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, away ? AWAY_MS : BUSY_MS);
@@ -70,7 +71,7 @@ export function useRecord(slug: string) {
   }, [away, working, read]);
 
   /** One change, after those before it. */
-  const change = useCallback((act: 'take' | 'voice' | 'answer' | 'send', body: object): Promise<Answer> => {
+  const change = useCallback((act: 'take' | 'voice' | 'answer' | 'sound' | 'send', body: object): Promise<Answer> => {
     const mine = queue.current.then(async () => {
       const a = await ask(`${base}/${act}`, { ...body, rev: seen.current?.rev });
       changes.current++;
@@ -115,7 +116,7 @@ export function useRecord(slug: string) {
 
   /** A press of a button: a second tap before the first is answered is the same press. */
   const pressing = useRef(false);
-  const press = useCallback(async (act: 'voice' | 'answer' | 'send', body: object) => {
+  const press = useCallback(async (act: 'voice' | 'answer' | 'sound' | 'send', body: object) => {
     if (pressing.current) return;
     pressing.current = true;
     setNotice(undefined);
@@ -128,6 +129,8 @@ export function useRecord(slug: string) {
     view, error, notice, pending, keep, again: sendUp,
     choose: (character: string, voice: 'own' | 'ai') => press('voice', { character, voice }),
     answer: (line: string, answer: 'mine' | 'script') => press('answer', { line, answer }),
+    /** How a character's lines sound in the film, or one line. */
+    sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
     send: () => press('send', {}),
   }), [view, error, notice, pending, keep, sendUp, press]);
 }

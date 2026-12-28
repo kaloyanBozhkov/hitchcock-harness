@@ -29,7 +29,7 @@ from measure import level_of, samples, speech_level
 
 HOW = ('raw', 'clean', 'studio')
 DEFAULT = 'clean'
-VERSION = 2                              # of what these settings make: a new one makes the previews again
+VERSION = 4                              # of what these settings make: a new one makes the previews again
 LEVEL = -20.0                            # dBFS over the voice, when no AI line is there to match
 RATE = speech.RATE
 FULL = 32768                             # samples() are 16-bit numbers; here 1.0 is the loudest
@@ -49,6 +49,9 @@ FALL, ECHO = 15, 0.25                    # dB, and s: in a dry room a voice fall
 ESS = -9                                 # dB: s sounds louder than this under the voice are hard
 TOO_NEAR = 20                            # dB: with noise nearer than this after the clean-up, the studio steps make words harder to hear
 PEAK = -1.0                              # dBTP
+APART = 200                              # ms: a sound this far from the speech is a knock when it is shorter than
+KNOCK, PITCHLESS = 60, 80                # KNOCK, or than PITCHLESS and has no pitch: an "uh" that Whisper left out is longer, or has one
+VOICED = 0.43                            # how alike a sound is to itself a few pitch periods later, for it to have a pitch
 SOFT = 250                               # ms: no first sound before a word is longer; what is, is the street
 
 
@@ -62,7 +65,7 @@ def ff(x, *filters):
                         '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
     if r.returncode: raise RuntimeError(f'ffmpeg could not do {",".join(filters)}: {r.stderr.decode(errors="replace").strip()[-300:]}')
     y = np.frombuffer(r.stdout, '<f4').astype(float); y = np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
-    n = 2 * len(x); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
+    n = 1 << (2 * len(x)).bit_length(); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
     c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n); c = np.concatenate([c[-far:], c[:far + 1]]) if far else c[:1]
     late = int(np.argmax(c)) - far
     return np.pad(y[late:], (0, late)) if late >= 0 else np.pad(y[:late], (-late, 0))
@@ -219,7 +222,7 @@ def studio(x):
 
 def true_peak(x):
     """The peak between the samples too, in dBTP."""
-    n = len(x); X = np.fft.rfft(x); return dbfs(np.abs(np.fft.irfft(np.pad(X, (0, 2 * n + 1 - len(X))), 4 * n)).max() * 4) if n else -120.0
+    x = np.pad(x, (0, (1 << len(x).bit_length()) - len(x))); n = len(x); X = np.fft.rfft(x); return dbfs(np.abs(np.fft.irfft(np.pad(X, (0, 2 * n + 1 - len(X))), 4 * n)).max() * 4) if n else -120.0
 
 
 def finished(x, level):
@@ -255,6 +258,45 @@ def measured(src):
     HEARD[key] = x, m; return HEARD[key]
 
 
+def words_beside(src):
+    """What Whisper heard in a recording, as film.words_of() keeps it beside it; None when it was not asked yet."""
+    try:
+        with open(os.path.splitext(src)[0] + '.stt.json', encoding='utf-8') as fh: got = json.load(fh)
+        return [dict(w, text=w['text'], start=float(w['start']), end=float(w['end'])) for w in (got['words'] if isinstance(got, dict) else got) if w.get('type', 'word') == 'word']
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def word_times(src, x):
+    """[(from, to)] in s of the words said in the recording src, x: those Whisper heard, without what it wrote over silence at the end."""
+    W = words_beside(src)
+    if not W: return []
+    from own_voice import invented, silences_of                                # here: own_voice.py needs this module
+    n = invented(W, silences_of(x * FULL, W), (), {}); return [(w['start'], w['end']) for w in (W[:-n] if n else W)]
+
+
+def has_pitch(x):
+    """Whether a short sound is a voice's: it still goes on 12 to 25 ms later, a pitch period or a few, where the ring of a knock is over."""
+    x = np.convolve(x, np.hanning(RATE // 1000), 'same'); x = x - x.mean(); n = len(x)
+    c = np.fft.irfft(np.abs(np.fft.rfft(x, 2 * n)) ** 2)[:n]; far = c[RATE * 12 // 1000:RATE * 25 // 1000]
+    return bool(len(far) and far.max() > VOICED * c[0])
+
+
+def without_knocks(x, words=()):
+    """(from, to) in ms: x without a knock before its speech or after it, such as the taps on Record and Stop. A knock is a short
+    sound on its own. One that holds a word is none, but no word does not mean no voice: Whisper leaves out an "uh" and a
+    stammer. words: word_times(), in ms of x."""
+    e = speech.level(x * FULL); e -= np.percentile(e, 95); groups, lo, hi = [], 0, len(x) * 1000 // RATE
+    for k in np.where(e > max(speech.SURE, speech.room(e) + speech.FLOOR))[0] * speech.HOP:
+        if groups and k - groups[-1][1] < speech.PAUSE: groups[-1][1] = k + speech.HOP
+        else: groups.append([k, k + speech.HOP])
+    knock = lambda a, b: b - a < KNOCK or b - a < PITCHLESS and not has_pitch(x[a * RATE // 1000:b * RATE // 1000])
+    middle = [(a + b) / 2 for a, b in words]                                   # Whisper stretches a word over the silence beside it
+    while len(groups) > 1 and groups[-1][0] - groups[-2][1] >= APART and knock(*groups[-1]) and not any(m > groups[-2][1] for m in middle): hi = groups.pop()[0] - 30
+    while len(groups) > 1 and groups[1][0] - groups[0][1] >= APART and knock(*groups[0]) and not any(m < groups[1][0] for m in middle): lo = groups.pop(0)[1] + 30
+    return lo, hi
+
+
 def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     """The recording src, or its part from start to end (s), edited into the wav dst. Returns {how, did, rating, words, before and
     after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear()."""
@@ -264,6 +306,8 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     first, last = int((start or 0) * RATE), min(int(end * RATE) if end else len(x), len(x)); at = max(0, first - int(BEFORE * RATE))
     raw = x[at:min(len(x), last + int(AFTER * RATE))]; y, did = cleaned(raw, m)
     part = ff(y, 'highpass=f=200')[first - at:last - at]                       # what is left of a street is mostly under that
+    lo, hi = without_knocks(part, [(1000 * a - first * 1000 / RATE, 1000 * b - first * 1000 / RATE) for a, b in word_times(src, x) if first <= a * RATE < last])
+    last = first + int(hi * RATE / 1000); first += int(lo * RATE / 1000); part = part[int(lo * RATE / 1000):int(hi * RATE / 1000)]
     ab = speech.edges(part * FULL)                                             # all three are cut where the clean one's words are
     if ab is None: raise ValueError(f'no voice was heard in {os.path.basename(src)} from {first / RATE:.1f} to {last / RATE:.1f} s')
     a = max(0.0, max(speech.cut_from(part * FULL, ab[0]), ab[0] - SOFT) / 1000 - film.LEAD); b = min(ab[1] / 1000 + film.TAIL, len(part) / RATE)
@@ -345,7 +389,7 @@ def preview(F, src, line=None, how=None):
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
     how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
-    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, cut, level)).encode()).hexdigest()[:20]
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, cut, level, words_beside(src))).encode()).hexdigest()[:20]
     home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
@@ -356,7 +400,7 @@ def preview(F, src, line=None, how=None):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
             polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level)
-            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(got, fh, indent=1, ensure_ascii=False)
+            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(dict(got, film=os.path.basename(F)), fh, indent=1, ensure_ascii=False)     # whose it is: the app gives it for no other
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

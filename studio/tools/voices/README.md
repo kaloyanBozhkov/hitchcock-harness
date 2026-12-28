@@ -130,6 +130,9 @@ can have an AI voice.
   person and the numbers. `again` is too loud for the microphone, very quiet, noise nearly as loud as the voice, or no voice.
   An echoing room is only a hint: it is read from how fast the ends of the words fall away. Noise is told from the pauses, so
   nothing is said of it when there is none.
+- **A knock is no speech:** the tap on Record or on Stop, a short sound with a pause between it and the voice, does not make the line longer, and is
+  cut from the room the line keeps around it. Only a sound under 60 ms goes, or one under 80 ms without a pitch, and never one that Whisper heard
+  a word in. That it heard none proves nothing: it leaves out an "uh" and a stammer.
 - **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
 - **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
   its recording is handed in again.
@@ -173,6 +176,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
+- **How it sounds** is chosen on the page too, and kept in `voices/polish.json` (The clean-up, above). A line that is in the film already the app builds again with
+  `record.py --redo`: its sound changes, its length and word times do not. So a clip made from the line before has the old sound, until its dialogue track is made again.
 - `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.
