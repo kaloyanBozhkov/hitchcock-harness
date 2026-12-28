@@ -2,15 +2,17 @@
 scene gets a built file and never runs a film's own set.py, its seats, marks and views come by name, and what stands in a shot's way is found.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_places.py [-v]
 How a place looks is seen in Blender only (examples/place/g_place.py)."""
-import importlib, json, math, os, subprocess, sys, tempfile, types, unittest
+import importlib, json, math, os, pathlib, shutil, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); BLOCKS = os.path.join(os.path.dirname(HERE), 'blender')
 sys.path[:0] = [HERE, BLOCKS]
 from kit import places
 
+BLENDER = next((p for p in (os.environ.get('BLENDER_BIN'), '/Applications/Blender.app/Contents/MacOS/Blender', shutil.which('blender')) if p and os.path.isfile(p)), None)
+
 SET = dict(size=(5, 4, 2.6), seats={'sofa-1': [0, 0.7, 0.27, 270]}, tops={'low': 0.24}, marks={'middle': [0, -0.9, 270], 'sofa-behind': [0, 1.4, 270]}, hides={'sofa-behind': 'sofa'},
-           views={'wide': [[0, -2, 1], [0, 1, 0.8], 80]}, prints={}, switches={}, pieces={'sofa': ['sofa']}, air=None)
+           views={'wide': [[0, -2, 1], [0, 1, 0.8], 80]}, prints={}, switches={}, pieces={'sofa': ['sofa']}, lamps={}, air=None)
 
 
 class InAFilm(unittest.TestCase):
@@ -34,16 +36,27 @@ class InAFilm(unittest.TestCase):
     def test_a_place_that_is_not_built_or_was_changed_is_refused_with_the_command(self):
         with self.assertRaises(SystemExit) as e: places.build('den', {'time': 'day'})
         self.assertIn('is not built with these changes', str(e.exception)); self.assertIn("build_place.py -- --film %s --place den --changes '{\"time\": \"day\"}'" % self.film, str(e.exception))
-        path = places.built(self.d, 'den', {}, True); os.makedirs(os.path.dirname(path)); open(path, 'w').close()
-        with open(path[:-6] + '.json', 'w') as fh: json.dump(dict(SET, sources=places.sources(self.d)), fh)
-        self.write('room(6, 4, 2.6)')
+        path = self.built(); self.write('room(6, 4, 2.6)'); self.assertIn('den changed since it was built (set.py)', self.refused())
+        self.built(); open(os.path.join(self.d, 'colours.py'), 'w').close(); self.assertIn('(colours.py)', self.refused(), 'a file set.py reads')
+        self.built()
+        with open(path, 'a') as fh: fh.write('x')
+        self.assertIn('not the one its record was written with', self.refused())
+        with open(path[:-6] + '.json', 'w') as fh: fh.write('{"seats')
+        self.assertIn('can\'t be read', self.refused())
+
+    def built(self):
+        path = places.built(self.d, 'den', {}, True); os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as fh: fh.write('a file')
+        with open(path[:-6] + '.json', 'w') as fh: json.dump(dict(SET, sources=places.sources(self.d), blend=places.sha(path)), fh)
+        return path
+
+    def refused(self):
         with self.assertRaises(SystemExit) as e: places.build('den', {})
-        self.assertIn('den changed since it was built', str(e.exception))
+        self.assertIn('build_place.py -- --film %s --place den' % self.film, str(e.exception)); return str(e.exception)
 
     def test_a_scene_never_runs_a_films_own_file(self):
         """the Mac's runner checks the script it is given, not what that script would run: so nothing here may"""
-        self.write('raise RuntimeError("run")'); path = places.built(self.d, 'den', {}, True); os.makedirs(os.path.dirname(path)); open(path, 'w').close()
-        with open(path[:-6] + '.json', 'w') as fh: json.dump(dict(SET, sources=places.sources(self.d)), fh)
+        self.write('raise RuntimeError("run")'); self.built()
         try: places.build('den', {})
         except RuntimeError: self.fail('set.py was run')
         except Exception: pass                               # (the stand-in Blender has no objects to give)
@@ -91,6 +104,77 @@ class Switches(unittest.TestCase):
             for k, says in ((dict(tme='day'), 'no switch'), (dict(time='noon'), "one of 'night', 'day'"), (dict(party='yes'), 'True or False'), (dict(sofa='blue'), '')):
                 with self.assertRaisesRegex(ValueError, says): ask(**k)
         for n in ('place', 'realset'): sys.modules.pop(n, None)
+
+
+SCENE = """import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+from kit import cameras, places; tags = sys.modules['kit.nametag']
+setup('S1', 3.0); R = room('den'); a = figure('ANNA'); b = figure('BEN'); stand(a, 0, (0, -0.6), 270); stand(b, 0, *R.mark('sofa-behind'))
+R.picture('poster', 'poster.png'); lamp = R.obj('floor-lamp'); light = next(o for o in lamp.children if o.type == 'LIGHT'); bpy.context.view_layer.update(); x = light.matrix_world.translation.x
+lamp.location.x -= 0.5; bpy.context.view_layer.update(); print('LAMP %.2f' % (light.matrix_world.translation.x - x), len({o.type for o in lamp.children}))
+nametag(a, 'A'); nametag(a, 'ANNABELLA', t=1.5)
+shot('1', 0, 1, 50, (0, 2.9, 0.75), (0, -0.6, 0.7), in_frame=['ANNA']); shot('2', 1, 3, 50, (0, -1.6, 0.45), (0, 1.3, 0.55), in_frame=['BEN']); shot('3', 1, 3, 60, (0, -2.2, 0.8), (0, -0.6, 0.8), in_frame=['ANNA'])
+make_cameras(); shot_plan([('1', '1', 0, 1), ('2', '2', 1, 1.2), ('3', '3', 1.2, 3)]); places.open_up(); print('OUT', json.dumps(R.out)); seen = lambda n, t: (S.sc.frame_set(F(t)), not bpy.data.objects[n].hide_render)[1]; poster = R.prints['poster']['object']
+print('POSTER', seen(poster, 0.5), seen(poster, 2), 'WALL', seen(R.pieces['wall-N'][0], 0.5), seen(R.pieces['wall-N'][0], 2), 'SOFA', seen(R.pieces['sofa'][0], 1.1))
+tags.build(); o = max((o for o in S.sc.objects if o.get('hh_tag')), key=lambda o: len(o.data.vertices)); size = lambda f: (S.sc.frame_set(f), o.scale.y / -o.location.z)[1]; f0 = F(1.5)
+print('POP %.3f' % (max(size(f) for f in range(f0, f0 + 14)) / size(f0 + 30)), 'WIDEST %.3f' % max((S.sc.frame_set(f), abs(o.location.x) + o.dimensions.x / 2)[1] / (-o.location.z * math.tan(math.radians(cameras.hfov(60) / 2))) for f in range(f0, f0 + 14)))
+"""
+
+
+@unittest.skipUnless(BLENDER, 'no Blender here')
+class InBlender(unittest.TestCase):
+    """the small room of examples/place, with a poster, built and played in"""
+    @classmethod
+    def setUpClass(cls):
+        t = tempfile.TemporaryDirectory(); cls.addClassCleanup(t.cleanup); cls.film = t.name; d = os.path.join(t.name, 'places', 'den'); os.makedirs(d); os.makedirs(os.path.join(t.name, 'previz')); os.makedirs(os.path.join(t.name, 'blender'))
+        shutil.copy(os.path.join(HERE, 'examples', 'place', 'set.py'), d); shutil.copy(os.path.join(HERE, '..', '..', 'styles', 'cute', 'style.json'), os.path.join(t.name, 'blender'))
+        with open(os.path.join(d, 'set.py'), 'a') as fh: fh.write("\nwith on('N'): picture_frame(0, 0.5, 0.9, 0.9, '#f7c451', '#7fc4c0', name='poster')\n")
+        with open(os.path.join(t.name, 'previz', 'film.json'), 'w') as fh: json.dump(dict(title='T', prefix='T', ratio='9:16', fps=24, cast=dict(ANNA=dict(height=1.0), BEN=dict(height=0.8))), fh)
+        from PIL import Image
+        Image.new('RGB', (40, 40), (200, 60, 60)).save(os.path.join(t.name, 'poster.png')); cls.said = cls.blender(os.path.join(BLOCKS, 'build_place.py'), '--place', 'den', slot=False)
+
+    @classmethod
+    def blender(cls, script, *more, slot=True, allow=False):
+        env = {k: v for k, v in os.environ.items() if k != 'PREVIZ_SLOT'}; env.update(KIT=HERE, PYTHONDONTWRITEBYTECODE='1', **(dict(PREVIZ_SLOT='1') if slot else {}))
+        r = subprocess.run([BLENDER, '-b', '--factory-startup', '--python-exit-code', '1', '--enable-autoexec' if allow else '--disable-autoexec', '-P', script, '--', '--film', cls.film, *more], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+        return r.stdout + r.stderr
+
+    def scene(self, text, name='S1.py', **k):
+        p = os.path.join(self.film, name)
+        with open(p, 'w') as fh: fh.write(text)
+        return self.blender(p, **k)
+
+    def test_a_scene_in_a_room(self):
+        """the wall before the lens goes with the poster on it; the sofa somebody hides behind stays; a lamp moves with its light; a tag pops and stays in the picture"""
+        said = self.scene(SCENE); line = lambda w: next((x for x in said.split('\n') if x.startswith(w)), said[-3000:])
+        self.assertEqual(line('POSTER'), 'POSTER False True WALL False True SOFA True'); self.assertEqual(line('LAMP'), 'LAMP -0.50 2'); out = json.loads(line('OUT')[4:]); self.assertIn('wall-N', out['1']); self.assertNotIn('sofa', out['2'])
+        self.assertTrue(line('POP').startswith('POP'), said[-1500:]); pop, widest = float(line('POP').split()[1]), float(line('POP').split()[3]); self.assertGreater(pop, 1.1); self.assertLessEqual(widest, 1.0)
+
+    def test_the_look_leaves_the_room_its_colours(self):
+        said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); sys.argv += ['--beauty', 'draft']; from kit import *
+from kit import beauty, places, style; from types import SimpleNamespace
+setup('S2', 1.0); R = room('den'); shot('1', 0, 1, 50, (0, -2, 1), (0, 1, 0.7)); make_cameras(); shot_plan(); B = SimpleNamespace(style=beauty.film_style(S.film_dir), models={}, background=None); B.background = places.around(B); style.apply(B)
+m = [s.material for o in S.sc.objects if o.get('hh_place') and o.type == 'MESH' for s in o.material_slots if 'Principled BSDF' in s.material.node_tree.nodes]
+print('OWN', len(m) > 10 and all(x.node_tree.nodes['Principled BSDF'].outputs[0].is_linked and not any(n.type == 'SHADERTORGB' for n in x.node_tree.nodes) for x in m), 'LAMPS', all(not o.hide_render for o in S.sc.objects if o.type == 'LIGHT' and o.get('hh_place')))""", 'S2.py')
+        self.assertIn('OWN True LAMPS True', said, said[-3000:])
+
+    def test_code_in_a_built_file_is_neither_run_nor_kept(self):
+        """a place is data: a driver and a text put into its file by hand are gone from the scene, and never ran, scripts allowed or not"""
+        ran = os.path.join(self.film, 'ran'); blend = os.path.join(self.film, 'places', 'den', 'built', 'den.blend'); keep = {p: pathlib.Path(p).read_bytes() for p in (blend, blend[:-6] + '.json')}
+        try:
+            said = self.scene("""import bpy, json, hashlib, sys
+p = sys.argv[sys.argv.index('--film') + 1] + '/places/den/built/den.blend'; bpy.ops.wm.read_factory_settings(use_empty=True)
+with bpy.data.libraries.load(p) as (a, b): b.objects = list(a.objects)
+code = '__import__("pathlib").Path(%r).touch() or 1.0' % (sys.argv[sys.argv.index('--film') + 1] + '/ran'); o = next(x for x in b.objects if x.type == 'MESH'); d = o.driver_add('location', 0).driver; d.type = 'SCRIPTED'; d.expression = code
+m = o.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Roughness'].driver_add('default_value').driver; m.expression = code; t = bpy.data.texts.new('run.py'); t.write('import pathlib'); t.use_module = True; o['note'] = t
+bpy.data.libraries.write(p, set(b.objects) | {t}); j = json.load(open(p[:-6] + '.json')); j['blend'] = hashlib.sha1(open(p, 'rb').read()).hexdigest(); json.dump(j, open(p[:-6] + '.json', 'w')); print('POISONED')""", 'poison.py', slot=False); self.assertIn('POISONED', said, said[-3000:])
+            if os.path.exists(ran): os.remove(ran)
+            for allow in (False, True):
+                said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S3', 1.0); R = room('den'); S.sc.frame_set(5); bpy.context.view_layer.update(); has = lambda x: bool(x and getattr(x, 'animation_data', None) and x.animation_data.drivers)
+print('LEFT', len(bpy.data.texts), sum(has(o) for o in bpy.data.objects), sum(has(m) or has(m.node_tree) for m in bpy.data.materials))""", 'S3.py', allow=allow)
+                self.assertIn('LEFT 0 0 0', said, said[-3000:]); self.assertFalse(os.path.exists(ran), 'code from a built file ran')
+        finally:
+            for p, b in keep.items(): pathlib.Path(p).write_bytes(b)
 
 
 if __name__ == '__main__': unittest.main()

@@ -56,6 +56,14 @@ class Place(unittest.TestCase):
     def test_a_wider_line_takes_more_room(self):
         tag = dict(size=1.0, second=''); self.assertAlmostEqual(N.tall(dict(tag, rim=3)) - N.tall(tag), 4 * N.RIM * N.SIZE)
 
+    def test_a_pop_stays_in_the_picture(self):
+        for x, foot, wide, high in ((0.5, 0.3, 0.9, 0.05), (0.12, 0.3, 0.2, 0.05), (0.9, 0.3, 0.17, 0.05), (0.5, 0.05, 0.3, 0.045)):
+            k = N.held(1.2, x, foot, wide, high); self.assertLess(k, 1.2); self.assertGreaterEqual(k, 1.0); self.assertTrue(x - k * wide / 2 >= 0 and x + k * wide / 2 <= 1 and foot - k * high >= 0, (x, foot))
+        self.assertEqual(N.held(1.2, 0.5, 0.3, 0.3, 0.05), 1.2)
+
+    def test_a_turn_beside_a_cut_is_on_the_cut(self):
+        cuts = [0.0, 2.0, 5.0]; self.assertEqual([N.at_cuts(t, cuts, 24) for t in (1.96, 2.1, 3.0, 4.9)], [2.0, 2.0, 3.0, 5.0])
+
     def test_a_tag_that_turns_over(self):
         q = [dict(who='A', name='???'), dict(who='B', name='b'), dict(who='A', name='Ann', t=4.0), dict(who='A', name='Anna', t=6.0)]; self.assertEqual([(t['name'], a, b) for t, a, b in N.spans(q)], [('???', 0.0, 4.0), ('b', 0.0, math.inf), ('Ann', 4.0, 6.0), ('Anna', 6.0, math.inf)])
         wide = [N.turned(f, 10, 40, True, True) for f in range(10, 41)]; self.assertLess(max(wide[0], wide[-1]), 0.4); big = [N.popped(f, 10, True) for f in range(10, 41)]; self.assertAlmostEqual(max(big), 1 + N.POP[0], 1); self.assertEqual((big[0], big[-1], N.popped(14, 10, False)), (1.0, 1.0, 1.0)); self.assertEqual(wide[N.FLIP:-N.FLIP], [1.0] * (31 - 2 * N.FLIP)); self.assertEqual([N.turned(f, 10, 40, False, False) for f in (10, 40)], [1.0, 1.0], 'a cut is no turn')

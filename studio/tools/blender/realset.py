@@ -33,7 +33,7 @@ TURN = dict(N=0, W=90, S=180, E=-90)                # deg: a back wall turned to
 def begin(name, soft, **asked):
     """a new set, nothing drawn yet; asked: what the scene wants changed (switches())"""
     P.S.update(soft=soft, rnd=random.Random(name), px=(1080, 1920), side=None); SET.clear()
-    SET.update(name=name, size=None, seats={}, tops={}, marks={}, hides={}, views={}, pieces={}, lights=[], asked=asked, switches={}, prints={}, air=None, before={o.name for o in bpy.data.objects})
+    SET.update(name=name, size=None, seats={}, tops={}, marks={}, hides={}, views={}, pieces={}, lights=[], asked=asked, switches={}, prints={}, lamps={}, air=None, before={o.name for o in bpy.data.objects})
 
 
 @contextlib.contextmanager
@@ -43,7 +43,10 @@ def _made(name=None, move=None, shadow=True):
     if move is not None:
         for o in new:
             if o.parent is None: o.matrix_world = move @ o.matrix_basis
-    if name: SET['pieces'].setdefault(name, []).extend(o.name for o in new)
+    if name:
+        SET['pieces'].setdefault(name, []).extend(o.name for o in new)
+        for p in SET['prints'].values():                        # (a print goes with the innermost piece it is on)
+            if p['object'] in {o.name for o in new}: p.setdefault('piece', name)
     for o in new:
         o.visible_shadow = o.visible_shadow and shadow
         if o.type == 'LIGHT': SET['lights'].append(o.name)
@@ -336,8 +339,9 @@ def finish():
     """the set as the scene gets it: each piece one object (two when a part of it throws no shadow), and the air's light in its colours. {piece: [its objects]}"""
     dg = bpy.context.evaluated_depsgraph_get(); prints = {p['object'] for p in SET['prints'].values()}; known = SET.pop('before') | {o for names in SET['pieces'].values() for o in names}
     SET['pieces'].setdefault('rest', []).extend(o.name for o in bpy.data.objects if o.type in ('MESH', 'CURVE') and o.name not in known and o.name not in prints)
+    held = set()
     for piece, names in SET['pieces'].items():
-        parts, whole = {}, []
+        parts, whole = {}, []; SET['lamps'][piece] = [n for n in dict.fromkeys(names) if n in bpy.data.objects and bpy.data.objects[n].type == 'LIGHT' and n not in held]; held |= set(SET['lamps'][piece])
         for o in (bpy.data.objects[n] for n in dict.fromkeys(names) if n not in prints):
             if o.type not in ('MESH', 'CURVE'): continue
             new = bpy.data.objects.new(piece, bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=False, depsgraph=dg)); new.matrix_world = o.matrix_world.copy(); bpy.context.scene.collection.objects.link(new); parts.setdefault(o.visible_shadow, []).append((new, o))
@@ -347,7 +351,7 @@ def finish():
                 with bpy.context.temp_override(active_object=new[0], object=new[0], selected_objects=new, selected_editable_objects=new): bpy.ops.object.join()
             new[0].visible_shadow = shadow; new[0]['piece'] = piece; whole.append(new[0].name)
         SET['pieces'][piece] = whole
-    SET['pieces'] = {k: v for k, v in SET['pieces'].items() if v}
+    SET['pieces'] = {k: v for k, v in SET['pieces'].items() if v}; SET['lamps'] = {k: v for k, v in SET['lamps'].items() if v}
     return SET['pieces']
 
 

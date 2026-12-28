@@ -600,7 +600,8 @@ R.picture('poster', 'locations/poster.png')                       # a picture of
   to copy), then build it, which writes `built/<name>.blend` and `.json`; again for each set of changes and after each change to `set.py`:
   `<blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film $FILM --place <name> [--changes '{"time": "day"}']`.
   `room()` names this command when there is something to build.
-- **A scene never runs `set.py`.** It loads the built file as data, as it loads a character's model. So the building tool doesn't go through
+- **A scene never runs `set.py`.** It loads the built file as data, as it loads a character's model, and takes any driver or text out of it. The file has to be
+  the one that was built from the folder as it is now (every file in it but `built/`), or `room()` stops and says how to build it. So the building tool doesn't go through
   `blender_run.py`, nor through the Mac's job runner, where nothing git does not know may choose what runs (`scripts/blender-runner/README.md`).
 - **Previz and finished shot load the same file,** so a seat or a mark is in both where it is in one. The previz shows it grey.
 - **Light:** the place's lamps light the room, the look's key lights the characters, with a hint of the room's colour in it. They throw their shadows in the
@@ -608,7 +609,8 @@ R.picture('poster', 'locations/poster.png')                       # a picture of
   in a `shot()` of your own say so: `R.light(0.6, '3')`.
 - **What stands in the way** of a face, or right before the lens, a wall or a lamp, is out of that shot alone, and a line says so; so is another
   character in a `close_up(alone=False)`. What somebody hides behind stays, for who stands at one of the place's hiding marks (`R.hides`).
-  `R.keep('sofa', '3')` and `R.hide('plant-1', '3')` decide it by hand.
+  `R.keep('sofa', '3')` and `R.hide('plant-1', '3')` decide it by hand. A film's picture goes with the wall it hangs on.
+- **Moving a piece:** `R.obj('floor-lamp').location.x -= 0.4` takes all of it along, its light too; its seats and marks stay where `set.py` put them.
 - One place a scene, and no `backdrop()` in it. `examples/place/g_place.py` shows a place from every kind of camera. A party room with 33 lamps and three
   characters took under a second a frame at 1080x1920 on the owner's M4 Max. Tested by `test_places.py`.
 

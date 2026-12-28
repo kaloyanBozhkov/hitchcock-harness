@@ -72,6 +72,16 @@ def popped(f, first, comes):
     k = (f - first - FLIP + 1) / POP[1]; return 1 + POP[0] * math.sin(math.pi * k) if comes and 0 < k < 1 else 1.0
 
 
+def held(size, x, foot, wide, high):
+    """how much larger a tag may be here at most: size, or what keeps it in the picture (its middle and its foot, its width and height there)"""
+    return max(1.0, min(size, 2 * (min(x, 1 - x) - 0.005) / wide, (foot - 0.005) / high))
+
+
+def at_cuts(since, cuts, fps):
+    """when a tag turns over: a turn that has no room before a cut or right after one happens on the cut, where no turn is seen"""
+    c = min(cuts, key=lambda c: abs(c - since)); return c if abs(c - since) * fps < 2 * FLIP else since
+
+
 def _way(head, others):
     """(the head's top on every frame, evened out and never under the head's own; its middle; the sides it keeps to)"""
     top = soft([min(h[2] for h in head[max(0, i - SOFT):i + SOFT + 1]) for i in range(len(head))]); x = soft([(l + r) / 2 for l, r, _ in head]); lo, hi = EDGE, 1 - EDGE; mean = lambda v: sum(v) / len(v)
@@ -273,6 +283,7 @@ def build():
     def heads(i, n, frames): return _heads(SHOTS[i], n, frames)
     @functools.lru_cache(None)
     def limbs(i, n, frames): return _arms(SHOTS[i], n, frames)
+    cuts_ = sorted({t for _, _, a, b in PLAN for t in (a, b)}); tags = [dict(t, t=at_cuts(t['t'], cuts_, S.fps)) if t.get('t') else t for t in tags]
     for t, since, till in spans(tags):
         me, wide, high, font = _letters(t); [me.materials.append(_paint('nametag-%s-%s' % (t['who'], k), t[k])) for k in ('colour', 'edge')]; done, no = [], []
         for lab, i, t0, t1 in PLAN:
@@ -298,7 +309,7 @@ def build():
                 at = lay(H, others, *box, k, ink); arms = [sum(q, []) for q in zip(*(limbs(i, n, frames) for n in on))]; far = before(at, k * box[0], k * box[1], arms, [_sharp(s_, sec(f)) for f in frames])
                 o = bpy.data.objects.new('nametag-%s-%s' % (t['who'], lab), me); S.sc.collection.objects.link(o); o.parent = s_['obj']; o['hh_tag'] = t['who']; o.visible_shadow = False
                 for f, (x, y), d in zip(frames, at, far):
-                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); q = k * SIZE * t['size'] * h_ * popped(f, a, a > whole[0]); o.scale = q * turned(f, a, b - 1, a > whole[0], b < whole[1]), q, q
+                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); q = k * SIZE * t['size'] * h_ * held(popped(f, a, a > whole[0]), x, y, k * box[0], k * box[1]); o.scale = q * turned(f, a, b - 1, a > whole[0], b < whole[1]), q, q
                     o.keyframe_insert('location', frame=f); o.keyframe_insert('scale', frame=f)
                 for f, hidden in ((0, True), (frames[0], False), (frames[-1] + 1, True)): o.hide_render = hidden; o.keyframe_insert('hide_render', frame=f)
                 set_interp(o, 'CONSTANT'); done.append(dict(shot=lab, first=frames[0], last=frames[-1], size=round(k * t['size'], 2)))

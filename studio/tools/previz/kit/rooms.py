@@ -223,7 +223,9 @@ def room(plan, name=None, **changes):
     """build a room from a plan dict, or from the film's location `plan` (a key of film.json's locations). Returns a Room.
     room('<place>', time='evening', ...) builds a place of the film instead, in its real shapes, with these changes (places.py)"""
     from . import places
-    if isinstance(plan, str) and places.folder(plan): return places.build(plan, changes)
+    if isinstance(plan, str) and places.folder(plan):
+        if plan in S.film.locations: print('previz kit: NOTE %s is a place of the film and a location of film.json: room() takes the place' % plan)
+        return places.build(plan, changes)
     if changes: raise ValueError('room(): %s: only a place of the film can be changed so (%s)' % (', '.join(changes), places.known()))
     plan = S.film.room_plan(plan) if isinstance(plan, str) else dict(plan)
     if name: plan['name'] = name

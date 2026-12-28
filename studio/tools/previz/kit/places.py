@@ -6,6 +6,7 @@ name, before its figures sit down in it, and gets the built file, never running 
     sit(fig, 0, R.seat('sofa-2')); stand(fig, 0, *R.mark('middle')); R.top('low')      its seats, marks and tops, by name
     shot('1', 0, 2.4, **R.view('wide'))                          its camera places: from, at, lens
     R.picture('poster', 'locations/poster.png')                  a picture of the film's on a wall, a lid, a book (R.prints lists them)
+    R.obj('floor-lamp').location.x -= 0.4                         a piece moved whole, with its light; its seats and marks stay
 
 Previz and finished shot load the same file, so a mark or a seat is in both where it is in one. The previz shows it grey, with its lamps; the
 beauty run shows it in its colours, lit by its own lamps, which light nobody: a character's light is the film's look, a little of the
@@ -45,7 +46,7 @@ class Place(dict):
     """what room('<place>') returns: a room's words (seat, top), and more; the names are the set's own"""
     def __init__(self, name, SET, files):
         dict.__init__(self); self.place = True; self.name = name; self.plan = {}; self.files = files; w, d, h = SET['size']; self.H, self.ceil_t = h, 0.1
-        self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces'))
+        self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces')); self.whole = {}
         self.air = SET['air']; self.by_hand = []; self.given = {}; self.out = {}; self.levels = {}
 
     def _named(self, what, name):
@@ -63,8 +64,13 @@ class Place(dict):
         """a camera place, for shot(id, t0, t1, **R.view('wide'))"""
         pos, pt, diag = self._named('views', name); return dict(pos=tuple(pos), pt=tuple(pt), diag=diag)
     def obj(self, name):
+        """the piece, to move or turn it whole: an empty that holds all its parts, its lamps and its prints. (Its seats and marks stay where
+        set.py put them.)"""
         import bpy
-        return bpy.data.objects[self._named('pieces', name)[0]]
+        self._named('pieces', name); return bpy.data.objects[self.whole[name]]
+    def parts(self, piece):
+        """the names of what is seen of a piece: its meshes, and the prints on it that have a picture"""
+        return list(self.pieces.get(piece, ())) + [p['object'] for n, p in self.prints.items() if p.get('piece', 'rest') == piece and n in self.given]
     def hide(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), True) for s in shots]
     def keep(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), False) for s in shots]
     def light(self, share, *shots):
@@ -97,12 +103,26 @@ def built(folder_, name, changes, soft_):
     return os.path.join(folder_, 'built', name + ('' if word == '{}' else '-' + hashlib.sha1(word.encode()).hexdigest()[:8]) + '.blend')
 
 
+def sha(path):
+    with open(path, 'rb') as fh: return hashlib.sha1(fh.read()).hexdigest()
+
+
 def sources(folder_):
-    """what a built place was made from: {file: its hash}"""
-    out = {}
-    for f in (os.path.join(folder_, 'set.py'), os.path.join(BLOCKS, 'realset.py'), os.path.join(BLOCKS, 'place.py')):
-        with open(f, 'rb') as fh: out[os.path.basename(f)] = hashlib.sha1(fh.read()).hexdigest()
-    return out
+    """what a built place was made from, each file's hash: {place: every file of its folder but what was built, blocks: this repo's}"""
+    mine = {}
+    for d, ds, fs in os.walk(folder_):
+        ds[:] = sorted(x for x in ds if not (d == folder_ and x == 'built') and x != '__pycache__')
+        mine.update({os.path.relpath(os.path.join(d, f), folder_): sha(os.path.join(d, f)) for f in sorted(fs) if not f.startswith('.')})
+    return dict(place=mine, blocks={f: sha(os.path.join(BLOCKS, f)) for f in ('realset.py', 'place.py')})
+
+
+def record(path):
+    """(a built place's record, what is wrong with it in words): the file whole, the very one that was built with it, or (None, why)"""
+    try:
+        with open(path[:-6] + '.json', encoding='utf-8') as fh: made = json.load(fh)
+        if not all(k in made for k in ('blend', 'sources', 'pieces', 'lamps')) or 'place' not in made['sources']: return None, 'was built by an older build_place.py'
+        return (made, None) if made['blend'] == sha(path) else (None, 'has a built file that is not the one its record was written with, or is cut off')
+    except (OSError, ValueError, TypeError): return None, 'has a built file that can\'t be read'
 
 
 def build(name, changes):
@@ -115,17 +135,25 @@ def build(name, changes):
     if getattr(S.room, 'place', None): raise ValueError('the scene plays in %s already: one place a scene' % S.room.name)
     d = folder(name); path = built(d, name, changes, soft(S.film_dir)); how = 'build it first, not through blender_run.py: <blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film %s --place %s%s' % (S.film_dir, name, " --changes '%s'" % json.dumps(changes) if changes else '')
     if not os.path.isfile(path) or not os.path.isfile(path[:-6] + '.json'): sys.exit('previz kit: room(): %s is not built%s: %s' % (name, ' with these changes' if changes else '', how))
-    with open(path[:-6] + '.json', encoding='utf-8') as fh: made = json.load(fh)
-    now = sources(d)
-    if made['sources']['set.py'] != now['set.py']: sys.exit('previz kit: room(): %s changed since it was built: %s' % (name, how))
-    if made['sources'] != now: print('previz kit: NOTE %s was built with older blocks (tools/blender/realset.py); to take the new ones, %s' % (name, how))
+    made, wrong = record(path); now = sources(d)
+    if wrong: sys.exit('previz kit: room(): %s %s: %s' % (name, wrong, how))
+    other = sorted(f for f in {*made['sources']['place'], *now['place']} if made['sources']['place'].get(f) != now['place'].get(f))
+    if other: sys.exit('previz kit: room(): %s changed since it was built (%s): %s' % (name, ', '.join(other), how))
+    if made['sources']['blocks'] != now['blocks']: print('previz kit: NOTE %s was built with older blocks (tools/blender/realset.py); to take the new ones, %s' % (name, how))
+    from mathutils import Matrix, Vector
+    was = _everything()
     with bpy.data.libraries.load(path, link=False) as (src, dst): names = list(src.objects); dst.objects = list(names)
+    _only_shapes(was)
     now_ = {n: o for n, o in zip(names, dst.objects) if o is not None}; mine = list(now_.values())
     for o in mine: S.sc.collection.objects.link(o)
     made['pieces'] = {k: [now_[n].name for n in v if n in now_] for k, v in made['pieces'].items()}
     for p in made['prints'].values(): p['object'] = now_[p['object']].name
     for o in mine: o.hide_viewport = o.hide_render = bool(o.get('hh_print'))          # (a print is seen once it has its picture)
-    R = Place(name, made, [os.path.join(d, 'set.py'), path, path[:-6] + '.json'])
+    made['lamps'] = {k: [now_[n].name for n in v if n in now_] for k, v in made['lamps'].items()}; R = Place(name, made, [os.path.join(d, f) for f in now['place']] + [path, path[:-6] + '.json'])
+    for piece, own in made['pieces'].items():                    # one handle for each piece, on the floor in its middle
+        ps = [bpy.data.objects[n] for n in own + made['lamps'].get(piece, []) + [p['object'] for p in made['prints'].values() if p.get('piece', 'rest') == piece]]; c = [o.matrix_world @ Vector(q) for n in own for o in [bpy.data.objects[n]] for q in o.bound_box]
+        e = bpy.data.objects.new('place-' + piece, None); e.empty_display_size = 0.1; e['hh_place'] = name; S.sc.collection.objects.link(e); e.location = [(min(q[i] for q in c) + max(q[i] for q in c)) / 2 for i in (0, 1)] + [0.0]; R.whole[piece] = e.name
+        for o in ps: o.parent = e; o.matrix_parent_inverse = Matrix.Translation(e.location).inverted()
     if not beauty():
         for o in [o for o in mine if o.type == 'LIGHT' and o.data.type == 'POINT' and not o.data.use_shadow]: mine.remove(o); bpy.data.objects.remove(o)      # (the small lamps' own shine: a colour, and slow)
         for o in mine:
@@ -134,6 +162,25 @@ def build(name, changes):
         world((1, 1, 1), 0.35)
     ROOMS[name] = R; S.room = R
     print('previz kit: place %s: %d pieces, %d lamps; %s' % (name, len(R.pieces), sum(o.type == 'LIGHT' for o in mine), ', '.join('%s=%r' % (k, v['now']) for k, v in R.switches.items()) or 'nothing to change')); return R
+
+
+def _everything():
+    """every datablock there is now, by its address"""
+    import bpy
+    return {x.as_pointer() for k in dir(bpy.data) for c in [getattr(bpy.data, k)] if isinstance(c, bpy.types.bpy_prop_collection) for x in c}
+
+
+def _only_shapes(was):
+    """of what a built file brought in: no drivers, no keys and no texts. A place needs none, and a driver or a text can hold code, which would
+    stay in the scene and in every .blend saved from it"""
+    import bpy
+    for k in dir(bpy.data):
+        c = getattr(bpy.data, k)
+        if not isinstance(c, bpy.types.bpy_prop_collection): continue
+        for x in [x for x in c if x.as_pointer() not in was]:
+            for y in (x, getattr(x, 'node_tree', None), getattr(x, 'shape_keys', None)):
+                if y is not None and getattr(y, 'animation_data', None): y.animation_data_clear()
+            if k == 'texts': bpy.data.texts.remove(x)
 
 
 def here():
@@ -188,8 +235,9 @@ def open_up():
     from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
     from .figures import FIGS, head_world, clear_probes, fig_tag
     from .talk import _out
-    dg = bpy.context.evaluated_depsgraph_get(); trees = {}
-    for piece, names in R.pieces.items():
+    bpy.context.view_layer.update(); trees = {}                  # (a script may have moved a piece)
+    for piece in dict.fromkeys([*R.pieces, *(p.get('piece', 'rest') for n, p in R.prints.items() if n in R.given)]):
+        names = R.parts(piece)
         if piece == 'floor': continue
         ts = [BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in (bpy.data.objects[n] for n in names)]
         trees[piece] = lambda a, w, far, ts=ts: next((d for t in ts for d in [t.ray_cast(Vector(a), Vector(w), far)[3]] if d is not None), None) if far > 0 else None
@@ -214,7 +262,7 @@ def open_up():
             for n in in_the_way(others, lens, [[tuple(head_world(w, t))] for w in s['close_up'] if w in FIGS], rays): _out(n, s['t0'], s['t1']); print('previz kit: shot %s: %s stands in the way: not in it' % (s['id'], n))
     clear_probes()
     for piece in {p for v in R.out.values() for p in v}:
-        for o in (bpy.data.objects[n] for n in R.pieces[piece]):
+        for o in (bpy.data.objects[n] for n in R.parts(piece)):
             for _, i, t0, _ in PLAN: o.hide_render = piece in R.out[SHOTS[i]['id']]; o.keyframe_insert('hide_render', frame=F(t0))
             set_interp(o, 'CONSTANT', 'hide_render')
     for sid, v in R.out.items():
@@ -281,6 +329,6 @@ def around(B):
                 full = o.data.energy
                 for q, (_, _, t0, _) in zip(dim, PLAN): o.data.energy = full * q; o.data.keyframe_insert('energy', frame=F(t0))
                 set_interp(o.data, 'CONSTANT')
-    with open(R.files[0], 'rb') as fh: sha = hashlib.sha1(fh.read()).hexdigest()
+    made_of = sha(os.path.join(os.path.dirname(os.path.dirname(next(f for f in R.files if f.endswith('.blend')))), 'set.py'))
     warm = [round(0.75 + 0.25 * v / max(R.air[0]), 4) for v in R.air[0]] if R.air else [1, 1, 1]
-    return dict(kind='place', place=R.name, sha1=sha, switches={k: v['now'] for k, v in R.switches.items()}, pictures=R.given, out=R.out, light=dict(rgb=warm, fill=warm))
+    return dict(kind='place', place=R.name, sha1=made_of, switches={k: v['now'] for k, v in R.switches.items()}, pictures=R.given, out=R.out, light=dict(rgb=warm, fill=warm))

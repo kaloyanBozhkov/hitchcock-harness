@@ -38,7 +38,7 @@ def main():
     prints = {p['object'] for p in S['prints'].values()}
     for o in bpy.data.objects: o['hh_place'] = name; o['hh_print'] = o.name in prints
     bpy.data.libraries.write(out, set(bpy.data.objects), compress=True)
-    record = dict({k: S[k] for k in ('size', 'seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces', 'air')}, name=name, soft=soft, changes=changes, sources=places.sources(folder))
+    record = dict({k: S[k] for k in ('size', 'seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces', 'lamps', 'air')}, name=name, soft=soft, changes=changes, sources=places.sources(folder), blend=places.sha(out))
     with open(out[:-6] + '.json', 'w', encoding='utf-8') as fh: json.dump(record, fh, indent=1)
     print('BUILT %s: %d pieces, %d lamps, %.1f MB' % (out, len(S['pieces']), sum(o.type == 'LIGHT' for o in bpy.data.objects), os.path.getsize(out) / 1e6))
 
