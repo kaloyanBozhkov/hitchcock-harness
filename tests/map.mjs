@@ -57,6 +57,7 @@ export default [
   { file: 'scripts/cut-check-test.ts', tier: 'slow', covers: ['scripts/cut-check.ts', 'src/server/edit/cut-check*.ts', 'src/server/edit/alma-drop.ts'], secs: 5 },
   { file: 'scripts/cut-detect-test.ts', tier: 'quick', covers: ['src/server/edit/cutChoose.ts', 'src/server/edit/takePlan.ts', 'src/components/edit/shotCount.ts', 'src/server/edit/shots.ts'], secs: 3 },
   { file: 'scripts/cut-stream-test.ts', tier: 'slow', covers: ['src/server/edit/stream*.ts', 'src/server/edit/render.ts', 'src/components/edit/fullsize.ts'], secs: 8 },
+  { file: 'scripts/dev-remote-test.ts', tier: 'quick', covers: ['scripts/dev-remote.mjs', 'scripts/with-parent.mjs', 'package.json'], secs: 8 },
   { file: 'scripts/drag-take-test.ts', tier: 'quick', covers: ['src/components/edit/dragTake.ts', 'src/components/edit/placeFile.ts', 'src/components/edit/shots.ts'], secs: 1 },
   { file: 'scripts/editwork-test.ts', tier: 'quick', covers: ['src/components/lib/editWork.ts', 'src/server/films/read/pickups.ts', 'src/components/flow/FlowBoard.tsx', 'src/fixtures/left.ts'], secs: 1 },
   { file: 'scripts/elements-test.ts', tier: 'quick', covers: ['src/components/lib/derive.ts', 'src/components/pages/ElementsPage.tsx', 'src/components/characters/Cards.tsx', 'src/server/films/read/cast.ts', 'src/fixtures/elements.ts'], secs: 1 },

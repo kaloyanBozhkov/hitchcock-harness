@@ -120,6 +120,15 @@ async function main(): Promise<void> {
   process.env.HARNESS_TAILNET_USERS = 'me@example.com';
   ok('tailnet: a named login from a tailnet address needs no key', (await proxy(viaTs(owner))).headers.get('x-middleware-next') === '1');
   ok('tailnet: another login still needs the key', (await proxy(viaTs({ ...owner, 'tailscale-user-login': 'you@example.com' }))).status === 401);
+  const refusal = async (h: Record<string, string>) => { const r = await proxy(viaTs({ ...owner, ...h })); return { status: r.status, type: r.headers.get('content-type'), text: await r.text() }; };
+  const other = await refusal({ 'tailscale-user-login': 'Me@example.com' });
+  ok('tailnet: a refused login is told its own name, and not who gets in', other.status === 401 && other.text.includes('you are Me@example.com,') && !other.text.includes('me@example.com'), other);
+  const markup = await refusal({ 'tailscale-user-login': '<script>x</script>&@example.com' });
+  ok('tailnet: …as plain text, escaped', markup.type === 'text/plain; charset=utf-8' && markup.text.includes('&#60;script&#62;') && !markup.text.includes('<'), markup);
+  for (const [what, h] of [['Funnel', { 'tailscale-funnel-request': '?1' }], ['another tunnel', { 'cf-ray': 'x' }], ['an address off the tailnet', { 'x-forwarded-for': '203.0.113.9' }], ['no address', { 'x-forwarded-for': '' }]] as const) {
+    const r = await refusal({ 'tailscale-user-login': 'you@example.com', ...h });
+    ok(`tailnet: …and nothing of a login that came through ${what}`, r.status === 401 && !r.text.includes('you'), r);
+  }
   ok('tailnet: through Funnel still needs the key', (await proxy(viaTs({ ...owner, 'tailscale-funnel-request': '?1' }))).status === 401);
   ok('tailnet: through another tunnel (cf-ray) still needs the key', (await proxy(viaTs({ ...owner, 'cf-ray': 'x' }))).status === 401);
   ok('tailnet: a forwarded address off the tailnet still needs the key', (await proxy(viaTs({ ...owner, 'x-forwarded-for': '203.0.113.9' }))).status === 401);

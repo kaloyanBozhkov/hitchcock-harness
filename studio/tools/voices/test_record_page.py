@@ -148,10 +148,26 @@ class Page(unittest.TestCase):
         self.assertIn('nobody speaks as C03', self.make('--own', 'C03', code=1))
 
     def test_the_link(self):
-        out = self.make(); self.assertIn("\n/record/the-spoon\nThis goes after the app's own address", out); self.assertIn('HARNESS_PHONE_URL', out)
+        out = self.make(); self.assertIn("\n/record/the-spoon\nThis goes after the app's own address", out); self.assertIn('npm run dev:remote', out)
         out = self.make(HARNESS_URL='http://this-mac.example/'); self.assertIn('\nhttp://this-mac.example/record/the-spoon\nThis opens on this computer only', out)
         with open(os.path.join(self.root, '.env.local'), 'w') as fh: fh.write('HARNESS_PHONE_URL="https://my-mac.example.ts.net/"\n')
-        out = self.make(); self.assertIn('https://my-mac.example.ts.net/record/the-spoon\n', out); self.assertNotIn('HARNESS_PHONE_URL', out)
+        out = self.make(); self.assertIn('https://my-mac.example.ts.net/record/the-spoon\n', out); self.assertNotIn('dev:remote', out)
+
+    def test_the_link_while_dev_remote_runs(self):
+        def keep(text, folder='harness'):
+            os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+            with open(os.path.join(self.root, folder, 'phone-url'), 'wb') as fh: fh.write(text)
+        keep(b'https://my-mac.example.ts.net:8443\n')
+        out = self.make(HARNESS_URL='http://this-mac.example'); self.assertIn('\nhttps://my-mac.example.ts.net:8443/record/the-spoon\n', out); self.assertNotIn('dev:remote', out)
+        for bad in (b'', b'http://my-mac.example.ts.net\n', b'https://a.example\nhttps://b.example\n', b'https://a.example/x', b'https://me@a.example', b'https://a.example ' + b'x' * 400, b'\xff\xfe'):
+            keep(bad); self.assertIn('\nhttp://this-mac.example/record/the-spoon\n', self.make(HARNESS_URL='http://this-mac.example'), bad)
+        # the app's folder of records: the environment, else .env.local, a relative one from the app's folder
+        env = os.path.join(self.root, '.env.local')
+        with open(env, 'w') as fh: fh.write('HARNESS_DIR=data\n')
+        keep(b'https://from-the-file.example\n', 'data'); self.assertIn('\nhttps://from-the-file.example/record/', self.make())
+        keep(b'https://from-the-shell.example\n', 'side'); self.assertIn('\nhttps://from-the-shell.example/record/', self.make(HARNESS_DIR=os.path.join(self.root, 'side')))
+        with open(env, 'a') as fh: fh.write('HARNESS_PHONE_URL=https://set-by-hand.example\n')
+        self.assertIn('\nhttps://set-by-hand.example/record/', self.make())
 
     def test_refused(self):
         self.put('brief.md', BRIEF.replace('Blender, style cute', 'Higgsfield')); self.assertIn('for a Blender film', self.make(code=1))

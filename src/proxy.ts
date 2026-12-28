@@ -48,17 +48,28 @@ function tailnetAddress(a: string): boolean {
   return /^fd7a:115c:a1e0:/i.test(a);
 }
 
-/** Opt-in, off unless HARNESS_TAILNET_USERS names logins: a request that `tailscale serve` (your tailnet only) passed
- *  on from one of those logins needs no key. Tailscale writes who is asking (Tailscale-User-Login) and the tailnet
- *  address it came from (X-Forwarded-For); Funnel (the public internet) and any other tunnel or proxy still need the
- *  key, and so does a request whose forwarded address is not a tailnet one. */
-function tailnetOwner(request: NextRequest): boolean {
-  const allowed = (process.env.HARNESS_TAILNET_USERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const user = request.headers.get('tailscale-user-login') ?? '';
-  if (!allowed.length || !user || !allowed.includes(user)) return false;
-  if (['forwarded', 'cf-connecting-ip', 'cf-ray', 'tailscale-funnel-request'].some((h) => request.headers.has(h))) return false;
+/** The login of whoever asks, when `tailscale serve` (your tailnet only) passed the request on: Tailscale writes who is
+ *  asking (Tailscale-User-Login) and the tailnet address it came from (X-Forwarded-For). '' for Funnel (the public
+ *  internet), any other tunnel or proxy, and a request whose forwarded address is not a tailnet one. */
+function tailnetLogin(request: NextRequest): string {
+  if (['forwarded', 'cf-connecting-ip', 'cf-ray', 'tailscale-funnel-request'].some((h) => request.headers.has(h))) return '';
   const xff = (request.headers.get('x-forwarded-for') ?? '').split(',').map((a) => a.trim()).filter(Boolean);
-  return xff.length > 0 && xff.every(tailnetAddress);
+  return xff.length > 0 && xff.every(tailnetAddress) ? request.headers.get('tailscale-user-login') ?? '' : '';
+}
+
+/** Opt-in, off unless HARNESS_TAILNET_USERS names logins: one of those, through `tailscale serve`, needs no key.
+ *  Everybody else still does. */
+function tailnetOwner(login: string): boolean {
+  const allowed = (process.env.HARNESS_TAILNET_USERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return !!login && allowed.includes(login);
+}
+
+/** The refusal of a remote request, as plain text. A login that came through `tailscale serve` is said back to whoever
+ *  has it (other capitals would else be a riddle), and never which logins get in. */
+function refused(why: string, login: string): NextResponse {
+  const shown = login.slice(0, 200).replace(/[<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const as = login ? ` Tailscale says you are ${shown}, and HARNESS_TAILNET_USERS on the Mac does not name exactly that.` : '';
+  return new NextResponse(`Hitchcock Harness: ${why}${as}`, { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } });
 }
 
 /** A change asked for by another site: a page the user opens may POST to localhost (a text/plain body needs no
@@ -87,11 +98,12 @@ export async function proxy(request: NextRequest) {
   if (crossSite(request)) return new NextResponse('Hitchcock Harness: a change from another site is refused.', { status: 403 });
   const host = request.headers.get('host') ?? '';
   if (LOCAL.test(host) && !viaElsewhere(request)) return NextResponse.next();
-  if (tailnetOwner(request)) return NextResponse.next();
+  const login = tailnetLogin(request);
+  if (tailnetOwner(login)) return NextResponse.next();
 
   const token = process.env.HARNESS_TUNNEL_TOKEN ?? '';
   if (token.length < 16) {
-    return new NextResponse('Hitchcock Harness: remote access is off (no HARNESS_TUNNEL_TOKEN set on the Mac).', { status: 401 });
+    return refused('remote access is off (no HARNESS_TUNNEL_TOKEN set on the Mac).', login);
   }
 
   const url = request.nextUrl;
@@ -108,7 +120,7 @@ export async function proxy(request: NextRequest) {
 
   const c = request.cookies.get(COOKIE)?.value ?? '';
   if (same(c, await cookieOf(token))) return NextResponse.next();
-  return new NextResponse('Hitchcock Harness: open the unlock link from the Mac once on this device.', { status: 401 });
+  return refused('open the unlock link from the Mac once on this device.', login);
 }
 
 export const config = {
