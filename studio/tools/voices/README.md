@@ -130,6 +130,9 @@ can have an AI voice.
   person and the numbers. `again` is too loud for the microphone, very quiet, noise nearly as loud as the voice, or no voice.
   An echoing room is only a hint: it is read from how fast the ends of the words fall away. Noise is told from the pauses, so
   nothing is said of it when there is none.
+- **A knock is no speech:** the tap on Record or on Stop, a short sound with a pause between it and the voice, does not make the line longer, and is
+  cut from the room the line keeps around it. Whisper's word times beside the recording tell it from a last "no"; without them only what is
+  shorter than any word goes.
 - **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
 - **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
   its recording is handed in again.

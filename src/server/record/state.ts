@@ -172,7 +172,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
   const theirs = (c: ListCharacter): boolean => c.own || has.own(c.id);
   const mine = new Set(list.characters.filter((c) => (page.voices[personOf(c.id)] ?? (theirs(c) ? 'own' : 'ai')) === 'own').map((c) => c.id));
   const heard = new Map(await Promise.all(list.scenes.flatMap((s) => s.lines).filter((l) => mine.has(l.character) && page.lines[l.id] && stand(l).was === undefined)
-    .map(async (l) => [l.id, await hearLine(film, l.id, page.lines[l.id].file, howOf(choices, l.id, l.character))] as const)));
+    .map(async (l) => [l.id, await hearLine(film, l.id, page.lines[l.id].file, howOf(choices, l.id, l.character), !!page.lines[l.id].check)] as const)));
   return {
     characters: list.characters.map((c) => {
       const picture = has.face(c.id);
@@ -238,7 +238,7 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
     await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);
     await done();
-    void hearLine(film, line.id, file, howOf(choices, line.id, line.character));      // first, as it takes seconds, and says whether to record again
+    void hearLine(film, line.id, file, howOf(choices, line.id, line.character), false);      // first, as it takes seconds, and says whether to record again
     listenTo(film, line.id, file, (check) => keepCheck(slug, line.id, file, check));
     return recordView(slug);
   });

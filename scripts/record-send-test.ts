@@ -88,7 +88,7 @@ if os.path.exists(os.path.join(F, 'no-sound')): sys.exit('no voice was heard in 
 d = os.path.join(os.environ['HARNESS_DIR'], 'voice-previews', hashlib.sha1((src + how).encode()).hexdigest()[:20]); os.makedirs(d, exist_ok=True)
 for n in ('before', 'after'): open(os.path.join(d, n + '.wav'), 'w').write(n + ' ' + how)
 bad = os.path.exists(os.path.join(F, 'bad'))
-print(json.dumps(dict(how=how, did=['steady noise taken down'], rating='again' if bad else 'good', words='It is very quiet.' if bad else 'A good recording.', seconds=1.4, before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))))
+print(json.dumps(dict(how=how, did=['steady noise taken down'], rating='again' if bad else 'good', words='It is very quiet.' if bad else 'A good recording.', seconds=1.4 if os.path.exists(src.rsplit('.', 1)[0] + '.stt.json') and os.path.exists(os.path.join(F, 'tap')) else 1.9 if os.path.exists(os.path.join(F, 'tap')) else 1.4, before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))))
 `;
 /** Builds lines again with the edit chosen, as record.py --redo leaves them. */
 const RECORD = `import json, os, sys, time
@@ -435,6 +435,17 @@ async function main(): Promise<void> {
   rmSync(path.join(films, 'sound/hold-check'));
   await heard('sound');
 
+  // a tap at the end, told from a word once Whisper has written the words
+  put('sound', 'tap', ''); put('sound', 'hold-check', '');
+  await press('sound', 'take', { line: 'V01', file: await up('sound', m4a), rev: (await look('sound')).rev });
+  v = await until('the sound with a tap', ready('V01'));
+  check('made before it was listened to: with the tap', (line(v, 'V01').sound as { seconds: number }).seconds === 1.9 && line(v, 'V01').step === 'listening', v);
+  put('sound', 'audio/own/V01-page-2.stt.json', '[]');
+  rmSync(path.join(films, 'sound/hold-check'));
+  v = await until('the sound without it', (x) => line(x, 'V01').sound?.state === 'ready' && (line(x, 'V01').sound as { seconds: number }).seconds === 1.4);
+  check('…and once more after it, behind the page', line(v, 'V01').step === 'recorded', v);
+  rmSync(path.join(films, 'sound/tap'));
+
   put('sound', 'bad', '');
   a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: (await look('sound')).rev });
   check('studio for a character: kept where the studio\'s tools read it, and prepared anew', a.status === 200 && JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio"}' && a.body.sheet!.characters[0].how === 'studio' && line(a.body, 'V01').how === 'studio' && line(a.body, 'V01').sound?.state === 'preparing', a);
@@ -449,7 +460,7 @@ async function main(): Promise<void> {
   check('…and so is one from an older page', (await press('sound', 'sound', { character: 'C01', how: 'raw', rev: 0 })).body.stale === true);
   check('nothing is built for it: no line is in the film', !rows('redone.jsonl').length);
 
-  put('sound', 'audio/lines.json', [{ id: 'V01', character: 'C01', own: true, verified: true, takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'studio' } }] }]);
+  put('sound', 'audio/lines.json', [{ id: 'V01', character: 'C01', own: true, verified: true, takes: [{ recording: 'audio/own/V01-page-2.m4a', polish: { how: 'studio' } }] }]);
   put('sound', 'hold-build', '');
   v = await look('sound');
   check('in the film as chosen: nothing to do', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined, v);

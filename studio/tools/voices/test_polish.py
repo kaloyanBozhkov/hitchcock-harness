@@ -86,6 +86,29 @@ class Sound(unittest.TestCase):
         noisy = self.at('noisy'); x = recorded(self.dry, 'quiet room'); write(noisy, x + np.random.default_rng(3).normal(0, 10 ** (-29 / 20), len(x)))
         g = polish.polish(noisy, self.at('noisy', 'studio'), 'studio'); self.assertIn('studio steps left out', g['did'][-1]); self.assertEqual(g['rating'], 'again')
 
+    def test_a_tap_on_record_or_stop_is_no_speech(self):
+        loud = np.percentile(speech.level(self.dry * polish.FULL) - speech.FULL, 95); db = lambda v: 10 ** ((loud + v) / 20); z = lambda s: np.zeros(int(s * RATE)); t = np.arange(int(0.04 * RATE)) / RATE
+        tap = (np.sin(2 * np.pi * 240 * t) + np.random.default_rng(5).normal(0, 0.5, len(t))) * np.exp(-t / 0.012); tap /= np.sqrt(np.mean(tap ** 2))
+        word = lambda s, v: (lambda w: w / np.sqrt(np.mean(w[w != 0] ** 2)) * db(v))(voice([(0, s)], s=0.02)); room = lambda n: noise(n, -3, np.random.default_rng(6), 150, 4000) * db(-30)       # music, say
+        said = [(0.8, 2.0), (2.5, 3.9)]; end = 0.8 + GO[-1][1]                  # what Whisper hears of the voice, 0.8 s in
+        def cut(name, before, after, words):
+            x = np.concatenate([before, self.dry, after]); x += room(len(x)); p = self.at(name); write(p, x); js = p[:-4] + '.stt.json'
+            if os.path.exists(js): os.remove(js)
+            if words is not None:
+                with open(js, 'w') as fh: json.dump([dict(text='word', start=a, end=b) for a, b in words], fh)
+            g = polish.polish(p, self.at(name, 'out'), 'clean'); return g['speech'][1] - g['speech'][0], polish.samples(self.at(name, 'out')) / polish.FULL, g
+        lead = lambda *p: np.concatenate([*p, z(0.8 - sum(map(len, p)) / RATE)]); long = GO[-1][1]
+        for v in (-4, -19):
+            for words in (None, said, [(0.0, 2.0), (2.5, 4.4)]):                # stretched over the silences, and the taps in them
+                with self.subTest(tap=v, words=words):
+                    n, y, g = cut('taps', lead(z(0.2), tap * db(v)), np.concatenate([z(0.28), tap * db(v), z(0.4)]), words)
+                    self.assertAlmostEqual(n, long, delta=0.08); after = y[int((g['speech'][1] + 0.1) * RATE):]
+                    self.assertLess(np.abs(after).max(), 0.3 * np.abs(y).max())  # nor is it heard in the room the line keeps
+        for name, w, words in (('no', word(0.2, -5), [*said, (4.4, 4.7)]), ('soft yes', word(0.24, -18), [*said, (4.45, 4.8)]), ('soft yes', word(0.24, -18), None), ('no', word(0.12, -8), [*said, (4.3, 4.6)])):
+            with self.subTest(name, words=words):
+                n, _, _ = cut(name, z(0.8), np.concatenate([z(0.5), w, z(0.35), tap * db(-6), z(0.3)]), words); self.assertAlmostEqual(n, long + 0.05 + 0.5 + len(w) / RATE, delta=0.12)       # the word stays, the tap does not
+        n, _, _ = cut('no first', np.concatenate([word(0.12, -6), z(0.6)]), z(0.5), [(0.0, 0.2), *said]); self.assertGreater(n, long + 0.6)
+
     def test_studio_keeps_the_s_down_and_the_quiet_quiet(self):
         rng = np.random.default_rng(7); breath = noise(int(0.4 * RATE), -3, rng, 400, 7000) * np.hanning(int(0.4 * RATE)) ** 0.5
         breath *= 10 ** ((np.percentile(speech.level(self.dry * polish.FULL) - speech.FULL, 95) - 22) / 20); pad = np.zeros(RATE // 2); x = np.concatenate([self.dry, pad, breath, pad, self.dry])

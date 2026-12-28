@@ -27,7 +27,8 @@ export type LineSound = { state: 'preparing' | 'failed' } | { state: 'ready'; be
 const MAKE_MS = 120_000;
 /** A sound that could not be made is tried again after this long, at the next look. */
 const AGAIN_MS = 5 * 60_000;
-type Made = { sound: LineSound; key?: string; at: number };
+/** `heard`: with the words Whisper heard, by which a tap on Stop is told from a last short word. */
+type Made = { sound: LineSound; key?: string; at: number; heard?: boolean };
 /** On globalThis: every route bundle that loads this module has to see the same. `wanted`: the last one asked for of each line. */
 const G = globalThis as unknown as { __hhRecordHear?: { made: Map<string, Made>; wanted: Map<string, string>; building: Map<string, { more: boolean }> } };
 const now = (G.__hhRecordHear ??= { made: new Map(), wanted: new Map(), building: new Map() });
@@ -71,18 +72,28 @@ const KEY = /^[0-9a-f]{20}$/;
 /** A sound the page plays, by the name hearLine() gave it; undefined for any other. */
 export const previewFile = (key: string, name: string): string | undefined => (KEY.test(key) && (name === 'before.wav' || name === 'after.wav') ? path.join(previews(), key, name) : undefined);
 
-/** A line's recording before and after its edit: there, or being made from now on. */
-export async function hearLine(film: FilmTarget, line: string, take: string, how: How): Promise<LineSound> {
+/** A line's recording before and after its edit: there, or being made from now on. `heard`: it was listened to. One made before
+ *  that is made again behind the page, which goes on with the one it has unless the length is another now. */
+export async function hearLine(film: FilmTarget, line: string, take: string, how: How, heard: boolean): Promise<LineSound> {
   const id = `${path.join(film.dir, take)} ${how}`;
   const whose = `${film.dir} ${line}`;
   now.wanted.set(whose, id);
   const had = now.made.get(id);
   const gone = had?.key !== undefined && !(await exists(path.join(previews(), had.key, 'after.wav')));
-  if (had && !gone && !(had.sound.state === 'failed' && Date.now() - had.at > AGAIN_MS)) return had.sound;
+  if (had && !gone && !(had.sound.state === 'failed' && Date.now() - had.at > AGAIN_MS)) {
+    if (heard && !had.heard && had.sound.state === 'ready') {
+      had.heard = true;
+      inQueue(async () => {
+        const got = await make(film, line, take, how);
+        if (got.sound.state === 'ready' && had.sound.state === 'ready' && got.sound.seconds !== had.sound.seconds && now.made.get(id) === had) now.made.set(id, { ...got, at: Date.now(), heard });
+      }, true);
+    }
+    return had.sound;
+  }
   now.made.set(id, { sound: { state: 'preparing' }, at: Date.now() });
   inQueue(async () => {
     if (now.wanted.get(whose) !== id) { now.made.delete(id); return; }       // recorded or chosen anew meanwhile
-    now.made.set(id, { ...(await make(film, line, take, how)), at: Date.now() });
+    now.made.set(id, { ...(await make(film, line, take, how)), at: Date.now(), heard });
   }, true);
   return { state: 'preparing' };
 }
