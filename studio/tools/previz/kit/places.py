@@ -2,7 +2,7 @@
 of tools/blender/realset.py, which says how to write one, and what tools/blender/build_place.py built from it. The scene script asks for it by
 name, before its figures sit down in it, and gets the built file, never running set.py itself:
 
-    R = room('living-room', time='evening', sofa='#2f7f86')      what a place lets a scene change is listed when a word is wrong
+    R = room('living-room', time='evening', sofa='#2f7f86')      with these changes (its set.py's switches())
     sit(fig, 0, R.seat('sofa-2')); stand(fig, 0, *R.mark('middle')); R.top('low')      its seats, marks and tops, by name
     shot('1', 0, 2.4, **R.view('wide'))                          its camera places: from, at, lens
     R.picture('poster', 'locations/poster.png')                  a picture of the film's on a wall, a lid, a book (R.prints lists them)
