@@ -49,9 +49,9 @@ export function WhoseVoice({ who, voices, boxless, store, off }: { who: RecordCh
           </li>
         ))}
       </ul>
-      {boxless && <p role="alert" className="m-0 text-[13px] leading-normal text-warn">{boxless === 'broken' ? 'The other voices on your Mac have to be put right first' : 'The other voices are not on your Mac any more'}, so no line can be made in {who.as ? 'this one' : 'one'}. Tell whoever gave you the link{who.as && ', or choose Me'}.</p>}
+      {boxless && who.as && <p role="alert" className="m-0 text-[13px] leading-normal text-warn">{boxless === 'broken' ? 'The other voices on your Mac have to be put right first' : 'The other voices are not on your Mac any more'}, so no line can be made in this one. Tell whoever gave you the link, or choose Me.</p>}
       {who.as && !boxless && <p role="status" className="m-0 text-[13px] leading-normal text-sub">{who.making
-        ? `Your Mac is making ${plural(who.making.lines, 'line')} in ${voice}${who.making.about ? `, about ${inWords(who.making.about)}` : ''}. You can go on meanwhile.`
+        ? `Your Mac is making ${plural(who.making.lines, 'line')} as ${voice}${who.making.about ? `, about ${inWords(who.making.about)}` : ''}. You can go on meanwhile.`
         : 'Your Mac says your lines again in this voice. How you act them stays yours.'}</p>}
     </div>
   );

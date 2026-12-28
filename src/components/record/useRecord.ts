@@ -72,7 +72,7 @@ export function useRecord(slug: string) {
   }, [away, working, read]);
 
   /** One change, after those before it. */
-  const change = useCallback((act: 'take' | 'voice' | 'answer' | 'sound' | 'whose' | 'send', body: object): Promise<Answer> => {
+  const change = useCallback((act: 'take' | 'voice' | 'answer' | 'sound' | 'whose' | 'again' | 'send', body: object): Promise<Answer> => {
     const mine = queue.current.then(async () => {
       const a = await ask(`${base}/${act}`, { ...body, rev: seen.current?.rev });
       changes.current++;
@@ -117,7 +117,7 @@ export function useRecord(slug: string) {
 
   /** A press of a button: a second tap before the first is answered is the same press. */
   const pressing = useRef(false);
-  const press = useCallback(async (act: 'voice' | 'answer' | 'sound' | 'whose' | 'send', body: object) => {
+  const press = useCallback(async (act: 'voice' | 'answer' | 'sound' | 'whose' | 'again' | 'send', body: object) => {
     if (pressing.current) return;
     pressing.current = true;
     setNotice(undefined);
@@ -134,6 +134,8 @@ export function useRecord(slug: string) {
     sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
     /** In whose voice a character's lines are said: the owner's own, or one of the voice box's. */
     whose: (character: string, whose: string) => press('whose', { character, whose }),
+    /** Another go at a line's sound that could not be made, on the page and in the film. */
+    sayAgain: (line: string) => press('again', { line }),
     send: () => press('send', {}),
   }), [view, error, notice, pending, keep, sendUp, press]);
 }

@@ -66,14 +66,24 @@ function Asked({ line, about, alike, off, onAnswer }: { line: RecordLine; about:
 }
 
 /** What becomes of the line in the character's other voice, while After is the owner's own as yet. How long it takes stands with the character. */
-const otherVoice = ({ making, voiceless, came, unheard }: Extract<LineSound, { state: 'ready' }>, voice: string): string => {
+const otherVoice = ({ making, voiceless, came, unheard }: Ready, voice: string): string => {
   if (making) return `${voice} is still to come. Until then, After plays your own voice.`;
-  if (voiceless) return `${came !== undefined ? `In ${voice} it came out as “${came}”` : `${voice} could not be made for this line`}. After plays your own voice.`;
+  if (voiceless) return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so After plays your own voice.` : `After could not be made as ${voice}, and plays your own voice.`;
   return unheard ? `Your Mac could not check what ${voice} says here: listen to it.` : '';
 };
+type Ready = Extract<LineSound, { state: 'ready' }>;
+/** What was heard, inside a sentence: without the full stop of its own. */
+const quoted = (words: string): string => `“${words.replace(/\.+$/, '')}”`;
+
+/** What the film has of a line that could not be built as chosen, and After with it: one sentence for both. */
+function notAsChosen({ film, came }: RecordLine, voice: string, after: boolean): string {
+  if (film === 'kept') return `The new sound could not be made as ${voice}: the film keeps the line it had in that voice${after ? ', and After plays your own' : ''}.`;
+  const too = after ? ', and After plays it too' : '';
+  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try again, or record it again.` : `${voice} could not be made${after ? '' : ' for the film'}: the film has your own voice here${too}.`;
+}
 
 /** Where the line stands, in one sentence. */
-function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderState, filing: boolean, old: boolean, voice: string): { text: string; bad?: true } | undefined {
+function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderState, filing: boolean, old: boolean, voice: string, after: boolean): { text: string; bad?: true } | undefined {
   if (mic.line === line.id) {
     if (mic.phase === 'asking') return { text: 'Waiting for the microphone…' };
     if (mic.phase === 'recording') return { text: 'Recording. Say the line, then press Stop.' };
@@ -95,7 +105,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
     case 'mine': case 'said': return undefined;            // said under the answer (Asked)
     case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
-    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film === 'own' ? `In the film in your own voice. ${line.came !== undefined ? `In ${voice} it came out as “${line.came}”: try again, or record it again.` : `${voice} could not be made: try again, or choose Me above.`}` : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : 'In the film.' };
+    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film === 'own' || line.film === 'kept' ? notAsChosen(line, voice, after) : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : 'In the film.' };
     case 'words': return { text: `${line.another ? 'You said something else.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
     case 'nothing': return { text: `No words were heard in it. Record it again.${stays}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
@@ -112,7 +122,6 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
   const filing = !!store.view?.sheet?.filing;
   /** The name of the character's other voice. */
   const voice = store.view?.sheet?.voices?.find((v) => v.id === who.as)?.name ?? 'the other voice';
-  const at = standing(line, pending, mic, filing, old, voice);
   const [which, setWhich] = useState<Which>('after');
   // what plays goes on to its end, also when the Mac has the recording, or the two sounds made of it, meanwhile
   const [here, setHere] = useState<Spoken>();
@@ -125,6 +134,12 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
   // without a recording of this page's, what the film has: one that came through the chat
   const sound = pending?.state === 'refused' ? undefined : asItCame ?? heardOf(line, pending, which) ?? line.spoken;
   const made = !pending && !asItCame && line.sound?.state === 'ready' ? line.sound : undefined;
+  const voiceless = line.sound?.state === 'ready' && !!line.sound.voiceless;
+  const at = standing(line, pending, mic, filing, old, voice, voiceless);
+  /** The film's sentence has After in it. */
+  const both = line.step === 'in' && (line.film === 'own' || line.film === 'kept');
+  /** Something of the line could not be made as chosen: one button for all of it. */
+  const missing = !pending && line.film !== 'changing' && line.step !== 'failed' && line.step !== 'cut' && ((!!line.film && !old) || (line.sound?.state === 'ready' && voiceless && line.sound.came === undefined && !!who.as));
   const verdict = made && made.rating !== 'good' && line.step !== 'in' && line.step !== 'nothing' ? made : undefined;
   const record = () => { hush(); void recorder.start(line.id); };
   const about = `line ${n}, ${who.name}`;
@@ -144,7 +159,7 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           <Tap key="record" disabled={off && !mine} aria-disabled={waits || undefined} onClick={waits ? undefined : mine ? recorder.stop : record}
             aria-label={`${mine ? 'Stop recording' : sound ? 'Record again' : 'Record'} ${about}`}
             className={cn('aria-disabled:cursor-not-allowed aria-disabled:opacity-50', mine ? 'border-bad bg-bad px-6 text-bg hover:bg-bad' : !sound && 'px-6')}><Mark stop={mine} />{mine ? 'Stop' : asks || verdict?.rating === 'again' ? 'Record again' : sound ? 'Again' : 'Record'}</Tap>
-          {!mine && !pending && (line.film === 'old' || line.film === 'own') && !old && <Tap disabled={off || filing} onClick={() => void store.sound({ line: line.id }, line.how)}>Try again</Tap>}
+          {!mine && missing && <Tap disabled={off || filing} aria-label={`Try again to make the sound of ${about}`} onClick={() => void store.sayAgain(line.id)}>Try again</Tap>}
           {mine && mic.phase === 'recording' && <Meter recorder={recorder} />}
         </div>
       )}
@@ -156,11 +171,10 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           )}
           {/* there all the time, so that a screen reader says it when its words come */}
           <span role="status" className="text-[13px] text-sub empty:sr-only">{!made && !asItCame && line.sound?.state === 'preparing' ? 'Preparing the sound…' : ''}</span>
-          {made?.voiceless && made.came === undefined && who.as && <Tap disabled={off} aria-label={`Try ${voice} again, ${about}`} onClick={() => void store.whose(who.id, who.as!)} className="border-transparent px-2 text-[13px] text-sub">Try again</Tap>}
           <LineSoundChoice line={line} who={who} about={about} store={store} off={off || !!store.view?.sheet?.unread} />
         </div>
       )}
-      {who.as && <p role="status" className="m-0 text-[13px] leading-normal text-sub empty:sr-only">{!mine && made ? otherVoice(made, voice) : ''}</p>}
+      {who.as && <p role="status" className="m-0 text-[13px] leading-normal text-sub empty:sr-only">{!mine && made && !(both && made.voiceless) ? otherVoice(made, voice) : ''}</p>}
       <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
       <p role="status" className="m-0 text-[13px] leading-normal text-ink-2 empty:sr-only">{!mine && verdict ? `${verdict.words}${verdict.rating === 'again' ? ' Or send it as it is.' : ''}` : ''}</p>
       {asks && <Asked line={line} about={about} alike={(who.language ?? 'en') === 'en' && speltByEar(line.words, line.heard ?? '', cast)} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}

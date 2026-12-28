@@ -63,8 +63,9 @@ export const chosen = ({ hows }: Choices, line: string, character: string): How 
 export const howOf = (c: Choices, line: string, character: string): How => chosen(c, line, character) ?? DEFAULT;
 
 /** How a line in the film was built. `as`: the voice it was to be in; `came`: the words that came out in it, which were others; `failed`: it could
- *  not be made. Either way the line has the owner's own voice. */
-export interface Edit { how: How; as?: string; came?: string; failed?: true }
+ *  not be made. Either way the line has the owner's own voice. `kept`: the edit it could not be built with, as the voice box failed: it is the
+ *  line from before, in its voice. */
+export interface Edit { how: How; as?: string; came?: string; failed?: true; kept?: How }
 /** Whether a line is in the film with another edit, or in another voice, than it is to have (record.py wanted()). `edit`: the one it
  *  was built with; none for a line from before there was a choice, which stays as it is until somebody chooses. */
 export const differs = (c: Choices, line: string, character: string, edit: Edit | undefined): boolean => (chosen(c, line, character) ?? (edit && DEFAULT)) !== edit?.how || c.voices?.[character] !== edit?.as;
@@ -110,6 +111,7 @@ export async function hearLine(film: FilmTarget, line: string, take: string, { h
       had.heard = true;
       inQueue(async () => {
         const got = await (as ? inVoice(whose, id, (stop) => make(film, line, take, how, { as, ...line_ }, stop)) : make(film, line, take, how));
+        if (!got) { had.heard = false; return; }
         if (got.sound.state === 'ready' && had.sound.state === 'ready' && got.sound.seconds !== had.sound.seconds && now.made.get(id) === had) now.made.set(id, { ...got, at: Date.now(), heard });
       }, as ? RANK.voice : RANK.sound);
     }
@@ -122,27 +124,35 @@ export async function hearLine(film: FilmTarget, line: string, take: string, { h
     const { sound } = own;
     if (!as || sound.state !== 'ready') { now.made.set(id, { ...own, at: Date.now(), heard }); return; }
     now.made.set(id, { ...own, sound: { ...sound, making: true }, at: Date.now(), heard });
-    inQueue(async () => {
+    const say = async (): Promise<void> => {
       if (now.wanted.get(whose) !== id) { now.made.delete(id); return; }
       const words = heard || await exists(path.join(film.dir, take.replace(/\.\w+$/, '.stt.json')));      // it was listened to meanwhile
       const other = await inVoice(whose, id, (stop) => make(film, line, take, how, { as, ...line_ }, stop));
+      if (!other) { inQueue(say, RANK.voice); return; }                     // stopped, which is no failure: chosen again meanwhile, or let go
       if (now.wanted.get(whose) !== id) { now.made.delete(id); return; }
       now.made.set(id, { ...(other.sound.state === 'ready' ? other : { ...own, sound: { ...sound, voiceless: true as const } }), at: Date.now(), heard: words });
-    }, RANK.voice);
+    };
+    inQueue(say, RANK.voice);
   }, newest ? RANK.newest : RANK.sound);
   return { state: 'preparing' };
 }
 
-/** What says a line in another voice, so that it can be stopped when nobody wants that any more. */
-async function inVoice<T>(whose: string, id: string, run: (stop: AbortSignal) => Promise<T>): Promise<T> {
+/** What says a line in another voice, so that it can be stopped when nobody wants that any more: undefined then. */
+async function inVoice<T>(whose: string, id: string, run: (stop: AbortSignal) => Promise<T>): Promise<T | undefined> {
   const stop = new AbortController();
   now.saying.set(whose, { id, stop });
-  try { return await run(stop.signal); } finally { now.saying.delete(whose); }
+  try { const got = await run(stop.signal); return stop.signal.aborted ? undefined : got; } finally { now.saying.delete(whose); }
 }
 
-/** A press asks for a sound once more that could not be made. */
-export function tryAgain(film: FilmTarget): void {
-  for (const [id, { sound }] of now.made) if (id.startsWith(film.dir + path.sep) && (sound.state === 'failed' || (sound.state === 'ready' && sound.voiceless && sound.came === undefined))) now.made.delete(id);
+/** A press asks for a sound once more that could not be made: one recording's, or all of a film's. */
+export function tryAgain(film: FilmTarget, take?: string): void {
+  const of = take ? `${path.join(film.dir, take)} ` : film.dir + path.sep;
+  for (const [id, { sound }] of now.made) if (id.startsWith(of) && (sound.state === 'failed' || (sound.state === 'ready' && sound.voiceless && sound.came === undefined))) now.made.delete(id);
+}
+
+/** Lines were built, which can have found other goes: one that had other words to hear is asked for anew, as the film has it now. */
+function asInFilm(film: FilmTarget, lines: string[]): void {
+  for (const l of lines) { const id = now.wanted.get(`${film.dir} ${l}`); const s = id && now.made.get(id)?.sound; if (s && s.state === 'ready' && s.came !== undefined) now.made.delete(id); }
 }
 
 async function make(film: FilmTarget, line: string, take: string, how: How, voice?: Said & { as: string }, stop?: AbortSignal): Promise<Omit<Made, 'at'>> {
@@ -214,6 +224,7 @@ export function buildAgain(film: FilmTarget, which: (once: ReadonlySet<string>) 
         if ('why' in got && got.code === TAKEN && Date.now() - (since ??= Date.now()) < waitMs()) { later(); return; }
         since = undefined;
         for (const l of lines) { tried.add(l); mine.once.delete(l); }
+        asInFilm(film, lines);
         await new Writer('record page', film.show).ran(`tools/voices/record.py --redo ${lines.join(' ')}`, film.show(path.join(film.dir, 'audio')));
         if ('why' in got && !stop.signal.aborted) console.error(`[record page] ${film.slug}: ${lines.join(', ')} not built again: ${got.why}`);
         pokeFilm(film.slug);

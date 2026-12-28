@@ -112,7 +112,8 @@ for l in L:
         time.sleep(0.1)
         while os.path.exists(at('hold-voice')): time.sleep(0.02)
     l['takes'][0]['polish'] = dict(how=hows.get(l['id']) or hows.get(l['character']) or 'clean', **(dict(said_as=voice) if voice else {}), **(dict(other_words=came) if voice and came else dict(no_voice='it stopped') if voice and fails else {})); l['verified'] = not (voice and (came or fails))
-json.dump(L, open(at('audio/lines.json'), 'w'))
+with open(at('audio/lines.json.tmp'), 'w') as fh: json.dump(L, fh)
+os.replace(at('audio/lines.json.tmp'), at('audio/lines.json'))      # whole, as film.py saves it: the page may be reading
 `;
 const PICK = `import json, os, sys
 p = os.path.join(os.environ['FILM'], 'voices/cast.json'); c = json.load(open(p)) if os.path.exists(p) else {}
@@ -608,7 +609,8 @@ async function main(): Promise<void> {
   v = await see('no voice', (x) => { const s = line(x, 'V01').sound; return s?.state === 'ready' && !s.making; });
   check('…one that can\'t be made: the owner\'s own, and it is said', (line(v, 'V01').sound as typeof made).voiceless === true, v);
   rmSync(path.join(films, 'girl/no-voice'));
-  a = await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: v.rev });
+  a = await press('girl', 'again', { line: 'V01', rev: v.rev });
+  check('…Try again changes no choice', a.status === 200 && a.body.rev === v.rev && (await press('girl', 'again', { line: 'V09', rev: v.rev })).status === 409, a);
   v = await see('another try', (x) => { const s = line(x, 'V01').sound; return s?.state === 'ready' && !s.making; });
   check('…Try again: made', !(line(v, 'V01').sound as typeof made).voiceless, v);
   const inIt = (polish: object, verified = true) => put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish }] }]);
@@ -619,13 +621,15 @@ async function main(): Promise<void> {
   v = await see('the film', (x) => line(x, 'V01').film !== 'changing');
   check('…built; other words came out: it is in, in the owner\'s own voice, and the page says what was heard', line(v, 'V01').step === 'in' && line(v, 'V01').film === 'own' && line(v, 'V01').came === 'Who has my spool?', v);
   rmSync(path.join(films, 'girl/comes-out'));
-  a = await press('girl', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
+  a = await press('girl', 'again', { line: 'V01', rev: v.rev });
   v = await see('the second go', (x) => line(x, 'V01').film !== 'changing');
   check('…Try again says it once more: right', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && json<{ takes: { polish: { said_as: string } }[] }[]>('girl', 'audio/lines.json')[0].takes[0].polish.said_as === 'warm-girl', v);
 
   put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'warm-girl', not_built: { how: 'studio', why: 'it stopped', verified: true } } }] }]);
   v = await look('girl');
-  check('in its voice, and the new edit could not be built: in the film as it sounded before, with Try again', line(v, 'V01').step === 'in' && line(v, 'V01').how === 'studio' && line(v, 'V01').film === 'old' && line(v, 'V01').came === undefined, v);
+  check('in its voice, and the new edit could not be built: in the film with the one before, and no word that the new one is', line(v, 'V01').step === 'in' && line(v, 'V01').how === 'studio' && line(v, 'V01').film === 'kept' && line(v, 'V01').came === undefined, v);
+  put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'easy-man', not_built: { how: 'studio' } } }] }]);
+  check('…in another voice than the one chosen now: only as it sounded before', line(await look('girl'), 'V01').film === 'old');
 
   // several lines, and what waits for them
   a = await press('girl', 'take', { line: 'V03', file: await up('girl', m4a), rev: v.rev });
@@ -652,12 +656,31 @@ async function main(): Promise<void> {
   v = await see('the film', (x) => ['V01', 'V03'].every((id) => line(x, id).film !== 'changing' && line(x, id).film !== 'old'));
   check('in another voice: one line a job, a table read only after the last', JSON.stringify(redone().slice(before2).map((r) => [r.ids.join(), r.read])) === '[["V01",false],["V03",true]]', redone().slice(before2));
   check('…that can\'t be made: in the film in the owner\'s own voice, and shown so', ['V01', 'V03'].every((id) => line(v, id).step === 'in' && line(v, id).film === 'own' && line(v, id).came === undefined), v);
+  const both = (id: string) => (line(v, id).sound as typeof made).voiceless === true;
+  v = await see('nothing to hear in it either', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…nor to hear on the page', both('V01') && both('V03'), v);
   rmSync(path.join(films, 'girl/no-voice'));
   before2 = redone().length;
-  a = await press('girl', 'sound', { line: 'V03', how: 'raw', rev: v.rev });
-  a = await press('girl', 'sound', { line: 'V01', how: 'raw', rev: a.body.rev });
+  a = await press('girl', 'again', { line: 'V03', rev: v.rev });
+  a = await press('girl', 'again', { line: 'V01', rev: a.body.rev });
   v = await see('both again', (x) => ['V01', 'V03'].every((id) => line(x, id).film === undefined));
   check('…Try again at one, and at another while that is built: both have their go', redone().slice(before2).flatMap((r) => r.ids).sort().join() === 'V01,V03', redone().slice(before2));
+  v = await see('to hear, too', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…and one press puts both right, the film and what After plays', !both('V01') && !both('V03'), v);
+  put('girl', 'hold-voice', '');
+  a = await press('girl', 'sound', { character: 'C01', how: 'clean', rev: v.rev });
+  const inTheFilm = readFileSync(path.join(films, 'girl/audio/lines.json'), 'utf8');
+  put('girl', 'audio/lines.json', []);
+  const saying = heardOf('girl').length;
+  a = await press('girl', 'sound', { character: 'C01', how: 'studio', rev: a.body.rev });
+  a = await press('girl', 'whose', { character: 'C01', whose: 'sly', rev: a.body.rev });
+  for (let i = 0; i < 300 && !heardOf('girl').slice(saying).some((h) => h.how === 'studio sly'); i++) await new Promise((done) => setTimeout(done, 20));
+  const [away, back] = [press('girl', 'whose', { character: 'C01', whose: 'own', rev: a.body.rev }), press('girl', 'whose', { character: 'C01', whose: 'sly', rev: a.body.rev + 1 })];
+  check('away and back, at once', (await away).status === 200 && (await back).status === 200);
+  rmSync(path.join(films, 'girl/hold-voice'));
+  v = await see('the voice after all', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…the job that was stopped is no failure: the voice is made', !both('V01') && !both('V03'), v);
+  put('girl', 'audio/lines.json', inTheFilm);
   rmSync(path.join(films, 'girl/hold-check'));
   rmSync(path.join(homeOf, 'installed.json'));
   v = await look('girl');
