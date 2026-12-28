@@ -935,17 +935,18 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
 
 - **Path C, a rig of the model's own** (`external`, #13): a humanoid that comes with its rig (Meshy's, Mixamo,
   Rigify, VRM, or yours with a bone map) keeps its skeleton, weights, shape keys and actions; the kit drives it at
-  render time (#13b). On a version imported with `--keep-rig`, `rig.py --path C [--map <id>] [--rest <ear or tail>=<turn>:<lift>,...]`, on the Mac:
+  render time (#13b). On a version imported with `--keep-rig`, `rig.py --path C [--map <id>] [--trail <ear or tail>=<bone>,...] [--rest <ear or tail>=<turn>:<lift>,...]`, on the Mac:
   1. the family, from the bone names: `bonemap.detect` tries every `bonemaps/<id>.json` (a map's `strip`, Mixamo's
      `^mixamorig[0-9]*[:_]`, taken off the names first; a `.vrm`'s names read through its own humanoid table, refused
      without one), and the one whose bones are all in the rig is it (two that fit are a fault in the maps). `--map`
      forces one. A rig no map fits is refused: "the rig is no family the kit knows (closest: meshy: kit bones … unmapped
      (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)". The
      rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents. **Ears and tails** among them,
-     found by the word `ear` or `tail` in a bone's name (`LeftEar1`, `ear_01.L`, `Tail3`; not `EarRing` or `Ponytail`), are chains that move along by
+     found by the word `ear` or `tail` in a bone's name (`LeftEar1`, `ear_01.L`, `Tail3`; not hair, clothes or jewellery: `EarRing`, `pony_tail`, `CoatTail`; and only bones that carry skin, so no Rigify control), are chains that move along by
      themselves in a finished take (`tools/previz/README.md`, `kit/trails.py`): `rig.trails`, `ear.L`, `ear.R`, `tail`. They are held as the file has them, or
      as `--rest` says, in degrees to the character's left and up for each bone from its root on: `--rest tail=-40:-10,-30:0,-15:15` curls a
-     tail that points straight back to its right and up, where the front view shows it. A version rigged before this has none: rig a new one. The maps:
+     tail that points straight back to its right and up, where the front view shows it. `--trail` has the last word on the names: `--trail ear.L=Lug1,Lug2` for bones called something else,
+     `--trail tail=` for one that is none, `--trail none` for none at all. A version rigged before this has none: rig a new one. The maps:
      `meshy`, `mixamo` (any `mixamorig[N]:` prefix; the eyes, the head's top and the toes' ends ride their parents),
      `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; VRoid-shaped: the neck and
      the toes, optional in VRM 1.0, required; chest, upperChest and the shoulders riding the spine) and `rigify` (the

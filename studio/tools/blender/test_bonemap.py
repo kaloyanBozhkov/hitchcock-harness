@@ -375,22 +375,39 @@ class Trails(unittest.TestCase):
     PARENTS = {'mixamorig:Hips': None, 'mixamorig:Head': 'mixamorig:Hips', 'mixamorig:LeftEar1': 'mixamorig:Head', 'mixamorig:LeftEar2': 'mixamorig:LeftEar1', 'mixamorig:RightEar1': 'mixamorig:Head',
                'mixamorig:Tail1': 'mixamorig:Hips', 'mixamorig:Tail2': 'mixamorig:Tail1', 'tip': 'mixamorig:Tail2', 'tuft': 'mixamorig:Tail1'}
     EXTRA = [b for b in PARENTS if b not in ('mixamorig:Hips', 'mixamorig:Head')]
+    names = lambda self, name: list(bonemap.trails([name], {'Head': None, name: 'Head'}, {name}))
 
     def test_ears_and_tails_are_found_by_name(self):
-        self.assertEqual(bonemap.trails(self.EXTRA, self.PARENTS), {
+        self.assertEqual(bonemap.trails(self.EXTRA, self.PARENTS, set(self.PARENTS)), {
             'ear.L': {'kind': 'ear', 'bones': ['mixamorig:LeftEar1', 'mixamorig:LeftEar2']}, 'ear.R': {'kind': 'ear', 'bones': ['mixamorig:RightEar1']},
             'tail': {'kind': 'tail', 'bones': ['mixamorig:Tail1', 'mixamorig:Tail2', 'tip']}})
+        for name, found in (('ear_01.L', 'ear.L'), ('TAIL_01', 'tail'), ('EarR', 'ear.R'), ('LEFTEAR', 'ear.L'), ('RIGHTEAR2', 'ear.R'), ('LEFT_EAR', 'ear.L')): self.assertEqual(self.names(name), [found], name)
 
-    def test_only_whole_words_and_only_what_the_kit_does_not_drive(self):
-        for name, found in (('ear_01.L', 'ear.L'), ('TAIL_01', 'tail'), ('EarR', 'ear.R'), ('Rear', None), ('Gear', None), ('Ponytail', None), ('EarRing', None), ('Tear', None)):
-            self.assertEqual(list(bonemap.trails([name], {'Head': None, name: 'Head'})), [found] if found else [], name)
-        self.assertEqual(bonemap.trails([], self.PARENTS), {})
+    def test_hair_clothes_and_jewellery_are_none(self):
+        for name in ('Rear', 'Gear', 'Tear', 'Ponytail', 'PonyTail1', 'pony_tail', 'TwinTail_L', 'PigTail.R', 'CoatTail_L', 'ShirtTail', 'EarRing', 'ear_pendant_L', 'EarBud.L', 'EarPhone'): self.assertEqual(self.names(name), [], name)
+
+    def test_only_what_the_kit_does_not_drive_and_what_has_skin(self):
+        self.assertEqual(bonemap.trails([], self.PARENTS, set(self.PARENTS)), {}); self.assertEqual(bonemap.trails(self.EXTRA, self.PARENTS, set()), {})
+        self.assertEqual(bonemap.trails(self.EXTRA, self.PARENTS, {'mixamorig:LeftEar1'}), {'ear.L': {'kind': 'ear', 'bones': ['mixamorig:LeftEar1']}}, 'an end bone without skin')
+
+    def test_a_rigify_human_has_none(self):
+        """its controls are called ORG-ear.L, ear.L, ear.L.002 ...; its DEF bones move the skin, and those of the face ride the head"""
+        a, deform, _ = armature('rigify-human'); parents, deform = a['bones'], set(deform); m, gmap, extra, _ = bonemap.detect(list(parents))
+        help_ = bonemap.helpers(gmap, parents, deform, None, bonemap.counterpart(m)); extra = [b for b in extra if b not in help_]
+        self.assertTrue([b for b in extra if 'ear' in bonemap.words(b)], 'there are such names'); self.assertEqual(bonemap.trails(extra, parents, deform), {})
 
     def test_two_tails_have_two_names(self):
-        self.assertEqual(list(bonemap.trails(['TailA', 'TailB'], {'Hips': None, 'TailA': 'Hips', 'TailB': 'Hips'})), ['tail', 'tail2'])
+        self.assertEqual(list(bonemap.trails(['TailA', 'TailB'], {'Hips': None, 'TailA': 'Hips', 'TailB': 'Hips'}, {'TailA', 'TailB'})), ['tail', 'tail2'])
+
+    def test_named_and_dropped_by_hand(self):
+        parents = {'Head': None, 'Lug1': 'Head', 'Lug2': 'Lug1', 'Tail': 'Head', 'EarL': 'Head'}; of = lambda *given: bonemap.trails([b for b in parents if b != 'Head'], parents, set(parents), given)
+        self.assertEqual(of('ear.R=Lug1,Lug2')['ear.R'], {'kind': 'ear', 'bones': ['Lug1', 'Lug2']}); self.assertEqual(set(of('ear.R=Lug1,Lug2')), {'ear.L', 'ear.R', 'tail'}); self.assertEqual(set(of('tail=')), {'ear.L'})
+        self.assertEqual(of('none'), {}); self.assertEqual(set(of('none', 'tail=Lug1')), {'tail'}); self.assertEqual(of('tail2=EarL')['tail2']['kind'], 'tail'); self.assertNotIn('ear.L', of('tail2=EarL'), 'a bone is in one chain')
+        for given, says in (('wing=Lug1', 'ear.L, ear.R or tail'), ('tail', 'drops one'), ('ear.R=', 'no such ear or tail'), ('ear.R=Lug9', 'no bone Lug9'), ('ear.R=Head', 'drives Head itself'), ('ear.R=Lug2,Lug1', 'does not hang on')):
+            with self.assertRaisesRegex(MapError, says): of(given)
 
     def test_how_one_is_held(self):
-        found = bonemap.trails(self.EXTRA, self.PARENTS); held = bonemap.held(found, ['tail=-30:-10,-20:0,0:15'])
+        found = bonemap.trails(self.EXTRA, self.PARENTS, set(self.PARENTS)); held = bonemap.held(found, ['tail=-30:-10,-20:0,0:15'])
         self.assertEqual(held['tail']['rest'], [[-30, -10], [-20, 0], [0, 15]]); self.assertNotIn('rest', found['tail']); self.assertEqual(held['ear.L'], found['ear.L']); self.assertEqual(bonemap.held(found, None), found)
         for given, says in (('nose=1:1', 'no such ear or tail'), ('tail=1:1', 'each of its 3 bones'), ('tail=1:1,2,3:3', 'each of its 3 bones'), ('tail', 'each of its 3 bones'), ('ear.R=200:0', 'each of its 1 bones')):
             with self.assertRaisesRegex(MapError, says): bonemap.held(found, [given])

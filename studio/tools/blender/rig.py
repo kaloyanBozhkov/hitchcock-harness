@@ -3,7 +3,7 @@ Meshy's weights through fal (#34); or path C, the model's own humanoid rig kept 
 (#13). A Blender script, run through the slot wrapper (from the sandbox through the Mac's runner: python3
 scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|C|D]
-        [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>] [--map <id>] [--rest <name>=<turn>:<lift>,...]
+        [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>] [--map <id>] [--trail <name>=<bone>,...] [--rest <name>=<turn>:<lift>,...]
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --extents
 --extents: a rigged version (any path) measured once: each kit bone's thickness on its mesh in the kit's rest pose
 (meshfit.bone_extents, over the vertices with more than half their weight on it; face.py's meshes, hh_face, left out)
@@ -205,6 +205,8 @@ def argv():
                     'model\'s own rig by its bone map, D Meshy\'s weights (paid, through rig_meshy.py); the style\'s '
                     'rig.default by default (C for a version that kept its rig)')
     ap.add_argument('--map', help='path C: the bone map to use (bonemaps/<id>.json), else the family found from the bone names')
+    ap.add_argument('--trail', action='append', metavar='<name>=<bone>,...', help='path C: an ear or a tail whose bones are called something else (ear.L=Lug1,Lug2), '
+                    '"<name>=" for one found by name that is none, or none for none at all')
     ap.add_argument('--rest', action='append', metavar='<name>=<turn>:<lift>,...', help='path C: how a tail or an ear the rig has is held, in degrees to '
                     'the character\'s left and up, one pair a bone from its root on (tail=-30:-10,-25:0,-15:10); as in the file without it')
     ap.add_argument('--bends', help='paths B and D: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
@@ -1384,6 +1386,11 @@ def rig_paid(folder, receipt):
         raise Refused(f'the rigged file\'s receipt {receipt}: {e}')
 
 
+def skinned(meshes):
+    """The names of the bones that move some of the meshes' skin themselves"""
+    return {o.vertex_groups[g.group].name for o in meshes for v in o.data.vertices for g in v.groups if g.weight > 1e-4 and g.group < len(o.vertex_groups)}
+
+
 def path_c(A, n, folder, rec, t0):
     """Path C (README, Rigging, Path C; the docstring's): the version's kept rig mapped by its family, its rest correction
     worked out, the proportions made from its joints, the joint test reported, the contract checked and saved. Returns
@@ -1415,7 +1422,7 @@ def path_c(A, n, folder, rec, t0):
     extra = [b for b in extra if b not in helper]
     info['helpers'] = helper
     try:
-        info['trails'] = trails = bonemap.held(bonemap.trails(extra, parents), A.rest)
+        info['trails'] = trails = bonemap.held(bonemap.trails(extra, parents, skinned(meshes), A.trail), A.rest)
     except bonemap.MapError as e:
         raise Refused(str(e))
     for a, ns in bonemap.clashes(m, names).items():
@@ -1529,8 +1536,8 @@ def run(A):
     why = refusal(rec, kind, folder)
     if why:
         raise Refused(why)
-    if A.rest and kind != 'external':
-        raise Refused('--rest is path C\'s: how an ear or a tail of the model\'s own rig is held')
+    if (A.rest or A.trail) and kind != 'external':
+        raise Refused('--trail and --rest are path C\'s: the ears and tails of the model\'s own rig, and how they are held')
     if A.map and kind != 'external':
         raise Refused('--map is path C\'s (a rig of the model\'s own, by its bone map)')
     if kind == 'external' and (A.bends or A.preview or A.export or A.rigged or A.skinning):
