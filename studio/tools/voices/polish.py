@@ -19,6 +19,8 @@ pause would count as the room.
         filed, and its choice (else the default) when --how is not given
     FILM=<film> .venv/bin/python tools/voices/polish.py choose V05|C01 raw|clean|studio|default
         kept in voices/polish.json, a line's own choice before its character's; then record.py --redo V05 builds it
+    FILM=<film> .venv/bin/python tools/voices/polish.py voice C01 <voice>|own
+        whose voice a character's lines are in, after that edit: one of the voice box's (voice_box.py voices), or the person's own
 How well it works: fixtures/polish/measure_polish.py. Needs numpy and ffmpeg."""
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 sys.dont_write_bytecode = True
@@ -297,9 +299,22 @@ def without_knocks(x, words=()):
     return lo, hi
 
 
-def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
+def in_voice(y, voice, seed=None):
+    """y said again in one of the voice box's voices: as many samples, its words where they were."""
+    import voice_box
+    with tempfile.TemporaryDirectory() as d:
+        line, out = os.path.join(d, 'line.wav'), os.path.join(d, 'out.wav')
+        subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-c:a', 'pcm_f32le', line], input=y.astype('<f4').tobytes(), check=True)
+        try: voice_box.shared().say(line, out, voice, voice_box.SEEDS[0] if seed is None else seed)
+        except voice_box.BoxError as e: raise ValueError(str(e)) from None
+        z = samples(out) / FULL
+    return np.pad(z, (0, max(0, len(y) - len(z))))[:len(y)]
+
+
+def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL, voice=None, seed=None):
     """The recording src, or its part from start to end (s), edited into the wav dst. Returns {how, did, rating, words, before and
-    after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear()."""
+    after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear(). voice: one
+    of the voice box's, that says it after the edit; then {said_as} too."""
     if how not in HOW: raise ValueError(f'{how} is no edit of a recording: {", ".join(HOW)}')
     x, m = measured(src)
     if m is None: raise ValueError(f'no voice was heard in {os.path.basename(src)}' if len(x) else f'{os.path.basename(src)}: {UNREADABLE}')
@@ -314,6 +329,7 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     if how == 'raw': y, did = raw, []
     elif how == 'studio': y, more = studio(y); did = did + more
     y = y[first - at + int(a * RATE):first - at + int(b * RATE)]
+    if voice: y = in_voice(finished(y, level), voice, seed)
     n = min(int(film.FADE * RATE), len(y) // 2); y = y * np.concatenate([np.linspace(0, 1, n), np.ones(len(y) - 2 * n), np.linspace(1, 0, n)])
     y = finished(y, level)
     for _ in range(3):                                                         # the file's own peaks count: its rate is another
@@ -325,7 +341,7 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     hops, e, _ = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
     return dict(how=how, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
                 seconds=round(len(y) / RATE, 3), speech=[round(ab[0] / 1000 - a, 3), round(ab[1] / 1000 - a, 3)], level=round(now, 1),
-                **{k: m[k] for k in ('voice', 'noise', 'peak', 'clicks', 'hum', 'echo')}, clipped=round(m['clipped'], 5))
+                **{k: m[k] for k in ('voice', 'noise', 'peak', 'clicks', 'hum', 'echo')}, clipped=round(m['clipped'], 5), **({'said_as': voice} if voice else {}))
 
 
 def previews():
@@ -334,25 +350,40 @@ def previews():
 
 # ---- the choice, and how loud the film's lines are
 
-def choices(F):
-    """voices/polish.json, {line or character: how}. ValueError for one that does not read: it holds somebody's choices, so it is
+def settings(F):
+    """voices/polish.json, {line or character: how}, and {character: voice} of those in another voice: {"C01": {"how": "studio", "voice":
+    "warm-girl"}}, the how only when one was chosen. ValueError for one that does not read: it holds somebody's choices, so it is
     neither passed over nor written over."""
     p = os.path.join(F, 'voices', 'polish.json')
     try:
         with open(p, encoding='utf-8') as fh: got = json.load(fh)
     except FileNotFoundError:
-        return {}
+        return {}, {}
     except (OSError, ValueError) as e:
         raise ValueError(f'voices/polish.json can\'t be read ({e}). It holds the edits chosen: put it right by hand, or delete it to begin again')
     if not isinstance(got, dict): raise ValueError('voices/polish.json has to be a list of choices, {"C01": "studio", "V05": "raw"}: put it right by hand')
-    got = {k: v.lower() if isinstance(v, str) else v for k, v in got.items()}; bad = [f'"{k}": {json.dumps(v)}' for k, v in got.items() if v not in HOW]
+    both = {k: v if isinstance(v, dict) and v and not set(v) - {'how', 'voice'} and isinstance(v.get('voice', ''), str) else {'how': v} for k, v in got.items()}
+    hows = {k: v['how'].lower() if isinstance(v['how'], str) else v['how'] for k, v in both.items() if 'how' in v}; bad = [f'"{k}": {json.dumps(v)}' for k, v in hows.items() if not isinstance(v, str) or v not in HOW]
     if bad: raise ValueError(f'voices/polish.json has {", ".join(bad)}, which is none of {", ".join(HOW)}: put it right by hand')
-    return got
+    return hows, {k: v['voice'] for k, v in both.items() if v.get('voice')}
+
+
+def choices(F): return settings(F)[0]
 
 
 def chosen(F, lid, cid):
     """The edit somebody chose for a line: its own choice, else its character's; None when nobody did."""
     got = choices(F); return got.get(lid) or got.get(cid)
+
+
+def voice_of(F, cid):
+    """The voice box's voice a character's lines are said in; None for the person's own."""
+    return settings(F)[1].get(cid)
+
+
+def said_as(l):
+    """The voice an own line was built in, or was to be (record.py: other words came out); None for the person's own."""
+    return next((t['polish'].get('said_as') for t in l.get('takes') or [] if t.get('polish')), None)
 
 
 def edited(l):
@@ -362,8 +393,20 @@ def edited(l):
 
 def choose(F, ids, how):
     """Keeps the choice of lines or characters in voices/polish.json; 'default' takes it back."""
-    got = {k: v for k, v in choices(F).items() if k not in ids}
-    if how != 'default': got.update({i: how for i in ids})
+    hows, voices = settings(F); hows = {k: v for k, v in hows.items() if k not in ids}
+    if how != 'default': hows.update({i: how for i in ids})
+    _keep(F, hows, voices)
+
+
+def choose_voice(F, ids, voice):
+    """Keeps whose voice characters speak in; None: the person's own."""
+    hows, voices = settings(F); voices = {k: v for k, v in voices.items() if k not in ids}
+    if voice: voices.update({i: voice for i in ids})
+    _keep(F, hows, voices)
+
+
+def _keep(F, hows, voices):
+    got = {k: {**({'how': hows[k]} if k in hows else {}), 'voice': voices[k]} if k in voices else hows[k] for k in {**hows, **voices}}
     p = os.path.join(F, 'voices', 'polish.json'); os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
     os.replace(p + '.tmp', p)
@@ -381,15 +424,20 @@ def film_level(F, lines):
 KEEP_DAYS = 14                           # a preview not asked for again in this time goes
 
 
-def preview(F, src, line=None, how=None):
-    """before.wav and after.wav of a recording, or of a line's part of it once that is filed, in the harness folder."""
+def preview(F, src, line=None, how=None, voice=None):
+    """before.wav and after.wav of a recording, or of a line's part of it once that is filed, in the harness folder. voice: 'own', or one of
+    the voice box's; the one chosen for the line's character when none is named."""
+    import voice_box
     note, line_ = {}, None
     if line:
         take = film.own_take(F, line); note = film.take_note(take) if take else {}
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
     how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
-    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, cut, level, words_beside(src))).encode()).hexdigest()[:20]
+    voice = (voice if voice != 'own' else None) if voice else voice_of(F, (line_ or {}).get('character'))
+    try: which = voice_box.key(voice) if voice else ()
+    except voice_box.BoxError as e: raise ValueError(str(e)) from None
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, cut, level, words_beside(src), *which)).encode()).hexdigest()[:20]
     home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
@@ -399,22 +447,32 @@ def preview(F, src, line=None, how=None):
     if not os.path.exists(js):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
-            polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level)
+            polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level, voice)
             with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(dict(got, film=os.path.basename(F)), fh, indent=1, ensure_ascii=False)     # whose it is: the app gives it for no other
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     os.utime(d)
-    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), in_film=bool(note and line_ and edited(line_) == how), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
+    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), in_film=bool(note and line_ and edited(line_) == how and said_as(line_) == voice and not line_['takes'][0]['polish'].get('other_words')), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
 
 
 def main():
     F = film.film_root()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
     sub.add_parser('check').add_argument('recording')
-    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', type=str.lower, choices=HOW)
+    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', type=str.lower, choices=HOW); p.add_argument('--voice', metavar='VOICE|own')
     c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', type=str.lower, choices=(*HOW, 'default'))
+    c = sub.add_parser('voice'); c.add_argument('ids', nargs='+', metavar='CID'); c.add_argument('voice', metavar='VOICE|own')
     A = ap.parse_args()
+    if A.do == 'voice':
+        import voice_box
+        bad = [i for i in A.ids if not re.fullmatch(r'C\d+[A-Za-z]?', i)]
+        if bad: sys.exit(f'{", ".join(bad)}: name characters (C01)')
+        try:
+            if A.voice != 'own': voice_box.sample(A.voice)
+            choose_voice(F, A.ids, None if A.voice == 'own' else A.voice)
+        except (ValueError, voice_box.BoxError) as e: sys.exit(str(e))
+        print(f'{" ".join(A.ids)}: ' + ('their own voice' if A.voice == 'own' else A.voice) + '. The lines that are built already change with: record.py --changed'); return
     if A.do == 'choose':
         bad = [i for i in A.ids if not re.fullmatch(r'[VC]\d+[A-Za-z]?', i)]
         if bad: sys.exit(f'{", ".join(bad)}: name lines (V05) or characters (C01)')
@@ -423,7 +481,7 @@ def main():
         print(f'{" ".join(A.ids)}: {A.how}. A line that is built already changes with: record.py --redo <line>'); return
     if not os.path.isfile(A.recording): sys.exit(f'no such recording: {A.recording}')
     try:
-        if A.do == 'preview': got = preview(F, A.recording, A.line, A.how)
+        if A.do == 'preview': got = preview(F, A.recording, A.line, A.how, A.voice)
         else:
             x, m = measured(A.recording); rating, words = verdict(m) if len(x) else ('again', UNREADABLE)
             got = dict(rating=rating, words=words, **{k: v for k, v in (m or {}).items() if k != 'profile'})

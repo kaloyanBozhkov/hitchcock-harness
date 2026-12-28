@@ -1,5 +1,5 @@
 // How the owner's recordings sound in the film (#225): as recorded, clean or studio, the three edits of the studio's
-// tools/voices/polish.py. The choice is <film>/voices/polish.json, {"C01": "studio", "V05": "raw"}: a line's own first, then its
+// tools/voices/polish.py. The choice is <film>/voices/polish.json, {"C01": "studio", "V05": "raw"} ({"C01": {"how": "studio", "voice": "warm-girl"}} in another voice): a line's own first, then its
 // character's, then clean. record.py goes by it when a line is built, so it holds for what is sent later too.
 //   hearLine()   a recording before and after that edit, equally loud, made by polish.py preview: the function that makes the film's
 //                line, so what is heard is what the film gets. It keeps the two files in the app's harness folder. What was
@@ -35,7 +35,7 @@ const now = (G.__hhRecordHear ??= { made: new Map(), wanted: new Map(), building
 
 // ---- the choice
 
-export interface Choices { hows: Record<string, How>; text?: string; /** The file does not read. It holds somebody's choices, so nothing is written over it. */ broken?: true }
+export interface Choices { hows: Record<string, How>; /** The voice box's voice a character's lines are said in; none for the person's own. */ voices?: Record<string, string>; text?: string; /** The file does not read. It holds somebody's choices, so nothing is written over it. */ broken?: true }
 const file = (film: FilmTarget): string => path.join(film.dir, 'voices', 'polish.json');
 
 /** voices/polish.json as polish.py reads it. */
@@ -44,8 +44,11 @@ export async function readChoices(film: FilmTarget): Promise<Choices> {
   if (text === undefined) return { hows: {} };
   try {
     const got = asRecord(JSON.parse(text));
-    const hows = Object.entries(got ?? {}).map(([k, v]) => [k, typeof v === 'string' ? v.toLowerCase() : v] as const);
-    if (got && hows.every(([, v]) => isHow(v))) return { hows: Object.fromEntries(hows) as Record<string, How>, text };
+    const both = Object.entries(got ?? {}).map(([k, v]) => [k, asRecord(v) ?? { how: v }] as const);
+    const hows = both.filter(([, v]) => 'how' in v).map(([k, { how }]) => [k, typeof how === 'string' ? how.toLowerCase() : how] as const);
+    const voices = both.filter(([, v]) => 'voice' in v).map(([k, v]) => [k, v.voice] as const);
+    const known = both.every(([, v]) => Object.keys(v).length > 0 && Object.keys(v).every((k) => k === 'how' || k === 'voice'));
+    if (got && known && hows.every(([, v]) => isHow(v)) && voices.every(([, v]) => typeof v === 'string')) return { hows: Object.fromEntries(hows) as Record<string, How>, voices: Object.fromEntries(voices.filter(([, v]) => v)) as Record<string, string>, text };
   } catch { /* said by the page */ }
   return { hows: {}, text, broken: true };
 }
@@ -57,10 +60,11 @@ export const howOf = (c: Choices, line: string, character: string): How => chose
  *  none for a line from before there was a choice, which stays as it is until somebody chooses. */
 export const differs = (c: Choices, line: string, character: string, edit: How | undefined): boolean => (chosen(c, line, character) ?? (edit && DEFAULT)) !== edit;
 
-export async function saveChoices(film: FilmTarget, { text, broken }: Choices, hows: Record<string, How>, note: string): Promise<void> {
+export async function saveChoices(film: FilmTarget, { text, broken, voices = {} }: Choices, hows: Record<string, How>, note: string): Promise<void> {
   if (broken) throw new RecordRefused('How your lines sound can’t be changed: the file with the choices is broken. Tell Alma, or whoever gave you the link.', 409);
   const w = new Writer('record page', film.show);
-  const next = `${JSON.stringify(Object.fromEntries(Object.entries(hows).sort(([a], [b]) => a.localeCompare(b, 'en'))), null, 1)}\n`;
+  const both = { ...hows, ...Object.fromEntries(Object.entries(voices).map(([k, voice]) => [k, { ...(hows[k] && { how: hows[k] }), voice }])) };
+  const next = `${JSON.stringify(Object.fromEntries(Object.entries(both).sort(([a], [b]) => a.localeCompare(b, 'en'))), null, 1)}\n`;
   if (text === undefined) await w.writeNew(file(film), next, note);
   else if (text !== next) await w.replaceWhole(file(film), text, next, note);
 }

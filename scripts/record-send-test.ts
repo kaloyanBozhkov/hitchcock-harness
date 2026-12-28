@@ -458,6 +458,10 @@ async function main(): Promise<void> {
   check('one line otherwise', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio","V03":"raw"}' && line(a.body, 'V03').how === 'raw' && line(a.body, 'V01').how === 'studio', a);
   a = await press('sound', 'sound', { line: 'V03', how: 'studio', rev: a.body.rev });
   check('…and like the others again: it has no choice of its own any more', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio"}', a);
+  put('sound', 'voices/polish.json', '{"C01": {"how": "studio", "voice": "warm-girl"}}');
+  a = await press('sound', 'sound', { line: 'V03', how: 'raw', rev: a.body.rev });
+  check('a character in another voice (#223) keeps it when an edit is chosen', a.status === 200 && line(a.body, 'V01').how === 'studio' && JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":{"how":"studio","voice":"warm-girl"},"V03":"raw"}', a);
+  put('sound', 'voices/polish.json', '{"C01": "studio"}');
   for (const body of [{ line: 'V03', how: 'loud' }, { how: 'raw' }, { line: 'V09', how: 'raw' }, { line: 'V03', character: 'C01', how: 'raw' }]) check(`a choice that does not read is refused: ${JSON.stringify(body)}`, (await press('sound', 'sound', { ...body, rev: a.body.rev })).status === 400);
   check('…and so is one from an older page', (await press('sound', 'sound', { character: 'C01', how: 'raw', rev: 0 })).body.stale === true);
   check('nothing is built for it: no line is in the film', !rows('redone.jsonl').length);

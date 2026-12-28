@@ -38,6 +38,7 @@ recording, so the spec matches the file.
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
 | `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--how raw\|clean\|studio] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
 | `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
+| `voice_box.py` | `voice_box.py install` · `voices` · `say <in> <out.wav> --as <voice>` · `measure` · `check` · `remove` | a person's line in another voice, made on this Mac (In another voice, below) |
 | `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
@@ -134,6 +135,28 @@ line out, after a go (In another voice, below). Another character in the same sc
   cut from the room the line keeps around it. Only a sound under 60 ms goes, or one under 80 ms without a pitch, and never one that Whisper heard
   a word in. That it heard none proves nothing: it leaves out an "uh" and a stammer.
 - **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
+
+### In another voice, on this Mac
+
+The voice box says a person's line again in another voice: their acting, timing and feeling stay. It is free, and nothing is
+sent anywhere. It comes after the clean-up, for all of a character's lines.
+
+```bash
+.venv/bin/python tools/voices/voice_box.py install      # once: asks first. About 2.5 GB, on a Mac with Apple silicon
+.venv/bin/python tools/voices/voice_box.py voices       # the voices, and where each is from
+.venv/bin/python tools/voices/polish.py preview audio/own/<recording> --line V05 --voice warm-girl     # hear it first
+.venv/bin/python tools/voices/polish.py voice C01 warm-girl      # or own: the person's own voice again
+.venv/bin/python tools/voices/record.py --changed                # builds the lines again
+```
+
+- **The choice** is in `voices/polish.json` beside the edit: `{"C01": {"how": "studio", "voice": "warm-girl"}, "V05": "raw"}`.
+- **The length stays, and the sound is laid where the line's was,** so the scene and the shots stay as they are.
+- **Whisper checks the words.** With other words, the line is tried once more. With other words again it stays in the person's own
+  voice and is marked to check, and the run says what was heard. `takes[0].polish` has `said_as`, and then `other_words`.
+- **How long it takes** differs from Mac to Mac: `voice_box.py measure` tries the graphics chip and the processor, and the quicker one
+  is used from then on. The model is loaded once for all the lines of a run, and one run at a time uses it.
+- **Where it lives:** `voice-box/` in the app's harness folder. `voice_box.py remove` takes it off again; the lines it made stay.
+- What it is made of, and the licences: `tools/voicebox/README.md`.
 - **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
   its recording is handed in again.
 - After a change to a setting: `fixtures/polish/measure_polish.py`, which prints a table of what each edit does to speech in eight
@@ -221,7 +244,7 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   table of takes, characters and price per character and a total against the film's cap (each quote counts the ones
   before it; `--dry-run`: the table only). The picked voice and its settings are checked again first. `run` copies each take to
   `audio/raw/<VID>-<name>-<part><ext>` (`-t<N>-` before the part when the name is taken); then run `record.py`.
-- `change quote V10 V11 --voice Jessica Will`: **in another voice**. A person's own lines, spoken again by a voice changer with
+- `change quote V10 V11 --voice Jessica Will`: **in another voice, for money** (the voice box does it free, on this Mac). A person's own lines, spoken again by a voice changer with
   their timing and tone (ElevenLabs; `--endpoint resemble-ai/chatterboxhd/speech-to-speech` for Chatterbox). One request a line and
   voice, priced by the seconds sent. It takes only a built line with the clean or the studio edit, never a raw recording, and the
   card says that it leaves this Mac. fal deletes what it was sent and what it made within an hour, and the file that went up as

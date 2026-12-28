@@ -18,12 +18,15 @@ kept in audio/takes/ and lines.json is snapshotted in audio/history/. Picks (not
 A character who speaks with a person's own recordings (pick.py --own): its lines are built from the takes own_voice.py cut
 from them (audio/raw/<VID>-<name>-<n>.own.wav), the whole line at its natural speed with its own pauses (no TEMPO, no
 BEAT), edited by polish.py from the recording itself (raw, clean or studio: voices/polish.json) and made as loud as the other
-characters' lines. A take filed before there was a choice is built as it was then. A recording whose words
+characters' lines. When a voice was chosen for the character (polish.py voice), the voice box says each line again in it after
+the edit, on this Mac, and Whisper checks its words: with other words twice, the line stays in the person's own voice and is marked
+to check. A take filed before there was a choice is built as it was then. A recording whose words
 are not the line's is never built: the run says what was said and what the script says, and the line stays as it was.
 Writes audio/lines/<VID>-<name>.wav, audio/lines.json, audio/table-read-vN.wav/.mp3."""
 import json, os, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import film, polish
+import voice_box
 from measure import f0, speech_edges, speech_level
 
 TAKEN = 75                    # --no-wait: try again
@@ -97,13 +100,28 @@ def wanted(lid, cid, old):
     return polish.chosen(F, lid, cid) or (None if then else polish.DEFAULT)
 
 
-def build_own(fn, info, wav, how, level):
+def build_own(fn, info, wav, how, level, voice=None, words=(), language='en'):
     """An own line's file from its take, as loud as level: (its first and last sound). The edit starts from the recording and
-    not from the take, as the room is heard best in all of it."""
+    not from the take, as the room is heard best in all of it. voice: the voice box's, that says it after the edit; words: what
+    may be heard then."""
     src, cut = os.path.join(F, info.get('recording') or ''), (info.get('cut_from'), info.get('cut_to'))
-    try: got = polish.polish(src, wav, how, *cut, level) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level)
+    make = lambda **k: polish.polish(src, wav, how, *cut, level, **k) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level, **k)
+    try:
+        for seed in voice_box.SEEDS if voice else ():
+            got = make(voice=voice, seed=seed); heard = in_words(wav, language)
+            if heard is None or film.canon(heard, EQ) in [film.canon(w, EQ) for w in words]: break
+        else:
+            got = make()
+            if voice: got.update(said_as=voice, other_words=heard)
+        if voice and heard is None: got['unheard'] = True
     except ValueError as e: sys.exit(f'{info["raw"]}: {e}')
     info['polish'] = got; return tuple(got['speech'])
+
+
+def in_words(wav, language):
+    """What Whisper hears in a file just made; None when it does not run here."""
+    try: return film.stt_text(wav, language)
+    except (SystemExit, OSError, ValueError, subprocess.SubprocessError): return None
 
 
 def table_read(out, take_n):
@@ -162,7 +180,7 @@ def main():
         have = bool(old) and os.path.exists(film.path_of(F, old['file']))
         moved = have and bool(old.get('own')) != own             # from an AI voice to own recordings, or back
         if have and (lid not in redo or read_only) and not (own and moved and not read_only):
-            same = not moved and (not own or polish.edited(old) == wanted(lid, cid, old)) and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
+            same = not moved and (not own or (polish.edited(old), polish.said_as(old)) == (wanted(lid, cid, old), polish.voice_of(F, cid))) and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
             if same or not changed_ok or read_only:
                 rec = dict(old)
                 if same: rec['sig'] = sig
@@ -187,7 +205,7 @@ def main():
         kept = film.keep_previous(F, film.path_of(F, old['file'])) if have else None
         pieces, trs, oks, info = [], [], [], []
         if own and level is None: level = polish.film_level(F, [*out, *done.values()])
-        polished = own and ('clean' not in spoken[0][3] or bool(polish.chosen(F, lid, cid)))
+        polished = own and ('clean' not in spoken[0][3] or bool(polish.chosen(F, lid, cid) or polish.voice_of(F, cid)))
         if polished: _, tr, ok, inf = spoken[0]; trs, oks, info = [tr], [ok], [inf]
         for k, (t, ptags, before) in enumerate([] if polished else P):
             if k:
@@ -197,7 +215,9 @@ def main():
         joined, new = os.path.join(TMP, f'{lid}-joined.wav'), os.path.join(TMP, f'{lid}-new.wav')      # moved to wav when its row is made
         if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
-        if polished: s0, s1 = build_own(spoken[0][0], info[0], new, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
+        if polished:
+            s0, s1 = build_own(spoken[0][0], info[0], new, polish.chosen(F, lid, cid) or polish.DEFAULT, level, polish.voice_of(F, cid), (plain, trs[0]), film.language_of(S_, cid))
+            if info[0]['polish'].get('other_words') is not None or info[0]['polish'].get('unheard'): oks = [False]
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, new, level - is_ if is_ is not None else 0.0)
         elif abs(tp - 1.0) > 1e-6: film.atempo(joined, new, tp)
@@ -217,6 +237,8 @@ def main():
         if polished:
             g = info[0]['polish']; print(f'  {g["how"]}: {", ".join(g["did"]) or "as recorded, its ends trimmed"}; noise {g["before"]:.0f} dB under the voice'
                                          + (f', now {g["after"]:.0f}' if g['how'] != 'raw' else '') + ('' if g['rating'] == 'good' else f'\n  {g["words"]}'), flush=True)
+            if g.get('other_words') is not None: print(f'  STILL IN THEIR OWN VOICE: as {g["said_as"]} it said "{g["other_words"]}"', flush=True)
+            elif g.get('said_as'): print(f'  said as {g["said_as"]}' + ('; Whisper does not run here, so listen to its words' if g.get('unheard') else ''), flush=True)
         os.replace(new, wav)                     # a run that is killed leaves the file and the row it had
         film.save_lines(F, out + [l for l in done.values() if l['id'] not in {o['id'] for o in out}])
     dropped = [i for i in done if i not in {o['id'] for o in out}]
