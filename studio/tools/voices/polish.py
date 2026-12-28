@@ -1,0 +1,350 @@
+"""The standard edit of a person's own recording, the way a sound editor does it by hand, with ffmpeg's own filters. Runs on
+this Mac and calls no service. The recording is only read: the file in audio/own/ is never changed.
+    polish(src, dst, how, start=None, end=None, level=LEVEL) -> what was measured, and what was done
+how is one of
+    raw       as recorded: the ends trimmed, and as loud as the film's lines
+    clean     also: overloaded peaks rebuilt, the rumble under LOW Hz cut, clicks and mouth sounds taken out, a hum and the
+              room's steady noise taken down, by what is heard of them in the pauses
+    studio    also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft
+              words nearer to each other (3:1), with the pauses kept as quiet as they were
+All three end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
+measured in that recording, and a step with nothing to do is left out. All three are cut at the same place, and no step moves a
+word: they have the same length and the same word times. The clicks go before the noise and not after it, as a click in a
+pause would count as the room.
+
+    FILM=<film> .venv/bin/python tools/voices/polish.py check <recording>                        is it good enough? (JSON)
+    FILM=<film> .venv/bin/python tools/voices/polish.py preview <recording> [--line V05] [--how studio]     (JSON)
+        before.wav and after.wav, both as loud as the film's line, kept in the app's harness folder and never in the film.
+        after.wav is made by the function that makes the film's line. --line: that line's part of the recording once it is
+        filed, and its choice (else the default) when --how is not given
+    FILM=<film> .venv/bin/python tools/voices/polish.py choose V05|C01 raw|clean|studio|default
+        kept in voices/polish.json, a line's own choice before its character's; then record.py --redo V05 builds it
+How well it works: fixtures/polish/measure_polish.py. Needs numpy and ffmpeg."""
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import numpy as np
+import film, speech
+from measure import level_of, samples, speech_level
+
+HOW = ('raw', 'clean', 'studio')
+DEFAULT = 'clean'
+VERSION = 1                              # of what these settings make: a new one makes the previews again
+LEVEL = -20.0                            # dBFS over the voice, when no AI line is there to match
+RATE = speech.RATE
+FULL = 32768                             # samples() are 16-bit numbers; here 1.0 is the loudest
+BEFORE, AFTER = 2.0, 0.5                 # s: more of the recording than the line goes through the filters, which need a start
+
+LOW = 80                                 # Hz: under a voice
+NOISE = 55                               # dB: noise this far under the voice is left alone,
+LEAST, MOST = 6, 16                      # dB: and nearer noise is taken down by this much, never more (it would eat words)
+OVER = 3                                 # dB: afftdn takes what is this far over the room's noise as noise too
+BANDS = [80, 120, 180, 270, 410, 620, 930, 1400, 2100, 3150, 4750, 7100, 10700, 16000, 24000]     # Hz: afftdn's own (bn)
+CLIPPED = 0.0012                         # the share of samples near the top from which it was too loud for the microphone; speech
+                                         # has a third of that
+CLICKS = 6                               # samples a second that adeclick takes for clicks; speech alone has one or two
+HUM = 12                                 # dB: a mains tone stands out this much from the noise beside it
+MUD, PRESENCE = 3.2, -11.6               # dB: 200-400 Hz and 3-5 kHz against 500-1250 Hz in speech (Byrne et al. 1994)
+FALL, ECHO = 15, 0.25                    # dB, and s: in a dry room a voice falls away this far at 0.1 s for 60 dB or quicker
+ESS = -9                                 # dB: s sounds louder than this under the voice are hard
+TOO_NEAR = 20                            # dB: with noise nearer than this after the clean-up, the studio steps make words harder to hear
+PEAK = -1.0                              # dBTP
+SOFT = 250                               # ms: no first sound before a word is longer; what is, is the street
+
+
+def dbfs(v): return 20 * np.log10(max(float(v), 1e-6))
+
+
+def ff(x, *filters):
+    """The samples through ffmpeg's filters: as many as before and at the same time, whatever a filter delays them."""
+    if not filters or not len(x): return x
+    r = subprocess.run([film.FFMPEG, '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-af', ','.join(filters),
+                        '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], input=x.astype('<f4').tobytes(), capture_output=True)
+    if r.returncode: raise RuntimeError(f'ffmpeg could not do {",".join(filters)}: {r.stderr.decode(errors="replace").strip()[-300:]}')
+    y = np.frombuffer(r.stdout, '<f4').astype(float); y = np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
+    n = 2 * len(x); far = min(RATE // 16, len(x) - 1)                          # looked for within 62 ms
+    c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n); c = np.concatenate([c[-far:], c[:far + 1]]) if far else c[:1]
+    late = int(np.argmax(c)) - far
+    return np.pad(y[late:], (0, late)) if late >= 0 else np.pad(y[:late], (-late, 0))
+
+
+def clicks_in(x):
+    """How many samples of x adeclick takes for a click, a second."""
+    r = subprocess.run([film.FFMPEG, '-hide_banner', '-nostats', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-af', 'adeclick=t=8', '-f', 'null', '-'],
+                       input=x.astype('<f4').tobytes(), capture_output=True)
+    m = re.search(rb'Detected clicks in (\d+) of', r.stderr)
+    return int(m[1]) / max(len(x) / RATE, 1) if m else 0.0
+
+
+def spectrum(x, at, n, size=None):
+    """The mean power around the samples at, n of them each: per bin, as white noise of that power everywhere would have it."""
+    w = np.hanning(n); at = [i for i in at if i - n // 2 >= 0 and i - n // 2 + n <= len(x)]
+    if not at: return None
+    return np.mean([np.abs(np.fft.rfft(x[i - n // 2:i - n // 2 + n] * w, size or n)) ** 2 for i in at], 0) / np.sum(w ** 2)
+
+
+def room_of(x):
+    """The room alone in x, heard in its pauses: (its hops, the level of every hop in dBFS). Looked for above 300 Hz, where a
+    voice stands out from a street. A breath and a click are no room."""
+    e = speech.level(ff(x, 'highpass=f=300') * FULL); e -= np.percentile(e, 95); room = np.zeros(len(e), bool)
+    for a, b, still in speech.runs((e < max(speech.SILENT_MOST, speech.room(e) + 8)).tolist()):
+        if still: room[a // speech.HOP + 6:max(0, b // speech.HOP - 6)] = True
+    if room.sum() < 10: room = e <= np.percentile(e, 10)                        # no pause in it: its quietest moments
+    e = speech.level(x * FULL) - speech.FULL; return np.where(room & (e < np.median(e[room]) + 8))[0], e
+
+
+def hum_of(x, hops):
+    """The mains tones in the room, in Hz: 50 or 60 and what is above them, where they stand out."""
+    n, size, step = RATE * 2 // 5, RATE * 2, speech.HOP * RATE // 1000
+    still = [h * step for h in hops if h - 20 in hops and h + 20 in hops][::5]
+    P = spectrum(x, still, n, size)
+    if P is None: return []
+    d = 10 * np.log10(P + 1e-15); at = lambda f, a, b: d[int((f + a) * size / RATE):int((f + b) * size / RATE) + 1]
+    out = lambda f: at(f, -1, 1).max() - np.median(np.concatenate([at(f, -22, -9), at(f, 9, 22)]))
+    found = max(([f for f in range(base, 700, base) if out(f) > HUM] for base in (50, 60)), key=len)
+    return [f for f in found if f > LOW] if len(found) > 1 else []
+
+
+def noise_of(x, hops, hum):
+    """afftdn's noise profile, from the room in x: (nf, bn), its loudness and its 15 bands against that."""
+    n = 2048; P = spectrum(x, hops * (speech.HOP * RATE // 1000), n)
+    if P is None: return None
+    f = np.fft.rfftfreq(n, 1 / RATE); take = np.ones(len(f), bool)
+    for h in hum: take &= np.abs(f - h) > 2 * RATE / n                         # a tone has its own filter
+    b = []
+    for c in BANDS:
+        m = (f >= c / 1.225) & (f <= c * 1.225)
+        m = m & take if (m & take).any() else m if m.any() else np.abs(f - c) == np.abs(f - c).min()
+        b.append(10 * np.log10(P[m].mean() + 1e-12))
+    return float(np.clip(np.mean(b) + OVER, -80, -20)), np.clip(np.array(b) - np.mean(b), -24, 24)
+
+
+def echo_of(x):
+    """How long the room rings, in s (for 60 dB): the fastest that the voice ever falls away in it, by FALL dB. No voice falls
+    faster than its room does, so one quick end of a word proves a dry room; a slow one may still be the voice, so this is a
+    hint and no more. None when it never falls that far."""
+    y = ff(x, 'highpass=f=300', 'lowpass=f=5000'); w = np.hanning(RATE // 25); hop = RATE // 200
+    e = 10 * np.log10(np.convolve(y ** 2, w / w.sum(), 'same')[::hop] + 1e-12); low, top = np.percentile(e, 5), np.percentile(e, 95); quick, i = None, 0
+    while i < len(e) - 1:
+        j = i
+        if e[i] > top - 12 and e[i] == e[max(0, i - 8):i + 9].max():
+            least = e[i]
+            while j + 1 < len(e) and e[j + 1] <= least + 1.5 and e[j] > low + 5: j += 1; least = min(least, e[j])
+            fall = e[i] - np.minimum.accumulate(e[i:j + 1])
+            took = [np.argmax(fall >= f + FALL) - p for p, f in enumerate(fall) if f + FALL <= fall[-1]]
+            if took: quick = min([q for q in (quick, min(took)) if q is not None])
+        i = max(j, i + 1)
+    return None if quick is None else round(float(60 / FALL * quick * hop / RATE), 2)
+
+
+def tone_of(x):
+    """What the equaliser and the de-esser go by, in the loud half of x: (its 200-400 Hz and its 3-5 kHz against its middle, how
+    loud its s sounds are under the voice)."""
+    n = 960; at = np.arange(n // 2, len(x) - n // 2, n // 2)
+    if not len(at): return MUD, PRESENCE, ESS
+    P = np.abs(np.fft.rfft(np.stack([x[i - n // 2:i + n // 2] for i in at]) * np.hanning(n))) ** 2; f = np.fft.rfftfreq(n, 1 / RATE)
+    band = lambda a, b: 10 * np.log10(P[:, (f >= a) & (f < b)].sum(1) + 1e-9)
+    voice, hiss, whole = band(100, 4500), band(5000, 11000), band(80, 12000); loud = P[voice > np.median(voice)].mean(0)
+    third = lambda *c: np.mean([10 * np.log10(np.interp(np.linspace(q / 1.122, q * 1.122, 9), f, loud).mean() * q + 1e-9) for q in c])
+    middle = third(500, 630, 800, 1000, 1250); s = (hiss > voice) & (hiss > np.percentile(whole, 95) - 25)
+    return third(200, 250, 315, 400) - middle, third(3150, 4000, 5000) - middle, float(np.percentile(hiss[s], 90) - np.percentile(voice, 95)) if s.sum() > 2 else -99.0
+
+
+def hear(x):
+    """What is measured in a whole recording (1.0 is the loudest): voice and noise in dBFS, clipped (a share), and so on. None
+    when there is no voice in it."""
+    if speech.empty(x * FULL): return None
+    top = np.abs(x).max(); clipped = float(np.mean(np.abs(x) >= 0.93 * min(top, 1))) if top > 0.2 else 0.0; low = ff(x, f'highpass=f={LOW}'); hops, e = room_of(low); hum = hum_of(low, hops)
+    voice = level_of(low * FULL); noise = 10 * np.log10(np.mean(10 ** (e[hops] / 10)))
+    return dict(voice=round(voice, 1), noise=round(float(noise), 1), under=round(voice - float(noise), 1), peak=round(dbfs(top), 1),
+                clipped=clipped, clicks=round(clicks_in(x)) if clipped < CLIPPED else 0, hum=hum, echo=echo_of(low),
+                profile=noise_of(low, hops, hum))
+
+
+def verdict(m):
+    """Is the recording good enough: (good | fine | again, one sentence for the person who made it)."""
+    if m is None: return 'again', 'No voice was heard in it.'
+    for bad, words in ((m['clipped'] >= 3 * CLIPPED, 'It was too loud for the microphone and crackles: hold the phone further away and record it again.'),
+                       (m['under'] < 15, 'The noise around you is nearly as loud as your voice: find a quieter place, or hold the phone nearer.'),
+                       (m['voice'] < -48, 'It is very quiet: hold the phone nearer and record it again.')):
+        if bad: return 'again', words
+    for some, words in ((m['clipped'] >= CLIPPED, 'A few words were too loud for the microphone; the clean-up helps, a little more distance helps more.'),
+                        (m['under'] < 30, 'There is noise around you; the clean-up takes it down, a quieter place sounds better.'),
+                        ((m['echo'] or 0) >= ECHO, 'It sounds as if the room echoes, which no clean-up takes away: go nearer to the phone, or to a room with soft things in it.'),
+                        (m['clicks'] >= CLICKS, 'There are clicks in it; the clean-up takes them out.'),
+                        (m['voice'] < -40, 'It is a little quiet; it is made louder, and holding the phone nearer is better.')):
+        if some: return 'fine', words
+    return 'good', 'A good recording.'
+
+
+def cleaned(x, m):
+    """The clean edit of the samples x, and what was done, in words."""
+    did, steps = [], []
+    if m['clipped'] >= CLIPPED:
+        y = ff(x * 0.5, 'adeclip') * 2
+        if np.abs(y - x).max() > 0.05: did.append('peaks that were too loud for the microphone rebuilt'); x = y
+    steps.append(f'highpass=f={LOW}'); did.append(f'rumble under {LOW} Hz cut')
+    if m['clicks'] >= CLICKS: steps += ['adeclick=t=4:b=6'] * 4; did.append('clicks taken out')     # each round finds what the last left
+    if m['hum']: steps += [f'bandreject=f={f}:t=h:w=3' for f in m['hum']]; did.append(f'hum of {m["hum"][0] if len(m["hum"]) == 1 else f"""{m["hum"][0]} to {m["hum"][-1]}"""} Hz taken out')
+    if m['under'] < NOISE and m['profile']:
+        down = min(max(NOISE - m['under'], LEAST), MOST); nf, bn = m['profile']
+        steps.append(f'afftdn=nr={down:.1f}:nf={nf:.1f}:nt=c:bn=' + '|'.join(f'{b:.1f}' for b in bn)); did.append('steady noise taken down')
+    return ff(x, *steps), did
+
+
+def studio(x):
+    """What the studio edit adds to the clean one, and what was done."""
+    x = x * 10 ** ((LEVEL - (level_of(x * FULL) or LEVEL)) / 20); did = []     # the de-esser and the compressor go by loudness
+    hops, e = room_of(x)
+    if LEVEL - 10 * np.log10(np.mean(10 ** (e[hops] / 10))) < TOO_NEAR: return x, ['the studio steps left out, as they would bring up the noise']
+    mud, presence, ess = tone_of(x); less, more = np.clip(1 + (mud - MUD) / 2, 0, 4), np.clip(1 + (PRESENCE - presence) / 2, 0, 4)
+    steps = []
+    if less >= 0.5: steps.append(f'equalizer=f=290:t=o:w=1.2:g=-{less:.1f}'); did.append(f'{less:.0f} dB less mud' if less >= 1.5 else 'a little less mud')
+    if more >= 0.5: steps.append(f'equalizer=f=3900:t=o:w=1:g={more:.1f}'); did.append(f'{more:.0f} dB more presence' if more >= 1.5 else 'a little more presence')
+    if ess > ESS + 1: steps.append(f'deesser=i=0.6:f=0.4:m={1 - min(ess - ESS, 8) / 48:.3f}'); did.append('hard s sounds softened')
+    x = ff(x, *steps); hops, e = room_of(x); loud = float(np.percentile(e, 95)); room = float(10 * np.log10(np.mean(10 ** (e[hops] / 10))))
+    did.append('loud and soft words brought nearer (3:1)')
+    # what brings the soft words up brings the pauses up too: the gate takes that back, 7 dB at the most
+    return ff(x, f'agate=threshold={10 ** (min(room + 12, loud - 20) / 20):.6f}:ratio=2:range=0.45:attack=4:release=180:knee=4:detection=rms',
+              f'acompressor=threshold={10 ** ((loud - 8) / 20):.5f}:ratio=3:attack=8:release=120:knee=4'), did
+
+
+def true_peak(x):
+    """The peak between the samples too, in dBTP."""
+    n = len(x); X = np.fft.rfft(x); return dbfs(np.abs(np.fft.irfft(np.pad(X, (0, 2 * n + 1 - len(X))), 4 * n)).max() * 4) if n else -120.0
+
+
+def finished(x, level):
+    """x as loud as level, its peaks under PEAK."""
+    gain, y = 1.0, x
+    for _ in range(4):                                                         # the limiter takes a little of the loudness back
+        is_ = level_of(y * FULL)
+        if is_ is None or abs(level - is_) < 0.15 and y is not x: break
+        gain *= 10 ** ((level - is_) / 20)
+        y = ff(x * gain, 'aresample=192000', f'alimiter=limit={10 ** ((PEAK - 0.3) / 20):.4f}:level=disabled:latency=1:attack=3:release=60')
+    return y
+
+
+HEARD = {}                                                                     # the last recording measured: several lines are in one
+
+
+def measured(src):
+    key = (os.path.realpath(src), os.path.getmtime(src))
+    if key not in HEARD: HEARD.clear(); x = samples(src) / FULL; HEARD[key] = x, hear(x)
+    return HEARD[key]
+
+
+def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
+    """The recording src, or its part from start to end (s), edited into the wav dst. Returns {how, did, rating, words, before and
+    after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear()."""
+    if how not in HOW: raise ValueError(f'{how} is no edit of a recording: {", ".join(HOW)}')
+    x, m = measured(src)
+    if m is None: raise ValueError(f'no voice was heard in {os.path.basename(src)}')
+    first, last = int((start or 0) * RATE), min(int(end * RATE) if end else len(x), len(x)); at = max(0, first - int(BEFORE * RATE))
+    raw = x[at:min(len(x), last + int(AFTER * RATE))]; y, did = cleaned(raw, m)
+    part = ff(y, 'highpass=f=200')[first - at:last - at]                       # what is left of a street is mostly under that
+    ab = speech.edges(part * FULL)                                             # all three are cut where the clean one's words are
+    if ab is None: raise ValueError(f'no voice was heard in {os.path.basename(src)} from {first / RATE:.1f} to {last / RATE:.1f} s')
+    a = max(0.0, max(speech.cut_from(part * FULL, ab[0]), ab[0] - SOFT) / 1000 - film.LEAD); b = min(ab[1] / 1000 + film.TAIL, len(part) / RATE)
+    if how == 'raw': y, did = raw, []
+    elif how == 'studio': y, more = studio(y); did = did + more
+    y = y[first - at + int(a * RATE):first - at + int(b * RATE)]
+    n = min(int(film.FADE * RATE), len(y) // 2); y = y * np.concatenate([np.linspace(0, 1, n), np.ones(len(y) - 2 * n), np.linspace(1, 0, n)])
+    y = finished(y, level)
+    for _ in range(3):                                                         # the file's own peaks count: its rate is another
+        subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-ar', '44100', '-c:a', 'pcm_s16le', '-f', 'wav', dst],
+                       input=y.astype('<f4').tobytes(), check=True)
+        over = true_peak(samples(dst) / FULL) - PEAK
+        if over <= 0: break
+        y = y * 10 ** (-(over + 0.05) / 20)
+    hops, e = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
+    return dict(how=how, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
+                seconds=round(len(y) / RATE, 3), speech=[round(ab[0] / 1000 - a, 3), round(ab[1] / 1000 - a, 3)], level=round(now, 1),
+                **{k: m[k] for k in ('voice', 'noise', 'peak', 'clicks', 'hum', 'echo')}, clipped=round(m['clipped'], 5))
+
+
+# ---- the choice, and how loud the film's lines are
+
+def choices(F):
+    try:
+        with open(os.path.join(F, 'voices', 'polish.json'), encoding='utf-8') as fh: got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in got.items() if v in HOW} if isinstance(got, dict) else {}
+
+
+def choice(F, lid, cid):
+    """How a line is edited: its own choice, else its character's, else DEFAULT."""
+    got = choices(F); return got.get(lid) or got.get(cid) or DEFAULT
+
+
+def choose(F, ids, how):
+    """Keeps the choice of lines or characters in voices/polish.json; 'default' takes it back."""
+    got = {k: v for k, v in choices(F).items() if k not in ids}
+    if how != 'default': got.update({i: how for i in ids})
+    p = os.path.join(F, 'voices', 'polish.json'); os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
+    os.replace(p + '.tmp', p)
+
+
+def film_level(F, lines):
+    """How loud the AI voices' lines are, in the middle: what own recordings are made as loud as."""
+    got = [speech_level(film.path_of(F, l['file'])) for l in lines if not l.get('own') and l.get('file') and os.path.exists(film.path_of(F, l['file']))]
+    got = sorted(v for v in got if v is not None)
+    return got[len(got) // 2] if got else LEVEL
+
+
+# ---- the commands
+
+KEEP_DAYS = 14                           # a preview not asked for again in this time goes
+
+
+def preview(F, src, line=None, how=None):
+    """before.wav and after.wav of a recording, or of a line's part of it once that is filed, in the harness folder."""
+    note, cid = {}, None
+    if line:
+        take = film.own_take(F, line); note = film.take_note(take) if take else {}
+        if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
+        cid = next((l.get('character') for l in film.load_lines(F) if l['id'] == line), None)
+    how = how or choice(F, line, cid); level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, cut, level)).encode()).hexdigest()[:20]
+    home = os.path.join(film.harness_dir(), 'voice-previews'); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
+    os.makedirs(home, exist_ok=True)
+    for old in os.listdir(home):
+        p = os.path.join(home, old)
+        if old != key and time.time() - os.path.getmtime(p) > KEEP_DAYS * 86400: shutil.rmtree(p, ignore_errors=True)
+    if not os.path.exists(js):
+        tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
+        try:
+            polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level)
+            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(got, fh, indent=1, ensure_ascii=False)
+            shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    os.utime(d)
+    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
+
+
+def main():
+    F = film.film_root()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
+    sub.add_parser('check').add_argument('recording')
+    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', choices=HOW)
+    c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', choices=(*HOW, 'default'))
+    A = ap.parse_args()
+    if A.do == 'choose':
+        bad = [i for i in A.ids if not re.fullmatch(r'[VC]\d+[A-Za-z]?', i)]
+        if bad: sys.exit(f'{", ".join(bad)}: name lines (V05) or characters (C01)')
+        choose(F, A.ids, A.how); print(f'{" ".join(A.ids)}: {A.how}. A line that is built already changes with: record.py --redo <line>'); return
+    if not os.path.isfile(A.recording): sys.exit(f'no such recording: {A.recording}')
+    try:
+        if A.do == 'preview': got = preview(F, A.recording, A.line, A.how)
+        else:
+            m = measured(A.recording)[1]; rating, words = verdict(m)
+            got = dict(rating=rating, words=words, **{k: v for k, v in (m or {}).items() if k != 'profile'})
+    except (ValueError, RuntimeError) as e:
+        sys.exit(str(e))
+    print(json.dumps(got, indent=1, ensure_ascii=False))
+
+
+if __name__ == '__main__': main()
