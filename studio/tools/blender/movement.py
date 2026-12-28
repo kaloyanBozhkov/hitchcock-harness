@@ -33,8 +33,9 @@ SHIPPED = os.path.join(styles.STUDIO, 'movements')
 NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
 VERSION = re.compile(r'^v([1-9]\d*)$')
 BODY = ('upper', 'whole', 'either')                     # what it moves; either: a whole one that can be played as its upper half too
-PLACES = ('mouth', 'brow', 'cheek', 'chest', 'belly', 'hip', 'thigh', 'other hand', 'floor', 'prop', "partner's hand", "partner's back")
+PLACES = ('mouth', 'brow', 'cheek', 'chest', 'belly', 'side', 'hip', 'thigh', 'other hand', 'floor', 'prop', "partner's hand", "partner's back")
 NEEDS = ('chair', 'table', 'prop', 'partner', 'floor')
+MOODS = tuple(styles.DEFAULT_MOODS)                     # what a face can feel (kit/moods.py)
 FORMAT = 1                                              # of the file: a change that gives a key another meaning takes the next one
 FAR = 1.0                                               # arms: no hand gets farther from its shoulder
 LEAST = 0.1                                             # and none is at the shoulder itself
@@ -78,11 +79,14 @@ PARTS = {
 LEGS = ('hips', 'foot', 'other foot')
 HANDS = ('hand', 'other')
 HOLD = {'hand': one_of('hand', *HANDS), 'from': or_null(number(None, 0, 600)), 'to': or_null(number(None, 0, 600))}
+FEEL = {'mood': one_of(REQUIRED, *MOODS), 'much': number(1.0, 0, 1)}
 ROLE = {                                                # what one person does: the movement's own, and its partner's
     'moments': Leaf(REQUIRED, 'a list of one moment or more', lambda v: isinstance(v, list) and len(v) > 0, None),
     'short': Leaf(None, 'null, or other moments, for a body that cannot reach', lambda v: v is None or isinstance(v, list) and len(v) > 0, None),
+    'long': Leaf(None, 'null, or other moments, for a long head: a snout or a beak', lambda v: v is None or isinstance(v, list) and len(v) > 0, None),
     'holds': _list('a list of {hand, from, to}: when a hand takes the prop and lets it go', lambda v: isinstance(v, dict)),
     'air': _list('a list of [from, to] in seconds: no foot on the floor', _span),
+    'feel': Leaf(None, 'null, or what its face shows meanwhile: {mood, much}', lambda v: v is None or isinstance(v, dict), None),
 }
 SCHEMA = {
     'format': Leaf(REQUIRED, f'{FORMAT}, the kind of file this tool reads (a newer one needs a newer app)', lambda v: v == FORMAT and not isinstance(v, bool), None),
@@ -143,7 +147,9 @@ def _loop(ms, loop, path, out):
     now, at = {}, {}
     for m in (m for m in ms if isinstance(m, dict) and is_num(m.get('t'))):
         for k, v in m.items():
-            if k != 't': now = {**now, k: {**(now.get(k) or {}), **v} if isinstance(v, dict) else None}      # (what a moment leaves out is as it was)
+            if k == 't': continue
+            was = {q: w for q, w in (now.get(k) or {}).items() if not (k in HANDS and isinstance(v, dict) and q in (('at', 'on') if 'on' in v else ('at', 'on', 'off', 'with')))}      # (a hand is at one place; in the air it touches with nothing)
+            now = {**now, k: {**was, **v} if isinstance(v, dict) else None}      # (what a moment leaves out is as it was)
         at[m['t']] = {k: v for k, v in now.items() if v}
     if not set(loop) <= set(at): out.append(f'loop: from one moment\'s time to another\'s in {path} (got {got(loop)})')
     elif at[loop[0]] != at[loop[1]]: out.append(f'loop: does not close in {path}: the body is not at {loop[1]:g} s where it was at {loop[0]:g} s')
@@ -151,7 +157,7 @@ def _loop(ms, loop, path, out):
 
 def _role(d, data, path, out):
     """what one person does"""
-    for k in ('moments', 'short'):
+    for k in ('moments', 'short', 'long'):
         if not isinstance(d.get(k), list) or not d[k]: continue
         _moments(d[k], data, path + k, out)
         if _span(data.get('loop')): _loop(d[k], data['loop'], path + k, out)
@@ -159,6 +165,7 @@ def _role(d, data, path, out):
         if isinstance(h, dict):
             walk(h, HOLD, f'{path}holds {i}.', 'a hold', out, 'key of a hold', '')
             if _number(h.get('from')) and _number(h.get('to')) and h['to'] <= h['from']: out.append(f'{path}holds {i}.to: {h["to"]:g} s is not after its start ({h["from"]:g} s)')
+    if isinstance(d.get('feel'), dict): walk(d['feel'], FEEL, f'{path}feel.', 'a feel', out, 'key of a feel', '')
     for v in d['air'] if isinstance(d.get('air'), list) else ():
         if _span(v) and is_num(data.get('length')) and v[1] > data['length']: out.append(f'{path}air: {got(v)} is past the movement\'s end ({data["length"]:g} s)')
 

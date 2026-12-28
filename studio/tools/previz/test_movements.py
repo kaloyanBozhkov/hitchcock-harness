@@ -64,6 +64,11 @@ class Played(unittest.TestCase):
                             for q in (tip, K.arm(P, s, tip, pole, wrist)[1]):
                                 for R in (torso, head): self.assertLess(math.hypot(*K.push(R, q, r, R is torso)), 0.02, (n, b, s, size, i / FPS))
 
+    def test_a_place_moved_for_the_shot_stays_in_reach(self):
+        """a hand held low, moved lower still: it neither leaves the arm's reach nor flickers"""
+        P = body.MANNEQUIN; hold = {'at': [0.28, 0.12, -0.88]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': t, 'hand': hold} for t in (0.6, 1.1, 1.6)]); S = V.plan(P, d, 'R', 0.0)
+        at = [V.way(S, 'R', i / 97, rest(P)('R', 0), (0.0, 0.16, 1.0))[0] for i in range(65, 150)]; self.assertLess(max(math.dist(a, b) for a, b in zip(at, at[1:])), 1e-6); self.assertLess(math.dist(at[0], body.shoulder(P, 'R')), 0.98 * P['arm'])
+
     def test_the_hand_goes_round_a_head_that_leans_to_it(self):
         """talk() tilts a head by up to 15 degrees: a hand beside it gives way"""
         a = math.radians(-15); R = ((math.cos(a), 0.0, math.sin(a)), (0.0, 1.0, 0.0), (-math.sin(a), 0.0, math.cos(a)))      # to its right
@@ -109,7 +114,7 @@ class Played(unittest.TestCase):
         """the point of it that touches is on the place, the head as the moment has it; and it is recorded for how long"""
         for b, P in BODIES.items():
             head = dict(nod=22, turn=0, tilt=0, own=True) if b == 'mannequin' else dict(nod=36, turn=28, tilt=12, own=True)
-            for on, s in ((o, s) for o in ('brow', 'mouth', 'cheek', 'chest', 'belly', 'hip') for s in 'RL'):
+            for on, s in ((o, s) for o in ('brow', 'mouth', 'cheek', 'chest', 'belly', 'side', 'hip') for s in 'RL'):
                 hold = {'on': on, 'elbow': [0.6, 0.2, -0.9]}; d = dict(SHIPPED['wave'], loop=None, moments=[{'t': 0.6, 'hand': hold, 'head': head}, {'t': 1.6, 'hand': hold, 'head': head}])
                 if V.short_of(P, s, d['moments'])[0] > 1e-3: self.assertNotEqual(b, 'mannequin'); continue                     # (short arms: play() says so)
                 S = V.plan(P, d, s, 5.0); R = V._turned(s, head); under = rest(P); tip, pole, wrist, _, w = V.hand(S, s, 6.1, under, {}, V.AS_IS, lambda t: R); wr = K.arm(P, s, tip, pole, wrist)[1]
@@ -131,6 +136,12 @@ class Played(unittest.TestCase):
             for s in 'LR':
                 got, far, _ = V.suited(P, s, d); self.assertIs(got['moments'], d['moments'] if b == 'mannequin' else d['short'], (b, s)); self.assertLess(far, V.NEAR); self.assertIs(V.plan(P, got, s, 0.0)['short'], b != 'mannequin')
         got, far, on = V.suited(BODIES['cute'], 'R', dict(d, short=None, moments=[{'t': 0.6, 'hand': hold}, {'t': 1.0, 'hand': {'on': 'cheek'}}])); self.assertEqual(on, 'brow', 'the one it misses most'); self.assertGreater(far, 0.1)
+
+    def test_a_long_head_has_moments_of_its_own(self):
+        """a snout: its brow is before its eyes, not on its top, and a facepalm bows it only a little"""
+        d = SHIPPED['facepalm']; P = BODIES['cute']; E = P['extents']; long = dict(P, eyes=(P['eyes'][0], 0.85), extents=dict(E, head=dict(E['head'], front=0.9))); self.assertEqual((K.long_head(P), K.long_head(long)), (False, True))
+        self.assertIs(V.suited(long, 'R', d)[0]['moments'], d['long']); self.assertIsNot(V.suited(P, 'R', d)[0]['moments'], d['long']); self.assertIs(V.suited(long, 'R', dict(d, long=None))[0]['moments'], d['short'])
+        self.assertAlmostEqual(V.place(long, 'R', 'brow')[0][2], body.bones(P)['head'][0][2] + P['eyes'][0]); self.assertLessEqual(max(m['head'].get('nod', 0) for m in d['long'] if 'head' in m), 16)
 
     def test_a_hand_that_cannot_get_there_stays_out_of_the_body(self):
         """a place it doesn't reach is no reason to be let into the head"""
@@ -207,12 +218,30 @@ class InBlender(unittest.TestCase):
         ok, said, facts = self.scene("play(b, 0.5, 'wave')"); self.assertTrue(ok, said[-900:]); self.assertIn('plays wave 0.50-2.70 s', said); self.assertIn('app:wave@v1', said)
         self.assertIn('wave.json', [os.path.basename(p) for p in facts['built_from']])
 
+    def test_the_face_goes_along_and_a_full_hand_stays_out(self):
+        FILES.use(self.film, 'anger'); ok, said, _ = self.scene("e = play(b, 0.5, 'anger', side='R')", "import json, bpy; f = json.loads(bpy.context.scene['feels'])[0]; print('FELT', f['who'], f['mood'], f['t'] == [0.5, e], f['much'])",
+                                                                "from kit import movements as V; print('HANDS', V.PLAYED['BAKER'][0]['hands'])", "attach(prop_cyl('jar', 0.05, 0.1), b, 'hand.L', 0.0)", "print('LEFT', V._holding(b[0], 'L', 1)); V._reset(); play(b, 0.5, 'anger', side='R'); print('FULL', V.PLAYED['BAKER'][0]['hands'])")
+        self.assertTrue(ok, said[-900:]); self.assertIn('FELT BAKER angry True [[0.5, 1.0]]', said); self.assertIn("HANDS ['L', 'R']", said); self.assertIn("FULL ['R']", said)
+
     def test_a_touch_is_in_the_take_and_one_too_far_is_said(self):
         far = dict(SHIPPED['wave'], name='far', loop=None, moments=[{'t': 0.6, 'hand': {'on': 'chest'}}, {'t': 1.6, 'hand': {'on': 'hip', 'off': [1.0, 0, 0]}}]); os.makedirs(os.path.join(self.film, 'previz', 'movements'), exist_ok=True)
         self.put(json.dumps(far), 'movements/far.json'); FILES.use(self.film, 'facepalm'); ok, said, _ = self.scene("play(b, 0.2, 'facepalm', side='L')", "import bpy; print('TOUCHES', bpy.context.scene['movements'])", "from kit import movements as V; V._reset(); play(b, 0.5, 'far', side='R')")
         self.assertTrue(ok, said[-900:]); p = json.loads(next(l for l in said.splitlines() if l.startswith('TOUCHES')).split(' ', 1)[1])[0]; [h] = p['touches']; self.assertEqual((p['short'], h['hand'], h['on']), (False, 'L', 'brow'))
         for t, at in zip(h['t'], (0.75, 2.35)): self.assertAlmostEqual(t, 0.2 + at / p['speed'], delta=0.01)
         self.assertRegex(said, r'WARN far does not suit BAKER: its arm is \d+ cm too short for its hip'); self.assertNotIn('facepalm does not suit', said)
+
+    def test_a_hand_lands_on_the_models_own_skin(self):
+        """a model with a deep square body and head, 1.70 m: the places are on its boxes, not on the kit's rounded ones, and nothing of its file stays in the scene"""
+        v = os.path.join(self.film, 'cast', 'C01-box', 'model', 'v1'); os.makedirs(v); os.makedirs(os.path.join(self.film, 'blender')); blend = os.path.join(v, 'C01-model-v1.blend')
+        ok, said, _ = self.scene("import bpy", "me = bpy.data.meshes.new('boxes'); vs = [(x * a, y * b, z + k * c) for a, b, z, c in ((0.12, 0.2, 1.6, 0.13), (0.2, 0.25, 1.1, 0.3)) for x in (-1, 1) for y in (-1, 1) for k in (-1, 1)]",
+                                 "me.from_pydata(vs, [], [[q + 8 * i for q in f] for i in (0, 1) for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))]); o = bpy.data.objects.new('boxes', me)",
+                                 "for i, n in enumerate(('head', 'spine')): o.vertex_groups.new(name=n).add(range(8 * i, 8 * i + 8), 1.0, 'REPLACE')", "bpy.data.libraries.write(%r, {o})" % blend); self.assertTrue(ok, said[-900:])
+        with open(os.path.join(v, 'model.json'), 'w') as fh: json.dump(dict(id='C01', name='Box', kind='character', version=1, made='2026-12-26', height=1.7, style=dict(id='cute', version=1), provenance=dict(kind='built', by='alma'), rig=dict(kind='auto_weights', skinning='lbs'), proportions=body.mannequin_record()), fh)
+        with open(os.path.join(self.film, 'blender', 'cast.json'), 'w') as fh: json.dump(dict(cast=dict(BAKER=dict(cid='C01', version=1))), fh)
+        self.put(json.dumps(dict(SHIPPED['wave'], name='pats', loop=None, moments=[{'t': 0.6, 'hand': {'on': 'brow'}, 'other': {'on': 'belly'}}, {'t': 1.0, 'hand': {'on': 'hip'}}])), 'movements/pats.json')
+        ok, said, _ = self.scene("import bpy; n = len(bpy.data.objects); play(b, 0.5, 'pats', side='L'); print('LEFT', len(bpy.data.objects) - n, 'skin' in bpy.data.scenes, 'boxes' in bpy.data.meshes)", "print('TOUCHES', bpy.context.scene['movements'])"); self.assertTrue(ok, said[-900:])
+        self.assertIn('LEFT 0 False False', said); at = {t['on']: t['place'] for t in json.loads(next(l for l in said.splitlines() if l.startswith('TOUCHES')).split(' ', 1)[1])[0]['touches']}
+        self.assertAlmostEqual(at['brow'][1], -0.2, places=3); self.assertAlmostEqual(at['belly'][1], -0.25, places=3); self.assertLess(at['belly'][0], 0); self.assertAlmostEqual(at['hip'][0], 0.2, places=3)
 
     def test_what_is_written_in_the_wrong_order_or_place(self):
         for lines, words, stops in ((("play(b, 0.5, 'wave')", 'talk(b, LINES)'), 'swap them', True), (("play(b, 9.0, 'wave')",), 'outside the scene', True), (("play(b, 1.0, 'wave', size='big')",), 'size is a number', True),

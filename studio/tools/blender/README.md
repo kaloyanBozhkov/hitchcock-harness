@@ -374,9 +374,11 @@ it, and `use` refuses one that differs (`--replace` takes it; then render the pr
 | `body` | `upper`, `whole`, or `either`: a whole one that can also be played as its upper half |
 | `moments` | in order of time, what each part does then. A part goes smoothly through the moments that name it and stands still only where it turns; a key that is left out is as it was; a part no moment names is left to the scene; `null` lets go of one |
 | `short` | other moments, for a body that can't reach |
+| `long` | other moments, for a long head: a snout or a beak (`talk.py`'s `long_head()`), whose face a deep nod hides |
 | `holds` | `[{"hand": "hand", "from": 0.5, "to": 3.4}]`: when a hand takes the prop and lets it go; without `from` it has it already, without `to` it keeps it |
 | `air` | `[[0.5, 0.9]]`: when no foot is on the floor |
-| `partner` | what the second person does: its own `moments`, `short`, `holds`, `air` |
+| `partner` | what the second person does: its own `moments`, `short`, `long`, `holds`, `air`, `feel` |
+| `feel` | what the face shows meanwhile: `{"mood": "laugh"}`, one of `feel()`'s moods, and `much` (0 to 1). It comes with `in` and goes with `out` |
 | `needs` | `chair`, `table`, `prop`, `partner`, `floor` |
 | `provenance` | `built` (made here), or `asset` with a clip's title, author, link and licence, as in `model.json` |
 
@@ -384,7 +386,7 @@ The parts of a moment. Left and right are written as *outward* (away from the mi
 
 | Part | Keys |
 |---|---|
-| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the way the palm faces, `[outward, forward, up]`, as far as the hand turns on its arm (80 degrees); left out, it stays as the arm turns it. `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
+| `hand`, `other` | the hand that `side=` picks, and the other one. `at`: the fingertips, `[outward, forward, up]` in arm lengths from the shoulder; or `on`: what it touches (`mouth`, `brow`, `cheek`, `chest`, `belly`, `side`, `hip`, `thigh`, `other hand`, `floor`, `prop`, `partner's hand`, `partner's back`), with `off` beside it in arm lengths and `with` what touches (`palm`, `fingers`, or the `prop` it holds). `elbow`: where the elbow points, from the shoulder. `palm`: the way the palm faces, `[outward, forward, up]`, as far as the hand turns on its arm (80 degrees); left out, it stays as the arm turns it. `wrist`: 0 as the arm bends it, 1 the fingers up. `tip`: how far a held thing is tipped to the face; it stays upright otherwise |
 | `spine` | `lean` (+ forward), `turn` (+ toward the hand), `tilt` (+ toward the hand) |
 | `head` | `nod` (+ down), `turn`, `tilt`; `own`: true lets go of what the person looks at |
 | `hips` | `at` in leg lengths from where they were, and `lean`, `turn`, `tilt` of the whole body |
@@ -400,7 +402,7 @@ A touch isn't said twice: a hand `on` a place with no `off` touches it, from the
 ```
 
 It plays the movement on three bodies, six ways each (standing, the other side, small, large, over a walk, over a talk), and measures every frame with `take_check.py`,
-whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway within a quarter of a second isn't held against it. For each body it says `suits`,
+whose limits it takes as they are. The same scene without the movement is measured too: what the same hand or foot does anyway on that frame isn't held against it, and while the movement takes a hand or lets it go, what it does within a quarter of a second. For each body it says `suits`,
 `suits in its short way` or `doesn't suit`, with the number, the way of playing and the frame. A hand over the head is a fault here on any frame, where a take lets half a second pass.
 It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a body. Numbers don't say whether it reads as a wave: look at the clips.
 
@@ -410,7 +412,7 @@ It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a b
 - **How long:** 130 to 165 s a body without clips in the sandbox, on a busy machine (26 Dec 2026). Not timed on a Mac yet.
 - **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
   head and spine at full size, whatever `size` is.
-- **On 26 Dec 2026** `wave` suits all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way.
+- **On 28 Dec 2026** `wave`, `anger`, `cry` and `happy` suit all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way; `laugh` suits the cute baker and the adult as written, and the blocky one in its short way.
 
 ## Models
 
@@ -2515,7 +2517,7 @@ A flat picture can't show whether a hand is in a body or in front of it. A take 
 |---|---|---|
 | `hand_depth`, `prop_depth` | how deep a hand or its forearm, or a thing held in a hand, is in a body, one's own or another's; under 0 it is outside, that far off at its nearest | over 0.02 m * |
 | `hand_rests` | the same while the hand lies still on that body: on the hips, round somebody, on a thigh | over 0.04 m, on a small body too. Between `hand_depth`'s limit and this one it holds, but the judge may still say really bad: a small hand can be sunk in a belly by then |
-| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
+| `touch_gap` | how near a hand gets to the skin around the place a movement lays it on (`touches` in the take's json; within 6 cm * of it, 0.3 of the head's width on a small head, so a hand on the ear is on no brow), at its nearest | over 0.02 m * |
 | `face_covered` | the share of one's own head that a hand lies over in the picture. A movement that brings a hand to the face (`touches` in the take's json) is left out while it plays, and `not_measured` says so | over 0.01 for 12 frames or more |
 | `arm_twist` | how far an arm that hangs is turned about its own length | over 45 degrees for 12 frames or more |
 | `arm_out` | how far an upper arm at rest stands out to its side from straight down. At rest: the hand keeps its place, hangs under the elbow and no nearer to the middle than it, and holds nothing | over 33 degrees on a body of blocks, 40 on a round one, for 18 frames or more |

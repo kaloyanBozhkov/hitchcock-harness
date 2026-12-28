@@ -47,10 +47,10 @@ def weights(o, rig=None, kit_of=None):
     return W
 
 
-def points(objects):
-    """(n, 3): the objects' vertices as they are posed at the frame the scene is on"""
+def points(objects, dg=None):
+    """(n, 3): the objects' vertices as they are posed at the frame the scene is on (dg: another scene's)"""
     import bpy
-    dg = bpy.context.evaluated_depsgraph_get(); out = [np.zeros((0, 3))]
+    dg = dg or bpy.context.evaluated_depsgraph_get(); out = [np.zeros((0, 3))]
     for o in objects:
         e = o.evaluated_get(dg); me = e.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co)
         m = np.array(e.matrix_world); out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]); e.to_mesh_clear()

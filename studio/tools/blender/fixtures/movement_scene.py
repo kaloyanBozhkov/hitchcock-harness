@@ -24,7 +24,7 @@ def main():
         stand(fig, t, loc=(0, 0), facing=270); f = F(t); at = K.at_rest(P, {s: (tuple(FG._loc_at(T['hand.' + s], f)), tuple(FG._loc_at(T['elbow.' + s], f))) for s in 'LR'})[0]
         for s in 'LR': FG.tgt(T, 'hand.' + s, f, at[s][0]); FG.tgt(T, 'elbow.' + s, f, at[s][1])
     for i, (case, _) in enumerate(cases):
-        t = float(i * D); last = t + D - 1 / S.fps; shot(str(i + 1), t, t + D, 50, (0.0, -3.2 * H, 0.55 * H), (0, 0, 0.55 * H), in_frame=['BODY']); print('MOVEMENT CASE', F(t), case)
+        t = float(i * D); last = t + D - 1 / S.fps; far = max(1.0, 0.25 * (D - 0.6)) if case == 'walking' else 1.0; shot(str(i + 1), t, t + D, 50, (0.0, -3.2 * H * far, 0.55 * H), (0, 0, 0.55 * H), in_frame=['BODY']); print('MOVEMENT CASE', F(t), case)
         if case == 'walking':
             way = 0.25 * H * (D - 0.6); stand(fig, t, loc=(-way / 2, 0), facing=0); walk(fig, [(-way / 2, 0), (way / 2, 0)], t + 0.1, last - 0.3); stand(fig, last, loc=(way / 2, 0), facing=0)
         else:
