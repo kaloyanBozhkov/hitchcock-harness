@@ -103,6 +103,11 @@ class Smooth(unittest.TestCase):
         for chain, rel in ((dict(TAIL, rest=[[-40, -10], [-30, 0], [0, 15], [0, 20]]), CHAIN), (EAR, LUG)):
             t = turns(chain, carry, rel, felt); each = [trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)]; self.assertLess(max(each), self.MOST, (name, chain['kind'])); self.assertLess(np.abs(np.diff(each)).max(), self.SUDDEN, (name, chain['kind']))
 
+    def test_an_ear_about_as_low_as_a_sad_one_does_not_twitch(self):
+        for low in range(20, 46, 5):                                            # degrees under level: out to the side and a little forward, a cow's
+            a, l = math.radians(40), math.radians(-low); way = np.array([math.cos(a) * math.cos(l), -math.sin(a) * math.cos(l), math.sin(l)]); ear = [(matrix(trails.between(np.array([0, 1.0, 0]), way) @ np.eye(3), (0.1, 0, 0.1)), 0.1), LUG[1]]
+            t = turns(EAR, [matrix()] * 240, ear, {'sad': 1.0}); self.assertLess(max(trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)), 3.0, low)
+
     def test_a_tail_of_one_bone(self):
         t = turns(dict(TAIL, bones=['a']), [matrix()] * 120, CHAIN[:1], {'laugh': 1.0}); each = [trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)]; self.assertLess(max(each), self.MOST); self.assertGreater(max(each), 1.5, 'it still wags')
 

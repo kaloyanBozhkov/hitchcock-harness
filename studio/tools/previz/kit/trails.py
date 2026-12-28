@@ -30,6 +30,7 @@ FELT = {
     'tail': {'happy': dict(wag=(24, 1.5)), 'laugh': dict(wag=(32, 2.1)), 'sad': dict(to='down', by=34, sway=0.4), 'cry': dict(to='down', by=44, sway=0.3), 'angry': dict(wag=(12, 2.6), sway=0.5)}}
 WAYS = {'up': (0.0, 0.0, 1.0), 'down': (0.85, 0.15, -0.5), 'back': (0.25, 1.0, 0.1)}      # for the left side of the head: outward is mirrored for the right; a chain in the middle hangs straight down
 TWITCH, EVERY = 0.30, (3.5, 8.0)        # s it takes; s from one to the next
+HANGS = 0.25                            # over the last so much of the way down (of its length) an ear leans less and less: no edge its own sway could cross
 STUB = 3                                # bones a tail needs to wag as far as FELT says; a shorter one (a rabbit's, one bone) wags by its share
 LAG = 0.55                              # rad a bone swings and wags after the one before it: a wave down the tail
 STEPS = 4                               # of the spring in a frame
@@ -92,8 +93,8 @@ def wish(chain, i, t, felt, axes, along, own):
     for v, f in feels:
         if 'to' in f:
             out, back, high = WAYS[f['to']]; goal = axes @ unit(np.array([out * chain.get('side', 0), back, high if chain.get('side') or f['to'] != 'down' else -1.0]))
-            if f['to'] == 'down' and chain['kind'] == 'ear' and float(R @ along @ up) <= float(goal @ up): continue     # it hangs lower already (a dog's)
-            R = between(R @ along, goal, most=math.radians(v * part * f['by'])) @ R
+            over = min(1.0, max(0.0, float((R @ along - goal) @ up) / HANGS)) if f['to'] == 'down' and chain['kind'] == 'ear' else 1.0       # an ear that hangs as low already (a dog's) is left
+            R = between(R @ along, goal, most=math.radians(v * part * f['by'] * over)) @ R
     return R
 
 
