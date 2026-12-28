@@ -148,7 +148,8 @@ the author's rest pose and weights are never applied or rewritten), in this orde
      armature renamed <CID>-rig and written with the root, its meshes and actions over the version's .blend, model.json
      with rig {kind: external, map, armature, skinning (dqs when the Armature modifier preserves volume, else lbs; no
      --skinning), paid (the rigging job's receipt, Meshy's)}, the new proportions and checks.weights pass
-     (checks.proportions stays the import's landmark check, which path C does not need); check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
+     (checks.proportions stays the import's landmark check, which path C does not need; where the import found no T-pose, the rig's own joints are
+     judged in its place, meshfit.rig_check()); check/rig.json with path C, the source file and its sha256, family, bones_unmapped, joints (the rig's, at
      its rest), rest_correction, mirrored_m, the joint test and its static measures. It prints RIG <CID> v<N> ok
      (external, <map>). The beauty pass binds and bakes it (kit/cast.py swap_rig, retarget, bake_all; #13b)."""
 import contextlib, json, math, os, sys, time
@@ -1472,7 +1473,9 @@ def path_c(A, n, folder, rec, t0):
     paid = rig_paid(folder, imp['rig'].get('receipt'))
     arm.name = arm.data.name = f'{A.cid}-rig'
     rig = dict({'kind': 'external', 'map': m['id'], 'armature': arm.name, 'skinning': skinning}, **({'paid': paid} if paid else {}), **({'trails': trails} if trails else {}))
-    record = dict(rec, rig=rig, proportions=new, checks=dict(rec['checks'], weights='pass'))
+    want = (imp.get('head_to_height') or {}).get('style')
+    judged_by_rig = meshfit.rig_check(rec['checks']['proportions'], rec['proportions'], new, want, meshfit.H2H_BAND)
+    record = dict(rec, rig=rig, proportions=new, checks=dict(rec['checks'], proportions=judged_by_rig, weights='pass'))
     info.update(skinning=skinning, static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'],
                 past_path_b_limits=over(static, tests), gated='no: the weights are the author\'s, reported beside path B\'s limits (#13 Q2)',
                 seconds=round(time.time() - t0, 1))
