@@ -10,7 +10,7 @@ import { filmTarget, type FilmTarget } from '../actions/film';
 import { readCharacters } from '../films/read/cast';
 import { readLocations } from '../films/read/locations';
 import { sceneNamesOfFilm } from '../films/read/sceneNames';
-import { asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
+import { abs, asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
 
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
  *  `words`: only what is said. */
@@ -71,8 +71,8 @@ export function parseSheet(raw: unknown): Listed | undefined {
 }
 
 /** Whether the script or the lines' table is another one than the list was made from. */
-async function olderThan(film: FilmTarget, sums: Record<string, unknown>): Promise<boolean> {
-  const now = await Promise.all(SOURCES.map((rel) => readText(path.join(film.dir, rel)).then((text) => (text === undefined ? undefined : `sha256:${createHash('sha256').update(text).digest('hex')}`))));
+async function olderThan(ctx: FilmCtx, sums: Record<string, unknown>): Promise<boolean> {
+  const now = await Promise.all(SOURCES.map((rel) => readText(abs(ctx, rel)).then((text) => (text === undefined ? undefined : `sha256:${createHash('sha256').update(text).digest('hex')}`))));
   return now.some((sum, i) => sum !== sums[SOURCES[i]]);
 }
 
@@ -85,7 +85,7 @@ async function dressed(film: FilmTarget, { characters, scenes, places, sums }: L
     readLocations(ctx, none, none, new Map(), none, [], true),
     readJson<Record<string, unknown>>(ctx, 'voices/cast.json'),
     sceneNamesOfFilm(film.slug, film.dir),
-    olderThan(film, sums),
+    olderThan(ctx, sums),
   ]);
   const media = (rel?: string) => (rel ? { picture: film.show(path.join(film.dir, rel)) } : {});
   const faceOf = (id: string) => { const c = cast.find((x) => x.id === id) ?? cast.find((x) => x.id === id.replace(/[a-z]$/, '')); return c?.model?.picture ?? c?.picks?.face ?? c?.sheet?.path; };
