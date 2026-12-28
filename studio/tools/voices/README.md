@@ -117,7 +117,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 ```
 
 - **It writes** `voices/record/sheet.json` from `script.md` and `voices/spec.py`, and prints the link. The app reads that file and
-  never runs `spec.py`. For a link that opens on the phone, `HARNESS_PHONE_URL` has to be set (the app's README, Your phone).
+  never runs `spec.py`. The link opens on the phone when the app was started with
+  `npm run dev:remote`, or when `HARNESS_PHONE_URL` is set (the app's README, Your phone).
 - **Run it again** when a line, a scene or a name changed; the link stays the same. Until then the page says that the script
   changed. `--own` and `--goes-on` are kept from the last run when they are not given.
 - **The two files have to hold the same lines,** word for word (as `record.py` compares them), by the same speaker, in the same
@@ -140,8 +141,9 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
-- **While lines are being filed** (`started` and no `finished`) nobody runs `record.py`, `own_voice.py` or anything else that writes
-  `audio/lines.json`: it has no lock.
+- `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
+- **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
+  `lock_lines`), and say so.
 - Not for an episode of a series, nor for a film that is not on Blender (exit 1).
 
 ## Where a line's words start and end

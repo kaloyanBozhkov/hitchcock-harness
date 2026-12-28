@@ -128,19 +128,21 @@ These are instructions she follows, not locks. To lower the risk:
 
 ## Your phone
 
-With [Tailscale](https://tailscale.com) on the Mac and on the phone, the phone opens the app, and nobody outside your own Tailscale network can. On a Blender film it is also how you get to the record page (`/record/<film>`), where you record the lines you speak yourself, scene by scene. Set it up once:
+With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. On a Blender film it is also how you get to the record page (`/record/<film>`), where you record the lines you speak yourself, scene by scene. In the app's folder, start the app with this instead of `npm run dev`:
 
-1. Open Tailscale on both. It says connected, and shows the same account.
-2. On the Mac, in Terminal: `tailscale serve --bg 8800`. If it says "command not found": `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8800`. The first time it may open a web page that asks to turn on HTTPS: say yes. The Mac's Tailscale name then stands in a public list of certificates; the name alone lets nobody in.
-3. It prints an address like `https://my-mac.something.ts.net`. Copy it.
-4. In `.env.local`, in the app's folder, add two lines: `HARNESS_TAILNET_USERS=` and your account exactly as Tailscale shows it (often an e-mail address), and `HARNESS_PHONE_URL=` and the address from step 3.
-5. Stop the app (Ctrl-C in its Terminal window) and start it again.
-6. On the phone, open the address. If it says "remote access is off", the account in step 4 is not spelled as Tailscale has it.
-7. On a record page, tap **Turn on the microphone**, then Allow. To stop Safari asking each time: the page menu in the address bar, Website Settings, Microphone, Allow.
+```bash
+npm run dev:remote
+```
 
-It works while the Mac is awake and the app runs. To end it: `tailscale serve --https=443 off`.
+It prints an address like `https://my-mac.something.ts.net`. Open it on the phone. It works while the Mac is awake and that Terminal window stays open; Ctrl-C stops the app and closes the address. When Tailscale is not ready (not installed, not logged in, HTTPS not switched on), it says in a sentence what to do. HTTPS is switched on once, on a web page of Tailscale's; the Mac's Tailscale name then stands in a public list of certificates, and the name alone lets nobody in.
 
-This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet.
+On a record page, tap **Turn on the microphone**, then Allow. Safari may ask again after a minute or so without recording. To allow it for good: the page menu in the address bar, Website Settings, Microphone, Allow.
+
+This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet, and `npm run dev:remote` stops when it finds the app there.
+
+While the app runs this way, a few development pages of Next.js, which it is built with, answer before the app asks who is there. They show the app's folder, its pages and its source code, not your films or keys. Whoever reaches the address gets them: in a Tailscale network with only you in it, that is nobody.
+
+By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg 8800` once (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. If the phone says "remote access is off", the account is not spelled as Tailscale has it. `tailscale serve --https=443 off` ends it.
 
 ## Where things are
 

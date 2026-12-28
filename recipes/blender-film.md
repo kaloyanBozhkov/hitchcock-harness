@@ -75,7 +75,7 @@ The lines are recorded before the previz, so that every gesture and cut falls on
    - Send reaches you as `<harness-action kind="lines-recorded" …/>`. The app has filed the lines by then: run neither `own_voice.py` nor `record.py` for them. `voices/record/filed-<n>.json` has each one's file, length, and first and last word.
    - **Their own words are to stand** (`state` `mine` in that file): pressing "Keep my words" was their yes to those words, for that line only. Put them into `script.md` (a new version) and `voices/spec.py`, at the lines the message names, word for word; `make` again; then file the same recording, `own_voice.py audio/own/V05-page-1.m4a --lines V05`. Never ask for it again.
    - Lines said in other words that were not used: the page asks the person what they want. Change the script only when they say so.
-   - `Still to record`: wait for those before you time their scenes. While a submission is being filed (`started` without `finished` in its file), run nothing that writes `audio/lines.json`: it has no lock.
+   - `Still to record`: wait for those before you time their scenes. A line that is only a sound (`sounds` in that file) can't be recorded there: ask how they want it, and go on with the rest.
    - An AI voice chosen there is no yes to a price: voices for that character as in 3 above, each on its card.
    - All in: the scene's times from `audio/lines.json` (6), the previz, then `take.py --look`, and say when the clip is there.
    - A film whose list says `goes_on: director` is not yours to go on with: do only what the message asks.

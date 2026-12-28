@@ -34,9 +34,9 @@ const Mark = ({ stop }: { stop?: boolean }) => <span aria-hidden="true" classNam
 
 const Said = ({ pieces }: { pieces: Piece[] }) => pieces.map((p, i) => <span key={i} className={cn(p.differs ? 'font-medium text-ink' : 'text-sub')}>{i > 0 && ' '}{p.text}</span>);
 
-/** "You said it differently": the script's words and theirs, the ones that differ brighter, and three ways to go on. The answer
- *  can be changed until it is sent. */
-function Asked({ line, about, off, onAnswer, onRecord }: { line: RecordLine; about: string; off: boolean; onAnswer: (answer: 'mine' | 'script') => void; onRecord: () => void }) {
+/** "You said it differently": the script's words and theirs, the ones that differ brighter, and what to do besides
+ *  recording it again, whose button stays where it always is. The answer can be changed until it is sent. */
+function Asked({ line, about, off, onAnswer }: { line: RecordLine; about: string; off: boolean; onAnswer: (answer: 'mine' | 'script') => void }) {
   const [script, theirs] = differ(line.words, line.heard ?? '');
   const choice = (on: boolean) => cn('w-full justify-start rounded-[12px] px-4 text-left whitespace-normal', on && 'border-ink bg-raised');
   return (
@@ -46,7 +46,6 @@ function Asked({ line, about, off, onAnswer, onRecord }: { line: RecordLine; abo
         <dt className="text-[13px] leading-[22px] text-sub">You said</dt><dd className="m-0" dir="auto"><Said pieces={theirs} /></dd>
       </dl>
       <Tap disabled={off} aria-pressed={line.step === 'mine'} onClick={() => onAnswer('mine')} className={choice(line.step === 'mine')}>Keep my words</Tap>
-      <Tap disabled={off} onClick={onRecord} className={choice(false)}><Mark />Record again</Tap>
       {!line.another && <Tap disabled={off} aria-pressed={line.step === 'said'} onClick={() => onAnswer('script')} className={choice(line.step === 'said')}>I did say the script</Tap>}
     </div>
   );
@@ -87,6 +86,8 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
   const pending = store.pending.get(line.id);
   const mine = mic.line === line.id && mic.phase !== 'idle';
   const off = mic.phase !== 'idle';
+  /** The button is there, and a press has to wait: the microphone comes or goes, or the last recording is on its way up. */
+  const waits = mine ? mic.phase !== 'recording' : pending?.state === 'saving';
   const filing = !!store.view?.sheet?.filing;
   const at = standing(line, pending, mic, filing);
   const sound = pending?.state === 'refused' ? undefined : heardOf(line, pending);
@@ -101,23 +102,18 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
       {line.step === 'kept' && !pending && <p className="m-0 mt-1 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><span className="text-ink-2">Your words:</span> “{line.heard}”</p>}
       {line.words && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          {mine ? (
-            <>
-              <Tap disabled={mic.phase !== 'recording'} onClick={recorder.stop} aria-label={`Stop recording ${about}`} className="border-bad bg-bad px-6 text-bg hover:bg-bad"><Mark stop />Stop</Tap>
-              {mic.phase === 'recording' && <Meter recorder={recorder} />}
-            </>
-          ) : (
-            <>
-              {sound && <ListenButton path={sound.path} seconds={sound.seconds} label={about} disabled={off} />}
-              {pending?.state === 'failed' && <Tap primary disabled={off} onClick={() => void store.again(line.id)}>Try again</Tap>}
-              {!pending && (line.step === 'failed' || line.step === 'cut') && !old && <Tap disabled={off || filing} onClick={() => void store.send()}>Try again</Tap>}
-              {pending?.state !== 'saving' && !asks && <Tap disabled={off} onClick={record} aria-label={`${sound ? 'Record again' : 'Record'} ${about}`} className={cn(!sound && 'px-6')}><Mark />{sound ? 'Again' : 'Record'}</Tap>}
-            </>
-          )}
+          {!mine && sound && <ListenButton path={sound.path} seconds={sound.seconds} label={about} disabled={off} />}
+          {!mine && pending?.state === 'failed' && <Tap primary disabled={off} onClick={() => void store.again(line.id)}>Try again</Tap>}
+          {!mine && !pending && (line.step === 'failed' || line.step === 'cut') && !old && <Tap disabled={off || filing} onClick={() => void store.send()}>Try again</Tap>}
+          {/* one button from Record to Stop and back, never `disabled` while it has the focus: a screen reader stays on it */}
+          <Tap key="record" disabled={off && !mine} aria-disabled={waits || undefined} onClick={waits ? undefined : mine ? recorder.stop : record}
+            aria-label={`${mine ? 'Stop recording' : sound ? 'Record again' : 'Record'} ${about}`}
+            className={cn('aria-disabled:cursor-not-allowed aria-disabled:opacity-50', mine ? 'border-bad bg-bad px-6 text-bg hover:bg-bad' : !sound && 'px-6')}><Mark stop={mine} />{mine ? 'Stop' : asks ? 'Record again' : sound ? 'Again' : 'Record'}</Tap>
+          {mine && mic.phase === 'recording' && <Meter recorder={recorder} />}
         </div>
       )}
-      <p role="status" className={cn('m-0 text-[13px] leading-normal empty:hidden', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
-      {asks && <Asked line={line} about={about} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} onRecord={record} />}
+      <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
+      {asks && <Asked line={line} about={about} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}
       {mic.line === line.id && isMic(mic.problem) && <MicNote problem={mic.problem} onTry={record} />}
     </li>
   );

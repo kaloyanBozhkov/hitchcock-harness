@@ -1,7 +1,7 @@
 """Shared plumbing for the voice scripts in tools/voices/.
 - film_root(): the film folder, from --film PATH or the FILM environment variable
 - load_spec(): the film's own tables in <film>/voices/spec.py (copy spec_template.py there)
-- lines.json read/write, a snapshot before a run changes it, and keep_previous() for a file about to be replaced
+- lines.json read/write, lock_lines() for a run that does both, a snapshot before a run changes it, and keep_previous() for a file about to be replaced
 - canon(): transcript folding so "23" matches "twenty-three"
 - stt_words(), stt_text(), words_of(): word times from Whisper on this Mac (tools/lib/stt.py); words_of() caches them in
   a <file>.stt.json beside the file; words_for(): cached in audio/caption-words.json under "LID:seconds"
@@ -156,12 +156,26 @@ def todo(F, LINES, beat):
 
 def load_lines(F):
     p = lines_file(F)
-    return json.load(open(p)) if os.path.exists(p) else []
+    if not os.path.exists(p): return []
+    with open(p, encoding='utf-8') as fh: return json.load(fh)
 
 
 def save_lines(F, L):
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True)
     json.dump(L, open(lines_file(F), 'w'), indent=1, ensure_ascii=False)
+
+
+def lock_lines(F):
+    """audio/lines.json for this run alone, from before it is read until the run ends (keep what this returns): two runs that
+    read it at once would each write back without the other's lines. Waits for the one that has it. The lock is on the audio
+    folder itself, so no file is left behind, and the system lets go of it when a run ends, however it ends."""
+    import fcntl
+    os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print('audio/lines.json is being written by another run: waiting for it', file=sys.stderr, flush=True); fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 def snapshot_lines(F, label):

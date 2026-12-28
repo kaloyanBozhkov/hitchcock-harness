@@ -161,10 +161,26 @@ class TheList(Film):
         self.assertIn('nobody speaks as C03', self.make('--own', 'C03', code=1))
 
     def test_the_link(self):
-        out = self.make(); self.assertIn("\n/record/the-spoon\nThis goes after the app's own address", out); self.assertIn('HARNESS_PHONE_URL', out)
+        out = self.make(); self.assertIn("\n/record/the-spoon\nThis goes after the app's own address", out); self.assertIn('npm run dev:remote', out)
         out = self.make(HARNESS_URL='http://this-mac.example/'); self.assertIn('\nhttp://this-mac.example/record/the-spoon\nThis opens on this computer only', out)
         with open(os.path.join(self.root, '.env.local'), 'w') as fh: fh.write('HARNESS_PHONE_URL="https://my-mac.example.ts.net/"\n')
-        out = self.make(); self.assertIn('https://my-mac.example.ts.net/record/the-spoon\n', out); self.assertNotIn('HARNESS_PHONE_URL', out)
+        out = self.make(); self.assertIn('https://my-mac.example.ts.net/record/the-spoon\n', out); self.assertNotIn('dev:remote', out)
+
+    def test_the_link_while_dev_remote_runs(self):
+        def keep(text, folder='harness'):
+            os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+            with open(os.path.join(self.root, folder, 'phone-url'), 'wb') as fh: fh.write(text)
+        keep(b'https://my-mac.example.ts.net:8443\n')
+        out = self.make(HARNESS_URL='http://this-mac.example'); self.assertIn('\nhttps://my-mac.example.ts.net:8443/record/the-spoon\n', out); self.assertNotIn('dev:remote', out)
+        for bad in (b'', b'http://my-mac.example.ts.net\n', b'https://a.example\nhttps://b.example\n', b'https://a.example/x', b'https://me@a.example', b'https://a.example ' + b'x' * 400, b'\xff\xfe'):
+            keep(bad); self.assertIn('\nhttp://this-mac.example/record/the-spoon\n', self.make(HARNESS_URL='http://this-mac.example'), bad)
+        # the app's folder of records: the environment, else .env.local, a relative one from the app's folder
+        env = os.path.join(self.root, '.env.local')
+        with open(env, 'w') as fh: fh.write('HARNESS_DIR=data\n')
+        keep(b'https://from-the-file.example\n', 'data'); self.assertIn('\nhttps://from-the-file.example/record/', self.make())
+        keep(b'https://from-the-shell.example\n', 'side'); self.assertIn('\nhttps://from-the-shell.example/record/', self.make(HARNESS_DIR=os.path.join(self.root, 'side')))
+        with open(env, 'a') as fh: fh.write('HARNESS_PHONE_URL=https://set-by-hand.example\n')
+        self.assertIn('\nhttps://set-by-hand.example/record/', self.make())
 
     def test_refused(self):
         self.put('brief.md', BRIEF.replace('Blender, style cute', 'Higgsfield')); self.assertIn('for a Blender film', self.make(code=1))
@@ -291,15 +307,50 @@ class Filing(Film):
         for _ in range(600):
             if os.path.exists(at) and len(self.filed(1)['lines']) == 1: break
             time.sleep(0.05)
-        self.submit(2, b); self.assertIn('another run is filing', self.file(2, code=3)); self.assertFalse(os.path.exists(at.replace('-1', '-2')))
-        time.sleep(0.5); p.send_signal(signal.SIGTERM); p.communicate(); d = self.filed(1)
+        self.submit(2, b); two = self.run_file(2); time.sleep(0.7); self.assertIsNone(two.poll()); self.assertFalse(os.path.exists(at.replace('-1', '-2')))    # it waits
+        os.remove(os.path.join(self.film, 'audio/own/V03-page-1.said.json.slow')); p.send_signal(signal.SIGTERM); p.communicate(); d = self.filed(1)
         self.assertEqual(([l['line'] for l in d['lines']], d['pid'], 'finished' in d), (['V01'], p.pid, False))
         for _ in range(40):                                                                                  # what it had started stops with it
             left = subprocess.run(['pgrep', '-f', self.film + '.*V03-page-1.wav'], capture_output=True).stdout
             if not left: break
             time.sleep(0.05)
         self.assertEqual(left, b'')
-        os.remove(os.path.join(self.film, 'audio/own/V03-page-1.said.json.slow')); self.file(2); self.assertEqual(self.filed(2)['lines'][0]['state'], 'in')
+        two.communicate(); self.assertEqual(self.filed(2)['lines'][0]['state'], 'in')
+
+    def test_ctrl_c_and_a_run_that_is_killed(self):
+        l = self.record('V01', 'Who has my spoon?'); slow = os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow')
+        busy = lambda: subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout
+        def wait(what):
+            for _ in range(200):
+                if what(): return True
+                time.sleep(0.05)
+        for n, sig in enumerate((signal.SIGINT, signal.SIGHUP, signal.SIGKILL), 1):
+            with self.subTest(sig=sig):
+                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy)); time.sleep(0.3)
+                p.send_signal(sig); p.wait(); p.stdout.close()
+                if sig != signal.SIGKILL: self.assertTrue(wait(lambda: not busy()))
+                else: self.assertTrue(busy())                                                    # nobody could stop it: the next run waits for it
+        self.submit(9, l); nine = self.run_file(9); time.sleep(0.7); self.assertIsNone(nine.poll()); self.assertFalse(os.path.exists(os.path.join(self.film, 'voices/record/filed-9.json')))
+        subprocess.run(['pkill', '-KILL', '-f', self.film + '.*V01-page-1']); os.remove(slow); nine.communicate(); self.assertEqual(self.filed(9)['lines'][0]['state'], 'in')
+
+    def test_two_runs_never_write_the_lines_at_once(self):
+        self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
+        import film; held = film.lock_lines(self.film); self.submit(2, self.record('V03', 'Come in. Who sent you?')); p = self.run_file(2)
+        time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
+        os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
+
+    def test_a_line_that_is_only_a_sound_is_not_waited_for(self):
+        self.put('script.md', SCRIPT.replace('"I paid 40 dollars for it."', '"[laughs]"')); self.put('voices/spec.py', SPEC.replace('"I paid $40 for it."', '"[laughs]"')); self.make()
+        self.submit(1, self.record('V01', 'Who has my spoon?'), self.record('V03', 'Come in. Who sent you?')); self.file(1); d = self.filed(1)
+        self.assertEqual((d['missing'], d['sounds']), ([], ['V04']))
+
+    def test_a_character_with_no_folder_has_their_name(self):
+        os.remove(os.path.join(self.film, 'voices', 'cast.json'))
+        pick = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, 'pick.py'), *a], env={**os.environ, 'FILM': self.film}, capture_output=True, text=True)
+        def cast():
+            with open(os.path.join(self.film, 'voices', 'cast.json'), encoding='utf-8') as fh: return json.load(fh)
+        pick('C01', '--own', '--name', 'lil jimmy jim-jam'); self.assertEqual(cast()['C01']['name'], 'lil jimmy jim-jam')
+        os.makedirs(os.path.join(self.film, 'cast', 'C02-agnes')); pick('C02', '--own', '--name', 'somebody'); self.assertEqual(cast()['C02']['name'], 'Agnes')
 
     def test_a_line_has_its_time(self):
         import record_page

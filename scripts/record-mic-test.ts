@@ -19,7 +19,7 @@ const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(
 const pass = (s: number) => { for (let i = 0; i < Math.round(s * 20); i++) { clock += 50; mock.timers.tick(50); } };
 
 class Track extends EventTarget { live = true; stop() { this.live = false; } }
-type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean }>;
+type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean }>;
 /** One recorder on a browser made for the case. */
 function stage(odd: Odd = {}) {
   const track = new Track();
@@ -40,7 +40,7 @@ function stage(odd: Odd = {}) {
       return { getTracks: () => [track] } as unknown as MediaStream;
     },
     record: () => (on.recorder = new Fake()) as unknown as MediaRecorder,
-    meter: () => { on.meter++; return { watch: () => undefined, level: () => ('loud' in odd ? odd.loud : 0.1), close: () => { on.meter--; } }; },
+    meter: () => { on.meter++; return { watch: () => { if (odd.noMeter) throw new Error('sample rates differ'); }, level: () => ('loud' in odd ? odd.loud : 0.1), close: () => { on.meter--; } }; },
     awake: async () => { on.lock++; return { release: async () => { on.lock--; } }; },
     hidden: (cb) => { on.hide = cb; if (odd.hidden) cb(); return () => { on.hide = undefined; }; },
     now: () => clock,
@@ -100,6 +100,10 @@ async function main(): Promise<void> {
   s = stage({ loud: undefined });
   await s.start(); pass(2); s.r.stop(); await settle();
   check('a meter that never ran says nothing: kept', s.got.length === 1 && s.clean());
+
+  s = stage({ noMeter: true, loud: undefined });
+  await s.start(); pass(2); s.r.stop(); await settle();
+  check('a meter that cannot start: the recording goes on without it', s.got.length === 1 && !s.r.get().problem && s.clean(), s.r.get());
 
   // ---- cut off
   const CUTS: [string, (x: typeof s) => void][] = [
