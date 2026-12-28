@@ -79,7 +79,7 @@ const quoted = (words: string): string => `“${words.replace(/\.+$/, '')}”`;
 function notAsChosen({ film, came }: RecordLine, voice: string, after: boolean): string {
   if (film === 'kept') return `The new sound could not be made as ${voice}: the film keeps the line it had in that voice${after ? ', and After plays your own' : ''}.`;
   const too = after ? ', and After plays it too' : '';
-  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try again, or record it again.` : `${voice} could not be made${after ? '' : ' for the film'}: the film has your own voice here${too}.`;
+  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try again, or record it again.` : `${voice} could not be made${after ? ': the film' : ' for the film: it'} has your own voice here${too}.`;
 }
 
 /** Where the line stands, in one sentence. */

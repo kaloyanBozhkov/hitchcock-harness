@@ -178,6 +178,8 @@ function stands(line: ListLine, take: Take | undefined, { sent, there }: { sent:
 /** Everything a change needs to know, read once in its turn. */
 export async function readRecord(slug: string) {
   const { film, list } = await openList(slug);
+  // before the film is read: lines that are done since are not taken for ones that are not being built any more
+  const building = isBuilding(film);
   const [{ page, text }, sent, { there, edits, built }, choices] = await Promise.all([readPage(film), submissions(film), inFilm(film), readChoices(film)]);
   const stand = (l: ListLine): Stand => { const take = page.lines[l.id]; return stands(l, take, { sent, there }, !!take && hearing(film, take.file)); };
   /** In the film, and with another edit than it is to have. */
@@ -186,7 +188,7 @@ export async function readRecord(slug: string) {
   const came = (l: ListLine): { came?: string } | undefined => { const e = edits.get(l.id); return e && (e.came !== undefined || e.failed) && stand(l).step === 'in' && !sounds(l) ? { came: e.came } : undefined; };
   /** The new edit was tried for a line in this voice, and the film kept the one before. */
   const kept = (l: ListLine): boolean => { const e = edits.get(l.id); return !!e?.as && e.as === choices.voices?.[l.character] && e.kept === howOf(choices, l.id, l.character); };
-  return { film, list, page, sent, stand, choices, sounds, came, kept, built, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
+  return { film, list, page, sent, stand, choices, sounds, came, kept, built, building, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
 }
 type Read = Awaited<ReturnType<typeof readRecord>>;
 
@@ -200,7 +202,7 @@ async function clipOf(film: FilmTarget, scene: string): Promise<string | undefin
 /** How a line is to sound, and what it says. */
 const voiceOf = (list: List, choices: Parameters<typeof howOf>[0], l: ListLine) => ({ how: howOf(choices, l.id, l.character), as: choices.voices?.[l.character], words: l.words, language: list.characters.find((c) => c.id === l.character)?.language });
 
-async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choices, sounds, came, kept, built }: Read): Promise<RecordSheet> {
+async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choices, sounds, came, kept, built, building }: Read): Promise<RecordSheet> {
   const [has, old, here, voices] = await Promise.all([filmNow(film, list), isOld(film, list), boxHere(film), boxVoices(film)]);
   const told = new Set(sent.at(-1)?.ai);
   const theirs = (c: ListCharacter): boolean => c.own || has.own(c.id);
@@ -245,7 +247,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
           const at = { ...stand(line) };
           delete at.fold;
           const sound = heard.get(id);
-          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? { film: isBuilding(film) ? 'changing' as const : kept(line) ? 'kept' as const : 'old' as const } : mine.has(character) && came(line) ? { film: isBuilding(film) ? 'changing' as const : 'own' as const, ...came(line) } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
+          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? { film: building ? 'changing' as const : kept(line) ? 'kept' as const : 'old' as const } : mine.has(character) && came(line) ? { film: building ? 'changing' as const : 'own' as const, ...came(line) } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
         }),
       };
     }),
