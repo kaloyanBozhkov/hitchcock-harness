@@ -33,7 +33,7 @@ TURN = dict(N=0, W=90, S=180, E=-90)                # deg: a back wall turned to
 def begin(name, soft, **asked):
     """a new set, nothing drawn yet; asked: what the scene wants changed (switches())"""
     P.S.update(soft=soft, rnd=random.Random(name), px=(1080, 1920), side=None); SET.clear()
-    SET.update(name=name, size=None, seats={}, tops={}, marks={}, hides={}, views={}, pieces={}, lights=[], asked=asked, switches={})
+    SET.update(name=name, size=None, seats={}, tops={}, marks={}, hides={}, views={}, pieces={}, lights=[], asked=asked, switches={}, prints={}, air=None, before={o.name for o in bpy.data.objects})
 
 
 @contextlib.contextmanager
@@ -197,8 +197,16 @@ def balloons(at_, colours, name='balloons', r=0.17):
         for i, c in enumerate(colours): a = math.tau * i / len(colours) + 0.4; k = 0.24 if len(colours) > 1 else 0; balloon((x + k * math.cos(a), y + k * math.sin(a), z + (0.2 if i % 2 else 0) + R.uniform(-0.05, 0.05)), c, r * R.uniform(0.9, 1.1), 0.75)
 
 
-def picture_frame(x, z, w, h, frame, inside, shapes=()):
-    """a picture on the back wall: what is in it, shapes [(x, z, r, colour)] in shares of it"""
+def print_on(name, size, matrix):
+    """a flat place for a picture that a film may give (R.picture(name, file)): size (w, h), facing the front before matrix; not seen until then"""
+    w, h = (v / 2 for v in size); o = _mesh('print-' + name, [(-w, 0, -h), (w, 0, -h), (w, 0, h), (-w, 0, h)], [(0, 1, 2, 3)], [_paint('#ffffff')]); uv = o.data.uv_layers.new(name='uv')
+    for i, c in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): uv.data[i].uv = c
+    o.matrix_basis = matrix; o.hide_render = o.hide_viewport = True; SET['prints'][name] = dict(object=o.name, size=tuple(size)); return o
+
+
+def picture_frame(x, z, w, h, frame, inside, shapes=(), name=None):
+    """a picture on the back wall: what is in it, shapes [(x, z, r, colour)] in shares of it. name: a film may put its own in"""
+    if name: print_on(name, (w, h), Matrix.Translation((x, BACK - 0.056 - 0.004 * len(shapes), z + 0.04 + h / 2)))
     box((x, BACK - 0.02, z), (w + 0.08, 0.04, h + 0.08), frame, bevel=0.014); box((x, BACK - 0.035, z + 0.04), (w, 0.03, h), inside, bevel=0)
     for k, (u, v, r, c) in enumerate(shapes): _mesh('drawn', [(x + (u - 0.5) * w + r * w * math.cos(math.tau * j / 28), BACK - 0.054 - 0.004 * k, z + 0.04 + v * h + r * w * math.sin(math.tau * j / 28)) for j in range(28)], [tuple(range(28))], [_paint(c)])
 
@@ -256,15 +264,23 @@ def cup(at_, colour, drink='#8a4b2a', straw=None):
     if straw: tube([(x + 0.01, y, z + 0.03), (x - 0.03, y, z + 0.17)], 0.005, straw, 'straw')
 
 
-def pizza_box(at_, turn=0.0, colour='#e9d3ae', print_='#cf4f3f', size=0.34):
-    """an open pizza box with what is left of a pizza"""
+def pizza_box(at_, turn=0.0, colour='#e9d3ae', print_='#cf4f3f', size=0.34, name=None):
+    """an open pizza box with what is left of a pizza. name: a film may print the inside of its lid"""
     x, y, z = at_; s = size; near = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, 'Z'); new = [box((0, 0, 0), (s, s, 0.012), colour, bevel=0)]
     new += [box((i * s / 2, 0, 0), (0.008, s, 0.035), colour, bevel=0) for i in (-1, 1)] + [box((0, i * s / 2, 0), (s, 0.008, 0.035), colour, bevel=0) for i in (-1, 1)]
     for r, h, c in ((0.44 * s, 0.018, '#d99a4e'), (0.39 * s, 0.024, '#f6c452')): ring = [(r * math.cos(a), r * math.sin(a)) for a in (math.radians(20 + 250 * i / 24) for i in range(25))]; n = len(ring); new.append(_mesh('pizza', [(0, 0, h)] + [(*p, h) for p in ring] + [(*p, 0.012) for p in ring] + [(0, 0, 0.012)], [(0, i, i + 1) for i in range(1, n)] + [(i, i + n, i + n + 1, i + 1) for i in range(1, n)] + [(0, 1, n + 1, 2 * n + 1), (0, 2 * n + 1, 2 * n, n)], [_paint(c)]))
     for a, r in ((50, 0.24), (95, 0.3), (130, 0.16), (165, 0.29), (215, 0.27), (245, 0.14)): new.append(ball((r * s * math.cos(math.radians(a)), r * s * math.sin(math.radians(a)), 0.02), 0.018, print_, (1, 1, 0.3)))
     lid = Matrix.Translation((0, s / 2, 0.035)) @ Matrix.Rotation(math.radians(-68), 4, 'X') @ Matrix.Translation((0, -s / 2, 0)); top = [box((0, 0, 0), (s, s, 0.01), colour, bevel=0), ball((0, 0, 0.0), 0.09, print_, (1, 1, 0.13))]
+    if name: top.append(print_on(name, (0.92 * s, 0.92 * s), Matrix.Translation((0, 0, -0.004)) @ Matrix.Rotation(math.radians(90), 4, 'X')))
     for o in new: o.matrix_basis = near @ o.matrix_basis
     for o in top: o.matrix_basis = near @ lid @ o.matrix_basis
+
+
+def book(at_, colour, size=(0.17, 0.24), turn=0.0, lean=-8, name=None):
+    """a book that stands with its cover to the front. name: a film may give the cover"""
+    w, h = size; M = Matrix.Translation(at_) @ Matrix.Rotation(math.radians(turn), 4, 'Z') @ Matrix.Rotation(math.radians(lean), 4, 'X'); new = [box((0, 0, 0), (w, 0.03, h), colour, bevel=0.004), box((0.004, 0, 0.006), (w - 0.004, 0.024, h - 0.012), '#f3e6cc', bevel=0)]
+    if name: new.append(print_on(name, (w, h), Matrix.Translation((0, -0.017, h / 2))))
+    for o in new: o.matrix_basis = M @ o.matrix_basis
 
 
 def party_hat(at_, colour, dots, h=0.17, lean=0.0, turn=0.0):
@@ -311,12 +327,41 @@ def door(x, w, h, colour, knob='#f2c14e', trim='#f0dcc0'):
 
 
 def air(colour, share=0.2):
-    """the light that comes from everywhere: every colour of the set gives off a little of itself, so no corner is black. (The world's own
-    light would fall on the characters too, whose light is the film's.) Last, when all is built"""
-    t = rgb(colour)
-    for m in {s.material for o in bpy.data.objects if o.type == 'MESH' for s in o.material_slots if s.material}:
+    """the light that comes from everywhere: every colour of the set gives off this share of itself, so no corner is black. (The world's own
+    light would fall on the characters too, whose light is the film's.)"""
+    SET['air'] = (tuple(rgb(colour)), share)
+
+
+def finish():
+    """the set as the scene gets it: each piece one object (two when a part of it throws no shadow), and the air's light in its colours. {piece: [its objects]}"""
+    dg = bpy.context.evaluated_depsgraph_get(); prints = {p['object'] for p in SET['prints'].values()}; known = SET.pop('before') | {o for names in SET['pieces'].values() for o in names}
+    SET['pieces'].setdefault('rest', []).extend(o.name for o in bpy.data.objects if o.type in ('MESH', 'CURVE') and o.name not in known and o.name not in prints)
+    for piece, names in SET['pieces'].items():
+        parts, whole = {}, []
+        for o in (bpy.data.objects[n] for n in dict.fromkeys(names) if n not in prints):
+            if o.type not in ('MESH', 'CURVE'): continue
+            new = bpy.data.objects.new(piece, bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=False, depsgraph=dg)); new.matrix_world = o.matrix_world.copy(); bpy.context.scene.collection.objects.link(new); parts.setdefault(o.visible_shadow, []).append((new, o))
+        for shadow, pairs in parts.items():
+            new = [n for n, _ in pairs]; [bpy.data.objects.remove(o) for _, o in pairs]
+            if len(new) > 1:
+                with bpy.context.temp_override(active_object=new[0], object=new[0], selected_objects=new, selected_editable_objects=new): bpy.ops.object.join()
+            new[0].visible_shadow = shadow; new[0]['piece'] = piece; whole.append(new[0].name)
+        SET['pieces'][piece] = whole
+    SET['pieces'] = {k: v for k, v in SET['pieces'].items() if v}
+    return SET['pieces']
+
+
+def lit_by_air(materials):
+    """air()'s light put in these materials, but for what gives off its own"""
+    if not SET['air']: return
+    tint, share = SET['air']
+    for m in materials:
         b = m.node_tree.nodes.get('Principled BSDF')
-        if b and not b.inputs['Emission Strength'].default_value: b.inputs['Emission Color'].default_value = (*(a * c for a, c in zip(b.inputs['Base Color'].default_value, t)), 1); b.inputs['Emission Strength'].default_value = share
+        if b and not b.inputs['Emission Strength'].default_value:
+            c = b.inputs['Base Color']; e = b.inputs['Emission Color']
+            if c.links: mix = m.node_tree.nodes.new('ShaderNodeVectorMath'); mix.operation = 'MULTIPLY'; mix.inputs[1].default_value = tint; m.node_tree.links.new(c.links[0].from_socket, mix.inputs[0]); m.node_tree.links.new(mix.outputs[0], e)
+            else: e.default_value = (*(a * t for a, t in zip(c.default_value, tint)), 1)
+            b.inputs['Emission Strength'].default_value = share
 
 
 def soft_light(at_, to, power, colour, size=2.5, shadow=True):

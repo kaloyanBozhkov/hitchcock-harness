@@ -182,6 +182,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     make_cameras()
     if not PLAN: shot_plan()
     clear_probes()              # (the default focus asks where the faces are)
+    from . import places as _places
+    _places.open_up()           # in a place: what stands between a lens and a face is out of that shot
     if S.reuse:                 # setup(reuse=True): the scene as built, saved before any mode changes it (reuse.py)
         from . import reuse as _reuse
         _reuse.save(dict(panels=panels, moves=moves, lines=lines, points=points, extra=extra, header=header))

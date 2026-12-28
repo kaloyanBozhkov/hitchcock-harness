@@ -1,0 +1,241 @@
+"""A place: a real 3D set that a scene plays in, in any film (#235). It is a folder, $FILM/places/<name>/, with a set.py made of the blocks
+of tools/blender/realset.py, which says how to write one. The scene script builds it by name, before its figures sit down in it:
+
+    R = room('living-room', time='evening', sofa='#2f7f86')      what a place lets a scene change is listed when a word is wrong
+    sit(fig, 0, R.seat('sofa-2')); stand(fig, 0, *R.mark('middle')); R.top('low')      its seats, marks and tops, by name
+    shot('1', 0, 2.4, **R.view('wide'))                          its camera places: from, at, lens
+    R.picture('poster', 'locations/poster.png')                  a picture of the film's on a wall, a lid, a book (R.prints lists them)
+
+Previz and finished shot run the same file, so a mark or a seat is in both where it is in one. The previz shows it grey, with its lamps; the
+beauty run shows it in its colours, lit by its own lamps, which light nobody: a character's light is the film's look, a little of the
+room's colour in it, or a face would change with every step. The characters throw their shadows in the room.
+
+A camera may stand where a wall or a lamp is: open_up() takes each piece that hides a face from the lens, or stands right before it, out of that
+shot alone, as a film set's wall is rolled away. A piece that somebody hides behind on purpose stays: whoever stands at one of the
+place's hiding marks (R.hides), or R.keep('sofa', '3'). R.hide('plant-1', '3') takes one out by hand. In a shot of one or two faces the room is a little darker (QUIET), so the
+faces are what the eye goes to. Plain Python but for what touches the scene: tools/previz/test_places.py."""
+import hashlib, json, math, os, re, sys
+from .rooms import Room, ROOMS
+
+QUIET = {1: 0.72, 2: 0.86}      # the room's light in a shot of one and of two, as a share of what it is
+BEFORE = 0.35                   # a piece nearer the lens than this share of the way to the face stands in the picture, not in the room
+CLOSE = 0.6                     # m: and one nearer than this
+HIDING = 0.6                    # m: who is within this of a hiding mark hides there
+GRID = (5, 9)                   # the rays that look for what stands right before the lens, across and up
+KINDS = {'floor': 'floor', 'ceiling': 'ceiling'}
+
+
+def folder(name):
+    """the folder of the film's place of that name, or None"""
+    from .core import S
+    if not re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', str(name)): return None
+    d = os.path.join(S.film_dir, 'places', name); return d if os.path.isfile(os.path.join(d, 'set.py')) else None
+
+
+def known():
+    """the film's places, in words"""
+    from .core import S
+    d = os.path.join(S.film_dir, 'places'); names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if folder(n))
+    return 'it has ' + ', '.join(names) if names else 'it has none'
+
+
+class Place(Room):
+    """what room('<place>') returns; the names are the set's own"""
+    def __init__(self, name, SET, files):
+        dict.__init__(self); self.place = True; self.name = name; self.plan = {}; self.files = files; w, d, h = SET['size']; self.H, self.ceil_t = h, 0.1
+        self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces'))
+        self.air = SET['air']; self.by_hand = []; self.given = {}; self.out = {}
+
+    def _named(self, what, name):
+        d = getattr(self, what)
+        if name not in d: raise KeyError('%s has no %s %r (%s)' % (self.name, what[:-1], name, ', '.join(d) or 'none'))
+        return d[name]
+    def seat(self, name, up=0.0):
+        """(x, y, seat top, facing), for sit()"""
+        x, y, z, facing = self._named('seats', name); return (x, y, z + up, facing)
+    def top(self, name): return self._named('tops', name)
+    def mark(self, name):
+        """((x, y, 0), facing), for stand(fig, t, *R.mark('middle'))"""
+        x, y, facing = self._named('marks', name); return (x, y, 0.0), facing
+    def view(self, name):
+        """a camera place, for shot(id, t0, t1, **R.view('wide'))"""
+        pos, pt, diag = self._named('views', name); return dict(pos=tuple(pos), pt=tuple(pt), diag=diag)
+    def obj(self, name):
+        import bpy
+        return bpy.data.objects[self._named('pieces', name)[0]]
+    def hide(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), True) for s in shots]
+    def keep(self, piece, *shots): self._named('pieces', piece); self.by_hand += [(piece, str(s), False) for s in shots]
+    def picture(self, name, file):
+        """a picture of the film's (a path in its folder) on the place's print `name`, the whole surface filled, cut where it is too wide or too high"""
+        import bpy
+        from .core import S
+        p = self._named('prints', name); path = os.path.realpath(os.path.join(S.film_dir, file))
+        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): raise ValueError('no picture %s in the film folder' % file)
+        o = bpy.data.objects[p['object']]; im = bpy.data.images.load(path, check_existing=True); a, b = im.size[0] / im.size[1], p['size'][0] / p['size'][1]; u, v = min(1, b / a), min(1, a / b)
+        for i, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): o.data.uv_layers[0].data[i].uv = (0.5 + (x - 0.5) * u, 0.5 + (y - 0.5) * v)
+        m = bpy.data.materials.new('print ' + name); m.use_nodes = True; nt = m.node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = im; q = nt.nodes['Principled BSDF']; q.inputs['Roughness'].default_value = 0.75
+        nt.links.new(t.outputs['Color'], q.inputs['Base Color']); o.data.materials.clear(); o.data.materials.append(m); o.hide_render = o.hide_viewport = False; self.files.append(path); self.given[name] = file
+
+
+def build(name, changes):
+    """room('<place>'): the set's script run in the scene, each piece one object, grey in a previz"""
+    import bpy
+    from .core import S, grey, world
+    from .cast import beauty
+    from .style import glows
+    d = folder(name); path = os.path.join(d, 'set.py'); tools = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
+    if getattr(S.room, 'place', None): raise ValueError('the scene plays in %s already: one place a scene' % S.room.name)
+    if tools not in sys.path: sys.path.append(tools)
+    import realset
+    was = {o.name for o in bpy.data.objects}; soft = True
+    if beauty() or os.path.isfile(os.path.join(S.film_dir, 'blender', 'style.json')):
+        from .backdrop import _soft
+        from .beauty import Refused, film_style
+        try: soft = _soft(film_style(S.film_dir))
+        except Refused: pass
+    realset.begin(name, soft, **changes)
+    with open(path, encoding='utf-8') as fh: code = fh.read()
+    exec(compile(code, path, 'exec'), {'__name__': 'set', '__file__': path})
+    if realset.SET['size'] is None: raise ValueError('%s has no room(): a set begins with its floor and walls' % path)
+    realset.finish(); R = Place(name, realset.SET, [path, os.path.join(tools, 'realset.py'), os.path.join(tools, 'place.py')])
+    mine = [o for o in bpy.data.objects if o.name not in was]
+    for o in mine: o['hh_place'] = name
+    if not beauty():
+        for o in [o for o in mine if o.type == 'LIGHT' and o.data.type == 'POINT' and not o.data.use_shadow]: mine.remove(o); bpy.data.objects.remove(o)      # (the small lamps' own shine: a colour, and slow)
+        for o in mine:
+            for s in o.material_slots if o.type == 'MESH' and o.get('piece') else ():
+                if not glows(s.material): s.material = grey(KINDS.get(o['piece'], 'wall' if o['piece'].startswith('wall-') else 'furniture'))
+        world((1, 1, 1), 0.35)
+    ROOMS[name] = R; S.room = R
+    print('previz kit: place %s: %d pieces, %d lamps; %s' % (name, len(R.pieces), sum(o.type == 'LIGHT' for o in mine), ', '.join('%s=%r' % (k, v['now']) for k, v in R.switches.items()) or 'nothing to change')); return R
+
+
+def here():
+    """the scene's place, or None"""
+    from .core import S
+    return S.room if getattr(S.room, 'place', None) else None
+
+
+# ---------------------------------------------------------------- what stands in the way
+def in_the_way(trees, lens, faces, frame):
+    """the pieces to take out of a shot: trees {piece: a function (from, way, how far) -> the distance to its first surface, or None}; lens, a
+    point; faces, [the points of a face]; frame, the ways the picture's rays go. A piece between the lens and a face's middle, or most of its points; or one right before the lens"""
+    out = set(); sub = lambda a, b: tuple(x - y for x, y in zip(a, b)); size = lambda a: math.sqrt(sum(x * x for x in a)); near = min((size(sub(f[0], lens)) for f in faces), default=0.0)
+    for piece, hit in trees.items():
+        for f in faces:
+            seen = []
+            for p in f: d = sub(p, lens); n = size(d); seen.append(hit(lens, tuple(x / n for x in d), n - 0.02) is not None)
+            if seen[0] or 2 * sum(seen) > len(seen): out.add(piece)
+        if piece not in out and near and any(hit(lens, w, max(CLOSE, BEFORE * near)) is not None for w in frame): out.add(piece)
+    return out
+
+
+def _round(name, t):
+    """a figure as in_the_way()'s hit function: its head and its chest, two balls"""
+    from .figures import FIGS, _body, head_world, _fig
+    from .talk import head_box
+    h = head_world(name, t); arm = _fig(name)[0]; r = 0.2 * FIGS[name].get('height', 1.7)
+    if FIGS[name].get('kind') != 'own': x, _, lo, hi = head_box(_body(arm)); r = max(hi - lo, x[1] - x[0]) / 2 * arm.scale[0]
+    balls = [(tuple(h), r), ((h.x, h.y, h.z - 1.6 * r), 0.8 * r)]
+    def hit(a, w, far):
+        for c, q in balls:
+            d = [y - x for x, y in zip(a, c)]; b = sum(x * y for x, y in zip(d, w)); k = b * b - sum(x * x for x in d) + q * q
+            if k >= 0 and b + math.sqrt(k) > 0 and b - math.sqrt(k) < far: return max(0.0, b - math.sqrt(k))
+        return None
+    return hit
+
+
+def open_up():
+    """run()'s, once the cut is known: in_the_way() for every shot, over its time, and each piece keyed out of the shots it is out of"""
+    R = here()
+    if R is None: return
+    import bpy
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from .core import S, F, set_interp
+    from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
+    from .figures import FIGS, head_world, clear_probes, fig_tag
+    from .talk import _out
+    dg = bpy.context.evaluated_depsgraph_get(); trees = {}
+    for piece, names in R.pieces.items():
+        if piece == 'floor': continue
+        ts = [BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in (bpy.data.objects[n] for n in names)]
+        trees[piece] = lambda a, w, far, ts=ts: next((d for t in ts for d in [t.ray_cast(Vector(a), Vector(w), far)[3]] if d is not None), None) if far > 0 else None
+    R.out = {}
+    for i in sorted({i for _, i, _, _ in PLAN}):
+        s = SHOTS[i]; out = set()
+        for t in [s['t0'] + (s['t1'] - s['t0']) * q for q in (0.02, 0.35, 0.65, 0.98)]:
+            pos, yaw, pitch, _, diag = cam_state(s, t); y, p = math.radians(yaw), math.radians(pitch); f = Vector((math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p))); r = Vector((math.sin(y), -math.cos(y), 0)); u = r.cross(f)
+            tx, ty = math.tan(math.radians(hfov(diag) / 2)), math.tan(math.radians(vfov(diag) / 2)); n, m = GRID
+            rays = [tuple((f + r * tx * (2 * a / (n - 1) - 1) + u * ty * (2 * b / (m - 1) - 1)).normalized()) for a in range(n) for b in range(m)]; faces = []; kept = set()
+            for who in s['in_frame'] or [k for k in FIGS]:
+                if who not in FIGS: continue
+                h = head_world(who, t); size = 0.12 * FIGS[who].get('height', 1.7); faces.append([tuple(h + d * size) for d in (Vector(), Vector((0, 0, 1)), Vector((0, 0, -1)), r, -r)])
+                kept |= {piece for mark, piece in R.hides.items() if (Vector(R.marks[mark][:2]) - h.xy).length < HIDING}
+            out |= in_the_way(trees, tuple(pos), faces, rays) - kept
+        for piece, sid, gone in R.by_hand:
+            if sid == s['id']: (out.add if gone else out.discard)(piece)
+        R.out[s['id']] = sorted(out)
+        if s.get('close_up') and not s.get('alone'):          # one who stands in the way of a close view is out of it too
+            t = s['t0']; lens = tuple(cam_state(s, t)[0]); others = {n: _round(n, t) for n in FIGS if n not in s['close_up'] and fig_tag(FIGS[n]['arm']) == n}
+            for n in in_the_way(others, lens, [[tuple(head_world(w, t))] for w in s['close_up'] if w in FIGS], rays): _out(n, s['t0'], s['t1']); print('previz kit: shot %s: %s stands in the way: not in it' % (s['id'], n))
+    clear_probes()
+    for piece in {p for v in R.out.values() for p in v}:
+        for o in (bpy.data.objects[n] for n in R.pieces[piece]):
+            for _, i, t0, _ in PLAN: o.hide_render = piece in R.out[SHOTS[i]['id']]; o.keyframe_insert('hide_render', frame=F(t0))
+            set_interp(o, 'CONSTANT', 'hide_render')
+    for sid, v in R.out.items():
+        if v: print('previz kit: shot %s looks past %s: out of the picture there' % (sid, ', '.join(v)))
+
+
+# ---------------------------------------------------------------- in the beauty run
+def _group(R, name, only):
+    """a collection for a light: the room alone, or all but the room"""
+    import bpy
+    c = bpy.data.collections.new(name)
+    for o in bpy.data.objects:
+        if o.get('hh_place') and o.type == 'MESH': c.objects.link(o)
+    if not only:
+        for x in c.collection_objects: x.light_linking.link_state = 'EXCLUDE'
+    return c
+
+
+def apart(lights):
+    """the look's lights on everything but the room, whose pieces throw no shadow in them; the room's lamps on the room alone"""
+    R = here()
+    if R is None: return
+    from .core import S
+    room, others = _group(R, 'place-lit', True), _group(R, 'place-unlit', False)
+    for o in S.sc.objects:
+        if o.type != 'LIGHT': continue
+        if o.get('hh_place'): o.light_linking.receiver_collection = room
+        elif o in lights: o.light_linking.receiver_collection = others; o.light_linking.blocker_collection = others
+
+
+def around(B):
+    """the beauty run's first call point in a place: its colours and its lamps, a little darker behind a close face (QUIET); what the look takes from it"""
+    R = here()
+    if R is None: return None
+    import bpy
+    from .core import S, F, set_interp
+    from .cameras import SHOTS, PLAN
+    import realset
+    realset.SET['air'] = R.air; mats = {s.material for o in S.sc.objects if o.get('hh_place') and o.type == 'MESH' and not o.hide_viewport for s in o.material_slots if s.material}; realset.lit_by_air(mats)
+    dim = [QUIET.get(len(SHOTS[i].get('close_up') or ()), 1.0) for _, i, _, _ in PLAN]
+    if min(dim, default=1.0) < 1.0:
+        what = [(m.node_tree, n.inputs['Strength' if n.type == 'EMISSION' else 'Emission Strength']) for m in mats for n in m.node_tree.nodes if n.type in ('EMISSION', 'BSDF_PRINCIPLED')]
+        for tree, socket in what:
+            if socket.is_linked:                                  # (a halo's: its colour is darkened instead)
+                socket = next(n for n in tree.nodes if n.type == 'EMISSION').inputs['Color']
+            full = socket.default_value[:] if hasattr(socket.default_value, '__len__') else socket.default_value
+            for q, (_, _, t0, _) in zip(dim, PLAN):
+                socket.default_value = [v * q for v in full[:3]] + [1] if isinstance(full, (tuple, list)) else full * q; socket.keyframe_insert('default_value', frame=F(t0))
+            set_interp(tree, 'CONSTANT')
+        for o in S.sc.objects:
+            if o.type == 'LIGHT' and o.get('hh_place'):
+                full = o.data.energy
+                for q, (_, _, t0, _) in zip(dim, PLAN): o.data.energy = full * q; o.data.keyframe_insert('energy', frame=F(t0))
+                set_interp(o.data, 'CONSTANT')
+    with open(R.files[0], 'rb') as fh: sha = hashlib.sha1(fh.read()).hexdigest()
+    warm = [round(0.75 + 0.25 * v / max(R.air[0]), 4) for v in R.air[0]] if R.air else [1, 1, 1]
+    return dict(kind='place', place=R.name, sha1=sha, switches={k: v['now'] for k, v in R.switches.items()}, pictures=R.given, out=R.out, light=dict(rgb=warm, fill=warm))

@@ -26,7 +26,7 @@ The outline is the body's shell, pushed out along its normals and seen from insi
 distance and lens (outline()). With outline.uneven it is a line drawn by hand (DRAWN): wider here and thinner there, by where it is on
 the body, so it stays there as the body moves; with outline.redraw drawn anew every so many frames, the same in every render. A
 character's own black parts are then drawn along with it, by their material's name (drawn_parts()).
-Left alone: what stands behind (hh_backdrop), glows, volumes; a character's own unlit parts (a black base that gives off its colour or
+Left alone: what stands behind (hh_backdrop) or around (hh_place, with its own lamps), glows, volumes; a character's own unlit parts (a black base that gives off its colour or
 picture: a drawn eye, the inside of a mouth); the view's exposure; the lens.
 The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/previz/test_style_look.py."""
 import itertools, math, re, shlex, zlib
@@ -746,7 +746,7 @@ def light(style, given, tags=()):
     from .core import S, heading
     from .lights import sun
     li = style['lighting']; rig = RIGS[li['rig']]; front = to_lens(); toon = style['materials']['shader'] == 'toon'
-    off = [o for o in S.sc.objects if o.type == 'LIGHT']
+    off = [o for o in S.sc.objects if o.type == 'LIGHT' and not o.get('hh_place')]
     for o in off: o.animation_data_clear(); o.hide_render = True
     at = (given or {}).get('compass'); faces = looks(tags); at, turn = faced(front + rig['side'] if at is None else float(at), front, [f[2] for f in faces]); side = 1 if between(at, front) > 0 else -1; L = levels(style, given, turn)
     far = [dict(who=t, shot=lab, degrees=round(abs(between(at, f)))) for t, lab, f, _ in faces if abs(between(at, f)) > MOST + 0.5]
@@ -754,6 +754,8 @@ def light(style, given, tags=()):
     k = sun('look-key', at, rig['up'], math.pi * L['key'], (1, 1, 1) if toon else L['tint'], rig[li['shadows']]); k.data.shadow_maximum_resolution = 0.0004        # m: a face's own shadows, close, without teeth
     if li['rig'] == 'three_point' and not toon:
         sun('look-fill', front - side * 50, 15, math.pi * L['ambient'], L['sky'], 40); L['ambient'] *= 0.38; sun('look-rim', at + 180, 35, math.pi * L['key'] * 0.8, L['tint'], 10)
+    from .places import apart
+    apart([o for o in S.sc.objects if o.type == 'LIGHT' and o.name.startswith('look-')])      # (in a place: this light for the characters, the lamps for the room)
     nt = S.sc.world.node_tree; seen = nt.nodes['Background']; seen.inputs['Color'].default_value = (*li['world'], 1); seen.inputs['Strength'].default_value = 1.0
     amb = nt.nodes.new('ShaderNodeBackground'); amb.inputs['Color'].default_value = (*L['sky'], 1); amb.inputs['Strength'].default_value = L['ambient']      # what lights is not what is seen
     ray, mx = nt.nodes.new('ShaderNodeLightPath'), nt.nodes.new('ShaderNodeMixShader')
@@ -926,7 +928,7 @@ def apply(B):
     if lost: raise Refused('a texture is missing, so what wears it would render black:\n' + '\n'.join('  ' + x for x in lost))
     L = light(style, (B.background or {}).get('light'), list(B.models)); who = {tag: dress(style, L, tag, M['meshes'], M['data'].get('height') or 1.0) for tag, M in B.models.items()}
     theirs = {s.material for M in B.models.values() for o in M['meshes'] for s in o.material_slots}; left = [n for w in who.values() for n in w['unshaded']]
-    rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.get('hh_ink') for s in o.material_slots if s.material is not None}
+    rest = {s.material for o in S.sc.objects if o.type in SOLID and not o.get('hh_backdrop') and not o.get('hh_place') and not o.get('hh_ink') for s in o.material_slots if s.material is not None}
     for m in sorted(rest - theirs, key=lambda m: m.name):
         if is_grey(m) or glows(m): continue
         sift(m, style)
