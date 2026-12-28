@@ -95,8 +95,8 @@ class Beauty(unittest.TestCase):
     def test_the_call_points(self):
         """each called once with B, in order, seeing what the ones before returned; a helper named as its module (backdrop(),
         which kit/__init__.py puts on the package over the module) does not get in the way"""
-        import kit, kit.backdrop, kit.faces, kit.style
-        mods = {n: sys.modules['kit.' + n] for n in ('backdrop', 'style', 'faces')}; seen = []
+        import kit, kit.backdrop, kit.faces, kit.places, kit.style
+        mods = {n: sys.modules['kit.' + n] for n in ('backdrop', 'places', 'style', 'faces')}; seen = []
         def point(name, answer):
             return lambda B: seen.append((name, B.background, B.look, B.lipsync)) or answer
         B = NS(background=None, look=None, lipsync=None); helper = lambda **kw: None
@@ -109,7 +109,7 @@ class Beauty(unittest.TestCase):
                                 ('faces', {'kind': 'colours'}, {'shader': 'toon'}, None)])
         self.assertEqual((B.background, B.look, B.lipsync), ({'kind': 'colours'}, {'shader': 'toon'}, None))
         nothing = lambda B: None                                    # (never the real ones: they need Blender)
-        with mock.patch.object(mods['backdrop'], 'apply', nothing), mock.patch.object(mods['faces'], 'apply', nothing), \
+        with mock.patch.object(mods['backdrop'], 'apply', nothing), mock.patch.object(mods['places'], 'around', nothing), mock.patch.object(mods['faces'], 'apply', nothing), \
                 mock.patch.object(mods['style'], 'apply', lambda B: {'light': object()}), self.assertRaises(beauty.Refused) as e:
             beauty.put_on(B)                                        # said before a long render, not after it
         self.assertIn('the look cannot be written in the record', str(e.exception))

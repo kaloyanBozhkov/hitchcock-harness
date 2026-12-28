@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **Real rooms.** A scene of a Blender film can play in a 3D room, not only before a picture: characters sit on the sofa or hide behind it, the camera can stand anywhere, and the same room comes back by day, in the evening or at night, with or without a party. What would hide a face is left out of that shot.
 - **Ears and tails move by themselves.** An animal character with a rig of its own swings its ears and tail along with what it does, on a Blender film: ears down when it is sad, laid back when it is angry, a wagging tail when it is happy. A character made before gets it with a new version of its rig.
 - **A name that floats over a character,** as in an online game, with a smaller second line for its group. On a Blender film, tell Alma the name: it follows the head, always faces the camera, and is never cut off or under the subtitles. Where a shot has no room for it, it is left out.
 - **Characters with a long head** (a snout, a beak) stay whole in the picture on a Blender film, also when they look aside or talk to another one. A scene that is rendered again gets the new framing; takes that are made keep theirs.

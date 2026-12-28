@@ -27,6 +27,9 @@ from the studio folder with `.venv/bin/python`.
   It is 1.6 times as wide as the film's frame (`--wide`, up to 3) and as many pixels as its short side needs (`--size`, up to 3; both together at most 21 megapixels, as 2.5 with 2), and
   keeps the side of its `light()` in the file, for the character's key light.
   Look at the picture before using it; if two tries don't make a place anyone would know, use a plain colour. Tested by `test_place.py`.
+- `realset.py` and `build_place.py`: a place as a real 3D set that scenes play in (`tools/previz/README.md`, Places). `realset.py` has the blocks
+  (walls on four sides, a sofa, lamps, string lights, pictures a film can fill) beside `place.py`'s; `build_place.py` runs a place's `set.py` once and
+  writes the file that scenes load. Start Blender with it directly: it refuses to run through `blender_run.py`. Tested by `tools/previz/test_places.py`.
 - `photo.py`: the owner's own photo as a film's background. `photo.py <photo> --film <film> --location L01 [--name bakery]`
   writes a clean copy as a new round of the location (`r1/L01-r1-1.jpg`), which the Locations page shows to be picked, and prints
   the `backdrop()` line for the scene script; the photo itself is only read. The copy is upright, sRGB, at most 3840 px long and

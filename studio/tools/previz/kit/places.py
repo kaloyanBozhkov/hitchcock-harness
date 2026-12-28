@@ -16,7 +16,6 @@ shot alone, as a film set's wall is rolled away. A piece that somebody hides beh
 place's hiding marks (R.hides), or R.keep('sofa', '3'). R.hide('plant-1', '3') takes one out by hand. In a shot of one or two faces the room is a little darker (QUIET), so the
 faces are what the eye goes to. Plain Python but for what touches the scene: tools/previz/test_places.py."""
 import hashlib, json, math, os, re, sys
-from .rooms import Room, ROOMS
 
 QUIET = {1: 0.72, 2: 0.86}      # the room's light in a shot of one and of two, as a share of what it is
 BEFORE = 0.35                   # a piece nearer the lens than this share of the way to the face stands in the picture, not in the room
@@ -42,8 +41,8 @@ def known():
     return 'it has ' + ', '.join(names) if names else 'it has none'
 
 
-class Place(Room):
-    """what room('<place>') returns; the names are the set's own"""
+class Place(dict):
+    """what room('<place>') returns: a room's words (seat, top), and more; the names are the set's own"""
     def __init__(self, name, SET, files):
         dict.__init__(self); self.place = True; self.name = name; self.plan = {}; self.files = files; w, d, h = SET['size']; self.H, self.ceil_t = h, 0.1
         self.bounds = ((-w / 2, -d / 2, -0.1), (w / 2, d / 2, h + 0.1)); self.seats, self.tops, self.marks, self.hides, self.views, self.prints, self.switches, self.pieces = (dict(SET[k]) for k in ('seats', 'tops', 'marks', 'hides', 'views', 'prints', 'switches', 'pieces'))
@@ -107,6 +106,7 @@ def build(name, changes):
     import bpy
     from .core import S, grey, world
     from .cast import beauty
+    from .rooms import ROOMS
     from .style import glows
     if getattr(S.room, 'place', None): raise ValueError('the scene plays in %s already: one place a scene' % S.room.name)
     d = folder(name); path = built(d, name, changes, soft(S.film_dir)); how = 'build it first, not through blender_run.py: <blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film %s --place %s%s' % (S.film_dir, name, " --changes '%s'" % json.dumps(changes) if changes else '')
