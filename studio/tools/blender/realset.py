@@ -270,7 +270,7 @@ def pizza_box(at_, turn=0.0, colour='#e9d3ae', print_='#cf4f3f', size=0.34, name
     new += [box((i * s / 2, 0, 0), (0.008, s, 0.035), colour, bevel=0) for i in (-1, 1)] + [box((0, i * s / 2, 0), (s, 0.008, 0.035), colour, bevel=0) for i in (-1, 1)]
     for r, h, c in ((0.44 * s, 0.018, '#d99a4e'), (0.39 * s, 0.024, '#f6c452')): ring = [(r * math.cos(a), r * math.sin(a)) for a in (math.radians(20 + 250 * i / 24) for i in range(25))]; n = len(ring); new.append(_mesh('pizza', [(0, 0, h)] + [(*p, h) for p in ring] + [(*p, 0.012) for p in ring] + [(0, 0, 0.012)], [(0, i, i + 1) for i in range(1, n)] + [(i, i + n, i + n + 1, i + 1) for i in range(1, n)] + [(0, 1, n + 1, 2 * n + 1), (0, 2 * n + 1, 2 * n, n)], [_paint(c)]))
     for a, r in ((50, 0.24), (95, 0.3), (130, 0.16), (165, 0.29), (215, 0.27), (245, 0.14)): new.append(ball((r * s * math.cos(math.radians(a)), r * s * math.sin(math.radians(a)), 0.02), 0.018, print_, (1, 1, 0.3)))
-    lid = Matrix.Translation((0, s / 2, 0.035)) @ Matrix.Rotation(math.radians(-68), 4, 'X') @ Matrix.Translation((0, -s / 2, 0)); top = [box((0, 0, 0), (s, s, 0.01), colour, bevel=0), ball((0, 0, 0.0), 0.09, print_, (1, 1, 0.13))]
+    lid = Matrix.Translation((0, s / 2, 0.035)) @ Matrix.Rotation(math.radians(-112), 4, 'X') @ Matrix.Translation((0, -s / 2, 0)); top = [box((0, 0, 0), (s, s, 0.01), colour, bevel=0), ball((0, 0, 0.0), 0.09, print_, (1, 1, 0.13))]
     if name: top.append(print_on(name, (0.92 * s, 0.92 * s), Matrix.Translation((0, 0, -0.004)) @ Matrix.Rotation(math.radians(90), 4, 'X')))
     for o in new: o.matrix_basis = near @ o.matrix_basis
     for o in top: o.matrix_basis = near @ lid @ o.matrix_basis

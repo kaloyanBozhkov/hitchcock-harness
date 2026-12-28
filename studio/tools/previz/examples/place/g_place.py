@@ -7,7 +7,9 @@ import json, os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path
 name = arg('--place', 'example'); film = Film(arg('--film')); who = list(film.cast)[:3]; LONG = 0.75
 setup('PLACE', LONG * 10, title='A place'); R = room(name, **json.loads(arg('--changes', '{}')))
 figs = [figure(w) for w in who]; n = 0
-stand(figs[0], 0, *R.mark(next(m for m in R.marks if m not in R.hides))); sit(figs[1], 0, R.seat(sorted(R.seats)[len(R.seats) // 2])); stand(figs[2], 0, *R.mark(next(iter(R.hides))))
+spot, seat = R.mark(next(m for m in R.marks if m not in R.hides)), R.seat(sorted(R.seats)[len(R.seats) // 2])
+for t in (0, LONG * 9 - 0.05): stand(figs[0], t, *spot); sit(figs[1], t, seat)      # (until the last cut, or they would drift to where they stand then)
+stand(figs[2], 0, *R.mark(next(iter(R.hides))))
 
 
 def cut(make, *a, **k):
@@ -19,5 +21,5 @@ def cut(make, *a, **k):
 for v in list(R.views)[:4]: cut(shot, in_frame=who, **R.view(v))
 for f in figs: cut(close_up, f, alone=False)
 cut(close_up, figs[1], 'close-up', side=30, alone=False); cut(close_up, figs[0], side=-60, alone=False)
-stand_together(figs[0], figs[1], t=n * LONG, loc=R.mark(next(m for m in R.marks if m not in R.hides))[0]); cut(two_shot, figs[0], figs[1])
+stand_together(figs[0], figs[1], t=n * LONG, loc=spot[0]); cut(two_shot, figs[0], figs[1])
 run()
