@@ -1,10 +1,11 @@
-// GET /api/record/<film> → RecordView (src/server/record/sheet.ts): what the record page shows, a Blender film's lines scene
+// GET /api/record/<film> → RecordView (src/server/record/state.ts): what the record page shows, a Blender film's lines scene
 // by scene; `sheet` is null while there is no list yet. 404 no such film · 409 not a Blender film · 422 a list that can't be
 // read; each with its words for the page. The parameter is `slug`, not `film`: the app's frame takes a page with `film` in
 // its address for one of that film's own.
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
-import { recordView, RecordRefused } from '@/server/record/sheet';
+import { RecordRefused } from '@/server/record/sheet';
+import { recordView } from '@/server/record/state';
 
 const fresh = { 'cache-control': 'no-store' };
 

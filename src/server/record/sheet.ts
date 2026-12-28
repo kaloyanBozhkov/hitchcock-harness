@@ -5,6 +5,7 @@
 // with a path in it opens nothing. What the owner recorded and sent is state.ts's.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { personOf } from '@/lib/person';
 import { isSceneId, sceneLabel } from '@/lib/scene-id';
 import { filmTarget, type FilmTarget } from '../actions/film';
 import { readCharacters } from '../films/read/cast';
@@ -13,7 +14,8 @@ import { sceneNamesOfFilm } from '../films/read/sceneNames';
 import { abs, asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
 
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
- *  `words`: only what is said; `fold`: the same as the studio compares them. */
+ *  `words`: only what is said, nothing for a line that is only a sound ("[laughs]"); `fold`: the same as the studio
+ *  compares them. */
 export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string }
 export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
 export interface ListScene { id: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's id. */ place?: string; lines: ListLine[] }
@@ -31,7 +33,8 @@ const VERSION = 1;
 const LINE_ID = /^V\d+[A-Za-z]?$/;
 const CHARACTER_ID = /^C\d+[a-z]?$/;
 const PLACE_ID = /^L\d+$/;
-const PICK_UP = /^FIX-[\w-]+(?:\.\d+[\w-]*)*$/;
+/** A pick-up's id, in any alphabet, as the studio reads it (tools/lib/scene_id.py FIX_NAME). */
+const PICK_UP = /^FIX-[\p{L}\p{N}_-]+(?:\.\p{Nd}+[\p{L}\p{N}_-]*)*$/u;
 const SOURCES = ['script.md', 'voices/spec.py'];
 
 /** The list as the studio's tool wrote it; undefined when any of it is not what the tool writes. */
@@ -49,7 +52,7 @@ export function parseSheet(raw: unknown): List | undefined {
   const lineOf = (x: unknown): ListLine | undefined => {
     const l = asRecord(x);
     const [id, character, feeling, words, read, fold] = [l?.id, l?.character, l?.feeling, l?.words, l?.read, l?.fold].map(asString);
-    if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || !words || !read || fold === undefined) return undefined;
+    if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || words === undefined || !read || fold === undefined) return undefined;
     lineIds.add(id);
     return { id, character, feeling, words, read, fold };
   };
@@ -88,12 +91,14 @@ export async function filmNow(film: FilmTarget, { scenes }: List) {
     sceneNamesOfFilm(film.slug, film.dir),
   ]);
   const media = (rel?: string) => (rel ? film.show(path.join(film.dir, rel)) : undefined);
+  // every look of a person (C01b) has their voice
+  const own = new Set(Object.entries(asRecord(voices) ?? {}).filter(([, row]) => asRecord(row)?.voice_type === 'own').map(([id]) => personOf(id)));
   const place = new Map(scenes.map((s) => [s.id, locations.find((l) => l.id === s.place)?.master]));
   return {
-    face: (id: string) => { const c = cast.find((x) => x.id === id) ?? cast.find((x) => x.id === id.replace(/[a-z]$/, '')); return media(c?.model?.picture ?? c?.picks?.face ?? c?.sheet?.path); },
+    face: (id: string) => { const c = cast.find((x) => x.id === id) ?? cast.find((x) => x.id === personOf(id)); return media(c?.model?.picture ?? c?.picks?.face ?? c?.sheet?.path); },
     background: (scene: string) => { const m = place.get(scene); return m?.picked ? media(m.path) : undefined; },
     label: (scene: string) => sceneLabel(names, scene),
-    own: (id: string) => asRecord(asRecord(voices)?.[id])?.voice_type === 'own',
+    own: (id: string) => own.has(personOf(id)),
   };
 }
 

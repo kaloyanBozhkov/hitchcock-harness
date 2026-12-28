@@ -1,37 +1,25 @@
 'use client';
 // The record page (/record/<film>): a Blender film's lines, scene by scene, for the owner to speak on their phone. It stands
 // alone: no films list and no Alma (Shell.tsx). One column, at most 480 px, also on a computer. The list is the studio's
-// (studio/tools/voices/record_page.py make), read again whenever the page comes back into view.
+// (studio/tools/voices/record_page.py make); what was recorded and sent is useRecord.ts's, the microphone useRecorder.ts's.
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import type { RecordCharacter, RecordLine, RecordScene, RecordSheet, RecordView } from '@/server/record/sheet';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import type { RecordCharacter, RecordLine, RecordScene, RecordSheet } from '@/server/record/state';
 import { Media } from '@/components/media/Media';
-import { NO_ANSWER, useJson } from '@/components/pages/postCommon';
-import { Badge, Card } from '@/components/shell/atoms';
+import { Card } from '@/components/shell/atoms';
 import { Loading } from '@/components/shell/StageTitle';
+import { personOf } from '@/lib/person';
 import { cn } from '@/lib/utils';
+import { OwnLine } from './OwnLine';
+import { isMic, MicNote, Note, plural, Tap, Words } from './parts';
+import type { Recorder, RecorderState, Take } from './recorder';
+import { sceneWords } from './scene';
+import { SendBar } from './SendBar';
+import { useRecord, type RecordStore } from './useRecord';
+import { useMicBefore, useRecorder } from './useRecorder';
 
 type People = Map<string, RecordCharacter>;
-
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-/** "S2.1" as it is said: "Scene 2.1". A pick-up keeps its name. */
-const sceneWords = (s: RecordScene): string => s.label.replace(/^S(?=\d)/, 'Scene ');
-const list = (words: string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join(''));
-
-/** A number that goes up each time the page comes back into view: what is read with it is read again. */
-function useSeenAgain(): number {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    const look = () => { if (document.visibilityState === 'visible') setN((x) => x + 1); };
-    document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
-  }, []);
-  return n;
-}
-
-function Note({ children, alert }: { children: React.ReactNode; alert?: boolean }) {
-  return <p role={alert ? 'alert' : 'status'} className={cn('m-0 rounded-[9px] border bg-panel px-4 py-3 text-[15px] leading-normal', alert ? 'border-warn/60' : 'border-edge')}>{children}</p>;
-}
+interface Tools { store: RecordStore; recorder: Recorder; mic: RecorderState }
 
 /** A character's picture, or the first letter of their name. The name always stands beside it. */
 function Face({ who, className }: { who: RecordCharacter; className?: string }) {
@@ -41,16 +29,27 @@ function Face({ who, className }: { who: RecordCharacter; className?: string }) 
     : <span aria-hidden="true" className={cn(box, 'flex items-center justify-center bg-raised text-[13px] font-medium text-sub')}>{Array.from(who.name)[0]?.toUpperCase()}</span>;
 }
 
-/** Who speaks, and in whose voice. */
-function Characters({ speakers }: { speakers: RecordCharacter[] }) {
+/** Who speaks, and in whose voice: a choice for the whole character, since one with two voices sounds like two people. */
+function Characters({ speakers, store, off }: { speakers: RecordCharacter[]; store: RecordStore; off: boolean }) {
   return (
     <Card aria-label="Characters">
-      <ul className="m-0 list-none p-0">
+      <ul role="list" className="m-0 list-none p-0">
         {speakers.map((c) => (
-          <li key={c.id} className="flex min-h-14 items-center gap-3 border-b border-line px-4 py-2 last:border-b-0">
-            <Face who={c} className="size-10" />
-            <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
-            <Badge dim={!c.own}>{c.own ? 'My voice' : 'AI voice'}</Badge>
+          <li key={c.id} className="flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Face who={c} className="size-10" />
+              <span className="min-w-0 flex-[1_1_120px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
+              <span role="group" aria-label={`Who speaks ${c.name}`} className="flex flex-none rounded-full border border-edge-strong p-0.5">
+                {([['own', 'My voice'], ['ai', 'AI voice']] as const).map(([voice, word]) => {
+                  const on = (voice === 'own') === !!c.own;
+                  return (
+                    <button key={voice} type="button" aria-pressed={on} disabled={off} onClick={() => { if (!on) void store.choose(c.id, voice); }}
+                      className={cn('min-h-11 cursor-pointer rounded-full border-0 px-3.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', on ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
+                  );
+                })}
+              </span>
+            </div>
+            {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}
           </li>
         ))}
       </ul>
@@ -58,18 +57,11 @@ function Characters({ speakers }: { speakers: RecordCharacter[] }) {
   );
 }
 
-/** The words, with a written pause and a change of feeling set apart: neither is said. */
-function Words({ line }: { line: RecordLine }) {
-  return line.read.split(/(\(beat\)|\[[^\]]*\])/).map((part, i) => (i % 2
-    ? <i key={i} className="text-[0.75em] text-sub">{part === '(beat)' ? '(pause)' : `(${part.slice(1, -1)})`}</i>
-    : part));
-}
-
-function Line({ line, who }: { line: RecordLine; who: RecordCharacter }) {
+function Line({ line, n, who }: { line: RecordLine; n: number; who: RecordCharacter }) {
   return (
-    <li data-line={line.id} data-own={who.own ? '' : undefined} className={cn('flex flex-col px-4', who.own ? 'gap-1 border-l-2 border-ink py-3' : 'gap-0.5 border-l-2 border-transparent py-2')}>
-      <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className={cn(who.own && 'font-medium text-ink-2')}>{who.name}</span>{line.feeling && ` · ${line.feeling}`}</span>
-      <p lang={who.language} className={cn('m-0 [overflow-wrap:anywhere]', who.own ? 'text-[20px] leading-[1.4] text-ink' : 'text-[15px] leading-normal text-sub')}><Words line={line} /></p>
+    <li data-line={line.id} className="flex flex-col gap-0.5 border-l-2 border-transparent px-4 py-2">
+      <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className="tabular-nums">{n}</span> · {who.name}{line.feeling && ` · ${line.feeling}`}</span>
+      <p lang={who.language} dir="auto" className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><Words line={line} /></p>
     </li>
   );
 }
@@ -82,7 +74,7 @@ function ScenePicture({ scene, people }: { scene: RecordScene; people: RecordCha
   return <div className="flex aspect-video overflow-hidden rounded-t-[8px]">{faces.map((c) => <Media key={c.id} path={c.picture} w={640} alt="" missingLabel="" className="h-full min-w-0 flex-1" />)}</div>;
 }
 
-function Scene({ scene, all }: { scene: RecordScene; all: People }) {
+function Scene({ scene, all, old, tools }: { scene: RecordScene; all: People; old: boolean; tools: Tools }) {
   const people = scene.people.map((id) => all.get(id)!);
   const title = `scene-${scene.id}`;
   return (
@@ -92,53 +84,86 @@ function Scene({ scene, all }: { scene: RecordScene; all: People }) {
         <h2 id={title} className="m-0 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{sceneWords(scene)}{scene.title && ` · ${scene.title}`}</h2>
         {scene.happens && <p className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]">{scene.happens}</p>}
         {people.length > 0 && (
-          <ul aria-label="In this scene" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-2 p-0">
+          <ul role="list" aria-label="In this scene" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-2 p-0">
             {people.map((c) => <li key={c.id} className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3"><Face who={c} /><span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span></li>)}
           </ul>
         )}
       </div>
-      {scene.lines.length > 0 && <ol className="m-0 flex list-none flex-col gap-1 border-t border-line px-0 py-2">{scene.lines.map((l) => <Line key={l.id} line={l} who={all.get(l.character)!} />)}</ol>}
+      {scene.lines.length > 0 && (
+        <ol role="list" className="m-0 flex list-none flex-col gap-1 border-t border-line px-0 py-2">
+          {scene.lines.map((l, i) => { const who = all.get(l.character)!; return who.own ? <OwnLine key={l.id} line={l} n={i + 1} who={who} old={old} {...tools} /> : <Line key={l.id} line={l} n={i + 1} who={who} />; })}
+        </ol>
+      )}
     </Card>
   );
 }
 
-/** "7 lines for you, in 2 scenes". */
-function yours(sheet: RecordSheet, all: People): string {
-  const mine = sheet.scenes.map((s) => s.lines.filter((l) => all.get(l.character)?.own).length).filter(Boolean);
-  const n = mine.reduce((a, b) => a + b, 0);
-  return n ? `${plural(n, 'line')} for you, in ${plural(mine.length, 'scene')}` : 'No lines for you yet';
+/** "3 of 7 lines recorded". */
+function count(sheet: RecordSheet, all: People): string {
+  const mine = sheet.scenes.flatMap((s) => s.lines).filter((l) => all.get(l.character)?.own && l.words);
+  const done = mine.filter((l) => l.step !== 'todo' && l.step !== 'words' && l.step !== 'nothing').length;
+  return mine.length ? `${done} of ${plural(mine.length, 'line')} recorded` : 'No lines for you yet';
 }
 
-function Sheet({ sheet, all }: { sheet: RecordSheet; all: People }) {
+/** Asked for once, before anything is recorded. */
+function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean }) {
+  return (
+    <Note>
+      <span>This page needs your microphone. Recordings go to your Mac and nowhere else.</span>
+      <Tap primary disabled={asking} onClick={() => void recorder.allow()}>Turn on the microphone</Tap>
+    </Note>
+  );
+}
+
+function Sheet({ sheet, all, tools }: { sheet: RecordSheet; all: People; tools: Tools }) {
+  const { store, recorder, mic } = tools;
+  const before = useMicBefore();
   const spoken = new Set(sheet.scenes.flatMap((s) => s.lines.map((l) => l.character)));
-  const speakers = sheet.characters.filter((c) => spoken.has(c.id));
+  // one row a person: a look of theirs (C01b) has the same voice
+  const speakers = sheet.characters.filter((c) => spoken.has(c.id)).filter((c, i, L) => L.findIndex((x) => personOf(x.id) === personOf(c.id)) === i);
+  const mine = speakers.some((c) => c.own);
+  // the microphone's own trouble is said at the line that asked for it, else here
+  const trouble = before === 'none' ? before : mic.line === undefined && isMic(mic.problem) ? mic.problem : undefined;
   return (
     <>
       {sheet.changed && <Note alert>The script changed since this list was made. Some of these lines may be old.</Note>}
-      {!speakers.some((c) => c.own) && <Note>Nobody here speaks with your voice yet. Say which character you want to speak: {list(speakers.map((c) => c.name))}.</Note>}
-      <Characters speakers={speakers} />
-      {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} />)}
+      {sheet.unheard && <Note alert>Your lines are in, but Alma did not hear of it. Tell her in the chat.</Note>}
+      {!mine && <Note>Choose “My voice” for the character you want to speak.</Note>}
+      {mine && (trouble ? <MicNote problem={trouble} onTry={() => void recorder.allow()} /> : before === 'ask' && !mic.used && <MicFirst recorder={recorder} asking={mic.phase === 'asking'} />)}
+      <Characters speakers={speakers} store={store} off={mic.phase !== 'idle'} />
+      {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} />)}
     </>
   );
 }
 
 export function RecordPage() {
-  const slug = useParams<{ slug: string }>().slug;
-  const { data, error: failed } = useJson<RecordView>(`/api/record/${encodeURIComponent(slug)}`, String(useSeenAgain()));
-  const error = failed === NO_ANSWER ? 'Your Mac did not answer. It may be asleep, or the app is not running there.' : failed;
-  if (!data) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Reading your lines…" />}</main>;
-  const { film, sheet } = data;
+  const store = useRecord(useParams<{ slug: string }>().slug);
+  const { view, error, keep } = store;
+  const { recorder, state: mic } = useRecorder(useCallback((t: Take) => keep(t), [keep]));
+  // a recording that runs, or is not with the Mac yet, is lost with the page
+  const open = mic.phase !== 'idle' || [...store.pending.values()].some((p) => p.state !== 'refused');
+  const warn = useRef(open);
+  useEffect(() => { warn.current = open; }, [open]);
+  useEffect(() => {
+    const h = (e: BeforeUnloadEvent) => { if (warn.current) e.preventDefault(); };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, []);
+  const tools = useMemo(() => ({ store, recorder, mic }), [store, recorder, mic]);
+  if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Reading your lines…" />}</main>;
+  const { film, sheet } = view;
   const all: People = new Map(sheet?.characters.map((c) => [c.id, c]));
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-[480px]">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
       <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 py-3">
         <h1 className="m-0 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{film.title}</h1>
-        {sheet && <p className="m-0 text-[13px] text-sub">{yours(sheet, all)}</p>}
+        {sheet && <p className="m-0 text-[13px] text-sub">{count(sheet, all)}</p>}
       </header>
-      <div className="flex flex-col gap-4 px-4 pb-12 pt-4">
+      <div className="flex flex-1 flex-col gap-4 px-4 pb-8 pt-4">
         {error && <Note alert>{error} What you see here may be old.</Note>}
-        {sheet ? <Sheet sheet={sheet} all={all} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
+        {sheet ? <Sheet sheet={sheet} all={all} tools={tools} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
       </div>
+      {sheet && <SendBar sheet={sheet} own={(id) => !!all.get(id)?.own} store={store} busy={open} />}
     </main>
   );
 }

@@ -48,7 +48,8 @@ const SPEC = `LINES = [
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
-  const { parseSheet, recordView, RecordRefused } = await import('../src/server/record/sheet');
+  const { parseSheet, RecordRefused } = await import('../src/server/record/sheet');
+  const { recordView } = await import('../src/server/record/state');
   const put = (slug: string, rel: string, data: string | object): string => { const f = path.join(films, slug, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, typeof data === 'string' ? data : JSON.stringify(data)); return f; };
   const film = (slug: string, video = 'Blender, style cute') => { put(slug, 'brief.md', `# The Spoon\n\n- Title: The Spoon\n- Video: ${video}\n`); put(slug, 'script.md', SCRIPT); put(slug, 'voices/spec.py', SPEC); };
   const make = (slug: string, ...args: string[]) => {
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
   film('the-spoon');
   mkdirSync(path.join(films, 'the-spoon', 'generations', 'S7'), { recursive: true });
   put('the-spoon', 'harness/scene-names.json', { S7: 'S2.1' });
-  check('no list yet: the film by its title, and no list', JSON.stringify(await recordView('the-spoon')) === JSON.stringify({ film: { slug: 'the-spoon', title: 'The Spoon' }, sheet: null }));
+  check('no list yet: the film by its title, and no list', JSON.stringify(await recordView('the-spoon')) === JSON.stringify({ film: { slug: 'the-spoon', title: 'The Spoon' }, rev: 0, sheet: null }));
   const made = make('the-spoon', '--own', 'C01');
   const plain = (await recordView('the-spoon')).sheet!;
   check('every scene and line, in the script\'s order, a scene under its shown name', JSON.stringify(plain.scenes.map((s) => [s.label, s.title, s.happens, s.people, s.lines.map((l) => l.id)])) === JSON.stringify([['S1', 'The lost spoon', 'Rain outside.', ['C01', 'C02'], ['V01', 'V02']], ['S2.1', 'The yard', '', ['C01'], ['V03']]]), plain.scenes);
@@ -84,6 +85,25 @@ async function main(): Promise<void> {
   put('the-spoon', 'voices/spec.py', `${SPEC}\n`);
   check('another lines\' table: said', (await recordView('the-spoon')).sheet?.changed === true);
 
+  // ---- whatever the tool writes, the page reads
+  const ODD: [string, string, string, string[]][] = [
+    ['a line that is only a sound', SCRIPT.replace('"There it is."', '"[laughs]"'), SPEC.replace('"There it is."', '"[laughs]"'), []],
+    ['a pick-up in other letters', SCRIPT.replace('### S7 ·', '### FIX-врата-S1.2 ·'), SPEC, []],
+    ['a lettered scene and a part, no title, no place', SCRIPT.replace('### S1 · The lost spoon · L01 the kitchen', '### S2.1b').replace('### S7 · The yard', '### S12'), SPEC, []],
+    ['a second look of one person, and two people with one name', SCRIPT.replace('C02 Agnes', 'C01a lil jimmy jim-jam, wet; C02 Agnes; C03 Agnes'), SPEC.replace("('V03', 'C01'", "('V03', 'C01a'"), ['--own', 'C01']],
+    ['no ID table, and a name in other letters', SCRIPT.replace(/## IDs[\s\S]*?(?=## Script)/, '').replaceAll('AGNES', '小明'), SPEC, []],
+    ['a voice direction and nothing to feel', SCRIPT, SPEC.replace("'worried', [\"Who", "'', [\"[softly] Who"), []],
+  ];
+  for (const [i, [what, script, spec, args]] of ODD.entries()) {
+    film(`odd-${i}`); put(`odd-${i}`, 'script.md', script); put(`odd-${i}`, 'voices/spec.py', spec);
+    const l = parseSheet(make(`odd-${i}`, ...args));
+    check(`the page reads the tool's list: ${what}`, l?.scenes.length === 2 && l.scenes.flatMap((s) => s.lines).length === 3 && l.scenes.flatMap((s) => s.lines).every((x) => x.read !== ''), l);
+  }
+  const looks = (await recordView('odd-3')).sheet!;
+  check('both looks of the owner\'s character are theirs', JSON.stringify(looks.characters.map((c) => [c.id, !!c.own])) === JSON.stringify([['C01', true], ['C02', false], ['C01a', true]]), looks.characters);
+  put('odd-4', 'voices/cast.json', { C01: { voice_type: 'own' } });
+  check('…also when only the film says so', (await recordView('odd-4')).sheet!.characters.find((c) => c.id === 'C01')?.own === true);
+
   // ---- a list that is not one
   check('the tool\'s own list reads', !!parseSheet(made));
   const with_ = (f: (s: { characters: Record<string, unknown>[]; scenes: (Record<string, unknown> & { lines: Record<string, unknown>[] })[]; [k: string]: unknown }) => void) => { const s = structuredClone(made) as Parameters<typeof f>[0]; f(s); return s; };
@@ -92,7 +112,7 @@ async function main(): Promise<void> {
     ['a scene that is a path', with_((s) => { s.scenes[0].id = '../../../secret'; })], ['a place that is a path', with_((s) => { s.scenes[0].place = 'L01/../../..'; })],
     ['a line that is a path', with_((s) => { s.scenes[0].lines[0].id = 'V01/../../x'; })], ['a character that is a path', with_((s) => { s.characters[0].id = '../C01'; })],
     ['two lines with one id', with_((s) => { s.scenes[0].lines[1].id = 'V01'; })], ['a line of nobody', with_((s) => { s.scenes[0].lines[0].character = 'C09'; })],
-    ['somebody in a scene who is not in the list', with_((s) => { s.scenes[0].people = ['C09']; })], ['words that are none', with_((s) => { s.scenes[0].lines[0].read = 7; })],
+    ['somebody in a scene who is not in the list', with_((s) => { s.scenes[0].people = ['C09']; })], ['words that are none', with_((s) => { s.scenes[0].lines[0].read = 7; })], ['nothing to read', with_((s) => { s.scenes[0].lines[0].read = ''; })],
   ];
   for (const [what, raw] of BROKEN) check(`not a list: ${what}`, parseSheet(raw) === undefined);
   const sneaky = parseSheet(with_((s) => { s.scenes[0].picture = '../../../../etc/passwd.png'; s.characters[0].picture = '/etc/x.png'; }));

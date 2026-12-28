@@ -8,6 +8,7 @@
 // the app stopped halfway. A change says which `rev` it saw; one that saw an older page is refused, and that page looks again.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { personOf } from '@/lib/person';
 import { asNumber, asRecord, asString, readText } from '../films/util';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
@@ -29,9 +30,10 @@ export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScen
 /** `sheet`: null while there is no list yet. */
 export interface RecordView { film: { slug: string; title: string }; rev: number; sheet: RecordSheet | null }
 
-interface Take { file: string; words: string; fold: string; seconds: number; at: string }
+interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string }
+/** `voices`: by person (C01, never a look of theirs). */
 interface PageFile { version: 1; rev: number; voices: Record<string, Voice>; lines: Record<string, Take> }
-export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** Characters the owner wants an AI voice for. */ ai: string[]; lines: { line: string; character: string; recording: string; words: string }[] }
+export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string }[] }
 /** A line's result as record_page.py writes it (its docstring has the fields). */
 export interface Filed { line: string; state: string; heard?: string; script?: string; why?: string }
 export interface Sent extends Submission { filed: Filed[]; finished: boolean; missing: string[]; running: boolean }
@@ -70,6 +72,8 @@ async function savePage(film: FilmTarget, text: string | undefined, page: PageFi
   else await w.replaceWhole(pageFile(film), text, next, note);
 }
 
+/** No filing takes this long: a process of that number is another one by now. */
+const LONGEST_MS = 3 * 60 * 60 * 1000;
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const json = async (file: string): Promise<Record<string, unknown> | undefined> => { try { return asRecord(JSON.parse((await readText(file)) ?? '')); } catch { return undefined; } };
 
@@ -86,7 +90,7 @@ export async function submissions(film: FilmTarget): Promise<Sent[]> {
       ai: (Array.isArray(sub?.ai) ? sub.ai : []) as string[], lines: (Array.isArray(sub?.lines) ? sub.lines : []) as Submission['lines'],
       filed: (Array.isArray(filed?.lines) ? filed.lines : []) as Filed[], finished, missing: (Array.isArray(filed?.missing) ? filed.missing : []) as string[],
       // the app may have stopped and started again while the studio's tool went on
-      running: !finished && (now.jobs.get(film.slug) === n || (pid !== undefined && alive(pid))),
+      running: !finished && (now.jobs.get(film.slug) === n || (pid !== undefined && Date.now() - Date.parse(asString(filed?.started) ?? '') < LONGEST_MS && alive(pid))),
     };
   }));
 }
@@ -116,14 +120,14 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent }: Read): Prom
   return {
     characters: list.characters.map(({ own, ...c }) => {
       const theirs = own || has.own(c.id);
-      const voice = page.voices[c.id] ?? (theirs ? 'own' : 'ai');
+      const voice = page.voices[personOf(c.id)] ?? (theirs ? 'own' : 'ai');
       const picture = has.face(c.id);
-      return { ...c, ...(voice === 'own' ? { own: true as const } : theirs && !told.has(c.id) ? { untold: true as const } : {}), ...(picture ? { picture } : {}) };
+      return { ...c, ...(voice === 'own' ? { own: true as const } : theirs && !told.has(personOf(c.id)) ? { untold: true as const } : {}), ...(picture ? { picture } : {}) };
     }),
-    scenes: list.scenes.map(({ place: _, ...s }) => {
+    scenes: list.scenes.map((s) => {
       const picture = has.background(s.id);
       return {
-        ...s, label: has.label(s.id), ...(picture ? { picture } : {}),
+        id: s.id, label: has.label(s.id), title: s.title, happens: s.happens, people: s.people, ...(picture ? { picture } : {}),
         lines: s.lines.map(({ fold, ...l }): RecordLine => {
           const take = page.lines[l.id];
           const at = stands({ ...l, fold }, take, sent);
@@ -160,16 +164,20 @@ async function nextTake(film: FilmTarget, line: string): Promise<string> {
  *  a name made here. The one before it stays where it is. */
 export function keepTake(slug: string, input: { line?: unknown; file?: unknown; rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
+    // the page asks again when the answer got lost on the way
+    const had = typeof input.line === 'string' ? (await readRecord(slug)).page.lines[input.line] : undefined;
+    if (had && had.upload === input.file) return recordView(slug);
     const { film, list, page, save } = await readFor(slug, input.rev);
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     if (!line) throw new RecordRefused('That line is not in the list any more. Look again.', 409, true);
+    if (!line.words) throw new RecordRefused('That line is only a sound, and is not recorded here.', 409);
     const src = typeof input.file === 'string' ? uploadPath(slug, input.file) : undefined;
     if (!src) throw new RecordRefused('That recording did not arrive. Record it again.', 400);
     const done = () => fs.rm(src, { force: true });
     const sound = await soundOf(src).catch(async (e: unknown) => { await done(); throw e; });
     const file = `${await nextTake(film, line.id)}.${sound.ext}`;
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
-    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString() } } }, `${line.id}: ${file}`);
+    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);
     await done();
     return recordView(slug);
   });
@@ -181,7 +189,7 @@ export function chooseVoice(slug: string, input: { character?: unknown; voice?: 
     const { list, page, save } = await readFor(slug, input.rev);
     const c = list.characters.find((x) => x.id === input.character);
     if (!c || (input.voice !== 'own' && input.voice !== 'ai')) throw new RecordRefused('That choice does not read. Look again.', 400, true);
-    await save({ ...page, rev: page.rev + 1, voices: { ...page.voices, [c.id]: input.voice } }, `${c.id}: ${input.voice === 'own' ? 'the owner’s voice' : 'an AI voice'}`);
+    await save({ ...page, rev: page.rev + 1, voices: { ...page.voices, [personOf(c.id)]: input.voice } }, `${personOf(c.id)}: ${input.voice === 'own' ? 'the owner’s voice' : 'an AI voice'}`);
     return recordView(slug);
   });
 }
