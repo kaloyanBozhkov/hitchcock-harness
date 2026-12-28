@@ -151,6 +151,9 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
 
 - **The choice** is in `voices/polish.json` beside the edit: `{"C01": {"how": "studio", "voice": "warm-girl"}, "V05": "raw"}`.
 - **The length stays, and the sound is laid where the line's was,** so the scene and the shots stay as they are.
+- **The mouth** goes by the line in the person's own voice, `audio/plain/<VID>-<name>.wav`, which `lines.json` names as `plain`: it is
+  said at the same moments, and heard more clearly. When a voice was chosen for a line that a scene has already, run `dialogue.py`
+  and `lipsync.py` for the scene again.
 - **Whisper checks the words.** With other words, the line is tried once more. With other words again it stays in the person's own
   voice and is marked to check, and the run says what was heard. `takes[0].polish` has `said_as`, and then `other_words`.
 - **How long it takes** differs from Mac to Mac: `voice_box.py measure` tries the graphics chip and the processor, and the quicker one

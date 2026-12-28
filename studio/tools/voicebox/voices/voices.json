@@ -1,10 +1,18 @@
 {
  "warm-girl": {
-  "name": "Warm girl", "file": "warm-girl.wav", "licence": "Apache-2.0",
-  "source": "a computer voice: af_heart of Kokoro-82M v1.0 (hexgrad), speaking words written here"
+  "name": "Warm girl",
+  "file": "warm-girl.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: af_heart of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
  },
  "easy-man": {
-  "name": "Easy man", "file": "easy-man.wav", "licence": "Apache-2.0",
-  "source": "a computer voice: am_michael of Kokoro-82M v1.0 (hexgrad), speaking words written here"
+  "name": "Easy man",
+  "file": "easy-man.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: am_michael of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
  }
 }

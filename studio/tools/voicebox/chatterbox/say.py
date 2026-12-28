@@ -1,7 +1,7 @@
 """The voice changer itself: a spoken line in, the same acting out in another voice. It runs in an environment of its own
 (tools/voices/voice_box.py starts it, and is the command); nothing here needs the network.
     say.py <model.safetensors> [--device cpu|mps]
-One job a line on its input, {"line", "voice", "out", "seed"} (files), one answer a line on its output: {"seconds", "moved", "took"}
+One job a line on its input, {"line", "voice", "out" (files), "seed", "steps"}, one answer a line on its output: {"seconds", "moved", "took"}
 or {"error"}; first {"loaded": s}. The converter is Chatterbox's (MIT). Nothing is sped up or shifted: what comes out is as long as the
 line, its sound where the line's is, and as loud."""
 import argparse, json, os, sys, time
@@ -36,12 +36,12 @@ def load(model, device):
     g = S3Gen(); g.load_state_dict(load_file(model), strict=False); g.to(device).eval(); return ChatterboxVC(g, device)
 
 
-def say(vc, voice, line, out, seed):
+def say(vc, voice, line, out, seed, steps):
     """The line in the voice, into out; by how many ms it was moved to fit."""
     x, _ = librosa.load(line, sr=IN); whole, _ = librosa.load(line, sr=OUT); n, at = len(whole), int(PAD * OUT); torch.manual_seed(seed)
     with torch.inference_mode():
         sounds, _ = vc.s3gen.tokenizer(torch.from_numpy(np.pad(x, int(PAD * IN))).float()[None].to(vc.device))
-        y = vc.s3gen.inference(speech_tokens=sounds, ref_dict=voice)[0].squeeze(0).cpu().numpy()
+        y = vc.s3gen.inference(speech_tokens=sounds, ref_dict=voice, n_cfm_timesteps=steps)[0].squeeze(0).cpu().numpy()
     y = np.pad(vc.watermarker.apply_watermark(y, sample_rate=OUT), (0, OUT)); k = late(shape(whole), shape(y[at:at + n]))
     y = y[at + k * OUT // 200:][:n]; y = y * loud(whole) / loud(y); sf.write(out, y * min(1, 0.89 / max(np.abs(y).max(), 1e-6)), OUT, 'PCM_24', format='WAV')
     return n / OUT, -k * 5
@@ -57,7 +57,7 @@ def main():
         try:
             job = json.loads(text); ref = job['voice']
             if ref not in voices: vc.set_target_voice(ref); voices[ref] = vc.ref_dict
-            s, moved = say(vc, voices[ref], job['line'], job['out'], job.get('seed', 7)); say_(seconds=round(s, 3), moved=moved, took=round(time.time() - t, 1))
+            s, moved = say(vc, voices[ref], job['line'], job['out'], job.get('seed', 7), job.get('steps', 10)); say_(seconds=round(s, 3), moved=moved, took=round(time.time() - t, 1))
         except Exception as e:
             say_(error=f'{type(e).__name__}: {e}'[:300])
 
