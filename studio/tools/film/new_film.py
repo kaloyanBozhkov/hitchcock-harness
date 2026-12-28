@@ -11,8 +11,8 @@ names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults
 "- Aspect ratio:" line, which the Hitchcock Harness reads for the frame of the film's cut (9:16 1080x1920, 16:9 1920x1080,
 21:9 2520x1080, 1:1 1080x1080), and into higgsfield.json for every Seedance job.
 --date is the day the film starts (default today); it dates the delivery folder assets/final-cuts/<date> <Title>.
---project puts the film in a project, up to 80 characters: brief.md gets "- Project: <name>" after its "- Code:" line, which
-the app reads (src/lib/project.ts); capitals do not make another project. No --project: no line, as every film before.
+--project puts the film in a project, up to 80 characters: brief.md gets "- Project: <name>" above its "- Budget:" line,
+which the app reads (src/lib/project.ts); capitals do not make another project. No --project: no line, as every film before.
 --video blender --style <id> makes a film rendered in Blender: brief.md gets "- Video: Blender, style <id>" after its
 "- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
 blender/ with the style frozen in it, blender/style.json (tools/blender/style.py copy). An unknown or broken style is
@@ -60,10 +60,11 @@ def write_new(path, text, made, kept):
 
 def project_name(raw):
     """The name as the app keeps it (projectName in src/lib/project.ts): one line, single spaces, no invisible characters,
-    no stars round it."""
+    no stars round it; '' for "none" or the template's "<name>"."""
     kinds = [(c, unicodedata.category(c)) for c in raw]
     shown = [' ' if k == 'Cc' or k[0] == 'Z' else c for c, k in kinds if k != 'Cf' or c in '\u200c\u200d']
-    return ' '.join(''.join(shown).split()).strip(' *')
+    name = ' '.join(''.join(shown).split()).strip(' *')
+    return '' if name.lower() in ('none', '<name>') else name
 
 
 def main():
@@ -143,8 +144,8 @@ Started {day_long}. Folder `{name}`.
 
 - Title: {title}
 - Code: {A.code} (Higgsfield element and upload names start with `{A.code}-`)
-{project_row}- Aspect ratio: {A.ratio}
-{video_row}- Budget: {budget}
+- Aspect ratio: {A.ratio}
+{video_row}{project_row}- Budget: {budget}
 {fal_row}- Delivery folder: `assets/final-cuts/{delivery}`
 - Setup defaults: {A.ratio}; voices from Higgsfield; video elements 1920x1080, 5 s; 1080p by Seedance 2.5 finalize
 

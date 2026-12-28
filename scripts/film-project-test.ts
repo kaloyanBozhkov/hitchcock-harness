@@ -41,18 +41,30 @@ void (async () => {
   await ok('the line, however it is written by hand; prose and other lines are not one', () => {
     for (const l of ['- Project: Night Shift', '**Project:** Night Shift', '- **Project**: **Night Shift**  \r', 'project = Night Shift', '> - Project:Night   Shift'])
       assert.equal(briefProject(`# T\n\n${l}\n- Budget: 1`), 'Night Shift', l);
-    for (const l of ['', '- Project:', '- Project: **', 'The project: a film', '- Projects: two', '- Higgsfield project: abc', '<here: "- Project: <name>">'])
+    for (const l of ['', '- Project:', '- Project: **', '- Project: None', '- Project: <name>', 'The project: a film', '- Projects: two', '- Higgsfield project: abc', '<here: "- Project: <name>">'])
       assert.equal(briefProject(`# T\n\n${l}\n- Budget: 1`), undefined, l);
     const warned: string[] = [];
     assert.equal(briefProject(`# T\n- Project: ${'a'.repeat(PROJECT_MAX + 1)}\n`, (m) => warned.push(m)), undefined);
     assert.equal(warned.length, 1);
   });
 
+  await ok('only above the first "## " heading: a line of the story is no project', () => {
+    for (const l of ['Project: Icarus is dead, says Mara.', '**PROJECT:** "I am alive."', '> project = failure, she writes.']) {
+      assert.equal(briefProject(`# T\n\n- Budget: 1\n\n## Story\n${l}\n`), undefined, l);
+      assert.equal(briefProject(`# T\n\n- Project: Night Shift\n\n## Story\n${l}\n`), 'Night Shift', l);
+    }
+  });
+
+  await ok('the first line that has a name counts: an empty one above it, or a second one below, does not', () => {
+    for (const l of ['- Project:', '- Project: none', '- Project: <name>', `- Project: ${'a'.repeat(PROJECT_MAX + 1)}`])
+      assert.equal(briefProject(`# T\n${l}\n- Project: Night Shift\n- Project: Other\n`), 'Night Shift', l);
+  });
+
   await ok('the template brief has no project', async () => assert.equal(briefProject(await fs.readFile('studio/templates/brief.md', 'utf8')), undefined));
 
-  await ok('no project, or nothing but spaces: no line, no --project, nothing in the registry entry', async () => {
-    const [a, b] = [await start(), await start('  \n ')];
-    for (const r of [a, b]) {
+  await ok('no project, nothing but spaces, or "none": no line, no --project, nothing in the registry entry', async () => {
+    const [a, b, c] = [await start(), await start('  \n '), await start('None')];
+    for (const r of [a, b, c]) {
       assert.deepEqual(lines(r.brief).filter((l) => !l.includes('assets/')), []);
       assert.ok(!r.cmd.includes('--project'));
       assert.ok(!('project' in JSON.parse(JSON.stringify(r.film))));
@@ -67,6 +79,7 @@ void (async () => {
       ['--title', '--title'],
       ['- Project: x', '- Project: x'],
       ['M*A*S*H', 'M*A*S*H'],
+      ['Aspect ratio 16:9 tests', 'Aspect ratio 16:9 tests'],
       ['*Starry*', 'Starry'],
       ['One\r\n- Video: Blender # Two\u0085\u0000Three\tFour', 'One - Video: Blender # Two Three Four'],
       ['Zero\u200bWidth\u202e\ufeff', 'ZeroWidth'],
@@ -79,6 +92,8 @@ void (async () => {
       assert.equal(r.brief.split('\n').filter((l) => l.startsWith('- ')).length, 8, 'no other line came with it');
       assert.equal(r.film?.project, kept);
       assert.equal(r.film?.title, r.title);
+      assert.equal(r.film?.aspect, '9:16');
+      assert.ok(r.brief.indexOf('- Aspect ratio:') < r.brief.indexOf('- Project:'), 'below the ratio, which the previz kit looks for first');
     }
   });
 

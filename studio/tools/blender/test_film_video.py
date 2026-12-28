@@ -212,7 +212,7 @@ class NewFilm(unittest.TestCase):
         brief = read(os.path.join(film, 'brief.md'))
         line = '- Project: Night - Video: Blender, style k\n'                  # a line break never makes a second line
         self.assertEqual(brief.replace(line, '', 1), read(os.path.join(GOLDEN, 'film', 'brief.md')))
-        self.assertIn('start with `GLD-`)\n' + line + '- Aspect ratio: 9:16\n', brief)
+        self.assertIn('- Aspect ratio: 9:16\n' + line + '- Budget:', brief)   # below the ratio: a name may hold "16:9"
         self.assertEqual(out, read(os.path.join(GOLDEN, 'stdout.txt')).replace('{film}', os.path.relpath(film, STUDIO), 1))
         self.assertEqual(run(FILM_VIDEO, film)[:2], (0, 'higgsfield\n'))
         out = new_film(self.d, '--project', 'Harbour Tales')[2]
@@ -244,7 +244,7 @@ class NewFilm(unittest.TestCase):
 
     def test_refusals(self):
         for more in (('--style', 'blocky'), ('--video', 'blender'), ('--video', 'blender', '--style', 'Bad Id'),
-                     ('--video', 'higgsfield', '--style', 'blocky'), ('--project', ' ** '), ('--project', 'é' * 81)):
+                     ('--video', 'higgsfield', '--style', 'blocky'), ('--project', ' ** '), ('--project', 'None'), ('--project', '<name>'), ('--project', 'é' * 81)):
             film, code, out, err = new_film(self.d, *more)
             self.assertNotEqual(code, 0, more)
             self.assertEqual((out, len(err.strip().splitlines())), ('', 1), (more, err))

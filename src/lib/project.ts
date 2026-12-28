@@ -1,4 +1,5 @@
-// The project a film belongs to: one optional line in its brief, "- Project: Night Shift". No line: no project.
+// The project a film belongs to: one optional line in its brief, "- Project: Night Shift", above its first "## " heading (the
+// story and the decisions below are free text, where "Project: ..." may be a line of dialogue). No line: no project.
 // Read here only; every page takes FilmRef.project from the registry, where one project has one spelling.
 // studio/tools/film/new_film.py --project writes the line and cleans the name the same way.
 // Client-safe: no node imports.
@@ -7,23 +8,25 @@
 export const PROJECT_MAX = 80;
 
 /** "- Project: <name>" (bullet, quote and bold tolerated; ":" or "="), the rest of the line. */
-const PROJECT_LINE = /^[ \t>*-]*project\**[ \t]*[:=]([^\n]*)/im;
+const PROJECT_LINE = /^[ \t>*-]*project\**[ \t]*[:=]([^\n]*)/gim;
+
+/** What stands for no name: the word, and the template's own placeholder. */
+const NO_NAME = /^(none|<name>)$/i;
 
 /** A name as it is kept: on one line, with single spaces, no invisible characters (the two joiners some scripts and emoji
- *  need stay) and no stars round it, which are the brief's bold. '' when nothing is left. */
+ *  need stay) and no stars round it, which are the brief's bold. '' when nothing is left, or only a stand-in for a name. */
 export const projectName = (raw: string): string =>
-  raw.replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/[\p{Cc}\p{Z}]+/gu, ' ').replace(/^[ *]+|[ *]+$/g, '');
+  raw.replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/[\p{Cc}\p{Z}]+/gu, ' ').replace(/^[ *]+|[ *]+$/g, '').replace(NO_NAME, '');
 
 export const projectTooLong = (name: string): boolean => [...name].length > PROJECT_MAX;
 
-/** The brief's project; undefined without one. A line too long to be a name is a warning, and ignored. */
+/** The brief's project: the first line that has a name; undefined without one. A line too long to be a name is a warning,
+ *  and ignored. */
 export function briefProject(markdown: string, warn?: (msg: string) => void): string | undefined {
-  const name = projectName(PROJECT_LINE.exec(markdown)?.[1] ?? '');
-  if (projectTooLong(name)) {
-    warn?.(`Project: the name is longer than ${PROJECT_MAX} characters; the line is ignored`);
-    return undefined;
-  }
-  return name || undefined;
+  const [head] = markdown.split(/^## /m, 1);
+  const names = [...head.matchAll(PROJECT_LINE)].map((m) => projectName(m[1])).filter(Boolean);
+  if (names.some(projectTooLong)) warn?.(`Project: the name is longer than ${PROJECT_MAX} characters; the line is ignored`);
+  return names.find((n) => !projectTooLong(n));
 }
 
 /** Capitals and look-alike letters do not make another project (upper case, so "ß" is "SS"). */

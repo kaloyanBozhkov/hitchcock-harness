@@ -195,7 +195,7 @@ export function IdeaPage() {
               <input id="film-project" list="film-projects" value={project} maxLength={PROJECT_MAX} autoComplete="off"
                 onChange={(e) => setProject(e.target.value)} onBlur={() => setProject(projectAs(project, projects))}
                 placeholder="Leave empty for a film on its own" aria-describedby="film-project-sub"
-                className="h-10 w-full rounded-lg border border-edge bg-well px-3 text-[15px] text-ink outline-none placeholder:text-mute focus:border-edge-strong" />
+                className="h-10 w-full rounded-lg border border-edge bg-well px-3 text-[15px] text-ink outline-none max-[760px]:text-[16px] placeholder:text-mute focus:border-edge-strong" />
               <datalist id="film-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
               <span id="film-project-sub" className="text-[12px] text-sub">One name for films that belong together. It is not the Higgsfield project.</span>
             </div>

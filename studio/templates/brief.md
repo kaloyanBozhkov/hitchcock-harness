@@ -6,9 +6,9 @@ Started <YYYY-MM-DD>. Film Flow v3.5: Seedance 2.5 video built from character vi
 
 - Title: <Film>
 - Code: <CODE> (Higgsfield element and upload names start with `<CODE>-`)
-<Only when the film belongs to a project, here: "- Project: <name>", on one line, up to 80 characters. Keep the line new_film.py wrote.>
 - Aspect ratio: 9:16
 <On a Blender film only, here: "- Video: Blender, style <style-id>". No Video line: Higgsfield. A scene that goes the other way gets its own line, "- Video for <G>: Higgsfield" or "- Video for <G>: Blender", read but not used in v1, where a film is Blender as a whole. A Blender film's voices are made on fal.ai; "- Voices: Higgsfield" (or "- Voices: fal" on a Higgsfield film) says otherwise (tools/voices/fal_tts.py).>
+<Only when the film belongs to a project, here: "- Project: <name>", on one line, up to 80 characters. The app reads it above the first "## " heading only. Keep the line new_film.py wrote.>
 - Budget: 2000 credits (the setup default)
 - Delivery folder: `assets/final-cuts/<YYYY-MM-DD> <Film>`
 
