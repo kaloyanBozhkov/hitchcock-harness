@@ -127,6 +127,8 @@ async function make(film: FilmTarget, line: string, take: string, how: How): Pro
 const LINE_MS = 60_000;
 /** record.py --no-wait: another run (Alma's, say) is writing the film's lines. */
 const TAKEN = 75;
+/** A run that holds them this long hangs, or is a long one: the page then says that the film has the sound from before, with Try again. */
+const waitMs = (): number => Number(process.env.HARNESS_RECORD_WAIT_MS) || 5 * 60_000;
 export const isBuilding = (film: FilmTarget): boolean => now.building.has(film.slug);
 
 /** Builds lines again behind the answer, after what is being filed. `which`: looks at the film when its turn comes, and names
@@ -136,6 +138,7 @@ export function buildAgain(film: FilmTarget, which: () => Promise<{ lines: strin
   const there = now.building.get(film.slug);
   if (there) { there.more = true; return; }                                // it looks once more when it is done
   now.building.set(film.slug, mine);
+  let since: number | undefined;
   const turn = async (): Promise<void> => {
     mine.more = false;
     try {
@@ -144,7 +147,8 @@ export function buildAgain(film: FilmTarget, which: () => Promise<{ lines: strin
       if (lines.length) {
         const got = await voiceTool(film, 'record.py', ['--film', film.dir, '--no-wait', '--redo', ...lines], LINE_MS + lines.length * LINE_MS);
         // it waits for them outside the queue, where it holds up nobody
-        if ('why' in got && got.code === TAKEN) { setTimeout(() => inQueue(turn), 1000); return; }
+        if ('why' in got && got.code === TAKEN && Date.now() - (since ??= Date.now()) < waitMs()) { setTimeout(() => inQueue(turn), 1000); return; }
+        since = undefined;
         await new Writer('record page', film.show).ran(`tools/voices/record.py --redo ${lines.join(' ')}`, film.show(path.join(film.dir, 'audio')));
         if ('why' in got) console.error(`[record page] ${film.slug}: ${lines.join(', ')} not built again: ${got.why}`);
         pokeFilm(film.slug);
