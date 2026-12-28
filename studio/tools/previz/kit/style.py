@@ -367,7 +367,10 @@ class Skin:
         me = body.data; me.calc_loop_triangles(); self.me, self.uv, self.turned = me, me.uv_layers.active, [n.vector.copy() for n in me.corner_normals]; self.place(Matrix())
         self.tris = [(tuple(t.vertices), tuple(t.loops), t.material_index) for t in me.loop_triangles]; self.co = [v.co.copy() for v in me.vertices]
         self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris]); c = me.attributes.get('look_clear'); self.clear = [c.data[t.polygon_index].value for t in me.loop_triangles] if c else None
-        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(shining(s.material) or f[0]) if f else None for s, f in zip(body.material_slots, found)]
+        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(shining(s.material) or f[0]) if f else None for s, f in zip(body.material_slots, found)]; self.unlit = [bool(s.material and shining(s.material)) for s in body.material_slots]
+    def unlit_at(self, p):
+        """whether the body's material nearest to a point is drawn without light (shining()): that is no skin"""
+        m = self.tris[self.tree.find_nearest(self.M @ p)[2]][2]; return m < len(self.unlit) and self.unlit[m]
     def place(self, M): self.M, self.N = M, M.inverted().to_3x3(); return self
     def near(self, p):
         from mathutils import Vector

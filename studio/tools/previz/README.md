@@ -721,6 +721,8 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   itself counts (not "Line green shirt"), the run names the parts it took, and in a style with an even line the two names mean nothing.
   Through a hole in a hollow
   body the ink of its far side shows, dark.
+- **Drawn, not lit:** a part that should keep its own flat colour in light and shade (a drawn eye, the inside of a mouth) has a material with a black
+  base colour and its colour or picture in the emission. The look leaves it as it is, and it never counts as skin.
 - **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
   its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
 - **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that

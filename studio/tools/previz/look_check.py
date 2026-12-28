@@ -64,8 +64,8 @@ def save(px, path):
 
 
 def near(skins, p):
-    """the base colour of the nearest of a character's surfaces to a world point"""
-    return min(((s.M.inverted() @ s.tree.find_nearest(s.M @ p)[0] - p).length, i, s) for i, s in enumerate(skins))[2].near(p)[1]
+    """(the base colour of the nearest of a character's surfaces to a world point, whether it is drawn there without light)"""
+    s = min(((s.M.inverted() @ s.tree.find_nearest(s.M @ p)[0] - p).length, i, s) for i, s in enumerate(skins))[2]; return s.near(p)[1], s.unlit_at(p)
 
 
 def seen(c, people):
@@ -85,9 +85,9 @@ def seen(c, people):
                 who = people.get(ob.get('character')); out[y, x] = 1
                 if who is None: break
                 q = back[ob['character']] @ p; out[y, x] = 1 if q.y < 0 else 2; whose[y, x] = order.index(ob['character'])
-                if q.y > 0 and not ob.get('hh_face'):       # skin: the texture's own colour there, near the face's
-                    rgb = near(who['skins'], p)
-                    if rgb is not None and who['rgb'] is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < 0.22: out[y, x] = 3
+                if q.y > 0 and not ob.get('hh_face'):       # skin: the texture's own colour there, near the face's (a white drawn eye is no skin)
+                    rgb, unlit = near(who['skins'], p)
+                    if rgb is not None and not unlit and who['rgb'] is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < 0.22: out[y, x] = 3
                 break
     return [np.where((out > 0) & (whose != i), 1, out) for i in range(len(order))]
 
