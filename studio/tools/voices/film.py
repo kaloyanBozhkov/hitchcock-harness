@@ -71,6 +71,14 @@ def own(row):
     return (row or {}).get('voice_type') == OWN
 
 
+def harness_dir():
+    """The app's own folder, outside every film: $HARNESS_DIR, else HARNESS_DIR in its .env.local, else harness/ in the app."""
+    if FAL_DIR not in sys.path: sys.path.insert(0, FAL_DIR)
+    import fallib                                   # here, not at the top: most voice scripts never need it
+    app = os.environ.get('HARNESS_APP') or os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    return os.path.join(app, os.environ.get('HARNESS_DIR') or fallib.setting('HARNESS_DIR') or 'harness')
+
+
 def on_blender(F):
     """Whether the film, or a scene of it, is made in Blender: only there can a person speak a character themselves."""
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'blender'))
@@ -289,7 +297,10 @@ def ff(*a):
     subprocess.run([FFMPEG, '-y', '-v', 'error', *a], check=True)
 
 
-def trim(src, dst, lead=0.10, tail=0.35, fade=0.04):
+LEAD, TAIL, FADE = 0.10, 0.35, 0.04        # s: the room a line keeps before its first word and after its last, and its fades
+
+
+def trim(src, dst, lead=LEAD, tail=TAIL, fade=FADE):
     """Cut a take to its speech with room either side: lead s before the first word, tail s after the last, and a short
     fade at both ends. Where the speech is: measure.py's speech_edges(). Spacing between lines is set from the speech edges
     (record.py's table read), so the room here does not lengthen the gaps."""

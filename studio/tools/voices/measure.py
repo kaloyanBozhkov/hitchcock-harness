@@ -62,9 +62,13 @@ def line_edges(l, p):
 
 
 def speech_level(p):
-    """How loud the voice itself is, in dBFS: the mean over its sound, without the pauses, the breaths and the room; None
-    when there is no voice."""
-    x = samples(p)
+    """level_of() a file."""
+    return level_of(samples(p))
+
+
+def level_of(x):
+    """How loud the voice itself is in samples(), in dBFS: the mean over its sound, without the pauses, the breaths and the
+    room; None when there is no voice."""
     if speech.empty(x): return None
     e = speech.level(x) - speech.FULL; hush = speech.silences(e - np.percentile(e, 95))
     on = [v for k, v in enumerate(e) if not any(a <= k * speech.HOP < b for a, b in hush)]
