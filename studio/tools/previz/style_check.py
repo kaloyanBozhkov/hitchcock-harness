@@ -71,12 +71,13 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False, sti
     """the scene, the style on it; returns (the look's record, what is in it by name, B)"""
     setup('CHECK', 1.0); at = lambda i: (0.9 * i, 0.0); figs = {}
     small, big = picture('small', 8, (0.93, 0.70, 0.55, 1)), picture('big', 2048, (0.93, 0.70, 0.55, 1)); skin = painted('skin', small, tint=(0.9, 0.9, 0.9)); T = SimpleNamespace(skin=skin, fine=painted('fine', big), visor=painted('visor', alpha=0.25), hair=cutout('hair', picture('hair', 8, (0.3, 0.2, 0.1, 0.0))), red=painted('red', rgb=(0.8, 0.05, 0.05)), torn=painted('torn', holes('torn', 100, 0.01)), cloth=painted('cloth', picture('cloth', 8, (0.99, 0.85, 0.64, 1)))); nt = T.torn.node_tree; nt.links.new(nodes(T.torn, 'TEX_IMAGE')[0].outputs['Alpha'], nodes(T.torn, 'BSDF_PRINCIPLED')[0].inputs['Alpha'])
+    T.unlit = painted('eye-unlit', rgb=(0, 0, 0)); p = nodes(T.unlit, 'BSDF_PRINCIPLED')[0]; p.inputs['Emission Color'].default_value = (0.4, 0.2, 0.05, 1); p.inputs['Emission Strength'].default_value = 1
     for i, (tag, f) in enumerate(zip(('ANNA', 'BEN'), (*faces, 270))):
         a, _ = figure(tag, height=1.6); stand(a, 0.0, loc=at(i), facing=f); bpy.context.view_layer.update(); e = eyes_world(tag, 0.0)
         o = ell(tag + '-body', (e.x, e.y + 0.1, e.z), (0.12, 0.12, 0.15), skin, seg_=160 if face and i == 0 else 48); o.data.uv_layers.active or o.data.uv_layers.new(); o['character'] = tag; figs[tag] = o; hide_figure(tag, True)
-        for part, m in (('fine', T.fine), ('visor', T.visor), ('hair', T.hair), ('torn', T.torn)) if i == 0 else (('cloth', T.cloth),):
+        for part, m in (('fine', T.fine), ('visor', T.visor), ('hair', T.hair), ('torn', T.torn)) if i == 0 else (('cloth', T.cloth), ('unlit', T.unlit)):
             x = ell('%s-%s' % (tag, part), (e.x, e.y + 0.1, e.z + {'fine': 0.5, 'torn': 0.8, 'cloth': -0.4}.get(part, 0.0)), (0.14, 0.14, 0.1), m, seg_=12); x['character'] = tag; figs[part] = x; uv = x.data.uv_layers.active or x.data.uv_layers.new()
-            for l in x.data.loops: v = x.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (0.5, min(0.999, max(0.001, (v.z - e.z - {'fine': 0.5, 'torn': 0.8, 'cloth': -0.4}.get(part, 0.0) + 0.1) / 0.2)))
+            for l in x.data.loops if part != 'unlit' else (): v = x.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (0.5, min(0.999, max(0.001, (v.z - e.z - {'fine': 0.5, 'torn': 0.8, 'cloth': -0.4}.get(part, 0.0) + 0.1) / 0.2)))
         for part, r_ in (('line', (0.004, 0.004, 0.2)), ('ink', (0.01, 0.01, 0.01))) if i == 0 and sticks else ():        # a drawn character's own black parts, by their material's name
             x = ell('%s-%s' % (tag, part), (e.x + 0.25, e.y, e.z), r_, painted(part, rgb=(0.01, 0.01, 0.01)), seg_=24); x['character'] = tag; figs[part] = x
         if i == 0 and face:         # two moulded eyes 8 mm proud, a mouth card and lids
@@ -127,6 +128,7 @@ def read(style, name):
     if not own: hair = figs['hair'].material_slots[0].material; end = nodes(hair, 'OUTPUT_MATERIAL')[0].inputs[0].links[0].from_node; ways = [end.inputs[i].links[0].from_node.type if end.type == 'MIX_SHADER' and end.inputs[i].links else None for i in (1, 2)]
     if not own: got = look.base(hair); check(say('an unlit material\'s colour is its picture\'s, with the look on it too'), got is not None and look.colour_of(got[0])[0] is not None and look.colour_of(got[0])[0].name.startswith('hair'), 'it reads the look\'s own white')
     if not own: check(say('an unlit cut-out stays cut out, where its picture is clear'), end.type == 'MIX_SHADER' and end.inputs[0].links and end.inputs[0].links[0].from_socket.name == 'Alpha' and ways[0] == 'BSDF_TRANSPARENT' != ways[1], (end.type, ways))
+    eye = figs['unlit'].material_slots[0].material; check(say('a part drawn without light stays as drawn, and is told of'), own or (nodes(eye, 'BSDF_PRINCIPLED') and not nodes(eye, 'BSDF_DIFFUSE') and near(nodes(eye, 'BSDF_PRINCIPLED')[0].inputs['Emission Color'].default_value[:3], (0.4, 0.2, 0.05)) and [n.split('.')[0] for n in rec['characters']['BEN'].get('unlit', ())] == ['eye-unlit']), ([n.type for n in eye.node_tree.nodes], rec['characters']['BEN']))
     ink = {o.name[:-4]: o for o in S.sc.objects if o.get('hh_ink')}; check(say('an outline only when it is on'), bool(ink) == mt['outline']['on'], sorted(ink))
     if ink:
         wide = shell_px(ink['ANNA-body'], figs['ANNA']); check(say('the outline\'s width'), abs(wide - mt['outline']['width_px']) < 0.2 * mt['outline']['width_px'], '%.2f px for %g' % (wide, mt['outline']['width_px']))
@@ -152,6 +154,8 @@ def lighting(style, say, rec, m):
     check(say('the lit side is lit, the shadow is the tint of it'), near(lit, [most] * 3) and max(dark) < 0.9 * most and list(np.argsort(dark)) == list(np.argsort(tint)), (lit.round(3), dark.round(3)))
     check(say('as many bands as asked'), div.inputs[1].default_value == t['bands'] - 1 and sum(n.operation == 'ADD' and n.outputs[0].links and n.outputs[0].links[0].to_node in (div, *[x for x in nodes(m, 'MATH') if x.operation == 'ADD']) for n in nodes(m, 'MATH')) >= t['bands'] - 2, div.inputs[1].default_value)
     rim = [n for n in nodes(m, 'MATH') if n.operation == 'MULTIPLY' and not n.inputs[1].links and near([n.inputs[1].default_value], [t['rim']])]; check(say('the rim'), bool(nodes(m, 'LAYER_WEIGHT')) == bool(rim) == (t['rim'] > 0), (len(nodes(m, 'LAYER_WEIGHT')), len(rim)))
+    if rim: check(say('the rim\'s colour'), any(near(n.inputs[7].default_value[:3], [0.95 * c for c in t['rim_color']]) for n in nodes(m, 'MIX') if not n.inputs[7].links), t['rim_color'])
+    half = t['shadow_edge'] or look.EDGE[li['shadows']]; check(say('how softly a shadow ends'), any(near([n.inputs['From Min'].default_value, n.inputs['From Max'].default_value], [look.STEP - half, look.STEP + half]) for n in nodes(m, 'MAP_RANGE')), half)
 def nodes_of(nt, kind): return [n for n in nt.nodes if n.type == kind]
 
 
@@ -222,6 +226,7 @@ def main():
         for n in ([arg_style] if arg_style else ['cute', 'blocky']): read(styles.load(n), n)
         cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest'); drawn(cute, 'a line by hand')
         read(but(cute, render__motion_blur=True, render__filter_px=0.7, render__view_transform='AgX', render__look='AgX - Punchy', lighting__shadows='hard', materials__saturation=0.4, materials__outline__width_px=6, materials__toon__bands=3, materials__toon__rim=0, lighting__world=[0.2, 0.3, 0.5]), 'changed')
+        read(but(cute, materials__toon__rim_color=[1.0, 0.8, 0.5], materials__toon__shadow_edge=0.25), 'painted')
         read(but(cute, materials__shader='principled', materials__texture_filter='Closest', materials__outline__on=False, lighting__rig='three_point'), 'principled')
         read(but(styles.load('blocky'), lighting__key_power=0.8, lighting__fill_ratio=0.3), 'flat')
         turned = lambda **k: (scene(cute, **k)[0]['key'], -bpy.data.objects['look-key'].matrix_world.to_3x3().col[2])

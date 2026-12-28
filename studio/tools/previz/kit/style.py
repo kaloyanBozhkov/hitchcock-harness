@@ -133,6 +133,7 @@ def unused(style):
     is every shader's)"""
     m, li = style['materials'], style['lighting']; out = []
     if m['shader'] != 'toon': out.append('materials.toon')
+    elif not m['toon']['rim'] and m['toon']['rim_color'] != [1.0, 1.0, 1.0]: out.append('materials.toon.rim_color')
     if m['shader'] == 'principled': out += ['materials.saturation', 'materials.white_balance']
     if not m['outline']['on']: out += ['materials.outline.%s' % k for k in ('width_px', 'color', 'uneven', 'redraw', 'of_height') if m['outline'][k]] + ['materials.outline.fold'] * (m['outline']['fold'] != 0.012)
     elif m['outline']['redraw'] and not m['outline']['uneven']: out.append('materials.outline.redraw')

@@ -68,6 +68,11 @@ class Light(unittest.TestCase):
         L = look.levels(CUTE); self.assertLess(lum(L['dark']), 0.75 * lum(L['lit'])); self.assertGreater(L['dark'][2], L['dark'][1])
         self.assertGreater(lum(look.levels(style(lighting__fill_ratio=1.0))['dark']), lum(L['dark']))
 
+    def test_the_rim_has_its_own_colour_on_top_of_the_lights(self):
+        warm = style(materials__toon__rim_color=[1.0, 0.8, 0.5]); self.assertEqual(look.levels(CUTE)['rim_tint'], [0.95] * 3); np.testing.assert_allclose(look.levels(warm, dict(rgb=[0.5, 1.0, 1.0]))['rim_tint'], [0.475, 0.76, 0.475])
+        self.assertEqual(look.levels(warm)['lit'], look.levels(CUTE)['lit'], 'only the rim'); self.assertEqual(look.unused(warm), [])
+        self.assertEqual(look.unused(style(materials__toon__rim_color=[1.0, 0.8, 0.5], materials__toon__rim=0)), ['materials.toon.rim_color'])
+
     def test_the_rim_is_stronger_before_the_dark(self):
         rim = [look.levels(CUTE, dict(behind=b))['rim'] for b in (0.0, 0.5, 1.0)]
         self.assertEqual(rim, sorted(rim, reverse=True)); self.assertEqual(look.levels(CUTE)['rim'], CUTE['materials']['toon']['rim'])
