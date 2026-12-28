@@ -211,6 +211,20 @@ class Body:
         return one
 
 
+def hold(rig, trails):
+    """a rig at rest with its chains held as the record says (rest), for a picture of the model: nothing moves"""
+    from mathutils import Matrix
+    held = [c for c in trails.values() if c.get('rest') and all(b in rig.data.bones for b in c['bones'])]
+    if not held: return
+    rig.animation_data_clear(); rig.data.pose_position = 'POSE'; world = lambda b: np.array(rig.matrix_world @ rig.data.bones[b].matrix_local)
+    for pb in rig.pose.bones:
+        for c in list(pb.constraints): pb.constraints.remove(c)
+        pb.matrix_basis = Matrix.Identity(4)
+    for c in held:
+        on = rig.data.bones[c['bones'][0]].parent.name; M = world(on); first = even(M); rel = [(np.array(rig.data.bones[b].parent.matrix_local.inverted() @ rig.data.bones[b].matrix_local), rig.data.bones[b].length) for b in c['bones']]
+        for b, (m, _), N in zip(c['bones'], rel, still(c, M, first, rel)): pb = rig.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Matrix((even(M @ m).T @ even(N)).tolist()).to_quaternion(); M = N
+
+
 def play(key, r, trails, seed, fps, felt):
     """the chains of a baked rig (kit/cast.py RIGGED's r) keyed over the take. Returns {chains, bones, deepest_mm: how much deeper than at rest any of it is in the body}"""
     import bpy

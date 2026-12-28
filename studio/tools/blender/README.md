@@ -2006,7 +2006,7 @@ one is built beside the versions and moved into place, so a failed run leaves th
 
 | File | What it is |
 |---|---|
-| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
+| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands, a tail held as `rig.trails` says (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
 | `front.png`, `three-quarter.png`, `side.png`, `back.png` | Four of its frames (0, 45, 90 and 180 degrees). The import's `turntable.png` shows the same sides before the rig and the face |
 | `rig-sheet.png` | `figure_check.py`'s six poses. For an own rig, `clip_check.py`'s `clip-sheet.png` and one `clip-<verb>.mp4` a clip |
 | `mouth-sheet.png`, `face-front.png` | `face.py`'s: every mouth shape on the face, and the face map with what was found (none for a face of shape keys) |
