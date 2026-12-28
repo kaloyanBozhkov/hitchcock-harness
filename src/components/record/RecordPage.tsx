@@ -48,7 +48,7 @@ function Characters({ speakers, sheet: { voices, boxless, unread }, store, off }
               <Choice name={`Who speaks ${c.name}`} options={VOICES} value={c.own ? 'own' : 'ai'} off={off} onPick={(voice) => void store.choose(c.id, voice)} className="flex-none" />
             </div>
             {c.own && <CharacterSound who={c} store={store} off={off || !!unread} />}
-            {c.own && voices && <WhoseVoice who={c} voices={voices} boxless={!!boxless} store={store} off={off || !!unread} />}
+            {c.own && voices && <WhoseVoice who={c} voices={voices} boxless={boxless} store={store} off={off || !!unread} />}
             {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}
           </li>
         ))}

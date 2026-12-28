@@ -28,8 +28,9 @@ import { isOld, RecordRefused, type List } from './sheet';
 import { DIR, inTurn, now, readFor, readRecord, recordView, SENDABLE, type Filed, type RecordView, type Submission } from './state';
 
 const TOOL = path.join('tools', 'voices', 'record_page.py');
-/** The tool stops a line by itself after 300 s, and 1800 more for one in a voice of the voice box; this is for a tool that hangs. */
-const limitMs = (lines: { character: string }[], voices: Record<string, string> = {}): number => lines.reduce((s, l) => s + 330 + (voices[l.character] ? 1800 : 0), 60) * 1000;
+/** The tool stops a line by itself after 300 s, 1800 more for one in a voice of the voice box, and waits as long at most for
+ *  another run that writes the film's lines; this is for a tool that hangs. */
+const limitMs = (lines: { character: string }[], voices: Record<string, string> = {}): number => lines.reduce((s, l) => s + 330 + 1800 + (voices[l.character] ? 1800 : 0), 60) * 1000;
 
 export function send(slug: string, input: { rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {

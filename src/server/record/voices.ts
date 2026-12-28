@@ -27,19 +27,25 @@ export async function sampleOf(film: FilmTarget, id: string): Promise<string | u
   return file && path.basename(file) === file ? path.join(box(film), 'voices', file) : undefined;
 }
 
-/** Whether the voice box is on this Mac, with the parts that belong to it now (voice_box.py missing()). */
-export async function boxHere(film: FilmTarget): Promise<boolean> {
+/** Whether the voice box is on this Mac, whole and with the parts that belong to it now, as voice_box.py missing() has it. broken: it was
+ *  here, and has to be put right with its installer. */
+export async function boxHere(film: FilmTarget): Promise<'here' | 'none' | 'broken'> {
+  const text = await readText(path.join(home(), 'installed.json'));
+  if (text === undefined) return 'none';
   const got = await read(path.join(home(), 'installed.json'));
-  const parts = await fs.readFile(path.join(box(film), path.basename(asString(got.converter) ?? '-'), 'requirements.txt')).catch(() => undefined);
-  return !!parts && got.parts === createHash('sha256').update(parts).digest('hex');
+  const converter = path.basename(asString(got.converter) ?? '-');
+  const [parts, model] = await Promise.all([fs.readFile(path.join(box(film), converter, 'requirements.txt')).catch(() => undefined), read(path.join(box(film), converter, 'model.json'))]);
+  const size = await fs.stat(path.join(home(), converter, asString(model.name) ?? '-')).then((s) => s.size, () => undefined);
+  return parts && got.parts === createHash('sha256').update(parts).digest('hex') && got.model === model.sha256 && size !== undefined && size === model.size ? 'here' : 'broken';
 }
 
-/** About how long a line of so many seconds takes here, its loading with it, as voice_box.py measure found; undefined before that. */
-export async function aboutSeconds(seconds: number): Promise<number | undefined> {
+/** About how long lines of so many seconds take here, one after the other, the loading with each, as voice_box.py measure found;
+ *  undefined before that. */
+export async function aboutSeconds(lines: number[]): Promise<number | undefined> {
   const speed = await read(path.join(home(), 'speed.json'));
   const m = asRecord(asRecord(speed.devices)?.[asString(speed.use) ?? '']);
   const [load, line, each] = [asNumber(m?.load), asNumber(m?.a_line), asNumber(m?.a_second)];
   if (load === undefined || line === undefined || each === undefined) return undefined;
-  const s = load + line + each * seconds;
-  return s < 10 ? Math.max(1, Math.round(s)) : Math.round(s / 5) * 5;
+  const listen = asNumber(speed.listen) ?? 0;                               // Whisper checks what it says
+  return Math.max(1, Math.round(lines.reduce((s, l) => s + load + line + each * l + listen, 0)));
 }
