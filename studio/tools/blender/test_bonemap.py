@@ -371,5 +371,30 @@ class CapturedFamilies(unittest.TestCase):
             self.assertIsNone(bonemap.misposed(heads(lop), bonemap.symmetrise(lop)[0], height), family)
 
 
+class Trails(unittest.TestCase):
+    PARENTS = {'mixamorig:Hips': None, 'mixamorig:Head': 'mixamorig:Hips', 'mixamorig:LeftEar1': 'mixamorig:Head', 'mixamorig:LeftEar2': 'mixamorig:LeftEar1', 'mixamorig:RightEar1': 'mixamorig:Head',
+               'mixamorig:Tail1': 'mixamorig:Hips', 'mixamorig:Tail2': 'mixamorig:Tail1', 'tip': 'mixamorig:Tail2', 'tuft': 'mixamorig:Tail1'}
+    EXTRA = [b for b in PARENTS if b not in ('mixamorig:Hips', 'mixamorig:Head')]
+
+    def test_ears_and_tails_are_found_by_name(self):
+        self.assertEqual(bonemap.trails(self.EXTRA, self.PARENTS), {
+            'ear.L': {'kind': 'ear', 'bones': ['mixamorig:LeftEar1', 'mixamorig:LeftEar2']}, 'ear.R': {'kind': 'ear', 'bones': ['mixamorig:RightEar1']},
+            'tail': {'kind': 'tail', 'bones': ['mixamorig:Tail1', 'mixamorig:Tail2', 'tip']}})
+
+    def test_only_whole_words_and_only_what_the_kit_does_not_drive(self):
+        for name, found in (('ear_01.L', 'ear.L'), ('TAIL_01', 'tail'), ('EarR', 'ear.R'), ('Rear', None), ('Gear', None), ('Ponytail', None), ('EarRing', None), ('Tear', None)):
+            self.assertEqual(list(bonemap.trails([name], {'Head': None, name: 'Head'})), [found] if found else [], name)
+        self.assertEqual(bonemap.trails([], self.PARENTS), {})
+
+    def test_two_tails_have_two_names(self):
+        self.assertEqual(list(bonemap.trails(['TailA', 'TailB'], {'Hips': None, 'TailA': 'Hips', 'TailB': 'Hips'})), ['tail', 'tail2'])
+
+    def test_how_one_is_held(self):
+        found = bonemap.trails(self.EXTRA, self.PARENTS); held = bonemap.held(found, ['tail=-30:-10,-20:0,0:15'])
+        self.assertEqual(held['tail']['rest'], [[-30, -10], [-20, 0], [0, 15]]); self.assertNotIn('rest', found['tail']); self.assertEqual(held['ear.L'], found['ear.L']); self.assertEqual(bonemap.held(found, None), found)
+        for given, says in (('nose=1:1', 'no such ear or tail'), ('tail=1:1', 'each of its 3 bones'), ('tail=1:1,2,3:3', 'each of its 3 bones'), ('tail', 'each of its 3 bones'), ('ear.R=200:0', 'each of its 1 bones')):
+            with self.assertRaisesRegex(MapError, says): bonemap.held(found, [given])
+
+
 if __name__ == '__main__':
     unittest.main()

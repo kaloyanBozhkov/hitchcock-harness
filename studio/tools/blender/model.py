@@ -243,8 +243,17 @@ RIG = {
     'look': or_null(_block(None, 'bone, neck, eyes, max_yaw and max_pitch'), True),
     'hold': or_null(text(None, NAME), True),
     'clips': _block(None, 'a clip for each verb, idle\'s at least'),
+    'trails': or_null(_block(None, 'an ear or a tail by name'), True),             # external: what moves along by itself (kit/trails.py)
 }
 OWN = ('root', 'feet', 'look', 'hold', 'clips')                 # rig keys only an own rig has
+TRAIL = {
+    'kind': one_of(REQUIRED, 'ear', 'tail'),
+    'bones': Leaf(REQUIRED, f'a list of different bone names from its root to its tip, each a string of 1 to {NAME} characters',
+                  _is(list, lambda v: v and all(map(_BONE, v)) and len(set(v)) == len(v)), None),
+    'rest': or_null(Leaf(None, 'a [turn, lift] in degrees, -180 to 180, for each of its bones',
+                         _is(list, lambda v: all(isinstance(p, list) and len(p) == 2 and all(is_num(x) and -180 <= x <= 180 for x in p) for p in v)), None), True),
+}
+TRAIL_NAME = re.compile(r'[a-z]{1,16}(\.[LR])?[0-9]{0,2}')
 CLIP = {
     'action': text(REQUIRED, NAME),
     'loop': flag(REQUIRED),
@@ -382,6 +391,8 @@ def _rig(rig, out):
         out.extend(f'rig.{k}: not with kind {kind} (only an own rig has its {k})' for k in OWN if _given(rig, RIG, k))
     if kind == 'rigid_parts' and _given(rig, RIG, 'skinning'):
         out.append(f'rig.skinning: not with kind {kind} (a rigid part rides one bone)')
+    if isinstance(rig.get('trails'), dict):
+        _trails(rig['trails'], kind, out)
     if isinstance(rig.get('paid'), dict):
         walk(rig['paid'], SPEND, 'rig.paid.', 'paid', out, 'key of a paid rig', NEEDS['paid'])
         _spend(rig['paid'], 'rig.paid.', out)
@@ -389,6 +400,22 @@ def _rig(rig, out):
             out.append(f'rig.paid: not with kind {kind} (a paid rig is external, or automatic weights through its map)')
         elif kind == 'auto_weights' and _absent(rig, RIG, 'map'):
             out.append('rig.paid: not with kind auto_weights without its map (path D\'s weights come through a bone map)')
+
+
+def _trails(trails, kind, out):
+    """A path C rig's ears and tails (rig.py finds them): each its kind, its bones, and how it is held"""
+    if kind != 'external':
+        out.append(f'rig.trails: not with kind {kind} (they are bones of a rig of the model\'s own that follows the kit)')
+    for name, t in trails.items():
+        key = f'rig.trails.{name}'
+        if not TRAIL_NAME.fullmatch(name):
+            out.append(f'{key}: not a name (ear.L, ear.R, tail, tail2)')
+        if not isinstance(t, dict):
+            out.append(f'{key}: an object with {", ".join(TRAIL)} (got {got(t)})')
+            continue
+        walk(t, TRAIL, key + '.', 'a trail', out, 'trail key', 'an ear or a tail names its bones')
+        if isinstance(t.get('rest'), list) and isinstance(t.get('bones'), list) and len(t['rest']) != len(t['bones']):
+            out.append(f'{key}.rest: {len(t["rest"])} for {len(t["bones"])} bones')
 
 
 def _own(rig, out):

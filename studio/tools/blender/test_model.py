@@ -234,11 +234,15 @@ class TestModel(Case):
         paid = {k: GENERATED[k] for k in ('service', 'endpoint', 'job_id', 'cost')}
         ok = [{'kind': 'rigid_parts'}, {'kind': 'auto_weights', 'map': None}, {'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig'},
               {'kind': 'external', 'map': 'meshy', 'armature': 'C01-rig', 'skinning': 'dqs', 'paid': paid},   # path C (#13)
+              {'kind': 'external', 'map': 'mixamo', 'armature': 'C01-rig', 'trails': {'tail': {'kind': 'tail', 'bones': ['Tail1', 'Tail2'], 'rest': [[-30, 0], [0, 12.5]]}, 'ear.L': {'kind': 'ear', 'bones': ['LeftEar']}}},
               {'kind': 'auto_weights', 'map': 'meshy'},
               {'kind': 'auto_weights', 'skinning': 'lbs', 'map': 'meshy', 'paid': paid}]   # path D (#34)
         for rig in ok:
             self.assertEqual(model.problems(record(rig=rig)), [], rig)
-        refused = [({'kind': 'external', 'armature': 'C01-rig'}, 'rig.map: missing'), ({'kind': 'rigid_parts', 'map': 'mixamo'}, 'rig.map: not with kind rigid_parts'),
+        trail = lambda name='tail', kind='external', **t: dict({'kind': kind, 'trails': {name: dict({'kind': 'tail', 'bones': ['A', 'B']}, **t)}}, **({'map': 'mixamo', 'armature': 'C01-rig'} if kind == 'external' else {}))
+        refused = [(trail(rest=[[0, 0]]), 'rig.trails.tail.rest: 1 for 2 bones'), (trail(rest=[[0, 0], [0, 200]]), 'rig.trails.tail.rest: '), (trail(kind_='x'), 'rig.trails.tail.kind_'), (trail(bones=[]), 'rig.trails.tail.bones: '),
+                   (trail('My Tail'), 'rig.trails.My Tail: not a name'), (trail(kind='rigid_parts'), 'rig.trails: not with kind rigid_parts'),
+                   ({'kind': 'external', 'armature': 'C01-rig'}, 'rig.map: missing'), ({'kind': 'rigid_parts', 'map': 'mixamo'}, 'rig.map: not with kind rigid_parts'),
                    ({'kind': 'external', 'map': 'Mixamo', 'armature': 'C01-rig'}, 'rig.map: null, or a bone-map id'),
                    ({'kind': 'external', 'map': 'meshy'}, 'rig.armature: missing (an external rig names its armature'),
                    ({'kind': 'auto_weights', 'map': 'meshy', 'armature': 'C01-rig'}, 'rig.armature: not with kind auto_weights'),
