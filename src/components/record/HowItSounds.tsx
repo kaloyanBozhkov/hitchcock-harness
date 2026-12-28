@@ -38,7 +38,7 @@ export function LineSoundChoice({ line, who, about, store, off }: { line: Record
       {open && (
         <div id={id} className="flex w-full flex-col gap-1.5">
           <Choice name={`How ${about} sounds`} options={HOWS} value={line.how} off={off} onPick={(how) => void store.sound({ line: line.id }, how)} className="w-full" />
-          <p className="m-0 text-[13px] leading-normal text-sub">{line.how === who.how ? `Like all of ${who.name}’s lines.` : `Only this line. The others: ${WORD[who.how]}.`}{did.length > 0 && ` Here: ${did.join(', ')}.`}</p>
+          <p className="m-0 text-[13px] leading-normal text-sub">{line.how === who.how ? `Like all of ${who.name}’s lines.` : `Only this line. The others: ${WORD[who.how]}.`}{did.length > 0 && ` Done here: ${did.join(', ')}.`}</p>
         </div>
       )}
     </>

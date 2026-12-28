@@ -173,6 +173,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
+- **How it sounds** is chosen on the page too, and kept in `voices/polish.json` (The clean-up, above). A line that is in the film already the app builds again with
+  `record.py --redo`: its sound changes, its length and word times do not. So a clip made from the line before has the old sound, until its dialogue track is made again.
 - `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.

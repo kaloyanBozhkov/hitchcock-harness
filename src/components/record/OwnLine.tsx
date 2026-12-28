@@ -127,7 +127,7 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
         </div>
       )}
       {!mine && !pending && line.recording && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5">
           {made && line.how !== 'raw' && (
             <Choice name={`What you hear of ${about}`} options={WHICH} value={which} off={off} className="flex-none"
               onPick={(w) => { switchSound(made[which], made[w]); setWhich(w); }} />
@@ -137,7 +137,7 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
         </div>
       )}
       <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
-      {!mine && verdict && <p role="status" className="m-0 text-[13px] leading-normal text-ink-2">{verdict.words}</p>}
+      {!mine && verdict && <p role="status" className="m-0 text-[13px] leading-normal text-ink-2">{verdict.words}{verdict.rating === 'again' && ' Or send it as it is.'}</p>}
       {asks && <Asked line={line} about={about} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}
       {mic.line === line.id && isMic(mic.problem) && <MicNote problem={mic.problem} onTry={record} />}
     </li>

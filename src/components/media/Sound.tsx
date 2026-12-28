@@ -82,8 +82,9 @@ export function switchSound(from: string, to: string): void {
   next.muted = on && goesOnAt !== undefined;
   set({ src, playing: on, t: now.t, failed: false });
   if (!on) return;
-  void next.play().catch(() => { was.pause(); set({ playing: false }); });
-  setTimeout(() => arrive(next), 2000);                                    // one that never says it is there is heard all the same
+  // a switch right after this one takes the player's file away, which is no failure of the new one
+  void next.play().catch(() => { if (audio === next && next.paused) { was.pause(); set({ playing: false }); } });
+  setTimeout(() => { if (now.src === src) arrive(next); }, 2000);                                    // one that never says it is there is heard all the same
 }
 
 /** A sound's address: a file of the film repo's through the media route, or an address of the app's own (a library model's
