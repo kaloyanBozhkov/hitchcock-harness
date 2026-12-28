@@ -128,7 +128,7 @@ export function useRecord(slug: string) {
   return useMemo(() => ({
     view, error, notice, pending, keep, again: sendUp,
     choose: (character: string, voice: 'own' | 'ai') => press('voice', { character, voice }),
-    answer: (line: string, answer: 'mine' | 'script') => press('answer', { line, answer }),
+    answer: (line: string, answer: 'mine' | 'script' | 'none') => press('answer', { line, answer }),
     /** How a character's lines sound in the film, or one line. */
     sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
     send: () => press('send', {}),

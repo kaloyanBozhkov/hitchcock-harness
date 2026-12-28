@@ -100,7 +100,7 @@ function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: P
           {scene.lines.map((l, i) => {
             const who = all.get(l.character)!;
             const lit = through.playing?.line === l.id;
-            return who.own ? <OwnLine key={l.id} line={l} n={i + 1} who={who} old={old} lit={lit} {...tools} /> : <Line key={l.id} line={l} n={i + 1} who={who} off={off} lit={lit} />;
+            return who.own ? <OwnLine key={l.id} line={l} n={i + 1} who={who} cast={[...all.values()].map((c) => c.name)} old={old} lit={lit} {...tools} /> : <Line key={l.id} line={l} n={i + 1} who={who} off={off} lit={lit} />;
           })}
         </ol>
       )}

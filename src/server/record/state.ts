@@ -280,17 +280,17 @@ function keepCheck(slug: string, line: string, file: string, check: Check): Prom
   });
 }
 
-/** The owner's answer to "You said it differently", for this line and this recording only. Nothing is changed in the script here:
- *  their words are told with Send. */
+/** The owner's answer to "You said it differently", for this line and this recording only; 'none' takes it back, and they are asked
+ *  again. Nothing is changed in the script here: their words are told with Send. */
 export function answerWords(slug: string, input: { line?: unknown; answer?: unknown; rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
     const { list, page, stand, save } = await readFor(slug, input.rev);
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     const at = line && stand(line);
-    if (!line || !at || !['words', 'mine', 'said'].includes(at.step) || (input.answer !== 'mine' && input.answer !== 'script') || (input.answer === 'script' && at.another) || !at.heard)
+    if (!line || !at || !['words', 'mine', 'said'].includes(at.step) || (input.answer !== 'mine' && input.answer !== 'script' && input.answer !== 'none') || (input.answer === 'script' && at.another) || !at.heard)
       throw new RecordRefused('That answer does not fit the line any more. Look again.', 409, true);
     const check: Check = { state: 'words', heard: at.heard, fold: at.fold ?? '', ...(at.another ? { another: true as const } : {}) };
-    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { ...page.lines[line.id], check, answer: input.answer } } }, `${line.id}: ${input.answer === 'mine' ? 'the owner’s words are to stand' : 'it was only heard wrong'}`);
+    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { ...page.lines[line.id], check, answer: input.answer === 'none' ? undefined : input.answer } } }, `${line.id}: ${input.answer === 'mine' ? 'the owner’s words are to stand' : input.answer === 'script' ? 'it was only heard wrong' : 'the answer was taken back'}`);
     return recordView(slug);
   });
 }

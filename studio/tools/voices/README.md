@@ -173,7 +173,7 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - **Each recording is checked as it comes up** (`record_page.py check --take <file> --line V05`, which the app runs): against the list's words, never with
   `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`, when what is heard at filing is what
   they were shown; else they are asked again.
-- **"Keep my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
+- **"Change the script to my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.

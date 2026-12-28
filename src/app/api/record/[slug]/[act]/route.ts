@@ -1,6 +1,6 @@
 // POST /api/record/<film>/take {line, file, rev}: a recording that came up through /api/films/<film>/upload becomes the line's.
 // POST /api/record/<film>/voice {character, voice: own | ai, rev}: who speaks a character.
-// POST /api/record/<film>/answer {line, answer: mine | script, rev}: what the owner says to a line said in other words.
+// POST /api/record/<film>/answer {line, answer: mine | script | none, rev}: what the owner says to a line said in other words; none takes it back.
 // POST /api/record/<film>/sound {character | line, how: raw | clean | studio, rev}: how those lines sound in the film (hear.ts).
 // POST /api/record/<film>/send {rev} → 202: everything recorded and not in the film yet goes in, behind the answer (send.ts).
 // Each answers the page's new state (RecordView), or {error, stale?, sound?}: 400 a bad field · 403 not a press on the page (which only
