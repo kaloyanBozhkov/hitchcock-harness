@@ -83,6 +83,10 @@ class Felt(unittest.TestCase):
         self.assertLess(way['cry'][2], way['sad'][2]); self.assertLess(way['sad'][2], way[None][2] - 0.3); self.assertGreater(way['happy'][2], way[None][2]); self.assertGreater(way['angry'][1], way[None][1] + 0.3, 'back'); self.assertGreater(way['sad'][0], way[None][0], 'outward')
         right = [(np.diag([-1.0, 1, 1, 1]) @ m @ np.diag([-1.0, 1, 1, 1]), l) for m, l in LUG]; self.assertLess(run(dict(EAR, side=-1), [matrix()] * 60, right, {'sad': 1.0})[0][30:, -1, 0].mean(), -way[None][0], 'the right one to the right')
 
+    def test_ears_that_hang_already_stay_down(self):
+        hang = [(matrix(trails.about([1, 0, 0], math.pi)) @ LUG[0][0], LUG[0][1])] + LUG[1:]; way = {m: run(EAR, [matrix()] * 60, hang, {m: 1.0} if m else None)[0][30:, -1].mean(0) for m in (None, 'sad', 'cry')}
+        self.assertLess(way[None][2], -0.6); [self.assertLess(np.degrees(trails.angle(way[None], way[m])), 4, m) for m in ('sad', 'cry')]
+
     def test_as_strong_as_it_is_felt(self):
         z = [run(EAR, [matrix()] * 60, LUG, {'sad': v})[0][30:, -1, 2].mean() for v in (0.0, 0.5, 1.0)]; self.assertGreater(z[0] - z[1], 0.1); self.assertGreater(z[1] - z[2], 0.1)
 
@@ -98,6 +102,9 @@ class Smooth(unittest.TestCase):
     def smooth(self, name, carry, felt=None):
         for chain, rel in ((dict(TAIL, rest=[[-40, -10], [-30, 0], [0, 15], [0, 20]]), CHAIN), (EAR, LUG)):
             t = turns(chain, carry, rel, felt); each = [trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)]; self.assertLess(max(each), self.MOST, (name, chain['kind'])); self.assertLess(np.abs(np.diff(each)).max(), self.SUDDEN, (name, chain['kind']))
+
+    def test_a_tail_of_one_bone(self):
+        t = turns(dict(TAIL, bones=['a']), [matrix()] * 120, CHAIN[:1], {'laugh': 1.0}); each = [trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)]; self.assertLess(max(each), self.MOST); self.assertGreater(max(each), 1.5, 'it still wags')
 
     def test_standing(self): self.smooth('standing', [matrix()] * 240)
 
