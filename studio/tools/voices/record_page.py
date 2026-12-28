@@ -10,8 +10,8 @@ that file: it never runs spec.py. Run it again whenever a line or a scene change
 Each line of spec.py is put in its scene by its words and its speaker, in the script's order. When the two files do not hold
 the same lines, each one that differs is named, nothing is written, and the exit code is 1. Refused (exit 1): a film that is
 not made in Blender, and an episode of a series.
-The link starts with HARNESS_PHONE_URL from the app's .env.local, else with $HARNESS_URL, the running app's own (set in Alma's
-shell). With neither, only the page's path is printed: no address is guessed.
+The link starts with HARNESS_PHONE_URL from the app's .env.local, else with the address `npm run dev:remote` keeps in
+harness/phone-url while it runs, else with $HARNESS_URL, the running app's own (set in Alma's shell). With none, only the page's path is printed: no address is guessed.
 
     FILM=<film> .venv/bin/python tools/voices/record_page.py file --submission N
 The app runs it when the person has pressed Send; nobody else needs to. It hands each recording of
@@ -251,9 +251,22 @@ def file_(F, n):
 
 def link(F):
     """The page's address, or its path alone when nobody says where the app is; and whether a phone can open it."""
+def phone_address():
+    """Where a phone finds the app: HARNESS_PHONE_URL, else what scripts/dev-remote.mjs keeps in the app's harness folder while
+    it runs, if that is an https address and nothing else. None without either."""
     if film.FAL_DIR not in sys.path: sys.path.insert(0, film.FAL_DIR)
     import fallib                                  # its setting(): the app's .env.local, read as the app reads it
-    phone = fallib.setting('HARNESS_PHONE_URL')
+    harness = os.environ.get('HARNESS_DIR') or fallib.setting('HARNESS_DIR') or 'harness'   # the app's own environment first, as in the app
+    try:
+        with open(os.path.join(os.path.dirname(fallib._env_file()), harness, 'phone-url'), encoding='utf-8') as fh: kept = fh.read(300).strip()
+    except (OSError, ValueError):
+        kept = ''
+    return fallib.setting('HARNESS_PHONE_URL') or (kept if re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', kept) else None)
+
+
+def link(F):
+    """The page's address, or its path alone when nobody says where the app is; and whether a phone can open it."""
+    phone = phone_address()
     return (phone or os.environ.get('HARNESS_URL') or '').rstrip('/') + '/record/' + os.path.basename(F), bool(phone)
 
 
@@ -288,7 +301,7 @@ def main():
     print(url)
     if not phone:
         print(('This opens on this computer only.' if '://' in url else "This goes after the app's own address, as the browser shows it.")
-              + ' For a link that opens on a phone, set HARNESS_PHONE_URL (the app\'s README, Your phone).')
+              + ' For a link that opens on a phone, start the app with "npm run dev:remote" (the app\'s README, Your phone).')
 
 
 if __name__ == '__main__':

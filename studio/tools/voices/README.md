@@ -117,7 +117,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 ```
 
 - **It writes** `voices/record/sheet.json` from `script.md` and `voices/spec.py`, and prints the link. The app reads that file and
-  never runs `spec.py`. For a link that opens on the phone, `HARNESS_PHONE_URL` has to be set (the app's README, Your phone).
+  never runs `spec.py`. The link opens on the phone when the app was started with
+  `npm run dev:remote`, or when `HARNESS_PHONE_URL` is set (the app's README, Your phone).
 - **Run it again** when a line, a scene or a name changed; the link stays the same. Until then the page says that the script
   changed. `--own` and `--goes-on` are kept from the last run when they are not given.
 - **The two files have to hold the same lines,** word for word (as `record.py` compares them), by the same speaker, in the same
