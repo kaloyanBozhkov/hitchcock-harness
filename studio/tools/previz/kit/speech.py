@@ -239,6 +239,7 @@ def views(P, steps, n, fps, first, spoken, who, style):
             nearer = fit(P, m['to'], near_by, lo, hi, r[2] * SETTLE[style][0], r[2] * 1.03, gone=gone); v = dict(v, r=nearer, wide=r) if nearer else v
         elif style in CREEP and not others and not whole: v = dict(v, creep=CREEP[style])
         if (v['wide'] or v['creep']) and holds(P, m['to'], near_by, lo, hi, tuple(np.array(k) for k in zip(*(held(v, f, hi - lo, style, fps) for f in range(hi - lo)))), gone=gone) is None: v = dict(r=r, wide=None, creep=0.0)
+        if a - at > 0.3 * fps and others and out and out[-1]['r'] != FULL and m['to'] not in out[-1]['on']: put(at, 0, FULL, who, '%.2f cut to the whole shot' % clock(at))       # (the view of the one who speaks comes on a later word: until then never on the other one alone)
         put(a, long, v['r'], who if both else [m['to']], '%.2f %s to %s x%.2f%s' % (clock(a), m['how'] if not long else 'move of %.1f s' % m['s'], whom, v['r'][2], ' on "%s"' % m['on'] if m['on'] and a == at else ''), v['wide'], v['creep'], gone)
         if not whole and not others and hi < nxt <= hi + fps and i + 1 < len(steps) and not steps[i + 1]['s']: steps[i + 1]['t'] = clock(hi)          # (no glimpse of the whole shot before the next view)
         elif not whole and hi < min(nxt, n - round(0.5 * fps)): put(hi, 0, FULL, who, '%.2f cut to the whole shot' % clock(hi))

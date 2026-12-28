@@ -192,6 +192,12 @@ class What(unittest.TestCase):
         cut = lambda t, to: dict(t=t, how='cut', s=0.0, to=to, closer=None, on=None); see = lambda **k: C.views(shot(8 * FPS, True, **k), [cut(1.0, 'BEN'), cut(4.0, 'ANNA')], 8 * FPS, FPS, 1, TWO, ['ANNA', 'BEN'], 'lively')[0]
         self.assertEqual([v['on'] for v in see()][:2], [['BEN'], ['ANNA']]); shown = see(hand=(0.88, 0.98, 0.3, 0.4), plays=(4 * FPS, 7 * FPS)); self.assertEqual([(v['at'], v['on']) for v in shown], [(FPS, ['BEN']), (4 * FPS, ['ANNA', 'BEN'])]); self.assertEqual(shown[1]['r'], C.FULL)
 
+    def test_until_a_late_view_comes_both_are_seen(self):
+        """ANNA begins to talk while she waves: the view of her comes on a later word, and until then BEN is not shown alone"""
+        cut = lambda t, to: dict(t=t, how='cut', s=0.0, to=to, closer=None, on=None); words = lambda *ts: [dict(t0=t, t1=t + 0.2) for t in ts]
+        see = lambda second: [(v['at'], v['on']) for v in C.views(shot(8 * FPS, True, hand=(0.88, 0.98, 0.3, 0.4), plays=(4 * FPS, round((second - 0.1) * FPS))), [cut(1.0, 'BEN'), cut(4.0, 'ANNA')], 8 * FPS, FPS, 1, {'ANNA': words(4.0, second, 6.5), 'BEN': words(1.0)}, ['ANNA', 'BEN'], 'lively')[0]]
+        self.assertEqual(see(5.0)[:3], [(FPS, ['BEN']), (4 * FPS, ['ANNA', 'BEN']), (5 * FPS, ['ANNA'])])
+
     def test_what_a_hand_does(self):
         """a hand in a movement does not hang, nor does one in a gesture; the other one does"""
         got = C.doing([dict(hands={'L': 1}, on=2.0, off=3.0, down=0.5)], [dict(hands=['R'], frames=(25, 48))], range(1, 121), lambda f: (f - 1) / FPS); at = lambda k, i: [f + 1 for f in np.nonzero(got[k][i])[0]]
