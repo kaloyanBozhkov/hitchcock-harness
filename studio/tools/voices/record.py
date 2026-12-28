@@ -194,18 +194,18 @@ def main():
                 g = os.path.join(TMP, f'{lid}-{k}-gap.wav'); film.silence(before, g); pieces.append(g)
             fn, tr, ok, inf = spoken[k]
             pw = os.path.join(TMP, f'{lid}-{k}.wav'); film.trim(fn, pw); pieces.append(pw); trs.append(tr); oks.append(ok); info.append(inf)
-        joined = os.path.join(TMP, f'{lid}-joined.wav')
+        joined, new = os.path.join(TMP, f'{lid}-joined.wav'), os.path.join(TMP, f'{lid}-new.wav')      # moved to wav when its row is made
         if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
-        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
+        if polished: s0, s1 = build_own(spoken[0][0], info[0], new, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
-            is_ = speech_level(joined); film.even(joined, wav, level - is_ if is_ is not None else 0.0)
-        elif abs(tp - 1.0) > 1e-6: film.atempo(joined, wav, tp)
-        else: shutil.copy(joined, wav)
-        if not polished: s0, s1 = speech_edges(wav)
+            is_ = speech_level(joined); film.even(joined, new, level - is_ if is_ is not None else 0.0)
+        elif abs(tp - 1.0) > 1e-6: film.atempo(joined, new, tp)
+        else: shutil.copy(joined, new)
+        if not polished: s0, s1 = speech_edges(new)
         rec = {k: old[k] for k in KEEP if old and k in old}
         rec.update(id=lid, character=cid, name=cast[cid]['name'], voice_id=vid, tags=tags, text=text, transcript=' | '.join(str(x) for x in trs),
-                   verified=all(oks), seconds=round(film.dur(wav), 2), f0=f0(wav), file=os.path.relpath(wav, F), tempo=tp,
+                   verified=all(oks), seconds=round(film.dur(new), 2), f0=f0(new), file=os.path.relpath(wav, F), tempo=tp,
                    speech_start=s0, speech_end=s1, edges='heard', takes=info, sig=sig,
                    padded_file=None, padded_seconds=None)
         if own: rec.update(own=True, level=level)
@@ -217,6 +217,7 @@ def main():
         if polished:
             g = info[0]['polish']; print(f'  {g["how"]}: {", ".join(g["did"]) or "as recorded, its ends trimmed"}; noise {g["before"]:.0f} dB under the voice'
                                          + (f', now {g["after"]:.0f}' if g['how'] != 'raw' else '') + ('' if g['rating'] == 'good' else f'\n  {g["words"]}'), flush=True)
+        os.replace(new, wav)                     # a run that is killed leaves the file and the row it had
         film.save_lines(F, out + [l for l in done.values() if l['id'] not in {o['id'] for o in out}])
     dropped = [i for i in done if i not in {o['id'] for o in out}]
     if waiting:

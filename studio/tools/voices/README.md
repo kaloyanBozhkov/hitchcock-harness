@@ -51,8 +51,8 @@ recording, so the spec matches the file.
 ## Own recordings
 
 A person records a character's lines, on a phone or anywhere, and the film uses the recording. No voice is made, nothing is
-quoted or paid, and the recording never leaves this Mac: Whisper and ffmpeg run here. Another character in the same scene
-can have an AI voice.
+quoted or paid, and the recording never leaves this Mac: Whisper and ffmpeg run here. Only `fal_tts.py change` sends a cleaned-up
+line out, after a go (In another voice, below). Another character in the same scene can have an AI voice.
 
 ```bash
 # once: Agnes speaks with own recordings (the user's words go in the note)
@@ -222,6 +222,14 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   table of takes, characters and price per character and a total against the film's cap (each quote counts the ones
   before it; `--dry-run`: the table only). The picked voice and its settings are checked again first. `run` copies each take to
   `audio/raw/<VID>-<name>-<part><ext>` (`-t<N>-` before the part when the name is taken); then run `record.py`.
+- `change quote V10 V11 --voice Jessica Will`: **in another voice**. A person's own lines, spoken again by a voice changer with
+  their timing and tone (ElevenLabs; `--endpoint resemble-ai/chatterboxhd/speech-to-speech` for Chatterbox). One request a line and
+  voice, priced by the seconds sent. It takes only a built line with the clean or the studio edit, never a raw recording, and the
+  card says that it leaves this Mac. fal deletes what it was sent and what it made within an hour, and the file that went up as
+  soon as the job is done, or refused, when the key may (`assets:write`); so run it to the end in one go. Each line is read once,
+  right before it goes, and must be what was quoted: one built again since stays here, the others go. `run` puts each voice
+  beside its line, `audio/changed/<VID>-<voice>.mp3`, never over it, and `audio/changed/changed.json` has its length and word
+  times against the line's.
 - fal's files and receipts stay in `voices/fal/<QID>/`, with the plan of each quote in `voices/fal/<QID>.plan.json`.
 
 ## Files they write

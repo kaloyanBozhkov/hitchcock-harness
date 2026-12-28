@@ -218,6 +218,14 @@ class InAFilm(unittest.TestCase):
         self.assertEqual((got['in_film'], got['how'], self.how()[0]), (True, 'studio', 'studio'))
         self.tool('polish.py', 'choose', 'C01', 'default'); self.tool('record.py', '--changed'); self.assertEqual(self.read(l['file']), now)
 
+    def test_a_killed_rebuild_changes_nothing(self):
+        """The file and what lines.json says of it change together: a raw file never bears the word clean."""
+        self.tool('record.py'); had = self.read('audio/lines/V01-agnes.wav'), self.read('audio/lines.json'); self.tool('polish.py', 'choose', 'V01', 'raw')
+        killed = f"import os, runpy, sys; sys.path.insert(0, {HERE!r}); import measure; measure.f0 = lambda p: os._exit(9); sys.argv = ['record.py', '--redo', 'V01']; runpy.run_path({os.path.join(HERE, 'record.py')!r}, run_name='__main__')"
+        self.assertEqual(subprocess.run([sys.executable, '-c', killed], env=self.env).returncode, 9)      # the new file was made by then
+        self.assertEqual((self.read('audio/lines/V01-agnes.wav'), self.read('audio/lines.json')), had)
+        self.tool('record.py', '--redo', 'V01'); self.assertEqual(self.how(), ['raw', 'clean']); self.assertNotEqual(self.read('audio/lines/V01-agnes.wav'), had[0]); self.assertFalse(os.path.exists(os.path.join(self.film, 'audio', '.tmp')))
+
     def test_a_recording_that_is_gone(self):
         os.remove(self.own); self.tool('record.py'); self.assertEqual(self.how(), ['clean', 'clean'])       # from the take: it is as recorded too
 

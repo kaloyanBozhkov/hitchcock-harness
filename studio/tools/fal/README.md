@@ -64,7 +64,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `eur_per_usd` | `{rate, checked, source}`: the € per $ rate and the day it was read |
 | `endpoints.<id>` | one endpoint, its fal id (lower case, `owner/model`, more `/parts` allowed) |
 | `.label` | its name on cards and rows (`service` is `fal.ai · <label>`) |
-| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone`, `sfx` or `list` (free: it lists, as Hyper3D's stock clips do; read by its tool, never quoted, never a default, and on whenever the endpoint its id is under is on: `hyper3d/rigging/animations` with `hyper3d/rigging`) |
+| `.kind` | `3d-text`, `3d-image`, `rig`, `image`, `voice`, `voice-clone`, `voice-change` (a person's own line in another voice), `sfx` or `list` (free: it lists, as Hyper3D's stock clips do; read by its tool, never quoted, never a default, and on whenever the endpoint its id is under is on: `hyper3d/rigging/animations` with `hyper3d/rigging`) |
 | `.on` | on unless the setting says otherwise |
 | `.default_for` | the default of its kind (one per kind, on and not blocked) |
 | `.blocked` | why it can never be used; naming it anywhere is refused or warned with these words (Hunyuan3D: its licence does not cover the EU) |
@@ -75,7 +75,7 @@ an endpoint here (no code), check its page on fal.ai, then name it in `HARNESS_F
 | `.ext` | the file's extension |
 | `.turn` | a 3D endpoint's (`3d-text`, `3d-image`): the degrees about Z its model needs on import to face -Y, as `tools/blender/import_model.py` reads it (Tripo H3.1 text-to-3D faces +X: -90; the others 0, as the M0 spike measured) |
 | `.characters` | a 3D endpoint's: `false` when its models are not for characters (TRELLIS 2: open meshes in pieces, which rigging and decimation break, as the M0 spike and #10 found). `generate.py` refuses it for a character and passes it over as a style's generator; `import_model.py` warns on its receipt. Props may still use it, through `fal.py`. Left out: true |
-| `.price` | `{usd, unit, by, priced_as, also, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are). `also`: a list of `{usd, priced_as}`, the price for other inputs (FLUX.2's upright 1056x1888: 2 megapixels, $0.024) |
+| `.price` | `{usd, unit, by, priced_as, also, note, checked, page}`: the list price and the day it was read on fal.ai. `unit` is `request`, or `1000 characters` with `by`, the role whose text is counted: a request then costs `usd` × its characters / 1000; or `minute` with `by`, the role whose WAV file is timed: `usd` × its seconds / 60. `priced_as`: the input values the price is for (`{"texture": "standard"}`); when fal gives no estimate, an input that sets one of them otherwise is refused, since its price is not known (a key left out takes fal's default, which these are). `also`: a list of `{usd, priced_as}`, the price for other inputs (FLUX.2's upright 1056x1888: 2 megapixels, $0.024) |
 | `.keep` | result keys (dotted allowed; `*` is each item of a list, kept as a list) copied, scrubbed, into the receipt's `"result"` (`custom_voice_id`, a clone's voice; `rig_task_id`, Meshy's rigging task; `animations.*.action_id`, the clips Hyper3D put in its rigged file) |
 
 `fal.py check-catalogue` names every problem, one line each. A price read over 90 days ago is still used, and the quote
@@ -129,9 +129,11 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
 
 - `--input` is a JSON file: one input object, or a list of 1 to 20 (a batch: one request, one row each), with the
   endpoint's own keys. A film file is `{"file": "<path in the film>"}`, uploaded at run time; a file outside the film, a
-  missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused. A `voice` or
-  `voice-clone` endpoint is refused too: voices are quoted by `tools/voices/fal_tts.py`, which keeps the clone rule
-  (studio-made voices only).
+  missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused. A `voice`,
+  `voice-clone` or `voice-change` endpoint is refused too: voices are quoted by `tools/voices/fal_tts.py`, which keeps the clone rule
+  (studio-made voices only) and sends no raw recording. A `voice-change` job tells fal to delete its files after an hour and to
+  keep no copy of the request (`X-Fal-Object-Lifecycle-Preference`, on an upload `X-Fal-Object-Lifecycle` too, `X-Fal-Store-IO: 0`),
+  and `fal.py run` leaves it to `fal_tts.py run`, which checks what goes out.
 - It writes `$FILM/fal/quotes/<QID>.json` (`<for>-<kind>-<n>`; the tool's, never written by hand) and the card
   `GO-FAL-<QID>` at the top of the section "Paid jobs on fal.ai" in `review/cards.json`: the title, the € price, about
   how many dollars and where the price came from, the film's budget after it, and the input files as the card's items.
