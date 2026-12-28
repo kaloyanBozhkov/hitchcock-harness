@@ -3,26 +3,19 @@
 // line stands in words; and, when they said it otherwise, both versions and the question which one stays. While one records, every other button of the page is off.
 import { useState } from 'react';
 import type { RecordCharacter, RecordLine } from '@/server/record/state';
-import { ListenButton, pauseSound, switchSound, usePlaying } from '@/components/media/Sound';
+import { hush, ListenButton, switchSound, usePlaying } from '@/components/media/Sound';
 import { cn } from '@/lib/utils';
 import { differ, type Piece } from './differ';
+import { heardOf, type Which } from './heard';
 import { LineSoundChoice } from './HowItSounds';
-import { Choice, isMic, MicNote, Tap, Words } from './parts';
+import { Choice, isMic, LIT, MicNote, Tap, Words } from './parts';
 import type { Recorder, RecorderState } from './recorder';
 import type { Pending, RecordStore } from './useRecord';
 import { useRunning } from './useRecorder';
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-type Which = 'before' | 'after';
 const WHICH = [['before', 'Before'], ['after', 'After']] as const;
-/** What Listen plays of a line, and how long it is: the one place that says so. The recording before or after its edit, equally
- *  loud and equally long, once the Mac has made them; until then, or without them, as it came. A higher voice (#223) would be
- *  in `after`, too. */
-export const heardOf = (line: RecordLine, pending: Pending | undefined, which: Which): { path: string; seconds: number } | undefined => {
-  if (pending) return { path: pending.url, seconds: pending.seconds };
-  return line.sound?.state === 'ready' ? { path: line.sound[which], seconds: line.sound.seconds } : line.recording;
-};
 
 /** The seconds and how loud it is, drawn apart from the page. */
 function Meter({ recorder }: { recorder: Recorder }) {
@@ -90,7 +83,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
   }
 }
 
-export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: RecordLine; n: number; who: RecordCharacter; recorder: Recorder; mic: RecorderState; store: RecordStore; /** The list is older than the script. */ old: boolean }) {
+export function OwnLine({ line, n, who, recorder, mic, store, old, lit }: { line: RecordLine; n: number; who: RecordCharacter; recorder: Recorder; mic: RecorderState; store: RecordStore; /** The list is older than the script. */ old: boolean; /** The scene is being played, and is at this line. */ lit: boolean }) {
   const pending = store.pending.get(line.id);
   const mine = mic.line === line.id && mic.phase !== 'idle';
   const off = mic.phase !== 'idle';
@@ -104,11 +97,11 @@ export function OwnLine({ line, n, who, recorder, mic, store, old }: { line: Rec
   const sound = pending?.state === 'refused' ? undefined : asItCame ? line.recording : heardOf(line, pending, which);
   const made = !pending && !asItCame && line.sound?.state === 'ready' ? line.sound : undefined;
   const verdict = made && made.rating !== 'good' && line.step !== 'in' && line.step !== 'nothing' ? made : undefined;
-  const record = () => { pauseSound(); void recorder.start(line.id); };
+  const record = () => { hush(); void recorder.start(line.id); };
   const about = `line ${n}, ${who.name}`;
   const asks = !pending && !mine && (line.step === 'words' || line.step === 'mine' || line.step === 'said');
   return (
-    <li data-line={line.id} data-own="" data-step={pending?.state ?? line.step} className="flex flex-col gap-1 border-l-2 border-ink px-4 py-3">
+    <li data-line={line.id} data-own="" data-step={pending?.state ?? line.step} aria-current={lit || undefined} className={cn('flex flex-col gap-1 border-l-2 border-ink px-4 py-3', lit && LIT)}>
       <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className="sr-only">Your line. </span><span className="tabular-nums">{n}</span> · <span className="font-medium text-ink-2">{who.name}</span>{line.feeling && ` · ${line.feeling}`}</span>
       <p lang={who.language} dir="auto" className="m-0 text-[20px] leading-[1.4] text-ink [overflow-wrap:anywhere]"><Words line={line} /></p>
       {line.was !== undefined && !pending && <p className="m-0 mt-1 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><span className="text-ink-2">The words changed.</span> You recorded: “{line.was}”</p>}

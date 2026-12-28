@@ -6,16 +6,19 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { RecordCharacter, RecordLine, RecordScene, RecordSheet } from '@/server/record/state';
 import { Media } from '@/components/media/Media';
+import { PlayButton } from '@/components/media/Sound';
 import { Card } from '@/components/shell/atoms';
 import { Loading } from '@/components/shell/StageTitle';
 import { personOf } from '@/lib/person';
 import { cn } from '@/lib/utils';
+import { soundOfLine } from './heard';
 import { OwnLine } from './OwnLine';
 import { CharacterSound } from './HowItSounds';
-import { Choice, isMic, MicNote, Note, plural, Tap, Words } from './parts';
+import { Choice, isMic, LIT, MicNote, Note, plural, Tap, Words } from './parts';
 import type { Recorder, RecorderState, Take } from './recorder';
 import { sceneWords } from './scene';
 import { SendBar } from './SendBar';
+import { Clip, PlayScene, useThrough, type Through } from './Through';
 import { useRecord, type RecordStore } from './useRecord';
 import { useMicBefore, useRecorder } from './useRecorder';
 
@@ -53,11 +56,16 @@ function Characters({ speakers, store, off, unread }: { speakers: RecordCharacte
   );
 }
 
-function Line({ line, n, who }: { line: RecordLine; n: number; who: RecordCharacter }) {
+/** A line somebody else speaks, quiet; with a button to hear it when it has a sound, as the cue for the owner's. */
+function Line({ line, n, who, off, lit }: { line: RecordLine; n: number; who: RecordCharacter; off: boolean; lit: boolean }) {
+  const sound = soundOfLine(line, false, undefined);
   return (
-    <li data-line={line.id} className="flex flex-col gap-0.5 border-l-2 border-transparent px-4 py-2">
-      <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className="tabular-nums">{n}</span> · {who.name}{line.feeling && ` · ${line.feeling}`}</span>
-      <p lang={who.language} dir="auto" className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><Words line={line} /></p>
+    <li data-line={line.id} aria-current={lit || undefined} className={cn('flex items-center gap-3 border-l-2 border-transparent px-4 py-2', lit && LIT)}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[13px] leading-snug text-sub [overflow-wrap:anywhere]"><span className="tabular-nums">{n}</span> · {who.name}{line.feeling && ` · ${line.feeling}`}</span>
+        <p lang={who.language} dir="auto" className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]"><Words line={line} /></p>
+      </div>
+      {sound && <PlayButton path={sound.path} label={`line ${n}, ${who.name}`} disabled={off} className="size-11 disabled:cursor-not-allowed disabled:opacity-50" />}
     </li>
   );
 }
@@ -70,12 +78,13 @@ function ScenePicture({ scene, people }: { scene: RecordScene; people: RecordCha
   return <div className="flex aspect-video overflow-hidden rounded-t-[8px]">{faces.map((c) => <Media key={c.id} path={c.picture} w={640} alt="" missingLabel="" className="h-full min-w-0 flex-1" />)}</div>;
 }
 
-function Scene({ scene, all, old, tools }: { scene: RecordScene; all: People; old: boolean; tools: Tools }) {
+function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: People; old: boolean; tools: Tools; through: Through }) {
+  const off = tools.mic.phase !== 'idle';
   const people = scene.people.map((id) => all.get(id)!);
   const title = `scene-${scene.id}`;
   return (
     <Card aria-labelledby={title}>
-      <ScenePicture scene={scene} people={people} />
+      {scene.clip ? <Clip path={scene.clip} off={off} /> : <ScenePicture scene={scene} people={people} />}
       <div className="flex flex-col gap-2 px-4 pb-3 pt-3">
         <h2 id={title} className="m-0 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{sceneWords(scene)}{scene.title && ` · ${scene.title}`}</h2>
         {scene.happens && <p className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]">{scene.happens}</p>}
@@ -84,10 +93,15 @@ function Scene({ scene, all, old, tools }: { scene: RecordScene; all: People; ol
             {people.map((c) => <li key={c.id} className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3"><Face who={c} /><span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span></li>)}
           </ul>
         )}
+        <PlayScene scene={scene} all={all} store={tools.store} off={off} through={through} />
       </div>
       {scene.lines.length > 0 && (
         <ol role="list" className="m-0 flex list-none flex-col gap-1 border-t border-line px-0 py-2">
-          {scene.lines.map((l, i) => { const who = all.get(l.character)!; return who.own ? <OwnLine key={l.id} line={l} n={i + 1} who={who} old={old} {...tools} /> : <Line key={l.id} line={l} n={i + 1} who={who} />; })}
+          {scene.lines.map((l, i) => {
+            const who = all.get(l.character)!;
+            const lit = through.playing?.line === l.id;
+            return who.own ? <OwnLine key={l.id} line={l} n={i + 1} who={who} old={old} lit={lit} {...tools} /> : <Line key={l.id} line={l} n={i + 1} who={who} off={off} lit={lit} />;
+          })}
         </ol>
       )}
     </Card>
@@ -115,6 +129,7 @@ function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean })
 function Sheet({ sheet, all, tools }: { sheet: RecordSheet; all: People; tools: Tools }) {
   const { store, recorder, mic } = tools;
   const before = useMicBefore();
+  const through = useThrough();
   const spoken = new Set(sheet.scenes.flatMap((s) => s.lines.map((l) => l.character)));
   // one row a person: a look of theirs (C01b) has the same voice
   const speakers = sheet.characters.filter((c) => spoken.has(c.id)).filter((c, i, L) => L.findIndex((x) => personOf(x.id) === personOf(c.id)) === i);
@@ -129,7 +144,7 @@ function Sheet({ sheet, all, tools }: { sheet: RecordSheet; all: People; tools: 
       {!mine && <Note>Choose “My voice” for the character you want to speak.</Note>}
       {mine && (trouble ? <MicNote problem={trouble} onTry={() => void recorder.allow()} /> : before === 'ask' && !mic.used && <MicFirst recorder={recorder} asking={mic.phase === 'asking'} />)}
       <Characters speakers={speakers} store={store} off={mic.phase !== 'idle'} unread={!!sheet.unread} />
-      {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} />)}
+      {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} through={through} />)}
     </>
   );
 }

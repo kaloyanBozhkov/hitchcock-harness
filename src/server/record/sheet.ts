@@ -11,12 +11,12 @@ import { filmTarget, type FilmTarget } from '../actions/film';
 import { readCharacters } from '../films/read/cast';
 import { readLocations } from '../films/read/locations';
 import { sceneNamesOfFilm } from '../films/read/sceneNames';
-import { abs, asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
+import { abs, asNumber, asRecord, asString, readJson, readText, Warnings, type FilmCtx } from '../films/util';
 
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
  *  `words`: only what is said, nothing for a line that is only a sound ("[laughs]"); `fold`: the same as the studio
  *  compares them. */
-export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string }
+export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number }
 export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
 export interface ListScene { id: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's id. */ place?: string; lines: ListLine[] }
 export type GoesOn = 'alma' | 'director';
@@ -30,6 +30,8 @@ export class RecordRefused extends Error {
 
 const SHEET = 'voices/record/sheet.json';
 const VERSION = 1;
+/** Between two lines when the list does not say (a list from before it did): the studio's own default. */
+const GAP = 0.5;
 const LINE_ID = /^V\d+[A-Za-z]?$/;
 const CHARACTER_ID = /^C\d+[a-z]?$/;
 const PLACE_ID = /^L\d+$/;
@@ -54,7 +56,7 @@ export function parseSheet(raw: unknown): List | undefined {
     const [id, character, feeling, words, read, fold] = [l?.id, l?.character, l?.feeling, l?.words, l?.read, l?.fold].map(asString);
     if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || words === undefined || !read || fold === undefined) return undefined;
     lineIds.add(id);
-    return { id, character, feeling, words, read, fold };
+    return { id, character, feeling, words, read, fold, gap: asNumber(l?.gap) ?? GAP };
   };
   const scenes = top.scenes.map((x): ListScene | undefined => {
     const s = asRecord(x);

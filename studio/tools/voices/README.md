@@ -161,8 +161,9 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
-- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`, `words`, `fold`: the
-  words as they are compared, and `read`: with their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,
+  `gap`: seconds from the last word of the line before to its first, `words`, `fold`: the words as they are compared, and `read`: with
+  their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and

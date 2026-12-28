@@ -3,8 +3,10 @@
 // should, and every way it can end otherwise: refused, no microphone, taken by another app, nothing heard, too short, cut off
 // (the page out of sight, the microphone gone or muted, the browser's recorder failing or stopping by itself, one that never
 // ends), 3 minutes, the page left, before and after the microphone came. After each one the microphone, the wake lock and the
-// meter are given back, and nothing is kept but a good recording. The real microphone is tried by hand.
+// meter are given back, and nothing is kept but a good recording. And a scene played through (#222, heard.ts): in order, with its
+// pauses, one thing at a time on the page. The real microphone is tried by hand.
 import { mock } from 'node:test';
+import { createRow, type Turn } from '../src/components/record/heard';
 import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Take } from '../src/components/record/recorder';
 
 let checks = 0;
@@ -137,6 +139,38 @@ async function main(): Promise<void> {
   s = stage(); s.hold();
   await s.start(); s.r.leave(); s.on.letIn!(); await settle();
   check('left while the browser asks: a microphone that comes late is given back', s.on.opened === 1 && !s.on.recorder && s.r.get().phase === 'idle' && s.clean());
+
+  // ---- a scene played through (heard.ts), with a player stood in
+  const table = () => {
+    const ends = new Set<() => void>(), takes = new Set<() => void>();
+    const on = { started: [] as string[], hushed: 0, dead: new Set<string>() };
+    const row = createRow({
+      start: async (p) => { on.started.push(p); return !on.dead.has(p); }, hush: () => { on.hushed++; [...takes].forEach((f) => f()); },
+      ended: (f) => { ends.add(f); return () => { ends.delete(f); }; }, taken: (f) => { takes.add(f); return () => { takes.delete(f); }; },
+    });
+    return { row, on, end: async () => { [...ends].forEach((f) => f()); await settle(); }, take: () => [...takes].forEach((f) => f()), free: () => !ends.size && !takes.size };
+  };
+  const turns: Turn[] = [{ line: 'V01', path: 'a', wait: 0 }, { line: 'V02', path: 'b', wait: 0.5 }, { line: 'V03', path: 'c', wait: 0 }];
+  const seen = (t: ReturnType<typeof table>) => [t.on.started.join(''), t.row.get()?.line].join(' ');
+  let t = table();
+  t.row.play('S1', turns); await settle();
+  check('a scene: what else plays goes quiet, the first line starts and is lit', t.on.hushed === 1 && seen(t) === 'a V01' && t.row.get()?.scene === 'S1');
+  await t.end();
+  check('…the script\'s pause, with the line before still lit', seen(t) === 'a V01');
+  pass(0.6); await settle();
+  check('…then the next', seen(t) === 'ab V02');
+  await t.end(); check('…at once where there is no pause', seen(t) === 'abc V03');
+  await t.end(); check('…and at the end nothing is lit and nothing listens', seen(t) === 'abc ' && t.free());
+  t = table(); t.row.play('S1', turns); await settle(); await t.end(); t.take(); pass(1); await settle();
+  check('something else plays or records in a pause: the scene stops, and nothing starts over it', seen(t) === 'a ' && t.free());
+  t = table(); t.row.play('S1', turns); await settle(); t.row.stop(); await t.end(); pass(1);
+  check('Stop: over, and quiet', seen(t) === 'a ' && t.on.hushed === 2 && t.free());
+  t = table(); t.row.play('S1', turns); await settle(); t.row.play('S2', turns); await settle(); await t.end(); pass(0.6); await settle();
+  check('another scene: the first one ends, and only the new one goes on', t.row.get()?.scene === 'S2' && t.on.started.join('') === 'aab', t.on.started);
+  t = table(); t.on.dead.add('b'); t.row.play('S1', turns); await settle(); await t.end(); pass(0.6); await settle();
+  check('a line that does not play is passed over', seen(t) === 'abc V03');
+  t = table(); t.on.dead.add('a'); t.row.play('S1', turns); await settle();
+  check('the browser lets nothing play: it ends there', seen(t) === 'a ' && t.free());
 
   check('the bar: silence is empty, speech shows, loud is not over the end', barOf(0) === 0 && barOf(0.01) > 0.3 && barOf(0.01) < 0.5 && barOf(1) === 1);
   console.log(`\n${checks} checks passed`);

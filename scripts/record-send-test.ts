@@ -496,6 +496,40 @@ async function main(): Promise<void> {
   a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
   check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
 
+  // ---- what a line sounds like, and the scene's clip (#222)
+  const { soundOfLine, turnsOf } = await import('../src/components/record/heard');
+  film('listen', '--own', 'C01');
+  put('listen', 'no-sound', '');
+  v = await look('listen');
+  check('nothing recorded and no clip: no line has a sound', v.sheet!.scenes[0].clip === undefined && v.sheet!.scenes[0].lines.every((l) => soundOfLine(l, false, undefined) === undefined && soundOfLine(l, true, undefined) === undefined), v);
+  put('listen', 'audio/lines/V02-agnes.wav', 'x');
+  put('listen', 'audio/lines/V03-jimmy.wav', 'x');
+  const built2 = (more: Record<string, object>) => put('listen', 'audio/lines.json', [{ id: 'V02', character: 'C02', text: 'Not (beat) me.', seconds: 1.2, speech_start: 0.1, speech_end: 0.9, file: 'audio/lines/V02-agnes.wav', ...more.V02 }, { id: 'V03', character: 'C01', text: 'Then who?', seconds: 1, file: 'audio/lines/V03-jimmy.wav', ...more.V03 }]);
+  const heardAs = (x: View, id: string) => soundOfLine(line(x, id), !!x.sheet!.characters.find((c) => c.id === line(x, id).character)?.own, undefined);
+  built2({});
+  v = await look('listen');
+  check('an AI line in the film: its file, with the silence round its words', JSON.stringify(heardAs(v, 'V02')) === JSON.stringify({ path: 'assets/films/listen/audio/lines/V02-agnes.wav', seconds: 1.2, lead: 0.1, tail: Math.max(0, 1.2 - 0.9) }), line(v, 'V02'));
+  check('…the owner\'s character in the AI voice from before: not theirs, so no sound', heardAs(v, 'V03') === undefined, line(v, 'V03'));
+  for (const [what, more] of [['other words than the script has now', { V02: { text: 'Not you.' } }], ['a file that is gone', { V02: { file: 'audio/lines/none.wav' } }], ['a file out of the film', { V02: { file: '../../../../etc/passwd.wav' } }], ['a path of its own', { V02: { file: '/etc/passwd.wav' } }]] as [string, Record<string, object>][]) {
+    built2(more);
+    check(`…no sound: ${what}`, heardAs(await look('listen'), 'V02') === undefined);
+  }
+  built2({ V02: { file: 'lines/V02-agnes.wav' }, V03: { own: true, verified: true, takes: [{ recording: 'audio/own/kitchen.m4a' }] } });
+  v = await look('listen');
+  check('a path from audio/ on, as older films have it; and a line of the owner\'s that came through the chat', heardAs(v, 'V02')?.path.endsWith('/audio/lines/V02-agnes.wav') === true && heardAs(v, 'V03')?.path.endsWith('/V03-jimmy.wav') === true, v);
+  a = await press('listen', 'take', { line: 'V03', file: await up('listen', m4a), rev: v.rev });
+  v = await heard('listen');
+  check('recorded on the page: the newest recording, not the film\'s', heardAs(v, 'V03')?.path.endsWith('/audio/own/V03-page-1.m4a') === true, line(v, 'V03'));
+  a = await press('listen', 'voice', { character: 'C01', voice: 'ai', rev: v.rev });
+  put('listen', 'audio/lines.json', []);
+  v = await look('listen');
+  check('the character goes to an AI voice that is not there yet: the owner\'s recording is still the cue', heardAs(v, 'V03')?.path.endsWith('/audio/own/V03-page-1.m4a') === true && !v.sheet!.characters[0].own, line(v, 'V03'));
+  for (const f of ['S1-look-2.mp4', 'S1-look-10.mp4', 'S1-look-9.mp4', 'S1-look-numbers.json', 'S1-look-11.json', 'S10-look-12.mp4']) put('listen', `blender/S1/${f}`, 'x');
+  check('the clip: the newest quick look, by its number', (await look('listen')).sheet!.scenes[0].clip === 'assets/films/listen/blender/S1/S1-look-10.mp4');
+  const at = (id: string, gap: number, spoken?: object) => ({ id, gap, spoken }) as unknown as Parameters<typeof turnsOf>[0]['lines'][number];
+  const cue = (lead?: number, tail?: number) => ({ path: 'x', seconds: 1, ...(lead !== undefined ? { lead, tail } : {}) });
+  check('a scene played through: in order, without the lines that have no sound, from word to word as the script wants it', JSON.stringify(turnsOf({ lines: [at('V01', 9, cue()), at('V02', 0.5, cue()), at('V03', 0.5), at('V04', 2, cue(0.2, 0.3)), at('V05', -0.2, cue()), at('V06', 1, cue())] }, (l) => l.spoken).map((t) => [t.line, t.wait])) === JSON.stringify([['V01', 0], ['V02', 0.05], ['V04', 1.45], ['V05', 0], ['V06', 0.55]]));
+
   // ---- a director's film
   film('reel', '--own', 'C01', '--goes-on', 'director');
   const quiet = messages().length;

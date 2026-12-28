@@ -27,7 +27,7 @@ function makePlayer(): HTMLAudioElement {
   on('durationchange', () => set({ d: Number.isFinite(a.duration) ? a.duration : 0 }));
   on('play', () => set({ playing: true, failed: false }));
   on('pause', () => { if (a.paused) set({ playing: false }); });
-  on('ended', () => set({ playing: false, t: 0 }));
+  on('ended', () => { set({ playing: false, t: 0 }); ends.forEach((f) => f()); });
   on('error', () => { before?.pause(); set({ playing: false, failed: true }); });
   // at its place: only then it is heard, in the other's stead. A phone may forget a place given too early, so it is given twice
   const go = () => { if (goesOnAt !== undefined) a.currentTime = Math.min(before && !before.paused && !before.muted ? before.currentTime : goesOnAt, a.duration || goesOnAt); };
@@ -44,11 +44,29 @@ function arrive(a: HTMLAudioElement): void {
   a.muted = false;
 }
 
+/** Told when a sound has come to its end by itself. */
+const ends = new Set<() => void>();
+export function onSoundEnd(f: () => void): () => void { ends.add(f); return () => { ends.delete(f); }; }
+
 // Other players of the page (a sound card's clip of the film): told to stop when a sound starts, so only one
 // thing plays at a time; pauseSound stops the sound when one of them starts.
 const others = new Set<() => void>();
 export function onSoundStart(stop: () => void): () => void { others.add(stop); return () => { others.delete(stop); }; }
 export function pauseSound(): void { before?.pause(); if (audio && !audio.paused) audio.pause(); }
+
+/** Nothing plays any more, the page's other players included; `but`: the one that starts now. */
+export function hush(but?: () => void): void { others.forEach((f) => { if (f !== but) f(); }); pauseSound(); }
+
+/** Starts a file from its beginning, whatever the player had. False when the browser does not let it, or the file does not play. */
+export async function startSound(path: string): Promise<boolean> {
+  const [a, src] = [player(), srcOf(path)];
+  before?.pause();
+  goesOnAt = undefined;
+  a.muted = false;
+  a.src = src;
+  set({ src, t: 0, d: 0, failed: false });
+  try { await a.play(); return true; } catch { if (now.src === src) set({ playing: false }); return false; }
+}
 
 function toggle(src: string, at?: number) {
   const a = player();
@@ -121,12 +139,12 @@ export const usePlaying = (path: string): boolean => useSound(srcOf(path)).playi
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** The round play button for one sound file; `path` is relative to the film repo (as for Media). */
-export function PlayButton({ path, label, className }: { path: string; label: string; className?: string }) {
+export function PlayButton({ path, label, disabled, className }: { path: string; label: string; disabled?: boolean; className?: string }) {
   const src = srcOf(path);
   const s = useSound(src);
   useDrawn(src);
   return (
-    <button type="button" onClick={(e) => { e.stopPropagation(); toggle(src); }} aria-label={`${s.playing ? 'Pause' : 'Play'} ${label}`} aria-pressed={s.playing}
+    <button type="button" disabled={disabled} onClick={(e) => { e.stopPropagation(); toggle(src); }} aria-label={`${s.playing ? 'Pause' : 'Play'} ${label}`} aria-pressed={s.playing}
       className={cn('flex size-8 flex-none cursor-pointer items-center justify-center rounded-full border bg-transparent p-0 text-ink hover:bg-raised', s.src ? 'border-ink' : 'border-edge-strong', className)}>
       {s.playing
         ? <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></svg>
