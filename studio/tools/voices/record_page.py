@@ -85,7 +85,7 @@ def check_scenes(scenes):
 def speaker(name, names):
     """Whose row it is, as base() has them; None for a name the ID table does not have, or that two people share."""
     cid = person.find(name, names)
-    return base(cid) if cid and len({base(c) for c, n in names.items() if person.same(n, names[cid])}) == 1 else None
+    return base(cid) if cid and len({base(c) for c, n in names.items() if person.spelt(n) == person.spelt(names[cid])}) == 1 else None
 
 
 def match(ours, script):
@@ -127,6 +127,11 @@ def read_json(p):
         return {}
 
 
+def own_people(cast):
+    """Who voices/cast.json says speaks with own recordings, as base() has them; a note in it is nobody."""
+    return {base(c) for c, row in cast.items() if isinstance(row, dict) and film.own(row)}
+
+
 def sha(F, rel):
     with open(os.path.join(F, rel), 'rb') as fh: return 'sha256:' + hashlib.sha256(fh.read()).hexdigest()
 
@@ -142,7 +147,7 @@ def sheet(F, own=None, goes_on=None):
     at = match([(base(l['character']), l['fold']) for l in ours], [(speaker(r['name'], names), ' '.join(folded(r['line'], eq))) for r in said])
     cast = read_json(os.path.join(F, 'voices', 'cast.json'))
     name = lambda cid: (names.get(cid) or names.get(base(cid)) or (getattr(spec, 'SPEC', {}).get(cid) or {}).get('name')
-                        or (cast.get(cid) or {}).get('name') or cid)
+                        or (cast[cid].get('name') if isinstance(cast.get(cid), dict) else '') or cid)
     wrong = [f'  {l["id"]}  {name(l["character"])}: "{l["words"]}"  is in voices/spec.py, and not in script.md at its place' for i, l in enumerate(ours) if i not in at]
     wrong += [f'  {r["gen"]} line {r["n"]}  {r["who"]}: "{r["line"]}"  is in script.md, and not in voices/spec.py at its place' for j, r in enumerate(said) if j not in at.values()]
     if wrong:
@@ -153,7 +158,7 @@ def sheet(F, own=None, goes_on=None):
     unknown = [c for c in own or () if base(c) not in map(base, speak)]
     if unknown: raise Differs(f'nobody speaks as {", ".join(unknown)}: the lines are of {", ".join(f"{c} {name(c)}" for c in speak)}')
     kept = before.get('own') if isinstance(before.get('own'), list) else []
-    theirs = {base(c) for c in (kept if own is None else own)} | {base(c) for c, row in cast.items() if film.own(row)}
+    theirs = {base(c) for c in (kept if own is None else own)} | own_people(cast)
     mine = [c for c in speak if base(c) in theirs]                    # every look of a person has their voice
     out = []
     for s in scenes:
@@ -217,7 +222,7 @@ def one_line(F, l, sums):
 
 def still_missing(F, S, ai):
     """The lines a person speaks that have no recording of the words of now in the film."""
-    theirs = {base(c) for c in S['own']} | {base(c) for c, row in read_json(os.path.join(F, 'voices', 'cast.json')).items() if film.own(row)}
+    theirs = {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
     have = {r['id']: ' '.join(folded(r.get('text', ''), S['equiv'])) for r in film.load_lines(F) if r.get('own')}
     return [l['id'] for s in S['scenes'] for l in s['lines'] if base(l['character']) in theirs - {base(c) for c in ai} and have.get(l['id']) != l['fold']]
 
