@@ -5,7 +5,8 @@
 //   3. tellLast() lets Alma know, when the film is hers to go on with, and page.json keeps that she was told. One that was not (the
 //      app stopped meanwhile, or she could not be reached) is told when the app starts, or when the page is next looked at. A film whose list says `director` is somebody else's: they read
 //      filed-<n>.json, and Alma hears only of what has to be mended on this Mac.
-// own_voice.py loads voices/spec.py, the film's own Python, which no other press in the app runs. So: only here, never when the
+// own_voice.py loads voices/spec.py, the film's own Python, which only one other press in the app runs (a new sound for a line that is
+// in the film: hear.ts, under the same rules). So: only here, never when the
 // page opens or a recording comes up; only while script.md and spec.py are byte for byte those the list was made from (asked
 // here, and by the tool again before each line); without the server's keys (childEnv) and with a time limit.
 // Send approves nothing and pays nothing. A character set to an AI voice is only told: Alma quotes it, and the price card is the

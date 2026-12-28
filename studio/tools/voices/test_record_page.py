@@ -108,6 +108,8 @@ class TheList(Film):
         self.make(); L = [l for s in self.sheet()['scenes'] for l in s['lines']]
         for l in L:
             self.assertIn(l['words'].split()[0], SCRIPT.split('\n')[l['at']['script.md'] - 1]); self.assertIn(l['id'], SPEC.split('\n')[l['at']['voices/spec.py'] - 1])
+        self.assertEqual([l['gap'] for l in L], [0.5] * 5); self.put('voices/spec.py', SPEC + "GAP_BEFORE = {'V03': 2.0, 'V05': -0.2}\n"); self.make()
+        self.assertEqual([l['gap'] for s in self.sheet()['scenes'] for l in s['lines']], [0.5, 0.5, 2.0, 0.5, -0.2])
         self.put('voices/spec.py', SPEC.replace('LINES = [', 'LINES = [(i, *r) for i, *r in [').replace('\n]\nGAP', '\n]]\nGAP').replace("('V01',", "('V0' + '1',")); self.make()
         self.assertEqual([sorted(l['at']) for s in self.sheet()['scenes'] for l in s['lines']][0], ['script.md'])       # not written out: not guessed
 
@@ -330,14 +332,14 @@ class Filing(Film):
 
     def test_ctrl_c_and_a_run_that_is_killed(self):
         l = self.record('V01', 'Who has my spoon?'); slow = os.path.join(self.film, 'audio/own/V01-page-1.said.json.slow')
-        busy = lambda: subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout
+        busy = lambda: subprocess.run(['pgrep', '-f', 'whisper_words.py .*' + self.film + '.*V01-page-1.wav'], capture_output=True).stdout      # Whisper itself, in its stand-in
         def wait(what):
             for _ in range(200):
                 if what(): return True
                 time.sleep(0.05)
         for n, sig in enumerate((signal.SIGINT, signal.SIGHUP, signal.SIGKILL), 1):
             with self.subTest(sig=sig):
-                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy)); time.sleep(0.3)
+                open(slow, 'w').close(); self.submit(n, l); p = self.run_file(n); self.assertTrue(wait(busy))
                 p.send_signal(sig); p.wait(); p.stdout.close()
                 if sig != signal.SIGKILL: self.assertTrue(wait(lambda: not busy()))
                 else: self.assertTrue(busy())                                                    # nobody could stop it: the next run waits for it
@@ -347,8 +349,11 @@ class Filing(Film):
     def test_two_runs_never_write_the_lines_at_once(self):
         self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
         import film; held = film.lock_lines(self.film); self.submit(2, self.record('V03', 'Come in. Who sent you?')); p = self.run_file(2)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--film', self.film, '--redo', 'V01', '--no-wait'], capture_output=True, text=True); self.assertEqual((r.returncode, 'another run' in r.stderr), (75, True), r)
         time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
         os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
+        held = film.lock_lines(self.film); self.put('voices/spec.py', 'raise SystemExit("spec.py ran")'); self.addCleanup(os.close, held)      # it looks at the lock first
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--film', self.film, '--redo', 'V01', '--no-wait'], capture_output=True).returncode, 75)
 
     def test_the_lines_are_written_whole(self):
         import film; L = [dict(id=f'V{i}', text='x' * 400) for i in range(200)]; os.makedirs(os.path.join(self.film, 'audio')); film.save_lines(self.film, L)

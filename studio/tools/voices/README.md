@@ -51,8 +51,8 @@ recording, so the spec matches the file.
 ## Own recordings
 
 A person records a character's lines, on a phone or anywhere, and the film uses the recording. No voice is made, nothing is
-quoted or paid, and the recording never leaves this Mac: Whisper and ffmpeg run here. Another character in the same scene
-can have an AI voice.
+quoted or paid, and the recording never leaves this Mac: Whisper and ffmpeg run here. Only `fal_tts.py change` sends a cleaned-up
+line out, after a go (In another voice, below). Another character in the same scene can have an AI voice.
 
 ```bash
 # once: Agnes speaks with own recordings (the user's words go in the note)
@@ -130,6 +130,9 @@ can have an AI voice.
   person and the numbers. `again` is too loud for the microphone, very quiet, noise nearly as loud as the voice, or no voice.
   An echoing room is only a hint: it is read from how fast the ends of the words fall away. Noise is told from the pauses, so
   nothing is said of it when there is none.
+- **A knock is no speech:** the tap on Record or on Stop, a short sound with a pause between it and the voice, does not make the line longer, and is
+  cut from the room the line keeps around it. Only a sound under 60 ms goes, or one under 80 ms without a pitch, and never one that Whisper heard
+  a word in. That it heard none proves nothing: it leaves out an "uh" and a stammer.
 - **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
 - **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
   its recording is handed in again.
@@ -158,8 +161,9 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
-- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`, `words`, `fold`: the
-  words as they are compared, and `read`: with their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,
+  `gap`: seconds from the last word of the line before to its first, `words`, `fold`: the words as they are compared, and `read`: with
+  their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
@@ -169,10 +173,12 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - **Each recording is checked as it comes up** (`record_page.py check --take <file> --line V05`, which the app runs): against the list's words, never with
   `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`, when what is heard at filing is what
   they were shown; else they are asked again.
-- **"Keep my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
+- **"Change the script to my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
   as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
   "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
+- **How it sounds** is chosen on the page too, and kept in `voices/polish.json` (The clean-up, above). A line that is in the film already the app builds again with
+  `record.py --redo`: its sound changes, its length and word times do not. So a clip made from the line before has the old sound, until its dialogue track is made again.
 - `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.
@@ -216,6 +222,14 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   table of takes, characters and price per character and a total against the film's cap (each quote counts the ones
   before it; `--dry-run`: the table only). The picked voice and its settings are checked again first. `run` copies each take to
   `audio/raw/<VID>-<name>-<part><ext>` (`-t<N>-` before the part when the name is taken); then run `record.py`.
+- `change quote V10 V11 --voice Jessica Will`: **in another voice**. A person's own lines, spoken again by a voice changer with
+  their timing and tone (ElevenLabs; `--endpoint resemble-ai/chatterboxhd/speech-to-speech` for Chatterbox). One request a line and
+  voice, priced by the seconds sent. It takes only a built line with the clean or the studio edit, never a raw recording, and the
+  card says that it leaves this Mac. fal deletes what it was sent and what it made within an hour, and the file that went up as
+  soon as the job is done, or refused, when the key may (`assets:write`); so run it to the end in one go. Each line is read once,
+  right before it goes, and must be what was quoted: one built again since stays here, the others go. `run` puts each voice
+  beside its line, `audio/changed/<VID>-<voice>.mp3`, never over it, and `audio/changed/changed.json` has its length and word
+  times against the line's.
 - fal's files and receipts stay in `voices/fal/<QID>/`, with the plan of each quote in `voices/fal/<QID>.plan.json`.
 
 ## Files they write

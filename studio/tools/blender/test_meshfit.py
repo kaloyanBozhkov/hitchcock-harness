@@ -1089,6 +1089,15 @@ class TestOwnLimits(unittest.TestCase):
         self.assertFalse(meshfit.past_limit('joint_collapse', 0.9, 0.70))
         self.assertFalse(meshfit.past_limit('edge_stretch_max', 9.0, None))
 
+    def test_the_rigs_own_joints_stand_in_for_a_t_pose_the_import_did_not_find(self):
+        new = {'head_top': 1.0, 'bones': {'head': [[0, 0, 0.6], [0, 0, 1.0]]}}
+        judge = lambda check, record, want: meshfit.rig_check(check, record, new, want, meshfit.H2H_BAND)
+        self.assertEqual(judge('fail', None, None), 'pass')                          # a style that asks for no head size
+        self.assertEqual(judge('fail', None, 0.45), 'pass')
+        self.assertEqual(judge('fail', None, 0.2), 'fail')                           # a head far off the style's
+        self.assertEqual(judge('fail', {'bones': {}}, None), 'fail')                 # the import measured it and said no: that stands
+        self.assertEqual(judge('pass', {'bones': {}}, 0.2), 'pass')
+
     def test_joint_region_by_an_own_rigs_bones(self):
         W = np.array([[1.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.6, 0.4], [0.0, 0.05, 0.95]])
         names = ['Root', 'Leg', 'Paw']

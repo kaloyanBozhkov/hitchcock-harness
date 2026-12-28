@@ -13,12 +13,16 @@ base (HARNESS_FAL_TEST_URL): /queue, /rest, /api and /cdn. It never reaches fal.
                   model, else the catalogue's price, one generation, or one rig for a rig endpoint)
       unit_price: a number;  unit: its unit ('request');  billed: {request_id: usd}
       redirect: 'status' (a status call answers 302 to /elsewhere) | 'cdn' (a download does) | None
+      gone:     True: every result file on the CDN answers 404, as after its life there is over
+      on_status: a function called at each status call (a test changes the film in the middle of a run)
       page:     billing events per page (a cursor for the next);  cursor_loop: True gives the same next_cursor forever
       refuse:   a path start whose keyed calls get 403 ('/api/v1/models/pricing', '/api/v1/models/billing-events')
     s.log: one (method, path, auth) per request; auth is 'key' (Authorization: Key <the test key>), 'other' or None.
     s.submits: how many jobs reached the queue;  s.payloads: the JSON body of each, in order;  s.jobs: {request id:
       (its endpoint id, its body)}.
     s.estimates: the JSON body of each pricing/estimate call, in order.
+    s.headers: X-Fal-Object-Lifecycle(-Preference) and X-Fal-Store-IO of each upload start and submission, in order: (path, {name:
+      value}).  s.deleted: the file URLs that were deleted.
     s.audio: the bytes a .mp3 or .wav file on the CDN serves (FILE_BYTES and its name otherwise). Every result has an
       audio file, duration_ms, custom_voice_id "standin-voice-<n>" and rig_task_id "standin-rig-<n>" (n: the job's
       place in s.payloads), beside the 3D models' keys and a picture's images list; a rigging job's animations, one
@@ -58,8 +62,9 @@ class StandIn:
         self.key = key
         self.scenario = {'submit': 'ok', 'status': 'ok', 'foreign': False, 'estimate': 'ok', 'unit_price': 0.25,
                          'unit': 'request', 'billed': {}, 'refuse': None, 'redirect': None, 'page': 100,
-                         'cursor_loop': False}
+                         'cursor_loop': False, 'gone': False, 'on_status': None}
         self.payloads, self.rids, self.audio, self.estimates, self.jobs = [], [], FILE_BYTES, [], {}
+        self.headers, self.deleted = [], []
         self.billing_calls = []                     # the request ids of each billing-events call
         self.log, self.submits, self.polls, self.uploads = [], 0, {}, {}
         self.server = None
@@ -108,6 +113,8 @@ class StandIn:
                 stand.log.append((method, path, self._auth()))
                 body = self._body()
                 base = stand.url
+                if method == 'POST' and path.startswith(('/queue/', '/rest/storage/upload')):
+                    stand.headers.append((path, {k: self.headers[k] for k in ('X-Fal-Object-Lifecycle-Preference', 'X-Fal-Object-Lifecycle', 'X-Fal-Store-IO') if self.headers[k]}))
                 keyed = path.startswith(('/queue/', '/api/', '/rest/'))
                 if keyed and self._auth() != 'key':
                     return self._send(401, {'detail': 'Authentication required'})
@@ -138,6 +145,8 @@ class StandIn:
                                             'response_url': f'{base}/queue/{app}/requests/{rid}',
                                             'cancel_url': f'{base}/queue/{app}/requests/{rid}/cancel'})
                 if method == 'GET' and path.startswith('/queue/') and path.endswith('/status'):
+                    if stand.scenario['on_status']:
+                        stand.scenario['on_status']()
                     if stand.scenario['redirect'] == 'status':
                         return self._redirect()
                     rid = path.split('/')[-2]
@@ -170,6 +179,8 @@ class StandIn:
                                             'model_urls': {'glb': f}, 'task_id': 't1', 'rig_task_id': f'standin-rig-{n}', 'audio': audio, 'images': [picture],
                                             'duration_ms': 1200, 'custom_voice_id': f'standin-voice-{n}', 'animations': clips})
                 if method == 'GET' and path.startswith('/cdn/'):
+                    if stand.scenario['gone']:
+                        return self._send(404, {'detail': 'Not Found'})
                     if stand.scenario['redirect'] == 'cdn':
                         return self._redirect()
                     if path.endswith(('.mp3', '.wav')) and stand.audio is not FILE_BYTES:
@@ -180,6 +191,9 @@ class StandIn:
                     uid = uuid.uuid4().hex
                     return self._send(200, {'upload_url': f'{base}/cdn-upload/{uid}',
                                             'file_url': f'{base}/cdn/{uid}-{j.get("file_name")}'})
+                if method == 'POST' and path == '/rest/storage/files/delete':
+                    stand.deleted.append(json.loads(body or b'{}').get('file_url'))
+                    return self._send(200, {})
                 if method == 'PUT' and path.startswith('/cdn-upload/'):
                     stand.uploads[path.split('/')[-1]] = body
                     return self._send(200, {})

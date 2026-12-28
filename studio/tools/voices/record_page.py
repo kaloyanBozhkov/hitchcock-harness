@@ -42,7 +42,8 @@ A line the person says was only heard wrong ("answer": "script") goes through ow
 
     lines_of(spec) -> [{id, character, feeling, words, read, fold}]   words: what is said. read: the same with its (beat)s, and
                       [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon).
-                      In the list each has `at` too: where it stands in the two files, as a kept line's below
+                      In the list each has `at` too, where it stands in the two files, as a kept line's below, and `gap`: s from
+                      the last word of the line before to its first (GAP, GAP_BEFORE)
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
     sheet(F, own, goes_on) -> the list
 Tested by tools/voices/test_record_page.py."""
@@ -179,7 +180,8 @@ def sheet(F, own=None, goes_on=None):
         raise Differs('\n'.join([*wrong, 'script.md and voices/spec.py have to hold the same lines, word for word and in the same order. Mend the one that is wrong, then run this again.']))
     if not ours: raise Differs('voices/spec.py has no lines')
     rows = rows_of(F)
-    for i, l in enumerate(ours): l['at'] = {'script.md': said[at[i]]['at'], **({'voices/spec.py': rows[l['id']]} if l['id'] in rows else {})}
+    gap, before = getattr(spec, 'GAP', 0.5), getattr(spec, 'GAP_BEFORE', {})
+    for i, l in enumerate(ours): l['gap'] = before.get(l['id'], gap); l['at'] = {'script.md': said[at[i]]['at'], **({'voices/spec.py': rows[l['id']]} if l['id'] in rows else {})}
     before = read_json(path_of(F))
     speak = list(dict.fromkeys(l['character'] for l in ours))
     unknown = [c for c in own or () if base(c) not in map(base, speak)]

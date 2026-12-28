@@ -13,9 +13,24 @@ export function Note({ children, alert, className }: { children: React.ReactNode
   return <div role={alert ? 'alert' : 'status'} className={cn('flex flex-col items-start gap-3 rounded-[9px] border bg-panel px-4 py-3 text-[15px] leading-normal [overflow-wrap:anywhere]', alert ? 'border-warn/60' : 'border-edge', className)}>{children}</div>;
 }
 
+/** The line a scene that plays is at. */
+export const LIT = 'bg-raised';
+
 /** At least 44 px high. */
 export function Tap({ className, ...rest }: React.ComponentProps<typeof Btn>) {
   return <Btn className={cn('h-auto min-h-11 rounded-full px-3 text-[15px]', className)} {...rest} />;
+}
+
+/** One of a few, side by side, for a finger. `name`: what is chosen, for a screen reader. */
+export function Choice<T extends string>({ name, options, value, off, onPick, className }: { name: string; options: readonly (readonly [T, string])[]; value: T; off?: boolean; onPick: (v: T) => void; className?: string }) {
+  return (
+    <span role="group" aria-label={name} className={cn('flex flex-wrap rounded-[24px] border border-edge-strong p-0.5', className)}>
+      {options.map(([v, word]) => (
+        <button key={v} type="button" aria-pressed={v === value} disabled={off} onClick={() => { if (v !== value) onPick(v); }}
+          className={cn('min-h-11 flex-auto cursor-pointer rounded-full border-0 px-2.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', v === value ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
+      ))}
+    </span>
+  );
 }
 
 /** The words, with a written pause and a change of feeling set apart: neither is said. */
