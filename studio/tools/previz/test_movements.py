@@ -257,8 +257,8 @@ class InBlender(unittest.TestCase):
         """a movement that takes the head past the edge says by how much, and how far off holds it; a head the shot cuts anyway is the shot's"""
         bow = dict(SHIPPED['wave'], name='bow', loop=None, moments=[{'t': 0.6, 'spine': {'tilt': 35}, 'head': {'tilt': 10}}, {'t': 1.4, 'spine': {'tilt': 35}}]); self.put(json.dumps(bow), 'movements/bow.json')
         said = lambda how, name: self.scene("play(b, 0.5, '%s')" % name, shot="shot('1', 0.0, 4.0, 50, (%s, 1.5), (%s, 1.5), in_frame=['BAKER'])" % how)[1]
-        self.assertRegex(said(('0.0, -1.7', '0, 0'), 'bow'), r'WARN shot 1: .* its head leaves the picture, by \d+ % of its width at .*: a shot\(\) from \d\.\d times as far holds it')
-        self.assertNotIn('its head leaves', said(('0.0, -4.5', '0, 0'), 'bow')); still = dict(bow, name='still', moments=[{'t': 0.6, 'spine': {'lean': 0}}, {'t': 1.4, 'spine': {'lean': 0}}]); self.put(json.dumps(still), 'movements/still.json'); self.assertNotIn('its head leaves', said(('0.18, -1.7', '0.18, 0'), 'still'))
+        self.assertRegex(said(('0.0, -1.1', '0, 0'), 'bow'), r'WARN shot 1: .* its head leaves the picture, by \d+ % of its width at .*: a shot\(\) from \d\.\d times as far holds it')
+        self.assertNotIn('its head leaves', said(('0.0, -4.5', '0, 0'), 'bow')); still = dict(bow, name='still', moments=[{'t': 0.6, 'spine': {'lean': 0}}, {'t': 1.4, 'spine': {'lean': 0}}]); self.put(json.dumps(still), 'movements/still.json'); self.assertNotIn('its head leaves', said(('0.2, -1.1', '0.2, 0'), 'still'))
 
     def test_two_at_once_that_need_the_head(self):
         for n in ('cry', 'facepalm'): FILES.use(self.film, n)
