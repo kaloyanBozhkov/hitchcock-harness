@@ -542,6 +542,7 @@ shows the one asked for; the previz has the same tag in its place, a little pale
   one's head and tag, above the subtitles, before a hand that is raised across it, and smaller when it has to be (down to 0.62). A shot with
   `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
+- **It turns over** to another one at a second of the scene: `nametag(baker, '???')`, then `nametag(baker, 'bruno', t=4.2)`.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
   place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).

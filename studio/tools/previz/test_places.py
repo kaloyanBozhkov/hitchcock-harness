@@ -71,6 +71,12 @@ class InTheWay(unittest.TestCase):
         self.assertEqual(self.out(lamp=((0, 2, 1), 0.1), behind=((0, 5, 1), 1), beside=((1.2, 2, 1), 0.3), low=((0, 2, 0.2), 0.4)), {'lamp'})
         self.assertEqual(self.out(ear=((0.16, 2.6, 1), 0.05)), set(), 'a corner of the face only')
 
+    def test_who_hides_behind_a_piece(self):
+        """anywhere along the sofa's back, but not on it, before it, beside it or by the far wall"""
+        see = lambda x, y: places.hides((0, 1.44, 270), (-1.35, 1.35, 0.36, 1.14), (x, y, 0.7))
+        for x in (0, -0.62, 1.2): self.assertTrue(see(x, 1.4), x)
+        for at in ((0, 0.75), (0, 0.1), (1.8, 1.4), (0, 2.2)): self.assertFalse(see(*at), at)
+
     def test_what_stands_right_before_the_lens_goes(self):
         self.assertEqual(self.out(near=((-0.12, 0.5, 1.0), 0.08), far=((-0.5, 2.0, 1.0), 0.2)), {'near'})
 

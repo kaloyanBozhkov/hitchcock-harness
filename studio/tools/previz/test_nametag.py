@@ -53,6 +53,10 @@ class Place(unittest.TestCase):
         self.assertEqual(N.before(at, W, H, [[under, beside]] * 48, far), far, 'nothing comes across it: where the lens is sharp')
         arms = [[under]] * 48; arms[20] = [under, over]; arms[30] = [(0.45, 0.5, 0.15, 0.3, 3.0)]; got = N.before(at, W, H, arms, far); self.assertTrue(all(0 < d < 1.5 for d in got)); self.assertEqual(len(set(got)), 1, 'all through the cut, not only then')
 
+    def test_a_tag_that_turns_over(self):
+        q = [dict(who='A', name='???'), dict(who='B', name='b'), dict(who='A', name='Ann', t=4.0), dict(who='A', name='Anna', t=6.0)]; self.assertEqual([(t['name'], a, b) for t, a, b in N.spans(q)], [('???', 0.0, 4.0), ('b', 0.0, math.inf), ('Ann', 4.0, 6.0), ('Anna', 6.0, math.inf)])
+        wide = [N.turned(f, 10, 40, True, True) for f in range(10, 41)]; self.assertLess(max(wide[0], wide[-1]), 0.3); self.assertEqual(wide[N.FLIP:-N.FLIP], [1.0] * (31 - 2 * N.FLIP)); self.assertEqual([N.turned(f, 10, 40, False, False) for f in (10, 40)], [1.0, 1.0], 'a cut is no turn')
+
     def test_a_shot_leaves_room_for_it(self):
         for size in N.SIZES.values():
             for second in ('', 'group'):

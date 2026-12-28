@@ -20,7 +20,7 @@ import hashlib, json, math, os, re, sys
 QUIET = {1: 0.72, 2: 0.86}      # the room's light in a shot of one and of two, as a share of what it is
 BEFORE = 0.35                   # a piece nearer the lens than this share of the way to the face stands in the picture, not in the room
 CLOSE = 0.6                     # m: and one nearer than this
-HIDING = 0.6                    # m: who is within this of a hiding mark hides there
+HIDING = 0.7                    # m: who is at most this far from a piece, on its hiding mark's side, hides there
 GRID = (5, 9)                   # the rays that look for what stands right before the lens, across and up
 NAME = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 BLOCKS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
@@ -152,6 +152,12 @@ def in_the_way(trees, lens, faces, frame):
     return out
 
 
+def hides(mark, box, at):
+    """whether somebody at `at` hides behind a piece, box its (left, right, front, back) on the floor: near it, on the side its hiding mark is"""
+    c = (box[0] + box[1]) / 2, (box[2] + box[3]) / 2; m = mark[0] - c[0], mark[1] - c[1]; k = 0 if abs(m[0]) / (box[1] - box[0]) > abs(m[1]) / (box[3] - box[2]) else 1; edge = box[2 * k + (m[k] > 0)]
+    past = (at[k] - edge) * (1 if m[k] > 0 else -1); return -0.1 < past < HIDING and box[2 - 2 * k] - 0.2 < at[1 - k] < box[3 - 2 * k] + 0.2
+
+
 def _round(name, t):
     """a figure as in_the_way()'s hit function: its head and its chest, two balls"""
     from .figures import FIGS, _body, head_world, _fig
@@ -183,7 +189,8 @@ def open_up():
         if piece == 'floor': continue
         ts = [BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in (bpy.data.objects[n] for n in names)]
         trees[piece] = lambda a, w, far, ts=ts: next((d for t in ts for d in [t.ray_cast(Vector(a), Vector(w), far)[3]] if d is not None), None) if far > 0 else None
-    R.out = {}
+    corners = lambda p: [bpy.data.objects[n].matrix_world @ Vector(c) for n in R.pieces[p] for c in bpy.data.objects[n].bound_box]
+    boxes = {p: [f(c[i] for c in corners(p)) for i in (0, 1) for f in (min, max)] for p in set(R.hides.values())}; R.out = {}
     for i in sorted({i for _, i, _, _ in PLAN}):
         s = SHOTS[i]; out = set()
         for t in [s['t0'] + (s['t1'] - s['t0']) * q for q in (0.02, 0.35, 0.65, 0.98)]:
@@ -193,7 +200,7 @@ def open_up():
             for who in s['in_frame'] or [k for k in FIGS]:
                 if who not in FIGS: continue
                 h = head_world(who, t); size = 0.12 * FIGS[who].get('height', 1.7); faces.append([tuple(h + d * size) for d in (Vector(), Vector((0, 0, 1)), Vector((0, 0, -1)), r, -r)])
-                kept |= {piece for mark, piece in R.hides.items() if (Vector(R.marks[mark][:2]) - h.xy).length < HIDING}
+                kept |= {piece for mark, piece in R.hides.items() if hides(R.marks[mark], boxes[piece], h)}
             out |= in_the_way(trees, tuple(pos), faces, rays) - kept
         for piece, sid, gone in R.by_hand:
             if sid == s['id']: (out.add if gone else out.discard)(piece)

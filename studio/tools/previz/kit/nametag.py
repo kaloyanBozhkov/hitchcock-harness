@@ -8,6 +8,7 @@
                   lacks come out as empty boxes, and a WARN names them
         colour    '#rrggbb' of the letters (COLOUR)
         edge      '#rrggbb' of the line round them (left out: dark round light letters, light round dark ones)
+        t         from this second on: the tag it had till then turns over to this one (nametag(baker, '???'), then nametag(baker, 'bruno', t=4.2))
 
 It is as large in every picture, so it reads on a phone whatever the shot; it turns with the lens, goes softly with the head,
 stands where the lens is sharp, or before a hand that is raised across it, and gives off its own colour: no light, no look and no exposure changes it, in the previz or the finished shot.
@@ -35,6 +36,7 @@ LEAST = 0.62            # with little room it gets this small at most, of SIZE: 
 EDGE = 0.035            # how far it stays from the picture's sides and its top, of its width and its height
 CLEAR = 0.5             # how far over the head, and over the line drawn round it, in lines
 LOW = 0.65              # the subtitles go under this (talk.py: CHIN)
+FLIP = 5                # frames a tag takes to turn away, and the next one to turn to the lens
 SOFT = 8                # frames before and after over which the head's way is evened out: the tag goes with it, it does not shake
 
 
@@ -51,6 +53,16 @@ def soft(v, n=SOFT):
     at = lambda u, i: u[min(len(u) - 1, max(0, i))]
     for _ in range(2): v = [sum(at(v, j) for j in range(i - n // 2, i + n // 2 + 1)) / (2 * (n // 2) + 1) for i in range(len(v))]
     return v
+
+
+def spans(tags):
+    """[(a tag, from which second, till which)] : one with a t holds till the same one's next"""
+    return [(t, t.get('t', 0.0), min([q['t'] for q in tags if q['who'] == t['who'] and q.get('t', 0) > t.get('t', 0)], default=math.inf)) for t in tags]
+
+
+def turned(f, first, last, comes, goes):
+    """how wide a tag is seen on frame f of first to last: it turns to the lens at its start, when it comes in another's place, and away at its end"""
+    k = min((f - first + 1) / (FLIP + 1) if comes else 1.0, (last - f + 1) / (FLIP + 1) if goes else 1.0); return math.sin(math.pi / 2 * min(1.0, k))
 
 
 def _way(head, others):
@@ -108,7 +120,7 @@ def _ink():
     return line['width_px'] * (1 + (line.get('uneven') or 0)) / 1080 * min(S.aspect) / S.aspect[1] if line['on'] else 0.0      # (one drawn by hand is wider in places)
 
 
-def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=None):
+def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=None, t=0.0):
     """a name over fig's head in every shot of the scene that has room for it (the module's doc)"""
     from . import picture
     from .cameras import SHOTS
@@ -120,13 +132,14 @@ def nametag(fig, name, second=None, size='normal', font=None, colour=None, edge=
     if not name: sys.exit('previz kit: nametag(%s): it needs a name' % who)
     try: big = SIZES.get(size) or float(size)
     except (TypeError, ValueError): big = 0.0
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t < S.dur: sys.exit('previz kit: nametag(%s): t is a second of the scene, 0 to %.2f (got %r)' % (who, S.dur, t))
     if not 0.6 <= big <= 3: sys.exit('previz kit: nametag(%s): size is %s, or a number from 0.6 to 3 (got %r)' % (who, ', '.join(map(repr, SIZES)), size))
     rgb = []
     for c in (colour or COLOUR, edge):
         try: rgb.append(None if c is None else [float(v) for v in picture.rgb(c)])
         except ValueError as e: sys.exit('previz kit: nametag(%s): %s' % (who, e))
     if rgb[1] is None: rgb[1] = [0.004, 0.02, 0.004] if 0.2126 * rgb[0][0] + 0.7152 * rgb[0][1] + 0.0722 * rgb[0][2] > 0.12 else [0.9] * 3
-    S.sc[KEY] = json.dumps([t for t in _tags() if t['who'] != who] + [dict(who=who, name=name, second=second, size=big, font=font or FONT, colour=rgb[0], edge=rgb[1])])
+    S.sc[KEY] = json.dumps([q for q in _tags() if q['who'] != who or q.get('t', 0) < t] + [dict(who=who, name=name, second=second, size=big, font=font or FONT, colour=rgb[0], edge=rgb[1], **(dict(t=float(t)) if t else {}))])
     late = [s['id'] for s in SHOTS if who in s.get('close_up', ())]
     if late: print('previz kit: WARN nametag(%s) comes after shot %s: they left no room for it (say it after figure(), before the shots)' % (who, ', '.join(late)))
 
@@ -252,14 +265,17 @@ def build():
     def heads(i, n, frames): return _heads(SHOTS[i], n, frames)
     @functools.lru_cache(None)
     def limbs(i, n, frames): return _arms(SHOTS[i], n, frames)
-    for t in tags:
+    for t, since, till in spans(tags):
         me, wide, high, font = _letters(t); [me.materials.append(_paint('nametag-%s-%s' % (t['who'], k), t[k])) for k in ('colour', 'edge')]; done, no = [], []
         for lab, i, t0, t1 in PLAN:
             s_ = SHOTS[i]; tagged = {q['who'] for q in tags}
             if t['who'] not in s_['in_frame']:
                 if _seen(s_, t['who'], F(t0), F(t1)): no.append(dict(shot=lab, first=F(t0), last=max(F(t0), F(t1) - 1), why='the shot\'s in_frame does not name %s' % t['who']))
                 continue
-            a, b = F(t0), max(F(t0) + 1, F(t1)); follow = s_.get('follow') or {}; cuts = [a] + [c for c in follow.get('cuts', ()) if a < c < b] + [b]; places = []        # (camera_style(): from one of its cuts to the next, one size for all of them)
+            if till <= t0 or since >= t1: continue
+            whole = F(t0), max(F(t0) + 1, F(t1)); a, b = max(whole[0], F(since)), min(whole[1], F(till) if till < math.inf else whole[1])
+            if a >= b: continue
+            follow = s_.get('follow') or {}; cuts = [a] + [c for c in follow.get('cuts', ()) if a < c < b] + [b]; places = []        # (camera_style(): from one of its cuts to the next, one size for all of them)
             for c, d in zip(cuts, cuts[1:]):
                 on = [n for n in s_['in_frame'] if n in FIGS and (not follow or any(n in v['on'] and v['first'] < d and v['last'] >= c for v in follow['views']))]
                 if t['who'] not in on: continue
@@ -274,7 +290,7 @@ def build():
                 at = lay(H, others, *box, k, ink); arms = [sum(q, []) for q in zip(*(limbs(i, n, frames) for n in on))]; far = before(at, k * box[0], k * box[1], arms, [_sharp(s_, sec(f)) for f in frames])
                 o = bpy.data.objects.new('nametag-%s-%s' % (t['who'], lab), me); S.sc.collection.objects.link(o); o.parent = s_['obj']; o['hh_tag'] = t['who']; o.visible_shadow = False
                 for f, (x, y), d in zip(frames, at, far):
-                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); o.scale = (k * SIZE * t['size'] * h_,) * 3
+                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); q = k * SIZE * t['size'] * h_; o.scale = q * turned(f, a, b - 1, a > whole[0], b < whole[1]), q, q
                     o.keyframe_insert('location', frame=f); o.keyframe_insert('scale', frame=f)
                 for f, hidden in ((0, True), (frames[0], False), (frames[-1] + 1, True)): o.hide_render = hidden; o.keyframe_insert('hide_render', frame=f)
                 set_interp(o, 'CONSTANT'); done.append(dict(shot=lab, first=frames[0], last=frames[-1], size=round(k * t['size'], 2)))
