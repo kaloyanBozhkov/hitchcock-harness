@@ -8,7 +8,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, 'fixtures', 'polish')]
 import numpy as np
 import film, measure, polish, speech
-from measure_polish import ROOMS, recorded, write
+from measure_polish import ROOMS, noise, recorded, write
 RATE = polish.RATE
 GO = [(0.0, 0.5), (0.62, 1.2), (1.75, 2.3), (2.42, 3.1)]             # s: the words of the made voice, two goes with a pause between
 
@@ -28,7 +28,8 @@ def voice(go=GO, s=0.09):
 class Sound(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.d = tempfile.mkdtemp(prefix='polish-'); cls.addClassCleanup(shutil.rmtree, cls.d, True); cls.dry = voice(); cls.got = {}
+        cls.d = tempfile.mkdtemp(prefix='polish-'); cls.addClassCleanup(shutil.rmtree, cls.d, True)
+        home = mock.patch.dict(os.environ, HARNESS_DIR=cls.d); home.start(); cls.addClassCleanup(home.stop); cls.dry = voice(); cls.got = {}
         for room in ROOMS:
             src = cls.at(room); write(src, recorded(cls.dry, room))
             with open(src, 'rb') as fh: before = fh.read()
@@ -79,11 +80,38 @@ class Sound(unittest.TestCase):
             for other in ROOMS: (self.assertIn if other == room or (words == 'steady noise' and other != 'too loud') else self.assertNotIn)(words, self.did(other), (words, other))
         self.assertEqual({self.did(room, 'raw') for room in ROOMS}, {''})
         for room in ROOMS: self.assertTrue(self.did(room, 'studio').startswith(self.did(room)) and '3:1' in self.did(room, 'studio'), room)
-        harsh = self.at('harsh'); write(harsh, recorded(polish.ff(self.dry, 'highshelf=f=5000:g=14'), 'quiet room'))
+        harsh = self.at('harsh'); write(harsh, recorded(polish.ff(self.dry, 'highshelf=f=5000:g=20'), 'quiet room'))
         self.assertIn('s sounds softened', ' '.join(polish.polish(harsh, self.at('harsh', 'studio'), 'studio')['did'])); self.assertNotIn('s sounds', self.did('quiet room', 'studio'))
 
         noisy = self.at('noisy'); x = recorded(self.dry, 'quiet room'); write(noisy, x + np.random.default_rng(3).normal(0, 10 ** (-29 / 20), len(x)))
         g = polish.polish(noisy, self.at('noisy', 'studio'), 'studio'); self.assertIn('studio steps left out', g['did'][-1]); self.assertEqual(g['rating'], 'again')
+
+    def test_studio_keeps_the_s_down_and_the_quiet_quiet(self):
+        rng = np.random.default_rng(7); breath = noise(int(0.4 * RATE), -3, rng, 400, 7000) * np.hanning(int(0.4 * RATE)) ** 0.5
+        breath *= 10 ** ((np.percentile(speech.level(self.dry * polish.FULL) - speech.FULL, 95) - 22) / 20); pad = np.zeros(RATE // 2); x = np.concatenate([self.dry, pad, breath, pad, self.dry])
+        at = slice(int(1.2 * RATE) + len(self.dry) + len(pad), int(1.2 * RATE) + len(self.dry) + len(pad) + len(breath)); loud = lambda y: 10 * np.log10(np.mean(y[at] ** 2)) - measure.level_of(y * polish.FULL)
+        for more in (8, 14, 20, 0):
+            y = recorded(polish.ff(x, f'highshelf=f=5000:g={more}'), 'quiet room'); clean, _ = polish.cleaned(y, polish.hear(y)); studio, _ = polish.studio(clean)
+            self.assertLess(polish.tone_of(studio)[2], max(polish.tone_of(clean)[2], polish.ESS) + 1, more)      # the s sounds against the vowels
+            if not more: self.assertLess(loud(studio) - loud(clean), 4)
+
+    def test_a_long_echo_is_an_echo(self):
+        for ring in (1.0, 1.5, 2.5):
+            rng = np.random.default_rng(3); x = recorded(self.dry, 'quiet room'); n = len(x); k = int(ring * RATE); h = rng.normal(0, 1, k) * 10 ** (-3 * np.arange(k) / RATE / ring)
+            h[:RATE // 250] = 0; h *= 1.4 / np.sqrt(np.sum(h ** 2)); h[0] = 1; y = np.fft.irfft(np.fft.rfft(x, 2 * n) * np.fft.rfft(h, 2 * n), 2 * n)[:n]
+            self.assertIn('echoes', polish.verdict(polish.hear(y + noise(n, -3, rng) * 10 ** (-72 / 20)))[1], ring)
+        for dry in (self.dry, self.dry[:int(1.2 * RATE)]): self.assertNotIn('echoes', polish.verdict(polish.hear(dry * 0.3))[1])
+
+    def test_noise_is_only_told_from_a_pause(self):
+        x = voice([(0, 0.4), (0.4, 0.8), (0.8, 1.2)], s=0.05); x = x + np.random.default_rng(2).normal(0, 1e-3, len(x)); m = polish.hear(x)
+        self.assertFalse(m['pause']); self.assertNotIn('noise', polish.verdict(m)[1]); self.assertNotIn('noise', ' '.join(polish.cleaned(x, m)[1] + polish.studio(x)[1]))
+
+    def test_a_long_recording_is_measured_once(self):
+        p = self.at('long'); x = recorded(self.dry, 'fan'); write(p, np.concatenate([x] * 7)); m = polish.measured(p)[1]; polish.HEARD.clear()
+        with mock.patch.object(polish, 'hear', side_effect=AssertionError): again = polish.measured(p)[1]
+        self.assertEqual(json.dumps(again, default=list), json.dumps(m, default=list)); a, b = self.at('long', 'a'), self.at('long', 'b')
+        polish.polish(p, a, end=5.0); polish.HEARD.clear(); polish.HEARD[os.path.realpath(p), os.path.getmtime(p)] = polish.samples(p) / polish.FULL, m; polish.polish(p, b, end=5.0)
+        with open(a, 'rb') as f, open(b, 'rb') as g: self.assertEqual(f.read(), g.read())
 
     def test_the_verdict(self):
         rating = {room: self.got[room, 'raw']['rating'] for room in ROOMS}
@@ -138,15 +166,28 @@ class InAFilm(unittest.TestCase):
         self.assertEqual([(l['seconds'], l['speech_start'], l['speech_end']) for l in old.values()], [(l['seconds'], l['speech_start'], l['speech_end']) for l in new.values()])
         self.tool('polish.py', 'choose', 'C01', 'V02', 'default'); self.tool('record.py', '--changed'); self.assertEqual(self.how(), ['clean', 'clean'])
         self.assertEqual((self.read('audio/lines/V01-agnes.wav'), self.read('audio/own/kitchen.wav')), (first, own))      # the same edit, the same file
+        self.tool('polish.py', 'choose', 'V01', 'Studio'); self.assertEqual(polish.choices(self.film), {'V01': 'studio'}); self.tool('polish.py', 'choose', 'V01', 'default')
         self.assertIn('invalid choice', self.tool('polish.py', 'choose', 'V01', 'loud', code=2)); self.assertIn('name lines (V05)', self.tool('polish.py', 'choose', '../x', 'raw', code=1))
-        for broken in ('{', '[]', '{"V01": "loud", "C01": 3}'):
-            self.put('voices/polish.json', broken); self.assertEqual(polish.choice(self.film, 'V01', 'C01'), 'clean')
+
+    def test_a_choice_broken_by_hand_is_said_and_kept(self):
+        self.tool('record.py'); lines = self.read('audio/lines.json')
+        for broken, says in (('{"V01": "raw", "C01": "studio",}', "can't be read"), ('[]', 'has to be'), ('{"V01": "loud", "C01": 3}', '"V01": "loud", "C01": 3, which is none of raw')):
+            self.put('voices/polish.json', broken)
+            for args in (('record.py', '--changed'), ('polish.py', 'choose', 'V02', 'raw'), ('polish.py', 'preview', self.own, '--line', 'V01'), ('own_voice.py', self.own)): self.assertIn(says, self.tool(*args, code=1), args)
+            self.assertEqual((self.read('voices/polish.json').decode(), self.read('audio/lines.json')), (broken, lines))
+        self.put('voices/polish.json', '{"V01": "Raw"}'); self.tool('record.py', '--changed'); self.assertEqual(self.how(), ['raw', 'clean'])
 
     def test_a_take_from_before_stays_as_it_was_made(self):
         note = json.loads(self.read('audio/raw/V01-agnes-1.own.stt.json')); self.put('audio/raw/V01-agnes-1.own.stt.json', json.dumps(dict(note, clean=True)))
-        self.tool('polish.py', 'choose', 'V01', 'studio'); self.tool('record.py'); l = self.lines()['V01']
+        self.tool('record.py'); l = self.lines()['V01']; preview = lambda: json.loads(self.tool('polish.py', 'preview', self.own, '--line', 'V01'))
         self.assertNotIn('polish', l['takes'][0]); self.assertAlmostEqual(measure.speech_level(os.path.join(self.film, l['file'])), polish.LEVEL, delta=0.5)
         now = self.read(l['file']); self.assertNotIn('V01', self.tool('record.py', '--changed')); self.assertEqual(self.read(l['file']), now)
+        self.tool('record.py', '--redo', 'V01'); self.assertEqual(self.read(l['file']), now); self.assertFalse(preview()['in_film'])
+        # until somebody chooses: then it has that edit, which is what the preview plays; and back
+        self.tool('polish.py', 'choose', 'C01', 'studio'); self.assertIn('--redo V01', self.tool('record.py')); self.tool('record.py', '--redo', 'V01'); got = preview()
+        with open(got['after_file'], 'rb') as fh: self.assertEqual(fh.read(), self.read(l['file']))
+        self.assertEqual((got['in_film'], got['how'], self.how()[0]), (True, 'studio', 'studio'))
+        self.tool('polish.py', 'choose', 'C01', 'default'); self.tool('record.py', '--changed'); self.assertEqual(self.read(l['file']), now)
 
     def test_a_recording_that_is_gone(self):
         os.remove(self.own); self.tool('record.py'); self.assertEqual(self.how(), ['clean', 'clean'])       # from the take: it is as recorded too
@@ -162,6 +203,8 @@ class InAFilm(unittest.TestCase):
         self.assertNotEqual(ask('--line', 'V02', '--how', 'studio')['after_file'], got['after_file'])
         home = os.path.dirname(os.path.dirname(got['after_file'])); os.utime(os.path.dirname(got['after_file']), (1, 1)); ask(); self.assertEqual(len(os.listdir(home)), 2)     # an old one goes
         self.assertEqual(json.loads(self.tool('polish.py', 'check', self.own))['rating'], 'fine')
+        with open(os.path.join(self.d, 'notes.m4a'), 'w') as fh: fh.write('no sound at all')
+        self.assertEqual(json.loads(self.tool('polish.py', 'check', fh.name))['words'], "This file can't be read as sound."); self.assertIn("can't be read as sound", self.tool('polish.py', 'preview', fh.name, code=1))
         self.assertIn('no such recording', self.tool('polish.py', 'preview', os.path.join(self.d, 'nothing.m4a'), code=1))
 
 

@@ -110,23 +110,27 @@ can have an AI voice.
 |---|---|
 | `raw` | as recorded: trimmed, and as loud as the film's lines |
 | `clean`, for every line unless another is chosen | also: overloaded peaks rebuilt, the rumble under 80 Hz cut, clicks and mouth sounds taken out, a mains hum and the room's steady noise taken down (up to 16 dB) |
-| `studio` | also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft words nearer to each other (3:1) with the pauses kept as quiet as before. All of it is left out when noise is still near the voice |
+| `studio` | also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft words nearer to each other (3:1), with breaths and pauses held down. All of it is left out when noise is still near the voice |
 
 - **The settings follow the recording.** The noise is measured in its pauses, in 15 bands; a step with nothing to do is left
   out, and the run and `lines.json` (`takes[0].polish`) say which were done, and the noise under the voice before and after.
 - **Choose:** `own_voice.py … --how studio` for the lines handed in, or later `polish.py choose V05 studio` (or `C01`, for all of
   a character's lines), then `record.py --redo V05`. No new recording is needed: the edit starts from the file in `audio/own/`
   each time, which never changes. The choice is kept in `voices/polish.json`, `{"C01": "studio", "V05": "raw"}`: a line's own
-  first, then its character's, then `clean`.
+  first, then its character's, then `clean`. A file with a mistake in it stops the run with a word: it is never passed over or
+  written over.
 - **The length and the word times are the same in all three,** so the scene, the shots and the mouth stay as they are.
 - **Hear it first:** `polish.py preview audio/own/<recording> --line V05 --how studio` makes `before.wav` and `after.wav`, equally
   loud, in the app's harness folder (kept 14 days, never in the film), and prints where they are. `after.wav` is made by the
-  function that makes the film's line: once the line is filed, it is the same file.
+  function that makes the film's line: once the line is filed, it is the same file. `in_film` says whether the film has that edit
+  now.
 - **Is the recording good enough?** `polish.py check <recording>` answers `good`, `fine` or `again` with one sentence for the
   person and the numbers. `again` is too loud for the microphone, very quiet, noise nearly as loud as the voice, or no voice.
-  An echoing room is only a hint: it is read from how fast the ends of the words fall away.
+  An echoing room is only a hint: it is read from how fast the ends of the words fall away. Noise is told from the pauses, so
+  nothing is said of it when there is none.
 - **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
-- **A line filed before there was a choice** is built as it was then, until its recording is handed in again.
+- **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
+  its recording is handed in again.
 - After a change to a setting: `fixtures/polish/measure_polish.py`, which prints a table of what each edit does to speech in eight
   made rooms, and what Whisper hears in it.
 

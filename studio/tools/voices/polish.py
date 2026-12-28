@@ -6,7 +6,7 @@ how is one of
     clean     also: overloaded peaks rebuilt, the rumble under LOW Hz cut, clicks and mouth sounds taken out, a hum and the
               room's steady noise taken down, by what is heard of them in the pauses
     studio    also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft
-              words nearer to each other (3:1), with the pauses kept as quiet as they were
+              words nearer to each other (3:1), with breaths and pauses held down
 All three end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
 measured in that recording, and a step with nothing to do is left out. All three are cut at the same place, and no step moves a
 word: they have the same length and the same word times. The clicks go before the noise and not after it, as a click in a
@@ -29,7 +29,7 @@ from measure import level_of, samples, speech_level
 
 HOW = ('raw', 'clean', 'studio')
 DEFAULT = 'clean'
-VERSION = 1                              # of what these settings make: a new one makes the previews again
+VERSION = 2                              # of what these settings make: a new one makes the previews again
 LEVEL = -20.0                            # dBFS over the voice, when no AI line is there to match
 RATE = speech.RATE
 FULL = 32768                             # samples() are 16-bit numbers; here 1.0 is the loudest
@@ -84,13 +84,14 @@ def spectrum(x, at, n, size=None):
 
 
 def room_of(x):
-    """The room alone in x, heard in its pauses: (its hops, the level of every hop in dBFS). Looked for above 300 Hz, where a
+    """The room alone in x, heard in its pauses: (its hops, the level of every hop in dBFS, whether there was a pause). Looked for above 300 Hz, where a
     voice stands out from a street. A breath and a click are no room."""
     e = speech.level(ff(x, 'highpass=f=300') * FULL); e -= np.percentile(e, 95); room = np.zeros(len(e), bool)
     for a, b, still in speech.runs((e < max(speech.SILENT_MOST, speech.room(e) + 8)).tolist()):
         if still: room[a // speech.HOP + 6:max(0, b // speech.HOP - 6)] = True
-    if room.sum() < 10: room = e <= np.percentile(e, 10)                        # no pause in it: its quietest moments
-    e = speech.level(x * FULL) - speech.FULL; return np.where(room & (e < np.median(e[room]) + 8))[0], e
+    pause = room.sum() >= 10
+    if not pause: room = e <= np.percentile(e, 10)                        # no pause in it: its quietest moments
+    e = speech.level(x * FULL) - speech.FULL; return np.where(room & (e < np.median(e[room]) + 8))[0], e, bool(pause)
 
 
 def hum_of(x, hops):
@@ -151,26 +152,29 @@ def tone_of(x):
 
 
 def hear(x):
-    """What is measured in a whole recording (1.0 is the loudest): voice and noise in dBFS, clipped (a share), and so on. None
-    when there is no voice in it."""
+    """What is measured in a whole recording (1.0 is the loudest): voice and noise in dBFS, pause (whether it has one: without,
+    noise and hum are not known), clipped (a share), and so on. None when there is no voice in it."""
     if speech.empty(x * FULL): return None
-    top = np.abs(x).max(); clipped = float(np.mean(np.abs(x) >= 0.93 * min(top, 1))) if top > 0.2 else 0.0; low = ff(x, f'highpass=f={LOW}'); hops, e = room_of(low); hum = hum_of(low, hops)
+    top = np.abs(x).max(); clipped = float(np.mean(np.abs(x) >= 0.93 * min(top, 1))) if top > 0.2 else 0.0
+    low = ff(x, f'highpass=f={LOW}'); hops, e, pause = room_of(low); hum = hum_of(low, hops) if pause else []
     voice = level_of(low * FULL); noise = 10 * np.log10(np.mean(10 ** (e[hops] / 10)))
-    return dict(voice=round(voice, 1), noise=round(float(noise), 1), under=round(voice - float(noise), 1), peak=round(dbfs(top), 1),
+    return dict(voice=round(voice, 1), pause=pause, noise=round(float(noise), 1), under=round(voice - float(noise), 1), peak=round(dbfs(top), 1),
                 clipped=clipped, clicks=round(clicks_in(x)) if clipped < CLIPPED else 0, hum=hum, echo=echo_of(low),
-                profile=noise_of(low, hops, hum))
+                profile=noise_of(low, hops, hum) if pause else None)
 
 
 def verdict(m):
     """Is the recording good enough: (good | fine | again, one sentence for the person who made it)."""
     if m is None: return 'again', 'No voice was heard in it.'
+    # a voice that comes to a pause has to fall away: when no quick fall is found, the room holds it up. Noise near the voice hides it
+    echo = m['pause'] and (m['under'] >= 30 if m['echo'] is None else m['echo'] >= ECHO)
     for bad, words in ((m['clipped'] >= 3 * CLIPPED, 'It was too loud for the microphone and crackles: hold the phone further away and record it again.'),
-                       (m['under'] < 15, 'The noise around you is nearly as loud as your voice: find a quieter place, or hold the phone nearer.'),
+                       (m['pause'] and m['under'] < 15, 'The noise around you is nearly as loud as your voice: find a quieter place, or hold the phone nearer.'),
                        (m['voice'] < -48, 'It is very quiet: hold the phone nearer and record it again.')):
         if bad: return 'again', words
     for some, words in ((m['clipped'] >= CLIPPED, 'A few words were too loud for the microphone; the clean-up helps, a little more distance helps more.'),
-                        (m['under'] < 30, 'There is noise around you; the clean-up takes it down, a quieter place sounds better.'),
-                        ((m['echo'] or 0) >= ECHO, 'It sounds as if the room echoes, which no clean-up takes away: go nearer to the phone, or to a room with soft things in it.'),
+                        (m['pause'] and m['under'] < 30, 'There is noise around you; the clean-up takes it down, a quieter place sounds better.'),
+                        (echo, 'It sounds as if the room echoes, which no clean-up takes away: go nearer to the phone, or to a room with soft things in it.'),
                         (m['clicks'] >= CLICKS, 'There are clicks in it; the clean-up takes them out.'),
                         (m['voice'] < -40, 'It is a little quiet; it is made louder, and holding the phone nearer is better.')):
         if some: return 'fine', words
@@ -195,18 +199,22 @@ def cleaned(x, m):
 def studio(x):
     """What the studio edit adds to the clean one, and what was done."""
     x = x * 10 ** ((LEVEL - (level_of(x * FULL) or LEVEL)) / 20); did = []     # the de-esser and the compressor go by loudness
-    hops, e = room_of(x)
-    if LEVEL - 10 * np.log10(np.mean(10 ** (e[hops] / 10))) < TOO_NEAR: return x, ['the studio steps left out, as they would bring up the noise']
+    hops, e, pause = room_of(x)
+    if pause and LEVEL - 10 * np.log10(np.mean(10 ** (e[hops] / 10))) < TOO_NEAR: return x, ['the studio steps left out, as they would bring up the noise']
     mud, presence, ess = tone_of(x); less, more = np.clip(1 + (mud - MUD) / 2, 0, 4), np.clip(1 + (PRESENCE - presence) / 2, 0, 4)
     steps = []
     if less >= 0.5: steps.append(f'equalizer=f=290:t=o:w=1.2:g=-{less:.1f}'); did.append(f'{less:.0f} dB less mud' if less >= 1.5 else 'a little less mud')
     if more >= 0.5: steps.append(f'equalizer=f=3900:t=o:w=1:g={more:.1f}'); did.append(f'{more:.0f} dB more presence' if more >= 1.5 else 'a little more presence')
-    if ess > ESS + 1: steps.append(f'deesser=i=0.6:f=0.4:m={1 - min(ess - ESS, 8) / 48:.3f}'); did.append('hard s sounds softened')
-    x = ff(x, *steps); hops, e = room_of(x); loud = float(np.percentile(e, 95)); room = float(10 * np.log10(np.mean(10 ** (e[hops] / 10))))
+    x = ff(x, *steps); loud = float(np.percentile(speech.level(x * FULL) - speech.FULL, 95)); at = 10 ** ((loud - 8) / 20)
+    # what brings the soft words up brings a breath and the pauses up too: the gate takes most of that back, 6 dB at the most
+    x = ff(x, f'agate=threshold={at:.5f}:ratio=2:range=0.5:attack=4:release=180:knee=4:detection=rms', f'acompressor=threshold={at:.5f}:ratio=3:attack=8:release=120:knee=4')
     did.append('loud and soft words brought nearer (3:1)')
-    # what brings the soft words up brings the pauses up too: the gate takes that back, 7 dB at the most
-    return ff(x, f'agate=threshold={10 ** (min(room + 12, loud - 20) / 20):.6f}:ratio=2:range=0.45:attack=4:release=180:knee=4:detection=rms',
-              f'acompressor=threshold={10 ** ((loud - 8) / 20):.5f}:ratio=3:attack=8:release=120:knee=4'), did
+    # last, as the vowels came down and the s sounds did not: back to where they were in the clean edit, or lower
+    aim = min(max(ess, ESS), ESS + 1.5); x = x * 10 ** ((LEVEL - (level_of(x * FULL) or LEVEL)) / 20); now = first = tone_of(x)[2]
+    for _ in range(3):
+        if now - aim > 0.7: x = ff(x, f'deesser=i=0.6:f=0.4:m={1 - min(now - aim, 8) / 48:.3f}'); now = tone_of(x)[2]
+    if now < first: did.append('hard s sounds softened' if now < ess - 1 else 's sounds kept from getting sharper')
+    return x, did
 
 
 def true_peak(x):
@@ -225,13 +233,26 @@ def finished(x, level):
     return y
 
 
+UNREADABLE = 'This file can\'t be read as sound.'
+LONG = 30                                # s
 HEARD = {}                                                                     # the last recording measured: several lines are in one
 
 
 def measured(src):
+    """A recording's samples, and hear() of them. A long one's measures are kept beside the previews, as they take a while."""
     key = (os.path.realpath(src), os.path.getmtime(src))
-    if key not in HEARD: HEARD.clear(); x = samples(src) / FULL; HEARD[key] = x, hear(x)
-    return HEARD[key]
+    if key in HEARD: return HEARD[key]
+    HEARD.clear(); x = samples(src) / FULL; kept = None
+    if len(x) > LONG * RATE:
+        with open(src, 'rb') as fh: kept = os.path.join(previews(), f'heard-{hashlib.sha1(fh.read() + repr(VERSION).encode()).hexdigest()[:20]}.json')
+    try:
+        with open(kept or '', encoding='utf-8') as fh: m = json.load(fh)
+    except (OSError, ValueError):
+        m = hear(x)
+        if kept:
+            with open(f'{kept}.{os.getpid()}', 'w', encoding='utf-8') as fh: json.dump(m, fh, default=list)
+            os.replace(fh.name, kept)
+    HEARD[key] = x, m; return HEARD[key]
 
 
 def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
@@ -239,7 +260,7 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
     after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear()."""
     if how not in HOW: raise ValueError(f'{how} is no edit of a recording: {", ".join(HOW)}')
     x, m = measured(src)
-    if m is None: raise ValueError(f'no voice was heard in {os.path.basename(src)}')
+    if m is None: raise ValueError(f'no voice was heard in {os.path.basename(src)}' if len(x) else f'{os.path.basename(src)}: {UNREADABLE}')
     first, last = int((start or 0) * RATE), min(int(end * RATE) if end else len(x), len(x)); at = max(0, first - int(BEFORE * RATE))
     raw = x[at:min(len(x), last + int(AFTER * RATE))]; y, did = cleaned(raw, m)
     part = ff(y, 'highpass=f=200')[first - at:last - at]                       # what is left of a street is mostly under that
@@ -257,25 +278,42 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL):
         over = true_peak(samples(dst) / FULL) - PEAK
         if over <= 0: break
         y = y * 10 ** (-(over + 0.05) / 20)
-    hops, e = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
+    hops, e, _ = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
     return dict(how=how, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
                 seconds=round(len(y) / RATE, 3), speech=[round(ab[0] / 1000 - a, 3), round(ab[1] / 1000 - a, 3)], level=round(now, 1),
                 **{k: m[k] for k in ('voice', 'noise', 'peak', 'clicks', 'hum', 'echo')}, clipped=round(m['clipped'], 5))
 
 
+def previews():
+    d = os.path.join(film.harness_dir(), 'voice-previews'); os.makedirs(d, exist_ok=True); return d
+
+
 # ---- the choice, and how loud the film's lines are
 
 def choices(F):
+    """voices/polish.json, {line or character: how}. ValueError for one that does not read: it holds somebody's choices, so it is
+    neither passed over nor written over."""
+    p = os.path.join(F, 'voices', 'polish.json')
     try:
-        with open(os.path.join(F, 'voices', 'polish.json'), encoding='utf-8') as fh: got = json.load(fh)
-    except (OSError, ValueError):
+        with open(p, encoding='utf-8') as fh: got = json.load(fh)
+    except FileNotFoundError:
         return {}
-    return {k: v for k, v in got.items() if v in HOW} if isinstance(got, dict) else {}
+    except (OSError, ValueError) as e:
+        raise ValueError(f'voices/polish.json can\'t be read ({e}). It holds the edits chosen: put it right by hand, or delete it to begin again')
+    if not isinstance(got, dict): raise ValueError('voices/polish.json has to be a list of choices, {"C01": "studio", "V05": "raw"}: put it right by hand')
+    got = {k: v.lower() if isinstance(v, str) else v for k, v in got.items()}; bad = [f'"{k}": {json.dumps(v)}' for k, v in got.items() if v not in HOW]
+    if bad: raise ValueError(f'voices/polish.json has {", ".join(bad)}, which is none of {", ".join(HOW)}: put it right by hand')
+    return got
 
 
-def choice(F, lid, cid):
-    """How a line is edited: its own choice, else its character's, else DEFAULT."""
-    got = choices(F); return got.get(lid) or got.get(cid) or DEFAULT
+def chosen(F, lid, cid):
+    """The edit somebody chose for a line: its own choice, else its character's; None when nobody did."""
+    got = choices(F); return got.get(lid) or got.get(cid)
+
+
+def edited(l):
+    """How an own line was edited, or None: an AI line, or one from before there was a choice."""
+    return next((t['polish']['how'] for t in l.get('takes') or [] if t.get('polish')), None)
 
 
 def choose(F, ids, how):
@@ -301,18 +339,19 @@ KEEP_DAYS = 14                           # a preview not asked for again in this
 
 def preview(F, src, line=None, how=None):
     """before.wav and after.wav of a recording, or of a line's part of it once that is filed, in the harness folder."""
-    note, cid = {}, None
+    note, line_ = {}, None
     if line:
         take = film.own_take(F, line); note = film.take_note(take) if take else {}
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
-        cid = next((l.get('character') for l in film.load_lines(F) if l['id'] == line), None)
-    how = how or choice(F, line, cid); level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
+        line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
+    how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
     with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, cut, level)).encode()).hexdigest()[:20]
-    home = os.path.join(film.harness_dir(), 'voice-previews'); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
-    os.makedirs(home, exist_ok=True)
+    home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
-        if old != key and time.time() - os.path.getmtime(p) > KEEP_DAYS * 86400: shutil.rmtree(p, ignore_errors=True)
+        try:
+            if old != key and time.time() - os.path.getmtime(p) > KEEP_DAYS * 86400: shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+        except OSError: pass                                                   # another run took it
     if not os.path.exists(js):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
@@ -322,25 +361,27 @@ def preview(F, src, line=None, how=None):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     os.utime(d)
-    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
+    with open(js, encoding='utf-8') as fh: return dict(json.load(fh), in_film=bool(note and line_ and edited(line_) == how), before_file=os.path.join(d, 'before.wav'), after_file=os.path.join(d, 'after.wav'))
 
 
 def main():
     F = film.film_root()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
     sub.add_parser('check').add_argument('recording')
-    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', choices=HOW)
-    c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', choices=(*HOW, 'default'))
+    p = sub.add_parser('preview'); p.add_argument('recording'); p.add_argument('--line', metavar='VID'); p.add_argument('--how', type=str.lower, choices=HOW)
+    c = sub.add_parser('choose'); c.add_argument('ids', nargs='+', metavar='VID|CID'); c.add_argument('how', type=str.lower, choices=(*HOW, 'default'))
     A = ap.parse_args()
     if A.do == 'choose':
         bad = [i for i in A.ids if not re.fullmatch(r'[VC]\d+[A-Za-z]?', i)]
         if bad: sys.exit(f'{", ".join(bad)}: name lines (V05) or characters (C01)')
-        choose(F, A.ids, A.how); print(f'{" ".join(A.ids)}: {A.how}. A line that is built already changes with: record.py --redo <line>'); return
+        try: choose(F, A.ids, A.how)
+        except ValueError as e: sys.exit(str(e))
+        print(f'{" ".join(A.ids)}: {A.how}. A line that is built already changes with: record.py --redo <line>'); return
     if not os.path.isfile(A.recording): sys.exit(f'no such recording: {A.recording}')
     try:
         if A.do == 'preview': got = preview(F, A.recording, A.line, A.how)
         else:
-            m = measured(A.recording)[1]; rating, words = verdict(m)
+            x, m = measured(A.recording); rating, words = verdict(m) if len(x) else ('again', UNREADABLE)
             got = dict(rating=rating, words=words, **{k: v for k, v in (m or {}).items() if k != 'profile'})
     except (ValueError, RuntimeError) as e:
         sys.exit(str(e))

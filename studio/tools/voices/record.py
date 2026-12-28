@@ -84,9 +84,11 @@ def own_take(lid, text):
     return fn, heard, ok, dict(raw=os.path.relpath(fn, F), **note)
 
 
-def edited(l):
-    """How an own line was edited, or None: an AI line, or one from before there was a choice."""
-    return next((t['polish']['how'] for t in l.get('takes') or [] if t.get('polish')), None)
+def wanted(lid, cid, old):
+    """The edit an own line is to have: the one chosen, else polish.DEFAULT, or None (as it was made then) for a take filed before
+    there was a choice."""
+    then = any('clean' in t for t in old.get('takes') or [])
+    return polish.chosen(F, lid, cid) or (None if then else polish.DEFAULT)
 
 
 def build_own(fn, info, wav, how, level):
@@ -136,6 +138,9 @@ def main():
     if missing and not (redo and not redo & {l for l, c, _, _ in LINES if c in missing}): sys.exit('no voice in voices/cast.json for ' + ' '.join(missing) + ' (pick.py records the approved voice)')
     lock = None if todo else film.lock_lines(F)          # held until this run ends
     done = {l['id']: l for l in film.load_lines(F)}
+    if any(film.own(r) for r in cast.values()):
+        try: polish.choices(F)
+        except ValueError as e: sys.exit(str(e))
     os.makedirs(LD, exist_ok=True); os.makedirs(TMP, exist_ok=True)
     out, stale, recorded, prev, snap, waiting, to_record, differs, level = [], [], [], None, None, [], [], [], None
     for lid, cid, tags, parts in LINES:
@@ -151,7 +156,7 @@ def main():
         have = bool(old) and os.path.exists(film.path_of(F, old['file']))
         moved = have and bool(old.get('own')) != own             # from an AI voice to own recordings, or back
         if have and (lid not in redo or read_only) and not (own and moved and not read_only):
-            same = not moved and (not own or edited(old) in (None, polish.choice(F, lid, cid))) and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
+            same = not moved and (not own or polish.edited(old) == wanted(lid, cid, old)) and (old['sig'] == sig if 'sig' in old else (film.canon(old.get('text', ''), EQ) == film.canon(text, EQ) and old.get('character') == cid))
             if same or not changed_ok or read_only:
                 rec = dict(old)
                 if same: rec['sig'] = sig
@@ -176,7 +181,7 @@ def main():
         kept = film.keep_previous(F, film.path_of(F, old['file'])) if have else None
         pieces, trs, oks, info = [], [], [], []
         if own and level is None: level = polish.film_level(F, [*out, *done.values()])
-        polished = own and 'clean' not in spoken[0][3]
+        polished = own and ('clean' not in spoken[0][3] or bool(polish.chosen(F, lid, cid)))
         if polished: _, tr, ok, inf = spoken[0]; trs, oks, info = [tr], [ok], [inf]
         for k, (t, ptags, before) in enumerate([] if polished else P):
             if k:
@@ -186,7 +191,7 @@ def main():
         joined = os.path.join(TMP, f'{lid}-joined.wav')
         if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
-        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, polish.choice(F, lid, cid), level)
+        if polished: s0, s1 = build_own(spoken[0][0], info[0], wav, polish.chosen(F, lid, cid) or polish.DEFAULT, level)
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, wav, level - is_ if is_ is not None else 0.0)
         elif abs(tp - 1.0) > 1e-6: film.atempo(joined, wav, tp)

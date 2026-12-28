@@ -223,6 +223,7 @@ def options(a):
     if len(files) != 1: sys.exit('name one recording, before the options: own_voice.py <recording> [--lines V05 …]')
     for k, v in got.items():
         if not v: sys.exit(f'{k} needs a value')
+    if '--how' in got: got['--how'][0] = got['--how'][0].lower()
     if '--how' in got and got['--how'][0] not in polish.HOW: sys.exit(f'--how is one of {", ".join(polish.HOW)}')
     return os.path.abspath(os.path.expanduser(files[0])), got
 
@@ -231,6 +232,8 @@ def main():
     """Files what is found, shows what is not, and keeps what it showed: --said goes by that."""
     F = film.film_root(); src, opt = options(sys.argv[1:]); S = film.load_spec(F); eq = getattr(S, 'EQUIV', {})
     if not os.path.isfile(src): sys.exit(f'no such recording: {src}')
+    try: polish.choices(F)                                   # record.py goes by it, and --how writes in it
+    except ValueError as e: sys.exit(str(e))
     cp = os.path.join(F, 'voices', 'cast.json')
     cast = json.load(open(cp, encoding='utf-8')) if os.path.exists(cp) else {}
     name = lambda cid: (cast.get(cid) or {}).get('name') or cid
