@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { How } from '@/server/record/hear';
 import type { RecordLine, RecordView } from '@/server/record/state';
 import { sendUpload } from '@/components/lib/uploads';
+import { freeSound } from '@/components/media/Sound';
 import type { Take } from './recorder';
 
 const AWAY = 'Your Mac did not answer. It may be asleep, or the app is not running there.';
@@ -84,7 +85,7 @@ export function useRecord(slug: string) {
   }, [base, read, show]);
 
   const mark = useCallback((line: string, p?: Pending) => setPending((m) => { const n = new Map(m); if (p) n.set(line, p); else n.delete(line); return n; }), []);
-  const letGo = useCallback((line: string) => { const h = held.current.get(line); if (h) URL.revokeObjectURL(h.url); held.current.delete(line); }, []);
+  const letGo = useCallback((line: string) => { const h = held.current.get(line); if (h) freeSound(h.url); held.current.delete(line); }, []);
 
   const sendUp = useCallback(async (line: string) => {
     const h = held.current.get(line);
@@ -128,7 +129,7 @@ export function useRecord(slug: string) {
   return useMemo(() => ({
     view, error, notice, pending, keep, again: sendUp,
     choose: (character: string, voice: 'own' | 'ai') => press('voice', { character, voice }),
-    answer: (line: string, answer: 'mine' | 'script') => press('answer', { line, answer }),
+    answer: (line: string, answer: 'mine' | 'script' | 'none') => press('answer', { line, answer }),
     /** How a character's lines sound in the film, or one line. */
     sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
     send: () => press('send', {}),

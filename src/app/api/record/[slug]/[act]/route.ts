@@ -1,6 +1,6 @@
 // POST /api/record/<film>/take {line, file, rev}: a recording that came up through /api/films/<film>/upload becomes the line's.
 // POST /api/record/<film>/voice {character, voice: own | ai, rev}: who speaks a character.
-// POST /api/record/<film>/answer {line, answer: mine | script, rev}: what the owner says to a line said in other words.
+// POST /api/record/<film>/answer {line, answer: mine | script | none, rev}: what the owner says to a line said in other words; none takes it back.
 // POST /api/record/<film>/sound {character | line, how: raw | clean | studio, rev}: how those lines sound in the film (hear.ts).
 // POST /api/record/<film>/send {rev} → 202: everything recorded and not in the film yet goes in, behind the answer (send.ts).
 // Each answers the page's new state (RecordView), or {error, stale?, sound?}: 400 a bad field · 403 not a press on the page (which only
@@ -8,6 +8,7 @@
 // again first · 422 not a sound recording, too long or too large (`sound`: another try with the same one is no use).
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';
+import { PRESS_BROKE } from '@/lib/broke';
 import { send } from '@/server/record/send';
 import { RecordRefused } from '@/server/record/sheet';
 import { answerWords, chooseSound, chooseVoice, keepTake, type RecordView } from '@/server/record/state';
@@ -30,6 +31,6 @@ export async function POST(req: Request, { params }: RouteContext<'/api/record/[
   } catch (e) {
     if (e instanceof RecordRefused) return Response.json({ error: e.message, ...(e.stale ? { stale: true } : {}), ...(e.sound ? { sound: true } : {}) }, { status: e.status, headers: fresh });
     console.error(`[record page] ${slug}, ${act}:`, e);
-    return Response.json({ error: 'Your Mac could not do that. Try again.' }, { status: 500, headers: fresh });
+    return Response.json({ error: PRESS_BROKE }, { status: 500, headers: fresh });
   }
 }

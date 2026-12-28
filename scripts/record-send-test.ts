@@ -3,8 +3,8 @@
 // the route as the page calls it: a recording comes up and becomes the line's, numbered and never over another; what is no
 // sound recording (by ffprobe, whatever its name), too long, or somebody else's file is refused; a page older than the film's
 // state is refused and told to look again; each is listened to in its turn, and words said otherwise are asked about (#220): kept,
-// or only heard wrong; its sound before and after the edit chosen, which lines in the film get too (#225); My voice and AI voice; Send writes one submission however often it is pressed,
-// answers at once, marks the character, runs the studio's tool without the server's keys, and only while spec.py is the one the
+// or only heard wrong, or the answer taken back; a name only spelt by ear (alike.ts); its sound before and after the edit chosen, which lines in the film get too (#225); My voice and AI voice; Send writes one submission however often it is pressed,
+// answers at once, marks the character, works on after an update of the running app (shared.ts), runs the studio's tool without the server's keys, and only while spec.py is the one the
 // list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
 // that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
 // run, nothing is paid. Needs ffmpeg and ffprobe. The temp folder is deleted after.
@@ -25,6 +25,9 @@ Object.assign(process.env, {
   HARNESS_ALMA_DRYRUN: '1', HARNESS_ALMA_DRYRUN_FILE: told, HARNESS_NO_CUT_WATCH: '1', FAL_KEY: 'secret-fal', HARNESS_TUNNEL_TOKEN: 'secret-tunnel-token',
 });
 delete process.env.MOCK;
+// what an app that was updated while it ran still holds from the code before (story 3's checks, a state with a part missing): every
+// check below goes on with it there (shared.ts)
+Object.assign(globalThis, { __hhRecordChecks: { tail: Promise.resolve(), files: new Set() }, __hhRecordHear: { made: new Map(), wanted: new Map() }, __hhRecordQueue: [] });
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -363,11 +366,14 @@ async function main(): Promise<void> {
   check('I did say the script', steps(a.body).V03 === 'said');
   a = await press('words', 'answer', { line: 'V03', answer: 'mine', rev: a.body.rev });
   check('…and another answer, until it is sent', steps(a.body).V03 === 'mine' && a.body.rev === rev + 2, a);
+  a = await press('words', 'answer', { line: 'V03', answer: 'none', rev: a.body.rev });
+  check('…or none: asked again with the same words, and Send waits', steps(a.body).V03 === 'words' && line(a.body, 'V03').heard?.endsWith('where?') === true && (await press('words', 'send', { rev: a.body.rev })).status === 409, a);
+  a = await press('words', 'answer', { line: 'V03', answer: 'mine', rev: a.body.rev });
   const asItWas = [readFileSync(path.join(films, 'words/script.md'), 'utf8'), readFileSync(path.join(films, 'words/voices/spec.py'), 'utf8')];
   a = await press('words', 'send', { rev: a.body.rev });
   v = await filed('words');
   const kept = json<{ lines: Record<string, unknown>[] }>('words', 'voices/record/submitted-1.json').lines;
-  check('Keep my words: sent with the answer and the words; the line waits, and the app changed no script', kept[0].answer === undefined && kept[1].answer === 'mine' && String(kept[1].heard).endsWith('where?') && steps(v).V01 === 'in' && line(v, 'V03').step === 'kept' && JSON.stringify(asItWas) === JSON.stringify([readFileSync(path.join(films, 'words/script.md'), 'utf8'), readFileSync(path.join(films, 'words/voices/spec.py'), 'utf8')]), [kept, v]);
+  check('Change the script to my words: sent with the answer and the words; the line waits, and the app changed no script', kept[0].answer === undefined && kept[1].answer === 'mine' && String(kept[1].heard).endsWith('where?') && steps(v).V01 === 'in' && line(v, 'V03').step === 'kept' && JSON.stringify(asItWas) === JSON.stringify([readFileSync(path.join(films, 'words/script.md'), 'utf8'), readFileSync(path.join(films, 'words/voices/spec.py'), 'utf8')]), [kept, v]);
   const m3 = messages().at(-1)!;
   check('…Alma hears the words, where they go and what to run, defused; and may not go on yet', m3.includes('(script.md line 14 and voices/spec.py line 4), own_voice.py audio/own/V03-page-1.m4a --lines V03') && m3.split('<harness-action').length === 2 && !m3.includes('take.py --look'), m3);
   check('…a kept line is not sent again as it is', (await press('words', 'send', { rev: v.rev })).status === 409);
@@ -407,9 +413,37 @@ async function main(): Promise<void> {
   v = await filed('words');
   check('…I did say the script: sent with that answer, and in', steps(v).V01 === 'in' && json<{ lines: Record<string, unknown>[] }>('words', 'voices/record/submitted-4.json').lines[0].answer === 'script', v);
 
+  a = await press('words', 'take', { line: 'V03', file: await up('words', m4a), rev: v.rev });
+  put('words', 'hears.json', { V03: { state: 'words', heard: 'Then hoo?', fold: 'then hoo' } });
+  a = await press('words', 'take', { line: 'V03', file: await up('words', m4a), rev: a.body.rev });
+  v = await heard('words');
+  a = await press('words', 'answer', { line: 'V03', answer: 'script', rev: v.rev });
+  put('words', 'say.json', { V03: 'words' });
+  await press('words', 'send', { rev: a.body.rev });
+  v = await filed('words');
+  check('filing hears other words than the answer was given for: asked again', line(v, 'V03').step === 'words' && line(v, 'V03').heard !== 'Then hoo?', line(v, 'V03'));
+  a = await press('words', 'answer', { line: 'V03', answer: 'script', rev: v.rev });
+  check('…and the same answer again counts', steps(a.body).V03 === 'said', line(a.body, 'V03'));
+  a = await press('words', 'answer', { line: 'V03', answer: 'none', rev: a.body.rev });
+  check('…or is taken back', steps(a.body).V03 === 'words');
+  a = await press('words', 'answer', { line: 'V03', answer: 'script', rev: a.body.rev });
+  put('words', 'say.json', {});
+  await press('words', 'send', { rev: a.body.rev });
+  v = await filed('words');
+  check('…sent: in', steps(v).V03 === 'in', line(v, 'V03'));
+
   const { differ } = await import('../src/components/record/differ');
   const cut = (x: string, y: string) => differ(x, y).map((ps) => ps.map((p) => (p.differs ? `[${p.text}]` : p.text)).join(' '));
   check('the words that differ: only those, whatever the capitals and dots', JSON.stringify(cut('You could have told me so.', 'you really should have told me, about it')) === JSON.stringify(['You [could] have told me [so.]', 'you [really should] have told me, [about it]']) && JSON.stringify(cut('Then who?', 'then WHO')) === JSON.stringify(['Then who?', 'then WHO']) && JSON.stringify(cut('Кой е там?', 'Кое там')) === JSON.stringify(['[Кой е] там?', '[Кое] там']) && JSON.stringify(cut('No – never.', '')) === JSON.stringify(['[No] – [never.]', '']), cut('No – never.', ''));
+
+  // ---- only spelt by ear: a name, as it sounds
+  const { speltByEar } = await import('../src/components/record/alike');
+  const names = ['lil Jimmy', 'Agnes'];
+  for (const [script, said] of [['Save it to SpoonBox.', 'Save it to spoon bocks.'], ['SpoonBox has it.', 'Spoon box has it.'], ['Jimmy, wake up!', 'Jimmey, wake up.'], ['Jimmy’s hat, Agnes.', 'Jimmies hat, Agness.'], ['Ask Nikki now.', 'ask Nicky now']])
+    check(`spelt by ear: ${script} · ${said}`, speltByEar(script, said, names));
+  for (const [what, script, said] of [['another word that sounds alike', 'Where is the hat?', 'Where is the hot?'], ['a word that only begins the sentence', 'No. Won it.', 'No. Went it.'], ['another name', 'Give it to Jimmy.', 'Give it to Agnes.'], ['a name left out', 'Ask Jimmy now.', 'Ask now.'],
+    ['a word more', 'Save it to SpoonBox.', 'Save it to spoon bocks tomorrow.'], ['a name by ear, and another word', 'Ask Jimmy about it.', 'Ask Jimmey for it.'], ['shouted', 'Not the HAT.', 'Not the hot.'], ['the same words', 'Ask Jimmy.', 'ask jimmy'], ['nothing heard', 'Jimmy!', ''], ['no Latin letters', 'Ask Мая.', 'Ask Миа.']])
+    check(`…not: ${what}`, !speltByEar(script, said, names));
 
   // ---- how it sounds
   const { GET: sendSound } = await import('../src/app/api/record/[slug]/preview/[key]/[name]/route');
@@ -519,6 +553,34 @@ async function main(): Promise<void> {
   a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
   check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
 
+  // ---- the app updated while it runs, and what nobody foresaw
+  const { shared } = await import('../src/server/record/shared');
+  const G = globalThis as unknown as Record<string, unknown>;
+  type Kept = { files: Set<string>; jobs: Map<string, number>; busy: boolean };
+  const none = (): Kept => ({ files: new Set(), jobs: new Map(), busy: false });
+  const running = shared('__hhTest', 1, none());
+  running.files.add('a'); running.jobs.set('film', 3); running.busy = true;
+  const next = shared('__hhTest', 1, none());
+  check('the same shape: the very same state, with all that runs in it', next === running && next.files.has('a') && next.jobs.get('film') === 3 && next.busy);
+  for (const [what, old] of [['a set where parts are now', new Set()], ['a part missing', { files: new Set(), busy: false }], ['a part of another kind', { ...none(), files: new Map() }], ['nothing in it', null], ['a number', 7]] as [string, unknown][]) {
+    G.__hhTest = old;
+    const got = shared('__hhTest', 1, none());
+    check(`an older shape, ${what}: it starts fresh, and everybody after has the same`, got !== old && got.files instanceof Set && got.jobs instanceof Map && shared('__hhTest', 1, none()) === got);
+  }
+  G.__hhTest = running;
+  check('another version: fresh, and the one before is left as it is', shared('__hhTest', 2, none()).files.size === 0 && G.__hhTest === running && running.files.has('a'));
+
+  film('odd', '--own', 'C01');
+  const { now: state } = await import('../src/server/record/state');
+  const { unheard } = state;
+  Object.assign(state, { unheard: undefined });
+  const { BROKE, PRESS_BROKE } = await import('../src/lib/broke');
+  const lost = await scoped(() => GET(new Request('https://my-mac.example'), { params: Promise.resolve({ slug: 'odd' }) } as never));
+  check('an error nobody foresaw: what to do, and not the error', lost.status === 500 && ((await lost.json()) as { error: string }).error === BROKE);
+  a = await press('odd', 'voice', { character: 'C01', voice: 'ai', rev: 0 });
+  check('…at a press, too: to try again, since a reload can lose a recording', a.status === 500 && a.body.error === PRESS_BROKE && !/reload/.test(PRESS_BROKE), a);
+  Object.assign(state, { unheard });
+
   const { inQueue, RANK } = await import('../src/server/record/queue');
   const order: string[] = [];
   let begin = () => {};
@@ -527,6 +589,51 @@ async function main(): Promise<void> {
   begin();
   await Promise.all(all);
   check('the queue: a new recording\'s sound first, then other sounds, then the rest, each in turn', order.join() === 'first,newest,sound,sound 2,check', order);
+
+  // ---- what a line sounds like, and the scene's clip (#222)
+  const { soundOfLine, turnAfter } = await import('../src/components/record/heard');
+  film('listen', '--own', 'C01');
+  put('listen', 'no-sound', '');
+  v = await look('listen');
+  check('nothing recorded and no clip: no line has a sound', v.sheet!.scenes[0].clip === undefined && v.sheet!.scenes[0].lines.every((l) => soundOfLine(l, false, undefined) === undefined && soundOfLine(l, true, undefined) === undefined), v);
+  put('listen', 'audio/lines/V02-agnes.wav', 'x');
+  put('listen', 'audio/lines/V03-jimmy.wav', 'x');
+  const built2 = (more: Record<string, object>) => put('listen', 'audio/lines.json', [{ id: 'V02', character: 'C02', text: 'Not (beat) me.', seconds: 1.2, speech_start: 0.1, speech_end: 0.9, file: 'audio/lines/V02-agnes.wav', ...more.V02 }, { id: 'V03', character: 'C01', text: 'Then who?', seconds: 1, file: 'audio/lines/V03-jimmy.wav', ...more.V03 }]);
+  const heardAs = (x: View, id: string) => soundOfLine(line(x, id), !!x.sheet!.characters.find((c) => c.id === line(x, id).character)?.own, undefined);
+  /** The file an address of the media route names. */
+  const fileOf = (address?: string) => new URL(address ?? '', 'http://x').searchParams.get('p');
+  built2({});
+  v = await look('listen');
+  const first = heardAs(v, 'V02')!;
+  check('an AI line in the film: its file, with the silence round its words', fileOf(first.path) === 'assets/films/listen/audio/lines/V02-agnes.wav' && JSON.stringify({ ...first, path: '' }) === JSON.stringify({ path: '', seconds: 1.2, lead: 0.1, tail: Math.max(0, 1.2 - 0.9) }), line(v, 'V02'));
+  check('…the same address while the file is the same', heardAs(await look('listen'), 'V02')?.path === first.path);
+  put('listen', 'audio/lines/V02-agnes.wav', 'made again');
+  const again = heardAs(await look('listen'), 'V02')!.path;
+  check('…made again under its name: another address, so that no browser plays the one it kept', again !== first.path && fileOf(again) === fileOf(first.path), again);
+  const { GET: media } = await import('../src/app/api/media/route');
+  check('…which the media route answers with the file of now', (await (await scoped(() => media(new Request(`https://my-mac.example${again}`)))).text()) === 'made again');
+  check('…the owner\'s character in the AI voice from before: not theirs, so no sound', heardAs(v, 'V03') === undefined, line(v, 'V03'));
+  for (const [what, more] of [['other words than the script has now', { V02: { text: 'Not you.' } }], ['a file that is gone', { V02: { file: 'audio/lines/none.wav' } }], ['a file out of the film', { V02: { file: '../../../../etc/passwd.wav' } }], ['a path of its own', { V02: { file: '/etc/passwd.wav' } }]] as [string, Record<string, object>][]) {
+    built2(more);
+    check(`…no sound: ${what}`, heardAs(await look('listen'), 'V02') === undefined);
+  }
+  built2({ V02: { file: 'lines/V02-agnes.wav' }, V03: { own: true, verified: true, takes: [{ recording: 'audio/own/kitchen.m4a' }] } });
+  v = await look('listen');
+  check('a path from audio/ on, as older films have it; and a line of the owner\'s that came through the chat', !!fileOf(heardAs(v, 'V02')?.path)?.endsWith('/audio/lines/V02-agnes.wav') && !!fileOf(heardAs(v, 'V03')?.path)?.endsWith('/V03-jimmy.wav'), v);
+  a = await press('listen', 'take', { line: 'V03', file: await up('listen', m4a), rev: v.rev });
+  v = await heard('listen');
+  check('recorded on the page: the newest recording, not the film\'s', heardAs(v, 'V03')?.path.endsWith('/audio/own/V03-page-1.m4a') === true, line(v, 'V03'));
+  a = await press('listen', 'voice', { character: 'C01', voice: 'ai', rev: v.rev });
+  put('listen', 'audio/lines.json', []);
+  v = await look('listen');
+  check('the character goes to an AI voice that is not there yet: the owner\'s recording is still the cue', heardAs(v, 'V03')?.path.endsWith('/audio/own/V03-page-1.m4a') === true && !v.sheet!.characters[0].own, line(v, 'V03'));
+  for (const f of ['S1-look-2.mp4', 'S1-look-10.mp4', 'S1-look-9.mp4', 'S1-look-numbers.json', 'S1-look-11.json', 'S10-look-12.mp4']) put('listen', `blender/S1/${f}`, 'x');
+  check('the clip: the newest quick look, by its number', (await look('listen')).sheet!.scenes[0].clip === 'assets/films/listen/blender/S1/S1-look-10.mp4');
+  const at = (id: string, gap: number, spoken?: object) => ({ id, gap, spoken }) as unknown as Parameters<typeof turnAfter>[0]['lines'][number];
+  const cue = (lead?: number, tail?: number) => ({ path: 'x', seconds: 1, ...(lead !== undefined ? { lead, tail } : {}) });
+  type Turn = NonNullable<ReturnType<typeof turnAfter>>;
+  const turnsOf = (lines: ReturnType<typeof at>[], got: Turn[] = []): Turn[] => { const t = turnAfter({ lines }, (l) => l.spoken, got.at(-1)); return t ? turnsOf(lines, [...got, t]) : got; };
+  check('a scene played through: in order, without the lines that have no sound, from word to word as the script wants it', JSON.stringify(turnsOf([at('V01', 9, cue()), at('V02', 0.5, cue()), at('V03', 0.5), at('V04', 2, cue(0.2, 0.3)), at('V05', -0.2, cue()), at('V06', 1, cue())]).map((t) => [t.line, t.wait])) === JSON.stringify([['V01', 0], ['V02', 0.05], ['V04', 1.45], ['V05', 0], ['V06', 0.55]]));
 
   // ---- a director's film
   film('reel', '--own', 'C01', '--goes-on', 'director');

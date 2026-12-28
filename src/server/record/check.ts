@@ -6,15 +6,14 @@ import path from 'node:path';
 import type { FilmTarget } from '../actions/film';
 import { asRecord, asString } from '../films/util';
 import { inQueue, voiceTool } from './queue';
+import { shared } from './shared';
 
 /** right: it says the line · words: said otherwise (`heard`, and `fold`, as the studio compares words; `another`: it says some
  *  other line, so it cannot have been heard wrong) · nothing: nobody speaks in it · failed: it could not be listened to. */
 export interface Check { state: 'right' | 'words' | 'nothing' | 'failed'; heard?: string; fold?: string; another?: true }
 
 const limitMs = (): number => Number(process.env.HARNESS_RECORD_CHECK_MS) || 180_000;
-/** On globalThis: every route bundle that loads this module has to see the same. */
-const G = globalThis as unknown as { __hhRecordChecks?: Set<string> };
-const files = (G.__hhRecordChecks ??= new Set());
+const files = shared('__hhRecordChecks', 1, new Set<string>());
 
 /** Whether a recording waits for its check, or is being listened to. */
 export const hearing = (film: FilmTarget, file: string): boolean => files.has(path.join(film.dir, file));

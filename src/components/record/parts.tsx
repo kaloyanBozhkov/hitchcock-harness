@@ -13,6 +13,9 @@ export function Note({ children, alert, className }: { children: React.ReactNode
   return <div role={alert ? 'alert' : 'status'} className={cn('flex flex-col items-start gap-3 rounded-[9px] border bg-panel px-4 py-3 text-[15px] leading-normal [overflow-wrap:anywhere]', alert ? 'border-warn/60' : 'border-edge', className)}>{children}</div>;
 }
 
+/** The line a scene that plays is at. */
+export const LIT = 'bg-raised';
+
 /** At least 44 px high. */
 export function Tap({ className, ...rest }: React.ComponentProps<typeof Btn>) {
   return <Btn className={cn('h-auto min-h-11 rounded-full px-3 text-[15px]', className)} {...rest} />;
