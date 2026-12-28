@@ -37,7 +37,7 @@ recording, so the spec matches the file.
 | `fal_tts.py` | `fal_tts.py preview quote <CID> --round r1 --voice <endpoint>#<voice> …` · `clone quote <CID> --from <file>` · `record quote [<CID> …] [--redo V05 …] [--dry-run]` · `run --quote <QID>` · `voices` | a Blender film's voices on fal.ai (On fal.ai, below) |
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
 | `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--no-clean] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
-| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` | the list a person reads their lines from on their phone, and its link (The record page, below) → `voices/record/sheet.json` |
+| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `file --submission N` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -108,7 +108,8 @@ can have an AI voice.
 ## The record page
 
 A page of the app for the person's phone, `/record/<film>`: every scene with its picture and who is in it, and every line with
-its feeling, theirs large. It can be made as soon as the script is locked and the characters are cast; a picture shows
+its feeling, theirs large, to record, hear, record again and send. It can be made once the script is locked and `LINES` in
+`voices/spec.py` is filled; a picture shows
 once the film has it (the place's picked background, else the characters from the front).
 
 ```bash
@@ -125,9 +126,16 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
-- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`, `words`, and `read`: the
-  words with their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+- `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`, `words`, `fold`: the
+  words as they are compared, and `read`: with their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
+- **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
+  which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
+  with `finished` at the end. Whoever goes on with the film reads that file: for each line its `state`, `in` (with `file`, `seconds`,
+  `speech_start`, `speech_end`, `transcript`), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
+  record; and `ai`, the characters the person wants an AI voice for after all.
+- **While lines are being filed** (`started` and no `finished`) nobody runs `record.py`, `own_voice.py` or anything else that writes
+  `audio/lines.json`: it has no lock.
 - Not for an episode of a series, nor for a film that is not on Blender (exit 1).
 
 ## Where a line's words start and end

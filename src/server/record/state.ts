@@ -9,7 +9,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { personOf } from '@/lib/person';
-import { asNumber, asRecord, asString, readText } from '../films/util';
+import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
@@ -165,14 +165,14 @@ async function nextTake(film: FilmTarget, line: string): Promise<string> {
  *  a name made here. The one before it stays where it is. */
 export function keepTake(slug: string, input: { line?: unknown; file?: unknown; rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
-    // the page asks again when the answer got lost on the way
+    const src = typeof input.file === 'string' ? uploadPath(slug, input.file) : undefined;
+    // the page asks again when the answer got lost on the way (an upload of that name that is there is a new one)
     const had = typeof input.line === 'string' ? (await readRecord(slug)).page.lines[input.line] : undefined;
-    if (had && had.upload === input.file) return recordView(slug);
+    if (src && had?.upload === input.file && !(await exists(src))) return recordView(slug);
     const { film, list, page, save } = await readFor(slug, input.rev);
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     if (!line) throw new RecordRefused('That line is not in the list any more. Look again.', 409, true);
     if (!line.words) throw new RecordRefused('That line is only a sound, and is not recorded here.', 409);
-    const src = typeof input.file === 'string' ? uploadPath(slug, input.file) : undefined;
     if (!src) throw new RecordRefused('That recording did not arrive. Record it again.', 400);
     const done = () => fs.rm(src, { force: true });
     const sound = await soundOf(src).catch(async (e: unknown) => { await done(); throw e; });
