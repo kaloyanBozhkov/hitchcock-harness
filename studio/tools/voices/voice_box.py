@@ -8,15 +8,17 @@ chosen: polish.py voice C01 warm-girl.
                                                                       quicker one is used from then on
     .venv/bin/python tools/voices/voice_box.py check                  whether it is whole
     .venv/bin/python tools/voices/voice_box.py remove [--yes]         takes it off this Mac again
-It lives in voice-box/ in the app's own folder (HARNESS_VOICE_BOX: another place): a Python 3.11 of its own (tools/voicebox/requirements.txt,
-every part by its checksum) and the model, one safetensors file. The studio's own Python is not touched. The changer is
-tools/voicebox/say.py, the voices are tools/voicebox/voices/."""
+It lives in voice-box/ in the app's own folder (HARNESS_VOICE_BOX: another place): a Python 3.11 of its own, every
+part by its checksum, and the model, one safetensors file. The studio's own Python is not touched. The converter is a part that can
+be swapped: tools/voicebox/<converter>/ has its say.py and requirements.txt, each voice in tools/voicebox/voices/ names its own."""
 import argparse, atexit, contextlib, fcntl, hashlib, json, os, platform, select, shutil, subprocess, sys, tempfile, time, urllib.request
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import film
 
-BOX = os.path.join(os.path.dirname(HERE), 'voicebox'); VOICES, PARTS = os.path.join(BOX, 'voices'), os.path.join(BOX, 'requirements.txt')
+BOX = os.path.join(os.path.dirname(HERE), 'voicebox'); VOICES = os.path.join(BOX, 'voices')
+CONVERTER = 'chatterbox'                 # what turns one voice into another: its folder here, and in home()
+PARTS, SAY = (os.path.join(BOX, CONVERTER, n) for n in ('requirements.txt', 'say.py'))
 VERSION = 1                              # of how a line sounds in a voice: a new one makes the previews again
 MODEL = dict(name='s3gen.safetensors', size=1056484620, sha256='2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e',
              url='https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.safetensors')
@@ -29,12 +31,13 @@ class BoxError(Exception): pass
 
 
 def home(): return os.environ.get('HARNESS_VOICE_BOX') or os.path.join(film.harness_dir(), 'voice-box')
-def python(): return os.path.join(home(), 'env', 'bin', 'python')
-def model(): return os.path.join(home(), MODEL['name'])
+def env(): return os.path.join(home(), CONVERTER, 'env')
+def python(): return os.path.join(env(), 'bin', 'python')
+def model(): return os.path.join(home(), CONVERTER, MODEL['name'])
 
 
 def voices():
-    """{id: {name, file, licence, source}}"""
+    """{id: {name, file, licence, source, converter, steps: how often the converter goes over a line (more takes longer)}}"""
     with open(os.path.join(VOICES, 'voices.json'), encoding='utf-8') as fh: return json.load(fh)
 
 
@@ -42,12 +45,13 @@ def sample(voice):
     """The file a voice is taken from."""
     v = voices().get(voice)
     if not v: raise BoxError(f'{voice} is no voice of the voice box: {", ".join(voices())}')
+    if v['converter'] != CONVERTER: raise BoxError(f'{voice} needs the converter {v["converter"]}, and this voice box has {CONVERTER}')
     return os.path.join(VOICES, v['file'])
 
 
 def key(voice):
     """What a line in this voice depends on besides the line."""
-    with open(sample(voice), 'rb') as fh: return VERSION, MODEL['sha256'][:12], hashlib.sha1(fh.read()).hexdigest()[:12]
+    with open(sample(voice), 'rb') as fh: return VERSION, CONVERTER, MODEL['sha256'][:12], hashlib.sha1(fh.read()).hexdigest()[:12], voices()[voice]['steps']
 
 
 def _parts():
@@ -71,7 +75,7 @@ def missing():
     """Why it can't be used, in words; None when it can."""
     got = _json('installed.json')
     if not got or not os.path.exists(python()): return 'the voice box is not on this Mac yet: tools/voices/voice_box.py install'
-    if got.get('model') != MODEL['sha256'] or got.get('parts') != _parts() or not os.path.isfile(model()) or os.path.getsize(model()) != MODEL['size']:
+    if got.get('converter') != CONVERTER or got.get('model') != MODEL['sha256'] or got.get('parts') != _parts() or not os.path.isfile(model()) or os.path.getsize(model()) != MODEL['size']:
         return 'the voice box is from before, or not whole: tools/voices/voice_box.py install puts it right'
     return None
 
@@ -102,7 +106,7 @@ class Box:
         if why: raise BoxError(why)
         self.on, self.held, self.p = on or device(), alone(), None; self.held.__enter__(); self.log = tempfile.TemporaryFile()
         try:
-            self.p = subprocess.Popen([python(), '-I', os.path.join(BOX, 'say.py'), model(), '--device', self.on], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
+            self.p = subprocess.Popen([python(), '-I', SAY, model(), '--device', self.on], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
             self.loaded = self._answer(START_S)['loaded']
         except BaseException:
             self.close(); raise
@@ -126,7 +130,7 @@ class Box:
     def say(self, line, out, voice, seed=SEEDS[0]):
         """line's acting in the voice, into the WAV out, as long as the line: {seconds, moved (ms), took (s)}."""
         try:
-            self.p.stdin.write((json.dumps(dict(line=os.path.abspath(line), out=os.path.abspath(out), voice=sample(voice), seed=seed)) + '\n').encode()); self.p.stdin.flush()
+            self.p.stdin.write((json.dumps(dict(line=os.path.abspath(line), out=os.path.abspath(out), voice=sample(voice), seed=seed, steps=voices()[voice]['steps'])) + '\n').encode()); self.p.stdin.flush()
         except OSError: pass                                                   # it is gone: _answer() says why
         return self._answer(LINE_S)
 
@@ -193,14 +197,14 @@ def install(yes):
         print('nothing was done'); return
     with alone():
         with contextlib.suppress(OSError): os.remove(os.path.join(at, 'installed.json'))
-        env = os.path.join(at, 'env'); shutil.rmtree(env, ignore_errors=True); print('1 of 3: its own Python', flush=True)
-        for args in (['venv', '--quiet', '--python', '3.11', env],
+        shutil.rmtree(env(), ignore_errors=True); os.makedirs(os.path.dirname(env()), exist_ok=True); print('1 of 3: its own Python', flush=True)
+        for args in (['venv', '--quiet', '--python', '3.11', env()],
                      ['pip', 'install', '--quiet', '--python', python(), '--no-deps', '--require-hashes', '--only-binary', ':all:', '--no-cache', '-r', PARTS]):
             r = subprocess.run([_uv(), *args], stderr=subprocess.PIPE, text=True)
             if r.returncode: raise BoxError('its own Python could not be made: ' + r.stderr.strip()[-600:])
         print('2 of 3: the model', flush=True)
         if not (os.path.isfile(model()) and _sum(model()) == MODEL['sha256']): _fetch(model())
-        _keep('installed.json', dict(model=MODEL['sha256'], parts=_parts(), made=time.strftime('%Y-%m-%d')))
+        _keep('installed.json', dict(converter=CONVERTER, model=MODEL['sha256'], parts=_parts(), made=time.strftime('%Y-%m-%d')))
     print('3 of 3: a first line', flush=True)
     try: measure()
     except BaseException:
@@ -213,9 +217,9 @@ def remove(yes):
     if not os.path.isdir(at): print('the voice box is not on this Mac'); return
     if not yes and not _yes(f'Take the voice box off this Mac ({at})? The lines it made stay in their films.'): print('nothing was done'); return
     with alone():
-        for n in ('installed.json', 'speed.json', MODEL['name'], MODEL['name'] + '.part'):
+        for n in ('installed.json', 'speed.json'):
             with contextlib.suppress(OSError): os.remove(os.path.join(at, n))
-        shutil.rmtree(os.path.join(at, 'env'), ignore_errors=True)
+        shutil.rmtree(os.path.dirname(env()), ignore_errors=True)
     print('the voice box is off this Mac')
 
 

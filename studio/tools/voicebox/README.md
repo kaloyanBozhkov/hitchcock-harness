@@ -3,10 +3,20 @@
 What the voice box is made of. The command is `tools/voices/voice_box.py`; how a film uses it is in `tools/voices/README.md`
 (In another voice, on this Mac).
 
-- `say.py`: the changer. It runs in a Python of its own, never the studio's. It hears what is said and how (Chatterbox's
-  speech tokens), says it again in the voice of a sample, and moves the result so that its sound lies where the line's does.
-- `requirements.txt`: that Python's parts, each at one version and with its checksum, for a Mac with Apple silicon.
-- `voices/`: a sample of each voice, 9 s or so, and `voices.json`: `name`, `file`, `licence`, `source`. A voice is called by its sound.
+- `chatterbox/`: the converter, a part that can be swapped (`CONVERTER` in `voice_box.py`). Another one is another folder with the same
+  two files, that answers in the same way.
+  - `say.py` runs in a Python of its own, never the studio's. It hears what is said and how (Chatterbox's speech tokens), says it
+    again in the voice of a sample, and moves the result so that its sound lies where the line's does.
+  - `requirements.txt`: that Python's parts, each at one version and with its checksum, for a Mac with Apple silicon. Chatterbox
+    is no longer worked on by its makers (since August 2026), so the versions stay as they are.
+- `voices/`: a sample of each voice, 9 s or so, and `voices.json`: `name`, `file`, `licence`, `source`, its `converter`, and `steps`, how
+  often the converter goes over a line (more takes longer). A voice is called by its sound.
+
+## Whose voice it may be
+
+**A character's voice is made up, or a blend of several people: never one person who can be told.** That holds for people who
+gave their voice away too (CC0, CC BY, a dataset of readers): their licence allows it, but a character would speak with a real
+person's voice. One reader of such a set may be used to compare with, never in the app.
 
 ## Licences
 
@@ -20,8 +30,8 @@ Apache-2.0, which allows any use, selling included, and says nothing against sha
 person is in them. Kokoro's own page says what it learned from: speech that is in the public domain or freely licensed, and
 speech of other companies' computer voices.
 
-**A new voice** needs a sample of 5 to 10 s of clean speech, and a licence that allows it: a computer voice like these, a
-recording under CC0 or CC BY (with its name in `source`), or somebody who said yes. Never somebody else's voice without that.
+**A new voice** needs a sample of 5 to 10 s of clean speech that keeps to the rule above, and a licence that allows it: a computer
+voice like these, or a blend of recordings under CC0 or CC BY (all named in `source`).
 
 Chatterbox puts a watermark in what it makes (Perth): nobody hears it, and its makers' tool can tell from it that a computer
 made the voice.

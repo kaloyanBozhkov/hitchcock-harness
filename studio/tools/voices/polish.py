@@ -311,10 +311,23 @@ def in_voice(y, voice, seed=None):
     return np.pad(z, (0, max(0, len(y) - len(z))))[:len(y)]
 
 
-def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL, voice=None, seed=None):
+def written(y, dst, level):
+    """y with short fades, as loud as level, into the wav dst; as it is there."""
+    n = min(int(film.FADE * RATE), len(y) // 2); y = finished(y * np.concatenate([np.linspace(0, 1, n), np.ones(len(y) - 2 * n), np.linspace(1, 0, n)]), level)
+    for _ in range(3):                                                         # the file's own peaks count: its rate is another
+        subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-ar', '44100', '-c:a', 'pcm_s16le', '-f', 'wav', dst],
+                       input=y.astype('<f4').tobytes(), check=True)
+        over = true_peak(samples(dst) / FULL) - PEAK
+        if over <= 0: break
+        y = y * 10 ** (-(over + 0.05) / 20)
+    return y
+
+
+def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL, voice=None, seed=None, plain=None):
     """The recording src, or its part from start to end (s), edited into the wav dst. Returns {how, did, rating, words, before and
     after (noise under the voice, dB), seconds, speech (its first and last sound in dst), level}, and the measures of hear(). voice: one
-    of the voice box's, that says it after the edit; then {said_as} too."""
+    of the voice box's, that says it after the edit; then {said_as} too. plain: a wav for the line as it was before
+    that, in the person's own voice, for the mouth."""
     if how not in HOW: raise ValueError(f'{how} is no edit of a recording: {", ".join(HOW)}')
     x, m = measured(src)
     if m is None: raise ValueError(f'no voice was heard in {os.path.basename(src)}' if len(x) else f'{os.path.basename(src)}: {UNREADABLE}')
@@ -329,15 +342,10 @@ def polish(src, dst, how=DEFAULT, start=None, end=None, level=LEVEL, voice=None,
     if how == 'raw': y, did = raw, []
     elif how == 'studio': y, more = studio(y); did = did + more
     y = y[first - at + int(a * RATE):first - at + int(b * RATE)]
-    if voice: y = in_voice(finished(y, level), voice, seed)
-    n = min(int(film.FADE * RATE), len(y) // 2); y = y * np.concatenate([np.linspace(0, 1, n), np.ones(len(y) - 2 * n), np.linspace(1, 0, n)])
-    y = finished(y, level)
-    for _ in range(3):                                                         # the file's own peaks count: its rate is another
-        subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-ar', '44100', '-c:a', 'pcm_s16le', '-f', 'wav', dst],
-                       input=y.astype('<f4').tobytes(), check=True)
-        over = true_peak(samples(dst) / FULL) - PEAK
-        if over <= 0: break
-        y = y * 10 ** (-(over + 0.05) / 20)
+    if voice:
+        if plain: written(y, plain, level)
+        y = in_voice(finished(y, level), voice, seed)
+    y = written(y, dst, level)
     hops, e, _ = room_of(y); rating, words = verdict(m); now = level_of(y * FULL)
     return dict(how=how, did=did, rating=rating, words=words, before=m['under'], after=round(now - float(10 * np.log10(np.mean(10 ** (e[hops] / 10)))), 1),
                 seconds=round(len(y) / RATE, 3), speech=[round(ab[0] / 1000 - a, 3), round(ab[1] / 1000 - a, 3)], level=round(now, 1),

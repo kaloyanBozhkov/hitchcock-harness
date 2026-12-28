@@ -1,6 +1,6 @@
 """Offline tests of the voice box (voice_box.py) and of the lines record.py builds with it.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/voices/test_voice_box.py [-v]
-The changer itself (tools/voicebox/say.py, with its Python and its model of a gigabyte) is not run here: a stand-in answers as it
+The changer itself (tools/voicebox/chatterbox/say.py, with its Python and its model of a gigabyte) is not run here: a stand-in answers as it
 does and gives the line back an octave of hiss brighter, so that it can be told from the plain one. No Whisper, no download, no
 recording of a person. Needs numpy and ffmpeg."""
 import json, os, sys, unittest
@@ -20,7 +20,7 @@ def count(what): open(os.path.join(at, what), 'a').write('x')
 if '--device' in sys.argv and sys.argv[-1] == 'mps' and not os.path.exists(os.path.join(at, 'chip')): answer(error='no graphics chip'); sys.exit()
 count('loads'); answer(loaded=0.1)
 for text in sys.stdin:
-    j = json.loads(text); assert os.path.isfile(j['voice']) and os.path.isfile(j['line'])
+    j = json.loads(text); assert os.path.isfile(j['voice']) and os.path.isfile(j['line']) and j['steps'] == 10
     if os.path.exists(os.path.join(at, 'dies')): sys.exit('Killed: no memory')
     if os.path.exists(os.path.join(at, 'fails')): answer(error='ValueError: too short'); continue
     count('says'); subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-i', j['line'], '-af', 'highshelf=f=3000:g=12', '-ar', '24000', j['out']], check=True); time.sleep(0.05)
@@ -37,13 +37,13 @@ json.dump([dict(text=w, start=i, end=i + 1, type='word') for i, w in enumerate(s
 class InAVoice(InAFilm):
     """A film whose Agnes speaks with own recordings (test_polish.py's), and a voice box."""
     def setUp(self):
-        super().setUp(); self.box = os.path.join(self.d, 'box'); os.makedirs(os.path.join(self.box, 'env', 'bin')); self.env['HARNESS_VOICE_BOX'] = self.box
-        for path, text in ((os.path.join(self.box, 'env', 'bin', 'python'), CHANGER), (os.path.join(self.d, 'uv'), WHISPER)):
+        super().setUp(); self.box = os.path.join(self.d, 'box'); self.home = os.path.join(self.box, voice_box.CONVERTER); os.makedirs(os.path.join(self.home, 'env', 'bin')); self.env['HARNESS_VOICE_BOX'] = self.box
+        for path, text in ((os.path.join(self.home, 'env', 'bin', 'python'), CHANGER), (os.path.join(self.d, 'uv'), WHISPER)):
             with open(path, 'w') as fh: fh.write(text.format(python=sys.executable, at=self.box, here=HERE))
             os.chmod(path, 0o755)
         self.env['HARNESS_UV'] = os.path.join(self.d, 'uv')
-        with open(os.path.join(self.box, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])      # as big, and empty: it takes no room
-        self.installed(model=voice_box.MODEL['sha256'], parts=voice_box._parts())
+        with open(os.path.join(self.home, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])      # as big, and empty: it takes no room
+        self.installed(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts())
 
     def installed(self, **got):
         with open(os.path.join(self.box, 'installed.json'), 'w') as fh: json.dump(got, fh)
@@ -66,10 +66,11 @@ class InAVoice(InAFilm):
         self.assertEqual((self.count('loads'), self.count('says'), self.how(), [polish.said_as(l) for l in new.values()], [l['verified'] for l in new.values()]), (1, 2, ['clean', 'studio'], ['warm-girl'] * 2, [True] * 2))
         for k in ('seconds', 'speech_start', 'speech_end'): self.assertEqual(new['V01'][k], old['V01'][k])
         self.assertGreater(self.bright('audio/lines/V01-agnes.wav'), was + 6); self.assertAlmostEqual(measure.speech_level(os.path.join(self.film, new['V01']['file'])), polish.LEVEL, delta=0.5)
+        self.assertEqual({i: self.read(new[i]['plain']) for i in ('V01',)}, {'V01': plain['V01']})       # the line in her own voice, for the mouth
         self.assertIn('0 built', self.tool('record.py', '--changed'))
         self.tool('polish.py', 'choose', 'C01', 'raw'); self.assertEqual(polish.settings(self.film), ({'C01': 'raw', 'V02': 'studio'}, {'C01': 'warm-girl'}))      # each keeps the other
         self.tool('polish.py', 'choose', 'C01', 'V02', 'default'); self.tool('polish.py', 'voice', 'C01', 'own'); self.assertEqual(json.loads(self.read('voices/polish.json')), {})
-        self.tool('record.py', '--changed'); self.assertEqual({i: self.read(f'audio/lines/{i}-agnes.wav') for i in plain}, plain)
+        self.tool('record.py', '--changed'); self.assertEqual({i: self.read(f'audio/lines/{i}-agnes.wav') for i in plain}, plain); self.assertEqual(('plain' in self.lines()['V01'], os.listdir(os.path.join(self.film, 'audio', 'plain'))), (False, []))
 
     def test_other_words_are_not_used(self):
         self.tool('record.py'); plain = self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'easy-man'); self.mark('hears', 'Knots, once.\nNot once.'); self.tool('record.py', '--redo', 'V01')
@@ -98,11 +99,11 @@ class InAVoice(InAFilm):
         self.assertIn('the graphics chip: not used', self.tool('voice_box.py', 'measure')); self.mark('chip'); out = self.tool('voice_box.py', 'measure'); self.assertIn('used from now on: the graphics chip', out)
         with open(os.path.join(self.box, 'speed.json')) as fh: self.assertEqual((json.load(fh)['use']), 'mps')
         self.assertIn('its model is damaged', self.tool('voice_box.py', 'check', code=1)); self.assertIn('is here already', self.tool('voice_box.py', 'install'))
-        self.assertIn('Nothing was done', self.tool('voice_box.py', 'remove', code=1)); self.assertTrue(os.path.exists(voice_box.MODEL['name'] and os.path.join(self.box, voice_box.MODEL['name'])))
-        self.tool('voice_box.py', 'remove', '--yes'); self.assertIn('not on this Mac yet', self.tool('voice_box.py', 'check', code=1)); self.assertNotIn('env', os.listdir(self.box))
+        self.assertIn('Nothing was done', self.tool('voice_box.py', 'remove', code=1)); self.assertTrue(os.path.exists(os.path.join(self.home, voice_box.MODEL['name'])))
+        self.tool('voice_box.py', 'remove', '--yes'); self.assertIn('not on this Mac yet', self.tool('voice_box.py', 'check', code=1)); self.assertFalse(os.path.exists(self.home))
 
     def test_every_voice_says_where_it_is_from(self):
-        for k, v in voice_box.voices().items(): self.assertTrue(v['licence'] and v['source'] and os.path.isfile(voice_box.sample(k)) and 3 < measure.dur(voice_box.sample(k)) < 15, k)
+        for k, v in voice_box.voices().items(): self.assertTrue(v['licence'] and v['source'] and v['steps'] and os.path.isfile(voice_box.sample(k)) and 3 < measure.dur(voice_box.sample(k)) < 15, k)
 
 
 for name in [n for n in dir(InAFilm) if n.startswith('test_')]: setattr(InAVoice, name, None)      # those are test_polish.py's
