@@ -130,7 +130,8 @@ async function backupVoiceFiles(film: FilmTarget, w: Writer): Promise<void> {
   }
 }
 
-async function runVoicePick(film: FilmTarget, w: Writer, args: string[]): Promise<{ cmd: string; out: string }> {
+/** Runs the studio's pick.py, the film's voices/cast.json and options.json kept in harness/backups/ first. */
+export async function runVoicePick(film: FilmTarget, w: Writer, args: string[]): Promise<{ cmd: string; out: string }> {
   const script = path.join(film.repo, 'tools', 'voices', 'pick.py');
   const py = pythonBin();
   const shown = `FILM=${film.show(film.dir)} ${py === path.join(/*turbopackIgnore: true*/ film.repo, '.venv', 'bin', 'python') ? '.venv/bin/python' : py} tools/voices/pick.py ${args.map((a) => (/[\s'"]/.test(a) ? `'${a.replace(/'/g, "'\\''")}'` : a)).join(' ')}`;
