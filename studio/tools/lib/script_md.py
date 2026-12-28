@@ -4,7 +4,9 @@
 and only the words in quotes are spoken; rows without quotes, action lines and "[N s]" timings are skipped.
     lines(path) -> [{"gen": "S1", "n": 1, "who": "Maren", "name": "MAREN", "line": "Is the lamp lit?"}, ...]
 "who" is the name as the captions spell it (who_of()): as the ID table does, else a capitalised name title-cased (MAREN -> Maren, AI stays).
-Shared by tools/release/make_script_json.py and tools/takes/verify_clip.py."""
+    scenes(path) -> [{"gen": "S1", "title": "The lamp", "place": "L01", "placed": "the shore", "action": ["Rain on the glass."]}, ...]
+every such section in film order, also one nobody speaks in: its heading, and what the frame shows, line by line without the timings.
+Shared by tools/release/make_script_json.py, tools/takes/verify_clip.py and tools/voices/record_page.py."""
 import os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,13 +42,34 @@ def who_of(name, names=None):
     return re.sub(r"[^\W\d_]+(?:['’][^\W\d_](?![^\W\d_]))?", lambda m: m.group(0)[:1] + m.group(0)[1:].lower(), name) if len(name.replace(' ', '')) > 2 else name
 
 
-def lines(path):
+def _script(path):
+    """script.md's lines, and those under "## Script" alone (all of them without that heading)"""
     with open(path, encoding='utf-8') as fh:
         text = fh.read().splitlines()
-    names = names_in(text); start = next((i for i, l in enumerate(text) if re.match(r'^##\s+Script\b', l)), None)
-    if start is not None:
-        end = next((i for i in range(start + 1, len(text)) if re.match(r'^##\s', text[i])), len(text))
-        text = text[start + 1:end]
+    start = next((i for i, l in enumerate(text) if re.match(r'^##\s+Script\b', l)), None)
+    end = next((i for i in range((start or 0) + 1, len(text)) if re.match(r'^##\s', text[i])), len(text))
+    return text, text if start is None else text[start + 1:end]
+
+
+def scenes(path):
+    out, on = [], False
+    for l in _script(path)[1]:
+        s = l.strip()
+        if s.startswith('### '):
+            m = GEN.match(s); on = bool(m)
+            if on:
+                parts = [p for p in re.split(r'\s*·\s*', s[m.end():].lstrip(' ·:—–-')) if p]
+                at = next((p for p in parts if re.match(r'L\d+\b', p)), '')
+                lid = re.match(r'L\d+|', at).group(0)
+                out.append(dict(gen=m.group(1), title=next((p for p in parts if p != at), ''), place=lid, placed=at[len(lid):].strip(), action=[]))
+        elif on and s and not re.match(r'\*\*|\*(?:\w+ )*card\b|\*v\d|\||#|>|<!--|-{3,}', s, re.I):     # no spoken row, title card, note or table
+            said = re.sub(r'\s+', ' ', re.sub(r'`?\[[^\]]*\]`?|[*`]', ' ', s)).strip()
+            if said and not re.fullmatch(r'\(?(?:a )?beat\)?\.?', said, re.I): out[-1]['action'].append(said)
+    return out
+
+
+def lines(path):
+    whole, text = _script(path); names = names_in(whole)
     out, gen, n = [], None, 0
     for l in text:
         s = l.strip()
