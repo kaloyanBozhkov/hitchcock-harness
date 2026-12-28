@@ -40,6 +40,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 - **Animals with tall or very big ears** can go into the library with a rig of their own. When the ears are taken for a neck or for arms, the rig's own joints are measured instead.
 - **Seated hands lie in front of a round belly.** On a Blender film, a character with a big belly over short legs sat with its hands inside it. Now they rest before it. Slim characters sit as they did; a scene that is rendered again gets it, takes that are made keep theirs.
+- **A character with its eyes on top of the head,** like a frog, turns its head to look at something instead of bowing deep. It needs a face that moves by its own shape keys.
 - **Hanging ears and short tails** move as they should on a Blender film: a dog's ears stay down when it is sad, and a rabbit's round tail wags a little and does not shake.
 
 ## 0.6.0 (20 December 2026)
