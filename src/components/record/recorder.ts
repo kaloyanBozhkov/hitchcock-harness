@@ -137,7 +137,8 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
     }
     undo.push(mic.hidden(() => finish('cut')));
     if (end !== finish) { giveBack(); return; }            // out of sight already, while the browser asked
-    try { meter.watch(stream); recorder.start(); } catch { finish('cut'); return; }
+    try { meter.watch(stream); } catch { /* no meter: the bar stays still, and the recording goes on */ }
+    try { recorder.start(); } catch { finish('cut'); return; }
     began = mic.now();
     const tick = setInterval(() => {
       if (ending) return;

@@ -7,6 +7,7 @@
 // Where a line stands is worked out from these files each time, so it is the same after a reload, in another tab and after
 // the app stopped halfway. A change says which `rev` it saw; one that saw an older page is refused, and that page looks again.
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { personOf } from '@/lib/person';
 import { asNumber, asRecord, asString, exists, readText } from '../films/util';
@@ -32,18 +33,18 @@ export interface RecordView { film: { slug: string; title: string }; rev: number
 
 interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string }
 /** `voices`: by person (C01, never a look of theirs). */
-interface PageFile { version: 1; rev: number; voices: Record<string, Voice>; lines: Record<string, Take> }
+interface PageFile { version: 1; rev: number; /** The last submission that was told to whoever goes on (send.ts); nothing before it is told again. */ told?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
 export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string }[] }
 /** A line's result as record_page.py writes it (its docstring has the fields). */
 export interface Filed { line: string; state: string; heard?: string; script?: string; why?: string }
-export interface Sent extends Submission { filed: Filed[]; finished: boolean; missing: string[]; running: boolean }
+export interface Sent extends Submission { filed: Filed[]; finished: boolean; missing: string[]; /** Lines that are only a sound, and still to be made. */ sounds: string[]; running: boolean }
 
 export const DIR = 'voices/record';
 const OWN = 'audio/own';
 /** Submissions this server is filing now, by film; on globalThis, since every route bundle that loads this module has to see
- *  the same. `unheard`: films whose Alma did not hear of the last lines. */
-const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; unheard: Set<string> } };
-export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), unheard: new Set() });
+ *  the same. `telling`: films whose Alma is being told; `unheard`: those where that did not work the last time. */
+const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; unheard: Set<string> } };
+export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), unheard: new Set() });
 
 /** One change of a film's page at a time. */
 export function inTurn<T>(slug: string, run: () => Promise<T>): Promise<T> {
@@ -62,7 +63,7 @@ async function readPage(film: FilmTarget): Promise<{ page: PageFile; text?: stri
     const p = JSON.parse(text) as PageFile;
     if (p.version === 1 && Number.isInteger(p.rev) && asRecord(p.voices) && asRecord(p.lines)) return { page: p, text };
   } catch { /* said below */ }
-  throw new RecordRefused('What you recorded can’t be shown: the page’s own file is broken. Your recordings are safe on your Mac. Tell Alma, or whoever gave you the link.', 422);
+  throw new RecordRefused('What you recorded can’t be shown: the page’s own file is broken. What it saved before is safe on your Mac. Tell Alma, or whoever gave you the link.', 422);
 }
 
 async function savePage(film: FilmTarget, text: string | undefined, page: PageFile, note: string): Promise<void> {
@@ -74,6 +75,8 @@ async function savePage(film: FilmTarget, text: string | undefined, page: PageFi
 
 /** No filing takes this long: a process of that number is another one by now. */
 const LONGEST_MS = 3 * 60 * 60 * 1000;
+/** How long ago something began on this Mac; for ever, when that was before it was last started. */
+const sinceStart = (at: string | undefined): number => { const ms = Date.now() - Date.parse(at ?? ''); return ms < os.uptime() * 1000 ? ms : Infinity; };
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const json = async (file: string): Promise<Record<string, unknown> | undefined> => { try { return asRecord(JSON.parse((await readText(file)) ?? '')); } catch { return undefined; } };
 
@@ -88,9 +91,9 @@ export async function submissions(film: FilmTarget): Promise<Sent[]> {
     return {
       version: 1, submission: n, at: asString(sub?.at) ?? '', goes_on: sub?.goes_on === 'director' ? 'director' : 'alma', sums: (asRecord(sub?.sums) ?? {}) as Record<string, string>,
       ai: (Array.isArray(sub?.ai) ? sub.ai : []) as string[], lines: (Array.isArray(sub?.lines) ? sub.lines : []) as Submission['lines'],
-      filed: (Array.isArray(filed?.lines) ? filed.lines : []) as Filed[], finished, missing: (Array.isArray(filed?.missing) ? filed.missing : []) as string[],
+      filed: (Array.isArray(filed?.lines) ? filed.lines : []) as Filed[], finished, missing: (Array.isArray(filed?.missing) ? filed.missing : []) as string[], sounds: (Array.isArray(filed?.sounds) ? filed.sounds : []) as string[],
       // the app may have stopped and started again while the studio's tool went on
-      running: !finished && (now.jobs.get(film.slug) === n || (pid !== undefined && Date.now() - Date.parse(asString(filed?.started) ?? '') < LONGEST_MS && alive(pid))),
+      running: !finished && (now.jobs.get(film.slug) === n || (pid !== undefined && sinceStart(asString(filed?.started)) < LONGEST_MS && alive(pid))),
     };
   }));
 }
@@ -173,9 +176,9 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     if (!line) throw new RecordRefused('That line is not in the list any more. Look again.', 409, true);
     if (!line.words) throw new RecordRefused('That line is only a sound, and is not recorded here.', 409);
-    if (!src) throw new RecordRefused('That recording did not arrive. Record it again.', 400);
+    if (!src) throw new RecordRefused('it did not arrive.', 400);
     const done = () => fs.rm(src, { force: true });
-    const sound = await soundOf(src).catch(async (e: unknown) => { await done(); throw e; });
+    const sound = await soundOf(src).catch(async (e: unknown) => { if (e instanceof RecordRefused && e.sound) await done(); throw e; });
     const file = `${await nextTake(film, line.id)}.${sound.ext}`;
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
     await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);

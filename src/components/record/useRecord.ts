@@ -16,20 +16,20 @@ const FILING_MS = 2000;
 /** The answers of `tailscale serve` while the app is not running on the Mac. */
 const NOT_THERE = [502, 503, 504];
 
-/** A recording on its way up. `refused`: the Mac will not have it, so it is to be recorded again. */
+/** A recording on its way up. `failed`: not there yet, and it can be tried again; `refused`: it is no recording the Mac can use. */
 export interface Pending { url: string; seconds: number; state: 'saving' | 'failed' | 'refused'; why?: string }
 interface Held { take: Take; url: string; /** Its name with the app, once it is up. */ file?: string }
 
-type Answer = { ok: true; view: RecordView } | { ok: false; away?: true; stale?: true; status?: number; error: string };
+type Answer = { ok: true; view: RecordView } | { ok: false; away?: true; stale?: true; sound?: true; error: string };
 async function ask(url: string, body?: object): Promise<Answer> {
   let r: Response;
   try {
     r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   } catch { return { ok: false, away: true, error: AWAY }; }
   if (NOT_THERE.includes(r.status)) return { ok: false, away: true, error: AWAY };
-  const d = (await r.json().catch(() => undefined)) as (RecordView & { error?: string; stale?: boolean }) | undefined;
+  const d = (await r.json().catch(() => undefined)) as (RecordView & { error?: string; stale?: boolean; sound?: boolean }) | undefined;
   if (r.ok && d) return { ok: true, view: d };
-  return { ok: false, status: r.status, error: d?.error ?? AWAY, ...(d?.stale ? { stale: true as const } : {}) };
+  return { ok: false, error: d?.error ?? 'Your Mac did not take it.', ...(d?.stale ? { stale: true as const } : {}), ...(d?.sound ? { sound: true as const } : {}) };
 }
 
 export const linesOf = (v: RecordView | undefined): RecordLine[] => v?.sheet?.scenes.flatMap((s) => s.lines) ?? [];
@@ -92,7 +92,7 @@ export function useRecord(slug: string) {
     say('saving');
     if (!h.file) {
       const up = await sendUpload(slug, new File([h.take.blob], `${line}.${h.take.ext}`, { type: h.take.blob.type }));
-      if (!up.ok) { say('failed', 'your Mac did not answer.'); void read(); return; }
+      if (!up.ok) { say('failed', /not answering|\(50[234]\)/.test(up.error) ? 'your Mac did not answer.' : 'your Mac did not take it.'); void read(); return; }
       h.file = up.file.file;
     }
     const before = linesOf(seen.current).find((l) => l.id === line)?.recording?.path;
@@ -101,8 +101,9 @@ export function useRecord(slug: string) {
     if (!a.ok && a.stale && linesOf(seen.current).find((l) => l.id === line)?.recording?.path === before) a = await change('take', { line, file: h.file });
     if (a.ok) { if (held.current.get(line) === h) { mark(line); letGo(line); } return; }
     if (a.stale) say('failed', 'this line was recorded in another tab too. Try again keeps this one.');
-    else if (a.away || (a.status ?? 0) >= 500) say('failed', 'your Mac did not answer.');
-    else { h.file = undefined; say('refused', a.error); }
+    else if (a.sound) say('refused', a.error);
+    else if (a.away) say('failed', 'your Mac did not answer.');
+    else { h.file = undefined; say('failed', a.error.replace(/^./, (c) => c.toLowerCase())); }      // sent up anew the next time
   }, [change, letGo, mark, read, slug]);
 
   /** A recording that has just ended. The line's last one stays the film's until this one is there. */

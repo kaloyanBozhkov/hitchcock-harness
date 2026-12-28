@@ -23,9 +23,9 @@ export type GoesOn = 'alma' | 'director';
 export interface List { characters: ListCharacter[]; scenes: ListScene[]; goesOn: GoesOn; /** Of script.md and voices/spec.py, as the list was made from them. */ sums: Record<string, string> }
 
 /** Why the page has nothing to show, or a press did nothing, in words for the owner. `stale`: the page is older than the
- *  film's state, and has to look again. */
+ *  film's state, and has to look again. `sound`: it is the recording itself that will not do, so sending it again is no use. */
 export class RecordRefused extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409 | 422, readonly stale = false) { super(message); }
+  constructor(message: string, readonly status: 400 | 404 | 409 | 422, readonly stale = false, readonly sound = false) { super(message); }
 }
 
 const SHEET = 'voices/record/sheet.json';

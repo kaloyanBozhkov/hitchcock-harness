@@ -135,8 +135,9 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   with `finished` at the end. Whoever goes on with the film reads that file: for each line its `state`, `in` (with `file`, `seconds`,
   `speech_start`, `speech_end`, `transcript`), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
   record; and `ai`, the characters the person wants an AI voice for after all.
-- **While lines are being filed** (`started` and no `finished`) nobody runs `record.py`, `own_voice.py` or anything else that writes
-  `audio/lines.json`: it has no lock.
+- `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
+- **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
+  `lock_lines`), and say so.
 - Not for an episode of a series, nor for a film that is not on Blender (exit 1).
 
 ## Where a line's words start and end

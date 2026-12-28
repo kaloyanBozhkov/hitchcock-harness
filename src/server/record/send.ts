@@ -2,7 +2,8 @@
 //   1. send() writes what is sent, voices/record/submitted-<n>.json, and answers at once. One submission of a film at a time.
 //   2. file() goes on behind it: pick.py --own for a character who is newly the owner's, then the studio's record_page.py file, which
 //      hands each recording to own_voice.py and writes filed-<n>.json line by line.
-//   3. tell() lets Alma know, when the film is hers to go on with. A film whose list says `director` is somebody else's: they read
+//   3. tellLast() lets Alma know, when the film is hers to go on with, and page.json keeps that she was told. One that was not (the
+//      app stopped meanwhile, or she could not be reached) is told when the page is next looked at. A film whose list says `director` is somebody else's: they read
 //      filed-<n>.json, and Alma hears only of what has to be mended on this Mac.
 // own_voice.py loads voices/spec.py, the film's own Python, which no other press in the app runs. So: only here, never when the
 // page opens or a recording comes up; only while script.md and spec.py are byte for byte those the list was made from (asked
@@ -21,7 +22,7 @@ import { pythonBin } from '../config';
 import { pokeFilm } from '../films/watcher';
 import { readJson } from '../library/sources';
 import { isOld, RecordRefused, type List } from './sheet';
-import { DIR, inTurn, now, readFor, recordView, SENDABLE, submissions, type RecordView, type Submission } from './state';
+import { DIR, inTurn, now, readFor, readRecord, recordView, SENDABLE, type RecordView, type Submission } from './state';
 
 const TOOL = path.join('tools', 'voices', 'record_page.py');
 /** The tool stops a line by itself after 300 s; this is for a tool that hangs. */
@@ -50,20 +51,18 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
       now.jobs.delete(slug);
       throw e;
     }
-    const newly = [...new Set(sheet.characters.filter((c) => c.untold).map((c) => personOf(c.id)))];
-    void file(film, list, sub, newly).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); });
+    void file(film, list, sub).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); void tellLast(slug); });
     return recordView(slug);
   });
 }
 
-/** `newly`: who is to have an AI voice since the last submission. */
-async function file(film: FilmTarget, list: List, sub: Submission, newly: string[]): Promise<void> {
+async function file(film: FilmTarget, list: List, sub: Submission): Promise<void> {
   const w = new Writer('record page', film.show);
   const cast = ((await readJson(path.join(film.dir, 'voices', 'cast.json'))) ?? {}) as Record<string, { voice_type?: string } | undefined>;
   for (const cid of new Set(sub.lines.map((l) => l.character))) {
     if (cast[cid]?.voice_type === 'own') continue;
     // one that could not be marked has its lines refused by own_voice.py, which says so for each
-    await runVoicePick(film, w, [cid, '--own', '--note', `The user, ${sub.at.slice(0, 10)}, on the record page: "My voice"`]).catch((e: unknown) => console.error(`[record page] ${film.slug}, ${cid}:`, e));
+    await runVoicePick(film, w, [cid, '--own', '--name', list.characters.find((c) => c.id === cid)?.name ?? cid, '--note', `The user, ${sub.at.slice(0, 10)}, on the record page: "My voice"`]).catch((e: unknown) => console.error(`[record page] ${film.slug}, ${cid}:`, e));
   }
   await w.ran(`${TOOL} file --submission ${sub.submission}`, film.show(path.join(film.dir, DIR)));
   await new Promise<void>((done) => {
@@ -71,11 +70,10 @@ async function file(film: FilmTarget, list: List, sub: Submission, newly: string
       { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), timeout: limitMs(sub.lines.length), maxBuffer: 4 << 20 },
       (err, _out, stderr) => { if (err && err.code !== 1) console.error(`[record page] ${film.slug}, submission ${sub.submission}: ${stderr.trim().split('\n').at(-1) || err.message}`); done(); });
   });
-  await tell(film, list, sub, newly);
 }
 
 /** What the film's Alma hears once the lines are filed; undefined when there is nothing for her to do. */
-export function messageFor(list: List, sub: Submission, filed: { line: string; state: string; heard?: string; script?: string; why?: string }[], missing: string[], newly: string[]): string | undefined {
+export function messageFor(list: List, sub: Submission, filed: { line: string; state: string; heard?: string; script?: string; why?: string }[], { missing, sounds }: { missing: string[]; sounds: string[] }, newly: string[]): string | undefined {
   const name = (id: string) => list.characters.find((c) => c.id === id)?.name ?? id;
   const of = (state: string) => filed.filter((f) => f.state === state);
   const done = of('in').map((f) => f.line);
@@ -87,24 +85,35 @@ export function messageFor(list: List, sub: Submission, filed: { line: string; s
   if (sub.goes_on === 'director') return failed.length ? `${tag(done.length)} ${defuse(`The user sent lines from the record page. ${mend}Only that is yours: the director goes on with this film, not you. ${where} has the rest.`)}` : undefined;
   const words = of('words').map((f) => `${f.line}: the script says “${f.script}”, they said “${f.heard}”`);
   return `${tag(done.length)} ${defuse(
-    `The user recorded lines on the record page and sent them; the app has filed them (${where} has each one's file, length, and first and last word). ` +
+    `${sub.lines.length ? `The user recorded lines on the record page and sent them; the app has filed them (${where} has each one's file, length, and first and last word). ` : 'The user chose who speaks on the record page, and sent that choice; no recording came with it. '}` +
     `${done.length ? `In the film: ${done.join(', ')}. ` : ''}` +
     `${words.length ? `Said in other words, so not used: ${words.join('; ')}. The page shows them both versions and asks for that line again; change the script only when they say so. ` : ''}` +
     `${of('nothing').length ? `Nothing was heard in: ${of('nothing').map((f) => f.line).join(', ')}. The page asks for them again. ` : ''}${mend}` +
     `${newly.length ? `They want an AI voice for ${newly.map((id) => `${name(id)} (${id})`).join(' and ')}: nothing was quoted or paid. Go on as the recipe says for a character without a voice, with the price on its card first. ` : ''}` +
-    `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes, and run nothing that writes audio/lines.json while the page is filing.` : done.length && !failed.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
+    `${sounds.length ? `Only a sound, which the page cannot record, and still to be made: ${sounds.map((id) => `${id} “${list.scenes.flatMap((s) => s.lines).find((l) => l.id === id)?.read ?? ''}”`).join(', ')}. Ask the user how they want it; it holds up nothing else. ` : ''}` +
+    `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes.` : done.length && !failed.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
 }
 
-async function tell(film: FilmTarget, list: List, sub: Submission, newly: string[]): Promise<void> {
-  const mine = (await submissions(film)).find((s) => s.submission === sub.submission);
-  const message = messageFor(list, sub, mine?.filed ?? [], mine?.missing ?? [], newly);
-  now.unheard.delete(film.slug);
-  if (!message) return;
+/** Tells of every submission that is over and was not told yet, oldest first, and writes down that it was. Nothing for one that is
+ *  still being filed, and nothing when there is nothing to tell. */
+export async function tellLast(slug: string): Promise<void> {
+  if (now.telling.has(slug)) return;
+  now.telling.add(slug);
   try {
-    const { sendToAlma } = await import('../claude/thread');
-    await sendToAlma(film.slug, message);
+    const { film, list, page, sent } = await readRecord(slug);
+    const due = sent.filter((s) => s.submission > (page.told ?? 0));
+    for (const s of due) {
+      if (!list || s.running || now.jobs.has(slug)) return;
+      const before = new Set(sent.findLast((x) => x.submission < s.submission)?.ai);
+      const message = messageFor(list, s, s.filed, s, s.ai.filter((id) => !before.has(id)));
+      if (message) { const { sendToAlma } = await import('../claude/thread'); await sendToAlma(film.slug, message); }
+      await inTurn(slug, async () => { const r = await readRecord(slug); await r.save({ ...r.page, told: s.submission }, `submission ${s.submission}: told`); });
+    }
+    now.unheard.delete(slug);
   } catch (e) {
-    now.unheard.add(film.slug);
-    console.error(`[record page] ${film.slug}: Alma did not hear of submission ${sub.submission}:`, e);
+    now.unheard.add(slug);
+    console.error(`[record page] ${slug}: Alma did not hear of the last lines:`, e);
+  } finally {
+    now.telling.delete(slug);
   }
 }

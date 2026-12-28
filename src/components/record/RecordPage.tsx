@@ -111,6 +111,7 @@ function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean })
     <Note>
       <span>This page needs your microphone. Recordings go to your Mac and nowhere else.</span>
       <Tap primary className="px-4" disabled={asking} onClick={() => void recorder.allow()}>Turn on the microphone</Tap>
+      <span className="text-[13px] text-sub">Safari may ask again after a while without recording. To allow it for good: the page menu in the address bar, Website Settings, Microphone, Allow.</span>
     </Note>
   );
 }

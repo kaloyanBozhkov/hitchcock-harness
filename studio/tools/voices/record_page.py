@@ -19,9 +19,10 @@ voices/record/submitted-<N>.json to own_voice.py, one line at a time, and writes
 and with "finished" at the end. One run at a time in a film (a lock the system lets go of when the run ends), LINE_SECONDS a
 line at most. own_voice.py runs the film's own spec.py: only while script.md and spec.py are byte for byte those the list was
 made from. A submission is filed once: what was not filed is sent again, as the next one. Exit 0: every line is in the
-film; 1: one is not; 2: it cannot be filed; 3: another run is filing.
+film; 1: one is not; 2: it cannot be filed; 3: another run was filing for longer than a line takes.
     filed-<N>.json   submission, goes_on, ai (characters the person wants an AI voice for), pid, started, finished, lines, and
-                     missing: the ids of the lines a person speaks that are not in the film yet
+                     missing: the ids of the lines a person speaks that are not in the film yet, and sounds: those of theirs that
+                     are only a sound ("[laughs]"), which the page cannot record: still to be made some other way
     a line that is in   line, character, state "in", recording (as it came), file (the line's sound), seconds, speech_start and
                      speech_end (s in that file), transcript
     one that is not  state "words" (said otherwise: script, heard), "nothing" (no speech in it) or "failed" (why: the tool's words)
@@ -180,6 +181,7 @@ def write_whole(p, data):
 
 
 running = None                                      # the tool at work on a line: a process group of its own, with Whisper in it
+lock = None                                         # held while lines are filed, by that tool too: it may outlive this run
 
 
 def stop(*_):
@@ -203,7 +205,8 @@ def one_line(F, l, sums):
         return dict(out, state='failed', why='script.md or voices/spec.py changed after the lines were sent: make the list again (record_page.py make), then send them again')
     src = os.path.join(F, l['recording'])
     running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, '--lines', l['line']], env=dict(os.environ, FILM=F),
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                               pass_fds=[lock.fileno()] if lock else ())
     try:
         said, _ = running.communicate(timeout=LINE_SECONDS)
     except subprocess.TimeoutExpired:
@@ -222,35 +225,40 @@ def one_line(F, l, sums):
 
 
 def still_missing(F, S, ai):
-    """The lines a person speaks that have no recording of the words of now in the film."""
+    """(the lines a person speaks that have no recording of the words of now in the film, those of theirs that are only a sound
+    ("[laughs]") and are not in it at all: nobody can record one on the page, so somebody has to make it)"""
     theirs = {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
-    have = {r['id']: ' '.join(folded(r.get('text', ''), S['equiv'])) for r in film.load_lines(F) if r.get('own')}
-    return [l['id'] for s in S['scenes'] for l in s['lines'] if base(l['character']) in theirs - {base(c) for c in ai} and have.get(l['id']) != l['fold']]
+    built = film.load_lines(F); have = {r['id']: ' '.join(folded(r.get('text', ''), S['equiv'])) for r in built if r.get('own')}
+    mine = [l for s in S['scenes'] for l in s['lines'] if base(l['character']) in theirs - {base(c) for c in ai}]
+    return [l['id'] for l in mine if l['fold'] and have.get(l['id']) != l['fold']], [l['id'] for l in mine if not l['fold'] and l['id'] not in {r['id'] for r in built}]
 
 
 def file_(F, n):
     at = lambda name: os.path.join(F, 'voices', 'record', f'{name}-{n}.json')
     sub = read_json(at('submitted')); S = read_json(path_of(F))
     if not sub.get('lines') and not sub.get('ai'): print(f'there is no submission {n} to file'); return 2
-    lock = open(os.path.join(F, 'voices', 'record', '.filing.lock'), 'w')
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print('another run is filing lines of this film'); return 3
+    global lock
+    lock = open(os.path.join(F, 'voices', 'record', '.filing.lock'), 'w'); until = time.time() + LINE_SECONDS + 30
+    while True:                                     # what a run that was killed had started may still be at its line: wait for it
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if time.time() > until: print('another run is filing lines of this film'); return 3
+            time.sleep(0.2)
     if os.path.exists(at('filed')): print(f'submission {n} was filed already, or was cut off: send the lines again'); return 2
-    signal.signal(signal.SIGTERM, lambda *_: (stop(), os._exit(143)))       # cut off: "finished" stays away, and the page says so
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):                # cut off: "finished" stays away, and the page says so
+        signal.signal(s, lambda n, _: (stop(), os._exit(128 + n)))
     now = lambda: time.strftime('%Y-%m-%dT%H:%M:%S%z')
     out = dict(version=VERSION, submission=n, goes_on=sub.get('goes_on'), ai=sub.get('ai', []), pid=os.getpid(), started=now(), lines=[])
     write_whole(at('filed'), out)
     for l in sub['lines']:
         out['lines'].append(one_line(F, l, sub['sums'])); write_whole(at('filed'), out)
-    out.update(missing=still_missing(F, S, out['ai']), finished=now()); write_whole(at('filed'), out)
+    missing, sounds = still_missing(F, S, out['ai'])
+    out.update(missing=missing, sounds=sounds, finished=now()); write_whole(at('filed'), out)
     print(f'voices/record/filed-{n}.json: ' + (', '.join(f'{l["line"]} {l["state"]}' for l in out['lines']) or 'no lines'))
     return 0 if all(l['state'] == 'in' for l in out['lines']) else 1
 
 
-def link(F):
-    """The page's address, or its path alone when nobody says where the app is; and whether a phone can open it."""
 def phone_address():
     """Where a phone finds the app: HARNESS_PHONE_URL, else what scripts/dev-remote.mjs keeps in the app's harness folder while
     it runs, if that is an https address and nothing else. None without either."""

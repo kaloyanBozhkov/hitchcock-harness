@@ -12,7 +12,7 @@ F = film.film_root(); a = sys.argv[1:]
 MIN = float(a[a.index('--min') + 1]) if '--min' in a else 2.0
 TO = float(a[a.index('--to') + 1]) if '--to' in a else 2.6
 D = os.path.join(F, 'audio', 'padded'); os.makedirs(D, exist_ok=True)
-L = film.load_lines(F); n = 0
+lock = film.lock_lines(F); L = film.load_lines(F); n = 0
 for l in L:
     if not l.get('file'): continue
     src = film.path_of(F, l['file']); d = dur(src); key = l.get('id') or f"{l.get('shot')}-{l.get('idx')}"
