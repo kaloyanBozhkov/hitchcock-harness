@@ -96,4 +96,20 @@ class Body(unittest.TestCase):
         to = dict(TAIL, rest=[[40, 0], [20, 0], [0, 0], [0, 0]]); free, held = (run(to, [matrix()] * 48, CHAIN, touch=t)[1][..., 0].max() for t in (None, touch)); self.assertGreater(free, 0.2); self.assertLess(held, wall + 0.004)
 
 
+    def test_what_points_straight_into_the_floor_folds(self):
+        def touch(i, M, f):
+            end = M[:3, 3] + 0.1 * M[:3, 1]; return (np.array([0, 0, 1.0]), -end[2], end - M[:3, 3]) if end[2] < -1e-5 else None
+        down = [(matrix(trails.about([1, 0, 0], -math.pi / 2)), 0.1)] + CHAIN[1:]; at = [matrix(at=(0, 0, 0.12))] * 48; free, held = (run(TAIL, at, down, touch=t)[1][..., 2].min() for t in (None, touch)); self.assertLess(free, -0.2); self.assertGreater(held, -0.01)
+
+    def test_no_room_for_the_curl(self):
+        def low(f, share): return share - 0.4 if 40 <= f < 80 else -1.0
+        low.frames = 120; got = trails.room(low, FPS); np.testing.assert_allclose(got[40:80], 0.25, atol=1e-9); np.testing.assert_allclose([got[0], got[119]], 1); self.assertLess(np.abs(np.diff(got)).max(), 0.1); low.frames = 30; self.assertIsNone(trails.room(low, FPS), 'room all along')
+        def flat(f, share): return 1.1 - share
+        flat.frames = 5; self.assertIsNone(trails.room(flat, FPS), 'on his back it is best held to the side, though under the floor')
+        rest = dict(TAIL, rest=[[-40, 0]] * 4); a, b = (tips(trails.simulate(rest, np.array([matrix()] * 48), HEAD, CHAIN, [{}] * 48, 's', FPS, None, c), [matrix()] * 48, CHAIN)[1] for c in (np.zeros(48), None)); self.assertGreater(a[:, -1, 1].min(), 0.35, 'straight behind'); self.assertLess(b[:, -1, 1].max(), 0.3)
+
+    def test_the_outermost_points_stand_for_the_skin(self):
+        p = np.random.default_rng(1).normal(size=(500, 3)); got = trails.spread(p, 20); self.assertEqual(len(got), 20); self.assertGreater(np.ptp(got[:, 2]), 0.9 * np.ptp(p[:, 2])); self.assertEqual(len(trails.spread(p[:5], 20)), 5)
+
+
 if __name__ == '__main__': unittest.main()

@@ -799,7 +799,8 @@ and its mouth cues first, made from its previz take:
   speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
   ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. However fast the head turns a bone
   bends only a few degrees off its place, and none goes deeper into the head, the torso or the thighs than it is at rest, or under the floor (z 0).
-  They don't know the furniture or the character's own arms: look at a sit and a lie. The same scene gives the same movement; the run says which moved, and the take
+  Who lies down on the side the tail is curled to has it straight behind while he lies there. They don't know the furniture or the character's own
+  arms: look at a sit. The same scene gives the same movement; the run says which moved, and the take
   json has it (`rigs.<KEY>.trails`: the chains, the bones, `deepest_mm`). The grey previz has no ears and no tail, and a model without `rig.trails` renders as it did.
   How stiff, how far and what each feeling does are the tables at the top of the file (`KINDS`, `FELT`). Tests: `test_trails.py`.
 - **What a figure feels** (`feel()`, `kit/moods.py`) shows on its own face, which got its moods from `face.py`
