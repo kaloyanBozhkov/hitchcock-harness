@@ -36,7 +36,8 @@ recording, so the spec matches the file.
 | `element_line.py` | `element_line.py C01 [--option N \| --preview FILE] [--dry-run] [--force]` | cuts "This is how I look and this is how I sound." from the picked candidate (the chosen option, else the preview in `cast.json`) by its word times → `cast/<CID>-<name>/voice/element-line-5s.mp3` (+ `-raw.mp3`), its entry in `voices/element-lines-5s.json` |
 | `fal_tts.py` | `fal_tts.py preview quote <CID> --round r1 --voice <endpoint>#<voice> …` · `clone quote <CID> --from <file>` · `record quote [<CID> …] [--redo V05 …] [--dry-run]` · `run --quote <QID>` · `voices` | a Blender film's voices on fal.ai (On fal.ai, below) |
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
-| `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--no-clean] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
+| `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--how raw\|clean\|studio] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
+| `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
 | `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
@@ -83,15 +84,11 @@ can have an AI voice.
 - **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
   ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some
   lines were recorded, name them with `--lines`.
-- **What is done to the sound:** the ends are trimmed (0.1 s before the first word, 0.35 s after the last), and the line is
-  made as loud as the film's AI lines are in the middle case (-20 dBFS over the voice when there are none), its peaks under
-  -1.5 dBFS. When AI lines come later at another loudness, `record.py` brings the recordings along. Speed, pitch and pauses
-  are the person's: no `TEMPO`, no `BEAT` (a line with a written (beat) is recorded in one go), and `speed_up.py` leaves
-  these lines alone.
-- **Noise clean-up is on, and light:** the rumble under 70 Hz goes and steady noise (a fridge, a fan, hiss) comes down
-  about 9 dB. It is on because a phone at arm's length hears the room, and beside a clean AI voice in the same scene the
-  room would switch on and off with each line. It is skipped when the noise is 50 dB or more under the voice.
-  `--no-clean` leaves the noise in. The sidecar and `lines.json` say which was done (`clean`).
+- **What is done to the sound:** the ends are trimmed (0.1 s before the first word, 0.35 s after the last), the recording is
+  cleaned up (next heading), and the line is made as loud as the film's AI lines are in the middle case (-20 dBFS over the voice
+  when there are none), its peaks under -1 dBTP. When AI lines come later at another loudness, `record.py` brings the
+  recordings along. Speed, pitch and pauses are the person's: no `TEMPO`, no `BEAT` (a line with a written (beat) is recorded
+  in one go), and `speed_up.py` leaves these lines alone.
 - **The scene follows the recording.** `lines.json` has each line's real length and first and last word, as for any line, so
   the scene script times its shots from them, `dialogue.py` places the lines and `lipsync.py` moves the mouth, all as they do
   for an AI voice.
@@ -106,6 +103,38 @@ can have an AI voice.
   recording holds one language: with characters in two, name one (`--character`). `lipsync.py` follows the sounds of
   another alphabet by itself; for a Latin one give it `--phonetic`.
 - Whose voice it is matters: record yourself, or someone who has said yes to it. No copy of a person's voice is made.
+
+### The clean-up
+
+`polish.py` does what a sound editor does by hand, with ffmpeg's own filters, in three edits:
+
+| Edit | What it does |
+|---|---|
+| `raw` | as recorded: trimmed, and as loud as the film's lines |
+| `clean`, for every line unless another is chosen | also: overloaded peaks rebuilt, the rumble under 80 Hz cut, clicks and mouth sounds taken out, a mains hum and the room's steady noise taken down (up to 16 dB) |
+| `studio` | also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft words nearer to each other (3:1), with breaths and pauses held down. All of it is left out when noise is still near the voice |
+
+- **The settings follow the recording.** The noise is measured in its pauses, in 15 bands; a step with nothing to do is left
+  out, and the run and `lines.json` (`takes[0].polish`) say which were done, and the noise under the voice before and after.
+- **Choose:** `own_voice.py … --how studio` for the lines handed in, or later `polish.py choose V05 studio` (or `C01`, for all of
+  a character's lines), then `record.py --redo V05`. No new recording is needed: the edit starts from the file in `audio/own/`
+  each time, which never changes. The choice is kept in `voices/polish.json`, `{"C01": "studio", "V05": "raw"}`: a line's own
+  first, then its character's, then `clean`. A file with a mistake in it stops the run with a word: it is never passed over or
+  written over.
+- **The length and the word times are the same in all three,** so the scene, the shots and the mouth stay as they are.
+- **Hear it first:** `polish.py preview audio/own/<recording> --line V05 --how studio` makes `before.wav` and `after.wav`, equally
+  loud, in the app's harness folder (kept 14 days, never in the film), and prints where they are. `after.wav` is made by the
+  function that makes the film's line: once the line is filed, it is the same file. `in_film` says whether the film has that edit
+  now.
+- **Is the recording good enough?** `polish.py check <recording>` answers `good`, `fine` or `again` with one sentence for the
+  person and the numbers. `again` is too loud for the microphone, very quiet, noise nearly as loud as the voice, or no voice.
+  An echoing room is only a hint: it is read from how fast the ends of the words fall away. Noise is told from the pauses, so
+  nothing is said of it when there is none.
+- **What it cannot do:** take an echo away, or take out sounds that come and go, such as a car or another voice.
+- **A line filed before there was a choice** is built as it was then, until an edit is chosen for it (or for its character), or
+  its recording is handed in again.
+- After a change to a setting: `fixtures/polish/measure_polish.py`, which prints a table of what each edit does to speech in eight
+  made rooms, and what Whisper hears in it.
 
 ## The record page
 

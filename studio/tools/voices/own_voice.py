@@ -4,7 +4,8 @@ found by their words. Runs on this Mac and calls no service: nothing is paid and
                                                               with own recordings (pick.py C01 --own) that is heard in it
     FILM=<film> .venv/bin/python tools/voices/own_voice.py <recording> --lines V05 V07    these lines; each has to be in it
     FILM=<film> .venv/bin/python tools/voices/own_voice.py <recording> --character C01    only this character's lines
-        [--no-clean]         leave the room's noise in
+        [--how studio]       how these lines are edited from now on: raw, clean (every line's, unless another was chosen) or
+                             studio (polish.py). --no-clean is --how raw
         [--said V05]         the person says that what a run before showed for this line does have the script's words, and was
                              only heard wrong: that stretch of the recording is filed, for the script's text of now
         [--whisper <json>]   words Whisper already wrote for this file (tools/stt), instead of running it
@@ -14,9 +15,9 @@ A line is found when all its words are heard, in order, with no other word run o
 more than once is taken from the last time. Speech that goes on within GOES_ON after a line, when the line was named or a long
 pause comes next, makes it a line said in other words: "under the mat, the red one". Two lines with the same words are found in the script's order, one that has no
 recording yet first. Each found line is
-cut in the pauses around it, its low rumble and steady noise taken down (CLEAN; only when there is some), and written to
-audio/raw/<VID>-<name>-<n>.own.wav. Then record.py builds the lines: ends trimmed, as loud as the other characters' lines,
-never sped up; and lines.json has their real length, which the previz lines, the dialogue track and the mouth cues follow.
+cut in the pauses around it and written to audio/raw/<VID>-<name>-<n>.own.wav, as it was recorded. Then record.py builds the
+lines: cleaned up (polish.py), ends trimmed, as loud as the other characters' lines, never sped up; and lines.json has their real
+length, which the previz lines, the dialogue track and the mouth cues follow.
 The person was meant to speak the lines named, or, with none named, every line of theirs that has no recording yet: one of
 these that was not filed is said, and the exit code is 1. So name the lines when only some were recorded.
 The same words in another spelling are the same words: digits, contractions (I'm, I am), a number in Bulgarian; an "um" right before a line is no part of it, and a "Thank you." that Whisper wrote over silence at the end is nobody's.
@@ -27,7 +28,7 @@ import difflib, glob, json, os, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import numpy as np
-import film, speech
+import film, polish, speech
 from measure import samples
 
 RUN_ON = 350                     # ms: words with a shorter pause between them were said in one go
@@ -36,8 +37,6 @@ ROOM = 1000                      # ms: no more than this is kept before a line's
 ALIKE = 0.5                      # how much of a line has to be heard, anywhere, for it to be the line said in other words
 FILLERS = {'um', 'umm', 'uhm', 'uh', 'uhh', 'erm', 'hm', 'hmm', 'ъ', 'ъъ', 'ъм'}
 INVENTED = (('thank', 'you'), ('thank', 'you', 'for', 'watching'), ('thanks', 'for', 'watching'))     # what Whisper writes over silence
-NOISY = 50                       # dB: noise further than this under the voice is left alone
-CLEAN = 'highpass=f=70,afftdn=nr=10:nf={floor:.0f}'
 
 
 def heard_tokens(W, eq):
@@ -155,12 +154,12 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=Non
 
 
 def silences_of(x, W):
-    """(the recording's silences as spans in ms, how loud its voice is and its background, in dBFS). The voice is measured on
+    """The recording's silences as spans in ms. How loud the voice is, is measured on
     the words only: a recording can be mostly silence."""
     e = speech.level(x); said = np.zeros(len(e), bool)
     for w in W: said[int(1000 * w['start'] / speech.HOP):int(1000 * w['end'] / speech.HOP) + 1] = True
     loud = np.percentile(e[said] if said.any() else e, 95)
-    return speech.silences(e - loud), loud - speech.FULL, float(np.percentile(e, 3)) - speech.FULL
+    return speech.silences(e - loud)
 
 
 def on_sound(W, silences):
@@ -197,13 +196,13 @@ def invented(W, silences, texts, eq):
 
 def listen(x, W, texts=(), eq=None):
     """What was heard in a recording x, made ready for find(): (its words on their sound, the silence between each two of them as
-    (from, to) in ms, how loud the voice is and the room, in dBFS); None when nobody speaks in it. W: what Whisper wrote. texts:
+    (from, to) in ms); None when nobody speaks in it. W: what Whisper wrote. texts:
     the script's lines, all of them: a number is put as they have it (film.as_written), and words nobody said are left out."""
     W = [w for w in W if w.get('type', 'word') == 'word']
     if not W or speech.empty(x): return None
-    silences, loud, floor = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
+    silences = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
     W = on_sound(film.as_written(W, texts, eq), silences)
-    return W, [between(silences, W, i) for i in range(len(W) - 1)], loud, floor
+    return W, [between(silences, W, i) for i in range(len(W) - 1)]
 
 
 def keep_original(F, src):
@@ -250,14 +249,16 @@ def options(a):
     """The command line: (the recording, {option: its values})."""
     got, files, key = {}, [], None
     for x in a:
-        if x in ('--no-clean',): got[x] = []; key = None
-        elif x in ('--lines', '--character', '--said', '--whisper'): key = x; got[key] = []
+        if x == '--no-clean': got['--how'] = ['raw']; key = None
+        elif x in ('--lines', '--character', '--said', '--whisper', '--how'): key = x; got[key] = []
         elif x.startswith('--'): sys.exit(f'own_voice.py has no {x} (see --help)')
         elif key: got[key].append(x); key = key if key in ('--lines', '--said') else None
         else: files.append(x)
     if len(files) != 1: sys.exit('name one recording, before the options: own_voice.py <recording> [--lines V05 …]')
     for k, v in got.items():
-        if k != '--no-clean' and not v: sys.exit(f'{k} needs a value')
+        if not v: sys.exit(f'{k} needs a value')
+    if '--how' in got: got['--how'][0] = got['--how'][0].lower()
+    if '--how' in got and got['--how'][0] not in polish.HOW: sys.exit(f'--how is one of {", ".join(polish.HOW)}')
     return os.path.abspath(os.path.expanduser(files[0])), got
 
 
@@ -266,6 +267,8 @@ def main():
     F = film.film_root(); src, opt = options(sys.argv[1:]); S = film.load_spec(F); eq = getattr(S, 'EQUIV', {})
     if not os.path.isfile(src): src = next(filter(os.path.isfile, [os.path.join(F, os.path.relpath(src))]), src)      # audio/own/…, as the film has it
     if not os.path.isfile(src): sys.exit(f'no such recording: {src}')
+    try: polish.choices(F)                                   # record.py goes by it, and --how writes in it
+    except ValueError as e: sys.exit(str(e))
     cp = os.path.join(F, 'voices', 'cast.json')
     cast = json.load(open(cp, encoding='utf-8')) if os.path.exists(cp) else {}
     name = lambda cid: (cast.get(cid) or {}).get('name') or cid
@@ -300,7 +303,7 @@ def main():
         W = film.words_of(kept, language=language)
     heard = listen(x, W, text.values(), eq)
     if not heard: sys.exit('no speech was heard in it: listen to it, and record it again')
-    W, gaps, loud, floor = heard
+    W, gaps = heard
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])
     seen, said = shown(kept), {}
     for lid in wanted:           # what was shown for it, and nothing else that may be found now; once vouched for, it stays so
@@ -309,7 +312,6 @@ def main():
     found, other, left = find(W, [b - a for a, b in gaps], [(l, text[l]) for l in pool], eq, list(text), meant, set(wanted) - set(meant), asked, said)
     for lid in opt.get('--said', []):
         if lid not in found: other.pop(lid, None); print(f'{lid}: nothing was shown for it yet in this recording, or the script has changed: run this without --said first')
-    dirty = '--no-clean' not in opt and bool(loud - floor < NOISY)
     span = lambda i, j: f'{W[i]["start"]:.1f} to {W[j]["end"]:.1f} s'
     filed = []
     for lid in sorted(set(found) & set(wanted), key=lambda l: found[l]):
@@ -317,11 +319,10 @@ def main():
         a = max(sum(gaps[i - 1]) / 2 if i else 0, 1000 * W[i]['start'] - ROOM, 0) / 1000
         b = min(sum(gaps[j]) / 2 if j + 1 < len(W) else len(x) / speech.RATE * 1000, 1000 * W[j]['end'] + ROOM) / 1000
         dst = new_take(F, lid, name(who[lid])); part = os.path.join(os.path.dirname(dst), '.cut.wav')   # whole before it has its name
-        # the whole recording goes through the clean-up before the cut, so that it has heard the noise when the line begins
-        film.ff('-i', kept, '-vn', '-af', (CLEAN.format(floor=min(max(floor, -80), -20)) + ',' if dirty else '') + f'atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS',
+        film.ff('-i', kept, '-vn', '-af', f'atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS',
                 '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', part)
         heard = [dict(w, start=round(max(0.0, w['start'] - a), 3), end=round(w['end'] - a, 3)) for w in W[i:j + 1]]
-        note = dict(words=heard, recording=rel, cut_from=round(a, 3), cut_to=round(b, 3), clean=dirty, **(dict(said=text[lid]) if lid in said else {}))
+        note = dict(words=heard, recording=rel, cut_from=round(a, 3), cut_to=round(b, 3), **(dict(said=text[lid]) if lid in said else {}))
         with open(os.path.splitext(dst)[0] + '.stt.json', 'w', encoding='utf-8') as fh: json.dump(note, fh, indent=1, ensure_ascii=False)
         os.replace(part, dst)
         filed.append(lid); print(f'{lid} {name(who[lid])}: found, {span(i, j)}: "{words(i, j)}"')
@@ -346,9 +347,9 @@ def main():
     more = [l for l in text if l in found and l not in wanted]
     if more: print('also in it, not asked for:', ' '.join(more))
     if left: print('also heard, and left out:', '; '.join(f'{span(i, j)} "{words(i, j)}"' for i, j in left))
-    if filed: print('its noise was taken down a little (--no-clean leaves it in)' if dirty else 'its noise was left in' if '--no-clean' in opt else 'no clean-up needed')
     code = 0
     if filed:
+        if '--how' in opt: polish.choose(F, filed, opt['--how'][0])
         sys.stdout.flush()
         code = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--redo', *filed], env=dict(os.environ, FILM=F)).returncode
         if code: print(f'the takes are in audio/raw/, but record.py stopped: when that is put right, run record.py --redo {" ".join(filed)}')

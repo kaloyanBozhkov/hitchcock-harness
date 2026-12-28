@@ -240,7 +240,7 @@ def check(F, take, line):
     src = os.path.join(F, take); x = own_voice.samples(src)
     got = own_voice.listen(x, film.words_of(src, language=language), [l['words'] for l in lines], eq) if len(x) else None
     if not got: return dict(line=line, state='nothing')
-    W, gaps, _, _ = got
+    W, gaps = got
     found, other, _ = own_voice.find(W, [b - a for a, b in gaps], [(l['id'], l['words']) for l in pool], eq, [l['id'] for l in lines], [line], set(), [line])
     if line in found: return dict(line=line, state='right')
     i, j = other.get(line, (0, len(W) - 1)); heard = ' '.join(w['text'] for w in W[i:j + 1])
