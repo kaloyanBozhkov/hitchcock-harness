@@ -245,7 +245,8 @@ On a fitted figure the `lap` hands land on the seated thighs' top (the thighs' f
 slid back toward the hip when the knee end is past the arm's reach; a figure whose arms reach no point of its thighs'
 top (a chibi whose hanging hands are at its belly) keys them as low as the arms go and prints `previz kit: WARN <FIG> lap
 at <t>s is <d> m past its <side> arm's reach`. Its grey thighs are as thick as the body's (`thigh_r` behind, `thigh_top`
-in front), so it rests on the cushion; the mannequin's keep 0.062. With a version's extents, the presets whose hands pass
+in front), so it rests on the cushion; the mannequin's keep 0.062. Where a round belly (the extents') covers the lap of short
+legs, the hands lie before it, to its sides (`body.beside()`). With a version's extents, the presets whose hands pass
 the torso clear it (`front`, `wrists_front` and `crossed` in front, `behind` at the back): the fingertips and the elbow
 poles move by as much as the torso and the arms are thicker than the grey parts, and a short arm's hands stop toward
 their own side (within 0.85 of the arm, the elbow bent and out); `crossed` folds the forearms on the torso's front, as
@@ -721,6 +722,9 @@ folder, the clock, the lines, each character's model with its meshes, and what t
   itself counts (not "Line green shirt"), the run names the parts it took, and in a style with an even line the two names mean nothing.
   Through a hole in a hollow
   body the ink of its far side shows, dark.
+- **Drawn, not lit:** a part that should keep its own flat colour in light and shade (a drawn eye, the inside of a mouth) has a material with a black
+  base colour and its colour or picture in the emission. The look leaves it as it is, and it doesn't count as skin. A face that is drawn so altogether (a flat
+  doodle's) can't be burnt out by any light, and the checks don't ask.
 - **A colour is read** from the image behind a material, with a tint on the way. A material whose colour can't be read keeps
   its own shader, and the run names it (`look.unshaded`). A texture whose picture is missing stops the run.
 - **A film frozen in an older version of its style** keeps that look. The run says so before it renders, with the keys that
@@ -791,6 +795,16 @@ and its mouth cues first, made from its previz take:
   more has one at least. `face.blink: false` in the style turns them off, and a model with `blink: none` has none.
   Lids that come over the painted brows (a pixel face's brow stands on its eye) have the drawn ones on while they are shut, on a
   face that has them (`face.brows`, `tools/blender/README.md`): else the brows would go with the eyes.
+- **Ears and a tail move along by themselves** (`kit/trails.py`) on a model whose record names them (`rig.trails`; `rig.py --path C` finds them:
+  `tools/blender/README.md`, Rigging, Path C). A scene does nothing for it. Each bone hangs on a damped spring, so it comes a little late when the body
+  speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
+  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Nothing jumps: the spring follows the body's path
+  evened out over half a second, and a bone bends only a few degrees off its place however fast the head turns. What stands clear of the head, the torso and the
+  thighs at rest does not go into them, and nothing goes under the floor (z 0): the chain is bent only as far as there is room, and gets there slowly, before it is needed. So who
+  lies down on the side the tail is curled to has it straighter behind meanwhile. They don't know the furniture or the character's own arms: look at a sit.
+  The same scene gives the same movement. The run says which moved, and the take json has it (`rigs.<KEY>.trails`: the chains, the bones, `fastest_deg` from one
+  frame to the next, a few degrees, and `deepest_mm` too deep, about 0). The grey previz has no ears and no tail, and a model without `rig.trails` renders as it did.
+  How stiff, how far and what each feeling does are the tables at the top of the file (`KINDS`, `FELT`). Tests: `test_trails.py`.
 - **What a figure feels** (`feel()`, `kit/moods.py`) shows on its own face, which got its moods from `face.py`
   (`tools/blender/README.md`, Faces):
   ```python

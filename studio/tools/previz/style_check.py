@@ -8,7 +8,7 @@ import copy, json, math, os, shutil, sys, tempfile
 from types import SimpleNamespace
 HERE = os.path.dirname(os.path.abspath(__file__)); STUDIO = os.path.dirname(os.path.dirname(HERE)); sys.path.insert(0, HERE)
 from kit import *
-from kit import beauty, cast
+from kit import beauty, cast, stills
 from kit.core import S, ARGV, arg
 from kit.cameras import PLAN
 import numpy as np
@@ -129,6 +129,9 @@ def read(style, name):
     if not own: got = look.base(hair); check(say('an unlit material\'s colour is its picture\'s, with the look on it too'), got is not None and look.colour_of(got[0])[0] is not None and look.colour_of(got[0])[0].name.startswith('hair'), 'it reads the look\'s own white')
     if not own: check(say('an unlit cut-out stays cut out, where its picture is clear'), end.type == 'MIX_SHADER' and end.inputs[0].links and end.inputs[0].links[0].from_socket.name == 'Alpha' and ways[0] == 'BSDF_TRANSPARENT' != ways[1], (end.type, ways))
     eye = figs['unlit'].material_slots[0].material; check(say('a part drawn without light stays as drawn, and is told of'), own or (nodes(eye, 'BSDF_PRINCIPLED') and not nodes(eye, 'BSDF_DIFFUSE') and near(nodes(eye, 'BSDF_PRINCIPLED')[0].inputs['Emission Color'].default_value[:3], (0.4, 0.2, 0.05)) and [n.split('.')[0] for n in rec['characters']['BEN'].get('unlit', ())] == ['eye-unlit']), ([n.type for n in eye.node_tree.nodes], rec['characters']['BEN']))
+    at = figs['unlit'].matrix_world @ figs['unlit'].data.vertices[0].co; check(say('what is drawn without light is no skin, the face is'), look.Skin(figs['unlit']).unlit_at(at) and not look.Skin(figs['ANNA']).unlit_at(at), 'mixed up')
+    slot = figs['BEN'].material_slots[0]; was = slot.material; flat = lambda: (lambda met: stills.unlit(met, look.tone_of(met)))(look.face_seen('BEN', look.posed([figs['BEN']]))); lit = flat(); slot.material = eye; all_flat = flat(); slot.material = was
+    check(say('a face wholly drawn without light is told from a lit one'), all_flat and not lit, (all_flat, lit))
     ink = {o.name[:-4]: o for o in S.sc.objects if o.get('hh_ink')}; check(say('an outline only when it is on'), bool(ink) == mt['outline']['on'], sorted(ink))
     if ink:
         wide = shell_px(ink['ANNA-body'], figs['ANNA']); check(say('the outline\'s width'), abs(wide - mt['outline']['width_px']) < 0.2 * mt['outline']['width_px'], '%.2f px for %g' % (wide, mt['outline']['width_px']))

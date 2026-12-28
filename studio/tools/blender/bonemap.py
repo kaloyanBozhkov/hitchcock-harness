@@ -233,6 +233,72 @@ def helpers(gmap, parents, deform, constraints=None, twin=None):
     return out
 
 
+TRAILS = {'ear': 'ear', 'ears': 'ear', 'tail': 'tail', 'tails': 'tail'}      # the word in a bone's name that makes it part of an ear or a tail: that chain's kind
+NO_TRAIL = set('ring rings pendant pendants stud studs bud buds phone phones muff muffs flap flaps hair pony twin pig braid coat shirt dress skirt cape cloak jacket cloth ribbon bow belt kite'.split())    # with one of these it is hair, clothes or jewellery
+
+
+def words(name):
+    """A bone's name in words, small: mixamorig:LeftEar1, LEFT_EAR, LEFTEAR and TailB3 have ear or tail in them; Rear, Gear and Ponytail do not"""
+    return [w for part in re.findall(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+', name.rsplit(':', 1)[-1]) for w in re.sub(r'^(left|right)(?=(ears?|tails?)$)', r'\1 ', part.lower()).split()]
+
+
+def trails(extra, parents, skinned, given=None):
+    """The ears and tails among the bones the kit does not drive (extra) that carry skin (skinned: a control bone moves nothing of its own), found by their
+    names: {name: {kind, bones: from the root to the tip}}. A chain goes on through the bones that hang on it, whatever they are called, the longest way where
+    it forks (the rest rides along). parents: {bone: its parent}. Its name is its kind, with .L or .R when its bones say left or right, and a number when that is taken.
+    given (rig.py --trail) has the last word: "<name>=<bone>,<bone>" for a chain whose bones are called something else, its name beginning with ear or
+    tail; "<name>=" for one that is none; "none" for none at all. MapError for a bone that isn't there, or that doesn't hang on the one before it"""
+    free = [b for b in parents if b in set(extra) and b in skinned]
+    kind = lambda b: next((TRAILS[w] for w in words(b) if w in TRAILS), None) if b in free and not NO_TRAIL & set(words(b)) else None
+    def line(b):
+        return [b] + max((line(c) for c in free if parents[c] == b), key=len, default=[])
+    out = {}
+    for b in free if 'none' not in (given or ()) else ():
+        k = kind(b)
+        if k and not (parents[b] and kind(parents[b]) == k):
+            w = words(b); side = '.L' if 'left' in w or w[-1] == 'l' else '.R' if 'right' in w or w[-1] == 'r' else ''; name, n = k + side, 2
+            while name in out:
+                name, n = f'{k}{side}{n}', n + 1
+            out[name] = {'kind': k, 'bones': line(b)}
+    for g in given or ():
+        name, eq, bones = g.partition('=')
+        k, bones = name[:3] if name.startswith('ear') else name[:4], [b for b in bones.split(',') if b]
+        if g == 'none':
+            continue
+        if not eq or k not in ('ear', 'tail'):
+            raise MapError(f'--trail {g}: "<name>=<bone>,<bone>...", the name one like ear.L, ear.R or tail; "<name>=" drops one, "none" all')
+        if not bones and name not in out:
+            raise MapError(f'--trail {g}: there is no such ear or tail to drop (found: {", ".join(out) or "none"})')
+        out.pop(name, None)
+        for a, b in zip([None] + bones, bones):
+            if b not in extra:
+                raise MapError(f'--trail {name}: ' + (f'the kit drives {b} itself' if b in parents else f'the rig has no bone {b}'))
+            if a and parents[b] != a:
+                raise MapError(f'--trail {name}: {b} does not hang on {a}')
+        if bones:
+            out = {n: t for n, t in out.items() if not set(t['bones']) & set(bones)}
+            out[name] = {'kind': k, 'bones': bones}
+    return out
+
+
+def held(trails, given):
+    """The ears and tails (bonemap.trails()) with how each is held: --rest's, "<name>=<turn>:<lift>,..." in degrees to the character's left and up, one
+    pair a bone from the root on; MapError for one that is not there or has another number of bones"""
+    out = {k: dict(t) for k, t in trails.items()}
+    for g in given or ():
+        name, _, pairs = g.partition('=')
+        try:
+            rest = [[float(x) for x in p.split(':')] for p in pairs.split(',')]
+        except ValueError:
+            rest = []
+        if name not in out:
+            raise MapError(f'--rest {name}: the rig has no such ear or tail (it has: {", ".join(out) or "none"})')
+        if len(rest) != len(out[name]['bones']) or any(len(p) != 2 or not all(-180 <= x <= 180 for x in p) for p in rest):
+            raise MapError(f'--rest {name}: a turn:lift in degrees for each of its {len(out[name]["bones"])} bones, as {name}={",".join(["10:0"] * len(out[name]["bones"]))}')
+        out[name]['rest'] = rest
+    return out
+
+
 def loose(gmap, parents, drive):
     """{kit bone: its bones its own bones do not carry}: the driven bone (drive: kit bone to it) when no bone of the map is
     above it (the hips' top; a Rigify DEF bone hung from an ORG one, whose constraints the bind removes); another of its

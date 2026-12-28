@@ -287,7 +287,7 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `rig` | `sun_sky` \| `three_point` \| `soft_key` | `three_point` | `sun_sky`: one sun and a sky-coloured world. `three_point`: key, fill and rim suns. `soft_key`: one large soft key and a bright world. With `toon` the shader draws the fill and the rim itself, and the rig gives the key's direction and size |
 | `key_power` | number 0.1–10 | `1.0` | Multiplies the rig's normal key strength (not watts) |
 | `fill_ratio` | number 0–1 | `0.5` | Fill strength as a share of the key |
-| `backdrop_tint` | number 0–1 | `1.0` | How much the light on the characters takes the colour of what stands behind them (`backdrop()`). `1`: a warm room makes them warm, a blue sky cool. `0`: white light everywhere, so a character with much white in it keeps its own white |
+| `backdrop_tint` | number 0–1 | `1.0` | How much the light on the characters takes the colour of what stands behind them (`backdrop()`). `1`: a warm room makes them warm, a blue sky cool. `0`: no colour from the backdrop, so a character with much white in it keeps its own white |
 | `world` | colour | `[0.05, 0.05, 0.05]` | The world's colour: half of it tints the fill (its brightness does not count), and it is what shows where nothing stands behind |
 | `shadows` | `hard` \| `soft` | `soft` | Small or large light radius |
 
@@ -935,13 +935,18 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
 
 - **Path C, a rig of the model's own** (`external`, #13): a humanoid that comes with its rig (Meshy's, Mixamo,
   Rigify, VRM, or yours with a bone map) keeps its skeleton, weights, shape keys and actions; the kit drives it at
-  render time (#13b). On a version imported with `--keep-rig`, `rig.py --path C [--map <id>]`, on the Mac:
+  render time (#13b). On a version imported with `--keep-rig`, `rig.py --path C [--map <id>] [--trail <ear or tail>=<bone>,...] [--rest <ear or tail>=<turn>:<lift>,...]`, on the Mac:
   1. the family, from the bone names: `bonemap.detect` tries every `bonemaps/<id>.json` (a map's `strip`, Mixamo's
      `^mixamorig[0-9]*[:_]`, taken off the names first; a `.vrm`'s names read through its own humanoid table, refused
      without one), and the one whose bones are all in the rig is it (two that fit are a fault in the maps). `--map`
      forces one. A rig no map fits is refused: "the rig is no family the kit knows (closest: meshy: kit bones … unmapped
      (no …)); add a bone map (bonemaps/<id>.json), or keep it as its own rig: import the file again with --own (#76: animals, creatures, own clips)". The
-     rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents. The maps:
+     rig's bones the map leaves out (extra spine segments, fingers, toes) are kept and ride their parents. **Ears and tails** among them,
+     found by the word `ear` or `tail` in a bone's name (`LeftEar1`, `ear_01.L`, `Tail3`; not hair, clothes or jewellery: `EarRing`, `pony_tail`, `CoatTail`; and only bones that carry skin, so no Rigify control), are chains that move along by
+     themselves in a finished take (`tools/previz/README.md`, `kit/trails.py`): `rig.trails`, `ear.L`, `ear.R`, `tail`. They are held as the file has them, or
+     as `--rest` says, in degrees to the character's left and up for each bone from its root on: `--rest tail=-40:-10,-30:0,-15:15` curls a
+     tail that points straight back to its right and up, where the front view shows it. `--trail` has the last word on the names: `--trail ear.L=Lug1,Lug2` for bones called something else,
+     `--trail tail=` for one that is none, `--trail none` for none at all. A version rigged before this has none: rig a new one. The maps:
      `meshy`, `mixamo` (any `mixamorig[N]:` prefix; the eyes, the head's top and the toes' ends ride their parents),
      `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; VRoid-shaped: the neck and
      the toes, optional in VRM 1.0, required; chest, upperChest and the shoulders riding the spine) and `rigify` (the
@@ -1308,7 +1313,8 @@ grey figure's thighs take that thickness; a lie rests the body's lowest point on
 and each bone's box (`body.extent_corners`: a big head, a thick arm); the hands that pass the torso (`front`, `behind`,
 `wrists_front`, `crossed`) move their fingertips and elbow poles clear of it by as much as the torso and the arms are
 thicker than the grey parts (`body.clear()`, `body.fold()`, `body.crossed()`). The grey previz and the bound character
-key exactly the same, and the grey parts are drawn as thick as the body (#99, below). A pinned
+key exactly the same, and the grey parts are drawn as thick as the body (#99, below). What is mostly a tail (`rig.trails`)
+counts for no bone: a lie would rest on it, in the air. A pinned
 version without the file takes the grey parts' radii (`thigh_top` is `thigh_r`), and the kit says so once. How a path C
 version's bones and shared vertices count is under `### extents.json`, below.
 
@@ -1721,6 +1727,7 @@ One of each:
 | `paid` | `null`, or `{service, endpoint, job_id, cost}` as `generated`'s | A paid rigging job: `external`, `auto_weights` with its `map` (path D, the fal receipt's), or `own` (Hyper3D's, the import's from the receipt); never with `rigid_parts` |
 | `skinning` | `lbs` \| `dqs` (default `lbs`) | `auto_weights` and `external`: the beauty pass deforms the mesh by a linear blend, or preserving volume (dual quaternions; path C takes it from the file's Armature modifier); never with `rigid_parts` |
 | `armature` | the armature's name in the `.blend` | **Required** for `external` (`<CID>-rig`, path C writes it) and `own` (`<CID>-rig`, the import writes it); never with the kit's own kinds |
+| `trails` | `null`, or `{<name>: {kind, bones, rest}}` | `external`: the ears and tails that move along by themselves (path C finds them; `kit/trails.py`). Named `ear.L`, `ear.R`, `tail`, `tail2`; `kind` `ear` \| `tail` (**required**), `bones` from the root to the tip (**required**), `rest` a `[turn, lift]` in degrees for each bone, to the character's left and up (`rig.py --rest`); absent: held as the file has it |
 | `root` | a bone of `armature` | **Required** for `own`: the bone that carries the body (the facts' hips, the root motion's) |
 | `feet` | a list of different bone names | `own`: the bones that touch the floor in a grounded clip, any number (the slide and floor measures, the facts' feet); without them the slide check is skipped |
 | `look` | `null`, or `{bone, neck, eyes, max_yaw, max_pitch}` | `own`: `bone` (**required**) turns to aim the eyes, `neck` shares the turn, `eyes` a point `[x, y, z]` at rest in metres in the model's frame, `max_yaw` 0–180 (default 60) and `max_pitch` 0–90 (35) degrees. Without it `look_at` is refused |
@@ -2001,7 +2008,7 @@ one is built beside the versions and moved into place, so a failed run leaves th
 
 | File | What it is |
 |---|---|
-| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
+| `turntable.mp4` | One turn in 6 s, 480 × 480, 24 fps, H.264 (yuv420p, BT.709), a keyframe every half second, so it scrubs. The version's `.blend` as it stands, a tail held as `rig.trails` says (paths A, B and D with the arms down, an external or own rig in its author's rest), with its face, in its own materials under the import's neutral light. It loops without a repeated frame. The style's own look comes with beauty mode (#17) |
 | `front.png`, `three-quarter.png`, `side.png`, `back.png` | Four of its frames (0, 45, 90 and 180 degrees). The import's `turntable.png` shows the same sides before the rig and the face |
 | `rig-sheet.png` | `figure_check.py`'s six poses. For an own rig, `clip_check.py`'s `clip-sheet.png` and one `clip-<verb>.mp4` a clip |
 | `mouth-sheet.png`, `face-front.png` | `face.py`'s: every mouth shape on the face, and the face map with what was found (none for a face of shape keys) |

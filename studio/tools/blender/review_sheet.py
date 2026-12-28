@@ -12,7 +12,7 @@ touches nothing else; it is built beside the versions and moved into place, so a
 
 It writes, in v<n>/review/:
     turntable.mp4        the model turned once in TURN_S seconds, SIDE px square, FPS a second: its .blend as it stands, its
-                         face on, mouth and eyes at rest, its own materials under import_model.py's neutral light (#17
+                         face on, mouth and eyes at rest, a tail held as in a film, its own materials under import_model.py's neutral light (#17
                          brings the style's look). It loops: the last frame is one step before the first
     front.png three-quarter.png side.png back.png   four of its frames
     rig-sheet.png        figure_check.py's; for an own rig clip_check.py's clip-sheet.png and clip-<verb>.mp4s
@@ -36,7 +36,7 @@ from generate import fal
 if bpy is not None:
     import numpy as np
     import face as faces, import_model as imports
-    from kit import cast as kcast
+    from kit import cast as kcast, trails as ktrails
 
 SCHEMA = 1                                      # index.json's and stats.json's: raised when a key they have changes or goes
 INDEX, STATS = 'index.json', 'stats.json'
@@ -303,8 +303,8 @@ def film(frames, part):
 
 
 # ---------------------------------------------------------------- the turntable (Blender)
-def load(blend):
-    """The version's .blend in an empty scene, at rest, under an Empty to turn it by: (the Empty, its meshes). A bone's
+def load(blend, trails=None):
+    """The version's .blend in an empty scene, at rest (a tail held as the record's rig.trails say), under an Empty to turn it by: (the Empty, its meshes). A bone's
     drawn shape (a Rigify control's) is no part of the model; a clip on the shape keys would open its mouth"""
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
@@ -322,6 +322,9 @@ def load(blend):
                 o.parent = spin
     for a in arms:
         a.data.pose_position = 'REST'
+        if trails:
+            bpy.context.view_layer.update()
+            ktrails.hold(a, trails)
     meshes = [o for o in objs if o.type == 'MESH' and o not in shapes]
     if not meshes:
         raise models.ModelError(f'refused: {os.path.basename(blend)} holds no mesh')
@@ -377,7 +380,7 @@ def make(ref):
     rec = models.load(os.path.join(v, 'model.json'))
     part = models.review_part(folder)
     try:
-        spin, meshes = load(os.path.join(v, f'{rec["id"]}-model-v{k}.blend'))
+        spin, meshes = load(os.path.join(v, f'{rec["id"]}-model-v{k}.blend'), (rec.get('rig') or {}).get('trails'))
         drawn = count(meshes)
         turntable(spin, meshes, rec.get('height'), part)
         numbers = stats(rec, v, folder, drawn)

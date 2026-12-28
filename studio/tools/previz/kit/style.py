@@ -367,7 +367,10 @@ class Skin:
         me = body.data; me.calc_loop_triangles(); self.me, self.uv, self.turned = me, me.uv_layers.active, [n.vector.copy() for n in me.corner_normals]; self.place(Matrix())
         self.tris = [(tuple(t.vertices), tuple(t.loops), t.material_index) for t in me.loop_triangles]; self.co = [v.co.copy() for v in me.vertices]
         self.tree = BVHTree.FromPolygons(self.co, [t[0] for t in self.tris]); c = me.attributes.get('look_clear'); self.clear = [c.data[t.polygon_index].value for t in me.loop_triangles] if c else None
-        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(shining(s.material) or f[0]) if f else None for s, f in zip(body.material_slots, found)]
+        found = [base(s.material) if s.material else None for s in body.material_slots]; self.tex = [Texture(shining(s.material) or f[0]) if f else None for s, f in zip(body.material_slots, found)]; self.unlit = [bool(s.material and shining(s.material)) for s in body.material_slots]
+    def unlit_at(self, p):
+        """whether the body's material nearest to a point is drawn without light (shining()): that is no skin"""
+        m = self.tris[self.tree.find_nearest(self.M @ p)[2]][2]; return m < len(self.unlit) and self.unlit[m]
     def place(self, M): self.M, self.N = M, M.inverted().to_3x3(); return self
     def near(self, p):
         from mathutils import Vector
@@ -386,7 +389,7 @@ class Skin:
             t = self.tex[mat[l]] if mat[l] < len(self.tex) else None; rgb = None if t is None or (t.px is not None and self.uv is None) else t.at(*(self.uv.data[l].uv if t.px is not None else (0, 0))); out.append(none if rgb is None else rgb)
         return np.array(out)
     def hit(self, p, way):
-        """(how far off, the base colour) of the surface a ray from p along way meets, see-through faces passed; None past it"""
+        """(how far off, the base colour, whether it is drawn without light) of the surface a ray from p along way meets, see-through faces passed; None past it"""
         at, d = self.M @ p, (self.M.to_3x3() @ way).normalized()
         for _ in range(16):
             q, _, i, _ = self.tree.ray_cast(at, d)
@@ -394,28 +397,38 @@ class Skin:
             if not (self.clear and self.clear[i]): break
             at = q + d * 1e-4 / max(1e-9, self.M.inverted().median_scale)
         else: return None
-        q = self.M.inverted() @ q; return (q - p).length, self.near(q)[1]
+        q = self.M.inverted() @ q; return (q - p).length, self.near(q)[1], self.unlit_at(q)
     def texels(self):
         import numpy as np
         return np.concatenate([(t.px[::16, ::16].reshape(-1, 3) / 255 if t.px is not None else np.array([t.rgb] * 16)) for t in self.tex if t is not None and (t.px is not None or t.rgb is not None)] or [np.zeros((0, 3))])
 
 
 def complexion(fig, skins, t=0.0):
-    """the colour of a figure's face (sRGB; fig its tag), as it stands: rays at the face from in front, and of what they meet the colour that
-    the others are nearest to (brows, eyes, a fringe are the few); None when nothing there has a colour that can be read, and
-    for an own rig. skins: its body's surfaces, posed()'s, at t s"""
+    """the colour of a figure's face (sRGB; fig its tag), as it stands: of what rays at it meet (face_seen()) the colour that the others are nearest to
+    (brows, eyes, a fringe are the few); None when nothing there has a colour that can be read, and for an own rig. skins: its body's surfaces, posed()'s, at t s"""
+    return tone_of(face_seen(fig, skins, t))
+
+
+def tone_of(seen):
+    """complexion()'s colour of what face_seen() met"""
+    import numpy as np
+    if len(seen) < 9: return None
+    got = np.array([c for c, _ in seen]); return got[np.linalg.norm(got[:, None] - got[None], axis=-1).sum(1).argmin()]
+
+
+def face_seen(fig, skins, t=0.0):
+    """what rays at a figure's face from in front meet: [(the base colour, whether it is drawn there without light)]; [] for an own rig"""
     import numpy as np
     from .clips import is_own
     from .figures import bone_world, eyes_world, head_world
-    if is_own(fig): return None
+    if is_own(fig): return []
     foot, top = bone_world(fig, 'head', t), bone_world(fig, 'head', t, tail=True); up = top - foot; tall = up.length; up = up.normalized()
     way = eyes_world(fig, t) - head_world(fig, t); way = (way - up * way.dot(up)).normalized(); side = way.cross(up); got = []
     for x in np.linspace(-0.24, 0.24, 9):
         for y in np.linspace(0.08, 0.44, 7):
             hits = [h for h in (s.hit(foot + side * (x * tall) + way * (1.5 * tall) + up * (y * tall), -way) for s in skins) if h is not None]
-            if hits and min(hits, key=lambda h: h[0])[1] is not None: got.append(min(hits, key=lambda h: h[0])[1])
-    if len(got) < 9: return None
-    got = np.array(got); return got[np.linalg.norm(got[:, None] - got[None], axis=-1).sum(1).argmin()]
+            if hits and min(hits, key=lambda h: h[0])[1] is not None: got.append(min(hits, key=lambda h: h[0])[1:])
+    return got
 
 
 def seen_at(tag):

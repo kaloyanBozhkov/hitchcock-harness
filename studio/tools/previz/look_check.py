@@ -26,8 +26,8 @@ from kit import beauty, cast
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
 from kit.faces import wear
-from kit.stills import LIMITS, measure, verdict, white, worst
-from kit.style import complexion, posed
+from kit.stills import LIMITS, SKIN, measure, unlit, verdict, white, worst
+from kit.style import face_seen, posed, tone_of
 import numpy as np
 
 SHOTS_ = {'close': (1.95, 0.64, 0), 'turned': (1.95, 0.64, 32), 'chest': (2.7, 0.48, -22), 'face': (1.25, 0.74, -14), 'side': (1.95, 0.64, -50)}   # head heights in the frame, the chin's place down it, degrees round
@@ -64,8 +64,8 @@ def save(px, path):
 
 
 def near(skins, p):
-    """the base colour of the nearest of a character's surfaces to a world point"""
-    return min(((s.M.inverted() @ s.tree.find_nearest(s.M @ p)[0] - p).length, i, s) for i, s in enumerate(skins))[2].near(p)[1]
+    """(the base colour of the nearest of a character's surfaces to a world point, whether it is drawn there without light)"""
+    s = min(((s.M.inverted() @ s.tree.find_nearest(s.M @ p)[0] - p).length, i, s) for i, s in enumerate(skins))[2]; return s.near(p)[1], s.unlit_at(p)
 
 
 def seen(c, people):
@@ -85,9 +85,9 @@ def seen(c, people):
                 who = people.get(ob.get('character')); out[y, x] = 1
                 if who is None: break
                 q = back[ob['character']] @ p; out[y, x] = 1 if q.y < 0 else 2; whose[y, x] = order.index(ob['character'])
-                if q.y > 0 and not ob.get('hh_face'):       # skin: the texture's own colour there, near the face's
-                    rgb = near(who['skins'], p)
-                    if rgb is not None and who['rgb'] is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < 0.22: out[y, x] = 3
+                if q.y > 0 and not ob.get('hh_face'):       # skin: the texture's own colour there, near the face's (a white drawn eye is no skin, but on a face that is drawn without light itself)
+                    rgb, flat = near(who['skins'], p)
+                    if rgb is not None and not (flat and not who['unlit']) and who['rgb'] is not None and q.y < 0.62 * who['arm'].pose.bones['head'].length and np.linalg.norm(rgb - who['rgb']) < SKIN: out[y, x] = 3
                 break
     return [np.where((out > 0) & (whose != i), 1, out) for i in range(len(order))]
 
@@ -116,7 +116,7 @@ def framed(n, people):
 def skin_of(tag, meshes):
     """what seen() needs of a character as it stands: its surfaces, its face's own skin colour, its mouth card and lids"""
     part = lambda k: next((o for o in meshes if o.get('hh_face') == k), None); skins = posed([o for o in meshes if not o.get('hh_face')])
-    rgb = complexion(tag, skins); return dict(skins=skins, rgb=rgb, white=white(rgb), mouth=part('mouth'), lids=part('lids'), parts=list(meshes))
+    met = face_seen(tag, skins); rgb = tone_of(met); flat = unlit(met, rgb); return dict(skins=skins, rgb=rgb, unlit=flat, white=white(rgb) or flat, mouth=part('mouth'), lids=part('lids'), parts=list(meshes))
 
 
 def face_on(one, f, listens=False):

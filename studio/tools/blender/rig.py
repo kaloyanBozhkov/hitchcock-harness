@@ -3,7 +3,7 @@ Meshy's weights through fal (#34); or path C, the model's own humanoid rig kept 
 (#13). A Blender script, run through the slot wrapper (from the sandbox through the Mac's runner: python3
 scripts/blender-runner/submit.py blender --script studio/tools/blender/rig.py -- ...):
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 [--version N] [--path A|B|C|D]
-        [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>] [--map <id>]
+        [--bends <figure-check.json>] [--skinning lbs|dqs] [--preview] [--export | --rigged <file in model/source/>] [--map <id>] [--trail <name>=<bone>,...] [--rest <name>=<turn>:<lift>,...]
     .venv/bin/python tools/previz/blender_run.py tools/blender/rig.py -- --film <film> --cid C01 --version N --extents
 --extents: a rigged version (any path) measured once: each kit bone's thickness on its mesh in the kit's rest pose
 (meshfit.bone_extents, over the vertices with more than half their weight on it; face.py's meshes, hh_face, left out)
@@ -205,6 +205,10 @@ def argv():
                     'model\'s own rig by its bone map, D Meshy\'s weights (paid, through rig_meshy.py); the style\'s '
                     'rig.default by default (C for a version that kept its rig)')
     ap.add_argument('--map', help='path C: the bone map to use (bonemaps/<id>.json), else the family found from the bone names')
+    ap.add_argument('--trail', action='append', metavar='<name>=<bone>,...', help='path C: an ear or a tail whose bones are called something else (ear.L=Lug1,Lug2), '
+                    '"<name>=" for one found by name that is none, or none for none at all')
+    ap.add_argument('--rest', action='append', metavar='<name>=<turn>:<lift>,...', help='path C: how a tail or an ear the rig has is held, in degrees to '
+                    'the character\'s left and up, one pair a bone from its root on (tail=-30:-10,-25:0,-15:10); as in the file without it')
     ap.add_argument('--bends', help='paths B and D: a grey control\'s figure-check.json at these proportions (the kit\'s bends)')
     ap.add_argument('--skinning', choices=SKINNING, help='paths B and D: linear (lbs, the default) or preserve volume (dqs); '
                     'path C takes the file\'s')
@@ -1382,6 +1386,11 @@ def rig_paid(folder, receipt):
         raise Refused(f'the rigged file\'s receipt {receipt}: {e}')
 
 
+def skinned(meshes):
+    """The names of the bones that move some of the meshes' skin themselves"""
+    return {o.vertex_groups[g.group].name for o in meshes for v in o.data.vertices for g in v.groups if g.weight > 1e-4 and g.group < len(o.vertex_groups)}
+
+
 def path_c(A, n, folder, rec, t0):
     """Path C (README, Rigging, Path C; the docstring's): the version's kept rig mapped by its family, its rest correction
     worked out, the proportions made from its joints, the joint test reported, the contract checked and saved. Returns
@@ -1412,6 +1421,10 @@ def path_c(A, n, folder, rec, t0):
         gmap[k].append(b)
     extra = [b for b in extra if b not in helper]
     info['helpers'] = helper
+    try:
+        info['trails'] = trails = bonemap.held(bonemap.trails(extra, parents, skinned(meshes), A.trail), A.rest)
+    except bonemap.MapError as e:
+        raise Refused(str(e))
     for a, ns in bonemap.clashes(m, names).items():
         info['warnings'].append(f'the rig\'s bones {", ".join(ns)} are all {a} to the map: {ns[0]} is used')
     info.update(source={'file': os.path.basename(src), 'sha256': models.file_sum(src)},
@@ -1458,14 +1471,14 @@ def path_c(A, n, folder, rec, t0):
         raise Refused('the bind contract does not hold: ' + '; '.join(probs))
     paid = rig_paid(folder, imp['rig'].get('receipt'))
     arm.name = arm.data.name = f'{A.cid}-rig'
-    rig = dict({'kind': 'external', 'map': m['id'], 'armature': arm.name, 'skinning': skinning}, **({'paid': paid} if paid else {}))
+    rig = dict({'kind': 'external', 'map': m['id'], 'armature': arm.name, 'skinning': skinning}, **({'paid': paid} if paid else {}), **({'trails': trails} if trails else {}))
     record = dict(rec, rig=rig, proportions=new, checks=dict(rec['checks'], weights='pass'))
     info.update(skinning=skinning, static=static, joint_test=tests, limits=meshfit.LIMITS['auto_weights'],
                 past_path_b_limits=over(static, tests), gated='no: the weights are the author\'s, reported beside path B\'s limits (#13 Q2)',
                 seconds=round(time.time() - t0, 1))
     arm.data.pose_position = 'POSE'
     save({root, arm, *meshes, *riders, *actions}, folder, A.cid, n, record, info)
-    for k in ('landmarks_from_import', 'family', 'bones_unmapped', 'helpers', 'mirrored_m', 'rest_correction', 'rest_correction_off_m',
+    for k in ('landmarks_from_import', 'family', 'bones_unmapped', 'trails', 'helpers', 'mirrored_m', 'rest_correction', 'rest_correction_off_m',
               'rest_bones_off_m', 'skinning', 'static', 'past_path_b_limits', 'warnings', 'seconds'):
         print(f'RIG {k} {json.dumps(info[k], ensure_ascii=False)}')
     for name, ms in tests.items():
@@ -1523,6 +1536,8 @@ def run(A):
     why = refusal(rec, kind, folder)
     if why:
         raise Refused(why)
+    if (A.rest or A.trail) and kind != 'external':
+        raise Refused('--trail and --rest are path C\'s: the ears and tails of the model\'s own rig, and how they are held')
     if A.map and kind != 'external':
         raise Refused('--map is path C\'s (a rig of the model\'s own, by its bone map)')
     if kind == 'external' and (A.bends or A.preview or A.export or A.rigged or A.skinning):
@@ -1693,7 +1708,18 @@ def external_skin(cid, n, folder, body_mesh, rec):
     skin = [o for o in meshes + riders if body_mesh(o)]
     if not skin:
         raise Refused(f'{cid}-model-v{n}.blend has no mesh')
-    return np.vstack([posed_world(o) for o in skin]), np.vstack([skin_weights(o, arm, kit_of) for o in skin])
+    p, W = np.vstack([posed_world(o) for o in skin]), np.vstack([skin_weights(o, arm, kit_of) for o in skin])
+    tail = {b for t in ((rec.get('rig') or {}).get('trails') or {}).values() if t['kind'] == 'tail' for b in t['bones']}
+    if tail:                                                    # a tail is no part of how thick the hips are: a lie would rest on it, in the air
+        keep = ~np.concatenate([_mostly(o, tail) for o in skin])
+        p, W = p[keep], W[keep]
+    return p, W
+
+
+def _mostly(mesh, bones):
+    """Which of a mesh's vertices have more than half their weight on some of its bones"""
+    ours = {g.index for g in mesh.vertex_groups if g.name in bones}
+    return np.array([sum(g.weight for g in v.groups if g.group in ours) > 0.5 * max(1e-9, sum(g.weight for g in v.groups)) for v in mesh.data.vertices], bool)
 
 
 def extents(A, n, folder, rec):

@@ -31,7 +31,7 @@ class Sheet(Library):
         super().setUp()
         self.new()
         self.v = os.path.join(self.folder, 'v1')
-        for p in (mock.patch.object(sheet, 'load', lambda blend: (None, [])), mock.patch.object(sheet, 'count', lambda meshes: DRAWN),
+        for p in (mock.patch.object(sheet, 'load', lambda blend, trails=None: (None, [])), mock.patch.object(sheet, 'count', lambda meshes: DRAWN),
                   mock.patch.object(sheet, 'mp4_size', lambda path: dict(PLAYS)), mock.patch.object(sheet, 'turntable', self.turn)):
             p.start()
             self.addCleanup(p.stop)
@@ -349,6 +349,10 @@ class TestLoad(unittest.TestCase):
             spin, meshes = sheet.load('x.blend')
         self.assertEqual((meshes, arm.data.pose_position, body.parent, widget.parent), ([body], 'REST', spin, None))
         kcast.quiet_keys.assert_called_once_with([body])
+        file.objects, tail, ktrails = [arm, body, widget], {'tail': {'kind': 'tail', 'bones': ['Tail1'], 'rest': [[-40, 0]]}}, mock.Mock()
+        with mock.patch.object(sheet, 'bpy', bpy), mock.patch.object(sheet, 'kcast', kcast, create=True), mock.patch.object(sheet, 'ktrails', ktrails, create=True):
+            sheet.load('x.blend', tail)
+        ktrails.hold.assert_called_once_with(arm, tail)          # a tail is held as in a film
 
 
 class TestFilm(Case):

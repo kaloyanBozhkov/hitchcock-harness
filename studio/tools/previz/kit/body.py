@@ -446,16 +446,29 @@ def extent_box(P, n):
     return mid, (u, v, w), tuple((h_ - l_) / 2 for l_, h_ in zip(lo, hi))
 
 
+def beside(P, p, x):
+    """a hand's place on the lap, or where a round belly over short thighs has it instead: in front of the belly and to its side, as far off as the forearm is
+    thick, or the hand would be inside it. The belly: the torso's extents as an ellipse; without extents, or outside it, p as it is"""
+    E = P.get('extents')
+    if not E: return p
+    wide, deep = max(E[b][k] for b in ('spine', 'hips') for k in ('left', 'right')), max(E[b]['front'] for b in ('spine', 'hips'))
+    if (p[0] / wide) ** 2 + (min(0.0, p[1]) / deep) ** 2 >= 1: return p
+    off = _avg(lambda s: E['farm.' + s]['front'] + E['farm.' + s]['back']) / 2
+    return (x * (wide + off) * math.sqrt(0.5), -(deep + off) * math.sqrt(0.5), p[2])
+
+
 def lap(P, x):
     """the 'lap' preset's fingertip on a fitted figure (body coords; x = +1 for L, -1 for R): on the seated thigh's top,
     P.thigh_top above the hip joint (the thigh's front in rest: its top when seated), near the knee as the mannequin's;
     past the arm's reach, slid back along the thigh's top toward the hip until it is inside REACH, so it stays on the lap.
     Returns (tip, short): short is how far (body units) the nearest point of the thigh's top is past the reach (0 when
     the tip is on the lap); then tip is that nearest point, which hand() clamps toward the shoulder (the hand as low as
-    the arm goes)"""
+    the arm goes). Over short thighs a round belly is in the way: beside()"""
     thigh = _avg(lambda s: _bone_len(bones(P), 'thigh.' + s)); px, z = x * P['hip_x'] * 0.12 / 0.09, P['hip_h'] + P['thigh_top']
     far, near = (px, -thigh * 0.38 / 0.4205, z), (px, P['hip_y'], z)
     sh = shoulder(P, 'L' if x > 0 else 'R'); r = REACH * P['arm']
+    out = beside(P, far, x)
+    if out != far and _len(_sub(out, sh)) <= r: return out, 0.0
     if _len(_sub(far, sh)) <= r: return far, 0.0
     d, q = _sub(far, near), _sub(near, sh); dot = lambda u, v: sum(a_ * b_ for a_, b_ in zip(u, v))
     a = dot(d, d); u0 = min(1.0, max(0.0, -dot(d, q) / a)); c0 = _add(near, _mul(d, u0))   # the thigh's top nearest the shoulder

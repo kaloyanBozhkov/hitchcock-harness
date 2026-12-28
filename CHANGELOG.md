@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **Ears and tails move by themselves.** An animal character with a rig of its own swings its ears and tail along with what it does, on a Blender film: ears down when it is sad, laid back when it is angry, a wagging tail when it is happy. A character made before gets it with a new version of its rig.
 - **A name that floats over a character,** as in an online game, with a smaller second line for its group. On a Blender film, tell Alma the name: it follows the head, always faces the camera, and is never cut off or under the subtitles. Where a shot has no room for it, it is left out.
 - **Characters with a long head** (a snout, a beak) stay whole in the picture on a Blender film, also when they look aside or talk to another one. A scene that is rendered again gets the new framing; takes that are made keep theirs.
 - **A line drawn by hand.** A Blender style of your own can ask for an uneven outline that is drawn anew every few frames, so a character looks like a doodle that came alive. It keeps its width in a close-up, and the judge of a finished take knows that it's on purpose.
@@ -30,6 +31,10 @@ What changed in each version of Hitchcock Harness, newest first.
 - **A scene's take on Blender, in one step.** Alma renders a scene at 1080p with its recorded lines and mouth cues, and the take lands on the Edit page, in its place on the timeline, at 0 credits. It shows as rendering while it is made and says so when it fails. Before you say yes, its quote gives a range in minutes, measured on the scene itself.
 - **Alma has a guide for Blender films.** Say that a film is made in Blender, and she takes it from the idea to the finished 1080p by one short recipe: your characters from the Workshop, one or more, their voices, a place behind them, one yes on a version with sound, and the takes. It leaves out the faces, sheets, painted views, prompts, drafts and paid 1080p that only a Higgsfield film needs.
 - **Finishing a Blender film costs no credits.** The Finish page says a Blender film's takes are full size and leads to Render master; a take that isn't full size is rendered again in Blender. In a film with Blender in it, the paid 1080p is offered only for a take known to be Higgsfield's; one whose maker isn't on record says so, with a button to ask Alma, and a title card or added clip gets a full-size copy made on your computer. Higgsfield films finish as before.
+
+### Changed
+
+- **Seated hands lie in front of a round belly.** On a Blender film, a character with a big belly over short legs sat with its hands inside it. Now they rest before it. Slim characters sit as they did; a scene that is rendered again gets it, takes that are made keep theirs.
 
 ## 0.6.0 (20 December 2026)
 
