@@ -100,13 +100,15 @@ async function main(): Promise<void> {
   const look = async (slug: string): Promise<View> => (await (await scoped(() => GET(new Request('https://my-mac.example'), { params: Promise.resolve({ slug }) } as never))).json()) as View;
   const steps = (v: View) => Object.fromEntries(v.sheet!.scenes.flatMap((s) => s.lines).map((l) => [l.id, l.step]));
   const line = (v: View, id: string) => v.sheet!.scenes.flatMap((s) => s.lines).find((l) => l.id === id)!;
-  /** Once what was sent is filed, and Alma was told what she is told. */
-  const filed = async (slug: string): Promise<View> => {
+  const messages = () => (existsSync(told) ? readFileSync(told, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { text: string }).text) : []);
+  let due = 0;
+  /** Once what was sent is filed, and Alma's own queue has written down what she was told (`tells`: that she is). */
+  const filed = async (slug: string, tells = true): Promise<View> => {
     const { now } = await import('../src/server/record/state');
-    for (let i = 0; i < 1500 && now.jobs.has(slug); i++) await new Promise((done) => setTimeout(done, 20));
+    if (tells) due++;
+    for (let i = 0; i < 1500 && (now.jobs.has(slug) || messages().length < due); i++) await new Promise((done) => setTimeout(done, 20));
     return look(slug);
   };
-  const messages = () => (existsSync(told) ? readFileSync(told, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { text: string }).text) : []);
 
   // ---- recordings, as a browser makes them
   const sounds = path.join(root, 'sounds');
@@ -257,7 +259,7 @@ async function main(): Promise<void> {
   const quiet = messages().length;
   a = await press('reel', 'take', { line: 'V01', file: await up('reel', m4a), rev: 0 });
   await press('reel', 'send', { rev: a.body.rev });
-  await filed('reel');
+  await filed('reel', false);
   check('a director\'s film: Alma hears nothing', messages().length === quiet && json<{ goes_on: string }>('reel', 'voices/record/submitted-1.json').goes_on === 'director');
   put('reel', 'say.json', { V03: 'failed' });
   a = await press('reel', 'take', { line: 'V03', file: await up('reel', m4a), rev: (await look('reel')).rev });
