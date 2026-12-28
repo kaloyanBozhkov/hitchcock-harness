@@ -15,6 +15,7 @@ import { Header } from '@/components/shell/Header';
 import { PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Badge, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { CODE_RE, RESERVED_SLUGS, SETUP_DEFAULTS, TITLE_PLACEHOLDER, codeOf, isNoTitle, slugOf, type Ratio } from '@/lib/newFilm';
+import { PROJECT_MAX, projectAs, projectsOf } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { dropPending, newPendingId, uploadChipId, type Attached } from '@/components/lib/uploads';
@@ -75,6 +76,7 @@ export function IdeaPage() {
   const films = useFilms();
   const model = useNewFilmModel();
   const [title, setTitle] = useState('');
+  const [project, setProject] = useState('');
   const [idea, setIdea] = useState('');
   const [ratio, setRatio] = useState<Ratio>(SETUP_DEFAULTS.ratio);
   const [codeEdit, setCodeEdit] = useState<string>();          // set once the user changes the code by hand
@@ -105,6 +107,7 @@ export function IdeaPage() {
   // no title (or only a stand-in for one): the server names the film from the idea at Start
   const named = !isNoTitle(title);
   const slug = named ? slugOf(title) : '';
+  const projects = projectsOf(films.films);   // the names used before
   const takenCodes = useMemo(() => new Map((taken?.codes ?? []).map((c) => [c.code, c.film])), [taken]);
   const code = codeEdit ?? (named ? codeOf(title, takenCodes.keys()) : '');
   const codeOwner = code ? takenCodes.get(code) : undefined;
@@ -134,6 +137,7 @@ export function IdeaPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: named ? title : '', idea, ratio, code, budgetCredits: budget, model,
+          ...(project.trim() ? { project } : {}),
           ...(attached.length ? { pending, attachments: attached.map((f) => f.file) } : {}),
           ...(voices !== SETUP_DEFAULTS.voices ? { voices } : {}),
           ...(elements !== SETUP_DEFAULTS.elements ? { elements } : {}),
@@ -184,6 +188,16 @@ export function IdeaPage() {
                 placeholder={TITLE_PLACEHOLDER}
                 className="h-11 w-full rounded-lg border border-edge bg-well px-3 text-[17px] font-semibold tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-mute focus:border-edge-strong" />
               <span className="text-[12px] text-sub">It names the folder, the final-cuts folder and the Higgsfield project.</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="film-project" className="lbl">Project</label>
+              {/* leaving the field shows the spelling used before, when there is one */}
+              <input id="film-project" list="film-projects" value={project} maxLength={PROJECT_MAX} autoComplete="off"
+                onChange={(e) => setProject(e.target.value)} onBlur={() => setProject(projectAs(project, projects))}
+                placeholder="Leave empty for a film on its own" aria-describedby="film-project-sub"
+                className="h-10 w-full rounded-lg border border-edge bg-well px-3 text-[15px] text-ink outline-none placeholder:text-mute focus:border-edge-strong" />
+              <datalist id="film-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
+              <span id="film-project-sub" className="text-[12px] text-sub">One name for films that belong together. It is not the Higgsfield project.</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="film-idea" className="lbl">The idea</label>
