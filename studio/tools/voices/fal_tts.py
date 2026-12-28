@@ -42,7 +42,7 @@ A film whose voices are on Higgsfield (no "- Video: Blender" line, or "- Voices:
 exit 2, nothing written. Exit codes as tools/fal/fal.py's (1 refused or failed, 2 no film or Higgsfield voices, 3 waiting
 for the go, 4 no key, 5 still running at fal, 6 the fal balance is used up). Standard library (the candidates' pitch is
 measured with measure.py, as hf_candidates.py does). Tested by tools/voices/test_fal_tts.py, never against fal."""
-import argparse, json, os, re, shutil, sys
+import argparse, hashlib, json, os, re, shutil, sys
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -341,12 +341,26 @@ def own_line(F, vid):
     return row, sha1(film.path_of(F, row['file']))
 
 
+def _as_quoted(F, it, rel):
+    """The bytes of a line that goes to a voice changer, read once: those that were quoted, of a line that still has its edit.
+    fal.Changed otherwise."""
+    try:
+        own_line(F, it['vid'])
+        with open(os.path.join(F, rel), 'rb') as fh:
+            data = fh.read()
+    except (fal.FalError, OSError) as e:
+        raise fal.Changed(f'{e}; not sent') from None
+    if hashlib.sha1(data).hexdigest() != it['sha1']:
+        raise fal.Changed(f'{it["vid"]} was built again since the quote: quote it again; it was not sent')
+    return data
+
+
 def change_quote(F, vids, voices, model, eid, go, dry):
     s = fal.settings()
     ep = fal.endpoint(eid or s['defaults'].get(fal.CHANGE) or 'no voice changer', s)
     if ep['kind'] != fal.CHANGE:
         raise fal.FalError(f'{ep["id"]} is a {ep["kind"]} endpoint, not a voice changer')
-    twin, eleven = TWINS[ep['id']], ep['id'].startswith('fal-ai/elevenlabs/')
+    twin, eleven = TWINS.get(ep['id'], ep['id']), ep['id'].startswith('fal-ai/elevenlabs/')
     for v in voices:
         if v.startswith('ref:'):
             raise fal.FalError(f'{v}: a voice changer takes a preset voice here, never a copy of a recording')
@@ -367,19 +381,19 @@ def change_quote(F, vids, voices, model, eid, go, dry):
             plan.append({'vid': r['id'], 'voice': voice, 'model': model, 'file': r['file'], 'sha1': h})
     ids, name = [r['id'] for r, _ in rows], _name(F, cid)
     said = ', '.join(ids)
-    maker = 'ElevenLabs' if eleven else 'Resemble AI'
-    note = (f'A person\'s own recording leaves this Mac: {said}, cleaned up, as the film has {"them" if len(ids) > 1 else "it"}. The raw recording stays '
+    maker = ep['label'].split()[0]
+    note = lambda p: (
+            f'A person\'s own recording leaves this Mac: {said}, cleaned up, as the film has {"them" if len(ids) > 1 else "it"}. The raw recording stays '
             f'here. fal.ai deletes what was sent within an hour and keeps no copy in its history; what {maker} keeps is not known here. '
             f'The new voices are put beside the lines, which stay as they are.\n'
             f'The price is for the seconds sent. fal names no smallest price; if it counted every request as a whole minute, this would be '
-            f'${fal.cents(ep["price"]["usd"] * len(items))}.')
+            f'${fal.cents(p["unit_usd"] * len(items))}.')
     q = _quote(F, ep['id'], items, {'kind': 'change', 'cid': cid, 'items': plan}, cid, 'voice-change', f'{cid} {name} in another voice',
                f'{said} as {", ".join(dict.fromkeys(voices))}'.replace('|', ' '), go, note, dry)
     p = q['price']
     print(f'{cid} {name}  {len(ids)} line{"s" * (len(ids) > 1)} in {len(items) // len(ids)} voice{"s" * (len(items) > len(ids))}  '
           f'{" + ".join(p["per_item_units"][:len(ids)])} each  €{fal.cents(p["eur"])} (about ${fal.cents(p["usd"])}, {fal.price_words(p)})')
-    if dry:
-        print(note)
+    print(note(p))
     _say([q], dry)
     return q
 
@@ -494,7 +508,12 @@ def _put_changed(F, plan, q, files):
     taken by another go), and in audio/changed/changed.json how its length and its words' times are against the line's."""
     import measure                                 # numpy: only here
     out, index = os.path.join(F, CHANGED), os.path.join(F, CHANGED, 'changed.json')
-    seen, lines = _json(index, {}), {}
+    seen, lines = {}, {}
+    if os.path.exists(index):
+        seen = _json(index)
+        if not isinstance(seen, dict):
+            raise fal.FalError(f'{CHANGED}/changed.json cannot be read, and is not written over: put it right or move it away, then run the same '
+                               f'command again. The new voices are in voices/fal/{q["id"]}/')
     for it, job, f in zip(plan['items'], q['jobs'], files):
         if not os.path.isfile(f):
             continue
@@ -517,7 +536,7 @@ def _put_changed(F, plan, q, files):
                     lines[it['vid']] = _heard(was)
                 r.update(line_words=lines[it['vid']], words=_heard(new) if lines[it['vid']] else None)
         seen[name] = r
-        _write(index, seen)
+        fal._write_text(index, json.dumps(seen, indent=1, ensure_ascii=False) + '\n')
         print(f'{CHANGED}/{name}: {_against(r)}')
 
 
@@ -556,11 +575,8 @@ def run(F, qid, timeout=900):
         raise fal.FalError(f'{qid}: not a quote of fal_tts.py (no voices/fal/{qid}.plan.json)')
     q = fal.load_quote(F, qid)
     ext = fal.catalogue()['endpoints'][q['endpoint']].get('ext', '')
-    for it, job in zip(plan['items'], q['jobs']) if plan['kind'] == 'change' else ():
-        if job['state'] == 'quoted' and own_line(F, it['vid'])[1] != it['sha1']:
-            raise fal.FalError(f'{it["vid"]} was built again since the quote: quote it again; nothing more was sent')
     try:
-        receipts = fal.run(F, qid, os.path.join('voices', 'fal', qid), qid, timeout)
+        receipts = fal.run(F, qid, os.path.join('voices', 'fal', qid), qid, timeout, lambda i, rel: _as_quoted(F, plan['items'][i - 1], rel))
     finally:                                       # what came back is kept, even when another item failed
         q = fal.load_quote(F, qid)
         files = _files(F, q, ext)
@@ -573,7 +589,8 @@ def run(F, qid, timeout=900):
         elif plan['kind'] == 'preview':
             _add_options(F, plan, q, files)
         elif plan['kind'] == 'change':
-            _put_changed(F, plan, q, files)
+            with fal._alone(F, 'changed.json', wait_for=True):
+                _put_changed(F, plan, q, files)
     if plan['kind'] == 'record':
         print('next: run record.py (it builds the lines and the table read from audio/raw/)')
     elif plan['kind'] == 'preview':

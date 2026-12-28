@@ -320,7 +320,7 @@ json.dump([dict(text="Yes.", start=0.1 + late, end=1 + late, type="word")], open
         line = lambda v: read_bytes(os.path.join(self.film, f'audio/lines/{v}-agnes.wav'))
         self.assertEqual(list(self.stand.uploads.values()), [line('V01'), line('V03')] * 2)
         hour = {'X-Fal-Object-Lifecycle-Preference': '{"expiration_duration_seconds": 3600}'}
-        self.assertEqual([h for _, h in self.stand.headers], [hour, {**hour, 'X-Fal-Store-IO': '0'}] * 4)
+        self.assertEqual([h for _, h in self.stand.headers], [{**hour, 'X-Fal-Object-Lifecycle': hour['X-Fal-Object-Lifecycle-Preference']}, {**hour, 'X-Fal-Store-IO': '0'}] * 4)
         self.assertEqual(self.stand.deleted, [p['audio_url'] for p in self.stand.payloads]); self.assertTrue(all(u.endswith('-recording.wav') for u in self.stand.deleted))
         got = self.jfile('audio/changed/changed.json'); self.assertEqual(sorted(got), ['V01-jessica.mp3', 'V01-will.mp3', 'V03-jessica.mp3', 'V03-will.mp3'])
         self.assertAlmostEqual(got['V03-will.mp3']['seconds'], 3, delta=0.1); self.assertEqual(got['V03-will.mp3']['line_seconds'], 3)
@@ -341,12 +341,61 @@ json.dump([dict(text="Yes.", start=0.1 + late, end=1 + late, type="word")], open
                                 '--for', 'C01', '--kind', 'voice', '--what', 'x', '--stage', '3 Voices', '--go', 'yes')
         self.assertEqual(code, 1); self.assertIn('fal_tts.py', err)
         code, out, _ = self.tts('change', 'quote', 'V01', '--voice', 'Will', '--model', 'eleven_multilingual_sts_v2', '--go', 'the owner: "yes you may"'); self.assertEqual(code, 0); self.assertIn('run it now', out)
+        self.assertIn('own recording leaves this Mac', out)
         line = os.path.join(self.film, 'audio/lines/V01-agnes.wav'); kept = read_bytes(line); audio(line, 2)
         code, _, err = self.tts('run', '--quote', 'C01-voice-change-1'); self.assertEqual((code, self.stand.uploads), (1, {})); self.assertIn('built again since', err)
         with open(line, 'wb') as fh: fh.write(kept)
         self.env['HARNESS_UV'] = '/nowhere/uv'
         code, out, err = self.tts('run', '--quote', 'C01-voice-change-1'); self.assertEqual((code, err), (0, '')); self.assertIn('V01-will-multilingual.mp3: ', out); self.assertIn('Whisper does not run here', out)
         self.assertNotIn('voice_changer_mode', self.stand.payloads[0])
+
+    def change(self, *more, lines=('V01', 'V03')):
+        code, out, err = self.tts('change', 'quote', *lines, '--voice', 'Will', '--go', 'yes', *more); self.assertEqual((code, err), (0, '')); return self.quotes(out)[0], out
+
+    def test_a_line_built_again_in_the_middle_of_a_run(self):
+        """What goes out is read once and is what was quoted: a line built again meanwhile stays here, the others go, and what was
+        paid for is fetched."""
+        self.own_lines(); qid, _ = self.change(); v1, v3 = (os.path.join(self.film, f'audio/lines/{v}-agnes.wav') for v in ('V01', 'V03')); good = read_bytes(v1)
+        self.stand.scenario['on_status'] = lambda: audio(v3, 5)
+        code, _, err = self.tts('run', '--quote', qid); self.assertEqual((code, list(self.stand.uploads.values()), self.stand.submits), (1, [good], 1)); self.assertIn('V03 was built again since', err)
+        self.assertEqual(list(self.jfile('audio/changed/changed.json')), ['V01-will.mp3'])
+        self.own_lines(); qid, _ = self.change(); self.stand.uploads.clear()                                  # the same file, but the line is raw now
+        L = self.jfile('audio/lines.json'); L[0]['takes'][0]['polish']['how'] = 'raw'; voices_film.save_lines(self.film, L); good = read_bytes(v3)
+        self.stand.scenario['on_status'] = None; code, _, err = self.tts('run', '--quote', qid); self.assertEqual((code, list(self.stand.uploads.values())), (1, [good])); self.assertIn('raw recording is never sent', err)
+        self.own_lines(); qid, _ = self.change(); self.stand.scenario['status'] = 'hang'; self.assertEqual(self.tts('run', '--quote', qid, '--timeout', '0.2')[0], 5)
+        audio(v3, 5); self.stand.scenario['status'] = 'ok'; self.stand.uploads.clear(); code, out, err = self.tts('run', '--quote', qid)
+        self.assertEqual((code, self.stand.uploads), (1, {})); self.assertIn('V01-will-2.mp3: ', out); self.assertIn('V03 was built again since', err)
+        qid, _ = self.change(lines=['V01']); code, _, err = self.fal('run', self.film, '--quote', qid, '--out', 'voices/fal/x', '--name', 'x')      # past the check
+        self.assertEqual((code, self.stand.uploads), (1, {})); self.assertIn('run it with tools/voices/fal_tts.py run', err)
+
+    def test_what_went_up_is_deleted_when_the_job_was_refused(self):
+        self.own_lines(); qid, _ = self.change(lines=['V01'])
+        for how, code, deleted in (('401', 4, 1), ('exhausted', 6, 1), ('drop', 1, 0)):       # after a broken connection the job may still need it
+            self.stand.scenario['submit'] = how; self.stand.deleted.clear(); self.stand.uploads.clear()
+            self.assertEqual((self.tts('run', '--quote', qid)[0], len(self.stand.uploads), len(self.stand.deleted)), (code, 1, deleted), how)
+
+    def test_a_paid_result_that_is_gone(self):
+        self.own_lines(); qid, _ = self.change(lines=['V01']); self.stand.scenario['gone'] = True
+        code, _, err = self.tts('run', '--quote', qid); self.assertEqual(code, 1); self.assertIn('could not be downloaded', err)
+        self.assertEqual(self.quote_file(qid)['jobs'][0]['state'], 'submitted')
+        q = self.quote_file(qid); q['jobs'][0]['submitted'] = '2026-01-01T00:00:00Z'; fallib.save_quote(self.film, q)
+        for _ in range(2):
+            code, _, err = self.tts('run', '--quote', qid); self.assertEqual(code, 1); self.assertIn('paid for, but fal keeps such a result for an hour only', err); self.assertNotIn('$0', err)
+        self.assertIn('about $0.0075 ', self.fal_rows()[0]); self.assertEqual(self.stand.submits, 1)
+
+    def test_changed_json_is_never_lost(self):
+        """Two runs at once each keep the other's entries, and a file that cannot be read is not written over."""
+        self.own_lines(); a, _ = self.change(); b, _ = self.change()
+        env = {**self.env, 'FILM': self.film}; ps = [subprocess.Popen([sys.executable, FAL_TTS, 'run', '--quote', q], env=env, cwd=STUDIO, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) for q in (a, b)]
+        self.assertEqual([(p.communicate()[1], p.returncode) for p in ps], [('', 0)] * 2)
+        self.assertEqual(sorted(self.jfile('audio/changed/changed.json')), sorted(f for f in os.listdir(os.path.join(self.film, 'audio/changed')) if f.endswith('.mp3'))); self.assertEqual(len(self.jfile('audio/changed/changed.json')), 4)
+        index = os.path.join(self.film, 'audio/changed/changed.json')
+        with open(index, 'w') as fh: fh.write('{"V01')
+        code, _, err = self.tts('run', '--quote', a); self.assertEqual((code, read_bytes(index)), (1, b'{"V01')); self.assertIn('is not written over', err)
+
+    def test_the_warning_goes_by_fals_own_price(self):
+        self.own_lines(); self.stand.scenario.update(unit='minutes', unit_price=0.9); _, out = self.change()
+        self.assertIn('this would be $1.80', out); self.assertIn('fal unit price', out)
 
     def test_a_take_that_may_have_been_sent_is_written_off(self):
         """A command died while it sent an item: marked own after, its card stays open, and the next run writes it off, with its

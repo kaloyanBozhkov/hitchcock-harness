@@ -225,7 +225,8 @@ then run after its go with `fal_tts.py run --quote <QID>`. A Higgsfield-voiced f
   their timing and tone (ElevenLabs; `--endpoint resemble-ai/chatterboxhd/speech-to-speech` for Chatterbox). One request a line and
   voice, priced by the seconds sent. It takes only a built line with the clean or the studio edit, never a raw recording, and the
   card says that it leaves this Mac. fal deletes what it was sent and what it made within an hour, and the file that went up as
-  soon as the job is done when the key may (`assets:write`); so run it to the end in one go. `run` puts each voice
+  soon as the job is done, or refused, when the key may (`assets:write`); so run it to the end in one go. Each line is read once,
+  right before it goes, and must be what was quoted: one built again since stays here, the others go. `run` puts each voice
   beside its line, `audio/changed/<VID>-<voice>.mp3`, never over it, and `audio/changed/changed.json` has its length and word
   times against the line's.
 - fal's files and receipts stay in `voices/fal/<QID>/`, with the plan of each quote in `voices/fal/<QID>.plan.json`.

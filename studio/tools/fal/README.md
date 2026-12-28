@@ -132,7 +132,8 @@ python tools/fal/fal.py quote <film> --endpoint <id> --input FILE --for <C01|S3|
   missing one, or a link anywhere is refused. An endpoint that is off, blocked or unknown is refused. A `voice`,
   `voice-clone` or `voice-change` endpoint is refused too: voices are quoted by `tools/voices/fal_tts.py`, which keeps the clone rule
   (studio-made voices only) and sends no raw recording. A `voice-change` job tells fal to delete its files after an hour and to
-  keep no copy of the request (`X-Fal-Object-Lifecycle-Preference`, `X-Fal-Store-IO: 0`).
+  keep no copy of the request (`X-Fal-Object-Lifecycle-Preference`, on an upload `X-Fal-Object-Lifecycle` too, `X-Fal-Store-IO: 0`),
+  and `fal.py run` leaves it to `fal_tts.py run`, which checks what goes out.
 - It writes `$FILM/fal/quotes/<QID>.json` (`<for>-<kind>-<n>`; the tool's, never written by hand) and the card
   `GO-FAL-<QID>` at the top of the section "Paid jobs on fal.ai" in `review/cards.json`: the title, the € price, about
   how many dollars and where the price came from, the film's budget after it, and the input files as the card's items.
