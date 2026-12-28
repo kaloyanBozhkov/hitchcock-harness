@@ -334,9 +334,14 @@ def own_line(F, vid):
         raise fal.FalError(f'{vid}: no such line in audio/lines.json')
     if not (row.get('own') and film.own(_json(os.path.join(F, 'voices', 'cast.json'), {}).get(row['character']))):
         raise fal.FalError(f'{vid}: not spoken by a person; its voice is changed by picking another (preview)')
+    import polish                                  # numpy: only here
+    try:
+        chosen = polish.chosen(F, vid, row['character'])
+    except ValueError as e:                        # voices/polish.json, broken by hand
+        raise fal.FalError(str(e))
     how = {(t.get('polish') or {}).get('how') for t in row.get('takes') or []}
-    if not how or how - {'clean', 'studio'} or os.path.dirname(row['file']) != 'audio/lines':
-        raise fal.FalError(f'{vid}: this line is as it was recorded, and a raw recording is never sent: polish.py choose {vid} clean, '
+    if not how or how - {'clean', 'studio'} or chosen == 'raw' or os.path.dirname(row['file']) != 'audio/lines':
+        raise fal.FalError(f'{vid}: this line is as it was recorded, or is to be, and a raw recording is never sent: polish.py choose {vid} clean, '
                            f'then record.py --redo {vid}')
     return row, sha1(film.path_of(F, row['file']))
 

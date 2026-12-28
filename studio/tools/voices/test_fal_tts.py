@@ -337,6 +337,11 @@ json.dump([dict(text="Yes.", start=0.1 + late, end=1 + late, type="word")], open
         self.own_lines()
         for args, why in ((('--voice', 'Nobody'), 'not a voice of'), (('--voice', 'ref:audio/own/a.m4a'), 'never a copy'), (('--voice', 'Will', '--endpoint', ELEVEN), 'not a voice changer')):
             code, out, err = self.tts('change', 'quote', 'V01', *args, '--go', 'yes'); self.assertEqual((code, out), (1, ''), args); self.assertIn(why, err)
+        choice = os.path.join(self.film, 'voices', 'polish.json')
+        for text, why in (('{"C01": "raw"}', 'raw recording is never sent'), ('{"C01"', "can't be read")):     # chosen, and not built yet; broken by hand
+            with open(choice, 'w') as fh: fh.write(text)
+            code, out, err = self.tts('change', 'quote', 'V01', '--voice', 'Will', '--go', 'yes'); self.assertEqual((code, out), (1, '')); self.assertIn(why, err)
+        os.remove(choice)
         code, _, err = self.fal('quote', self.film, '--endpoint', 'fal-ai/elevenlabs/voice-changer', '--input', self.put('i.json', {'audio_url': {'file': 'audio/lines/V01-agnes.wav'}, 'voice': 'Will'}),
                                 '--for', 'C01', '--kind', 'voice', '--what', 'x', '--stage', '3 Voices', '--go', 'yes')
         self.assertEqual(code, 1); self.assertIn('fal_tts.py', err)
