@@ -154,12 +154,12 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=Non
 
 
 def silences_of(x, W):
-    """(the recording's silences as spans in ms, how loud its voice is and its background, in dBFS). The voice is measured on
+    """The recording's silences as spans in ms. How loud the voice is, is measured on
     the words only: a recording can be mostly silence."""
     e = speech.level(x); said = np.zeros(len(e), bool)
     for w in W: said[int(1000 * w['start'] / speech.HOP):int(1000 * w['end'] / speech.HOP) + 1] = True
     loud = np.percentile(e[said] if said.any() else e, 95)
-    return speech.silences(e - loud), loud - speech.FULL, float(np.percentile(e, 3)) - speech.FULL
+    return speech.silences(e - loud)
 
 
 def on_sound(W, silences):
@@ -196,13 +196,13 @@ def invented(W, silences, texts, eq):
 
 def listen(x, W, texts=(), eq=None):
     """What was heard in a recording x, made ready for find(): (its words on their sound, the silence between each two of them as
-    (from, to) in ms, how loud the voice is and the room, in dBFS); None when nobody speaks in it. W: what Whisper wrote. texts:
+    (from, to) in ms); None when nobody speaks in it. W: what Whisper wrote. texts:
     the script's lines, all of them: a number is put as they have it (film.as_written), and words nobody said are left out."""
     W = [w for w in W if w.get('type', 'word') == 'word']
     if not W or speech.empty(x): return None
-    silences, loud, floor = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
+    silences = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
     W = on_sound(film.as_written(W, texts, eq), silences)
-    return W, [between(silences, W, i) for i in range(len(W) - 1)], loud, floor
+    return W, [between(silences, W, i) for i in range(len(W) - 1)]
 
 
 def keep_original(F, src):
@@ -303,7 +303,7 @@ def main():
         W = film.words_of(kept, language=language)
     heard = listen(x, W, text.values(), eq)
     if not heard: sys.exit('no speech was heard in it: listen to it, and record it again')
-    W, gaps, loud, floor = heard
+    W, gaps = heard
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])
     seen, said = shown(kept), {}
     for lid in wanted:           # what was shown for it, and nothing else that may be found now; once vouched for, it stays so
