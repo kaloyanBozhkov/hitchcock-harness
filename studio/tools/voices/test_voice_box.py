@@ -12,7 +12,6 @@ from test_polish import InAFilm
 
 CHANGER = '''#!{python}
 import json, os, sys, time
-import numpy as np
 at = {at!r}; sys.path.insert(0, {here!r}); import film, subprocess
 print('a library says something', file=sys.stderr)
 def answer(**k): print(json.dumps(k), flush=True)
@@ -21,6 +20,7 @@ if '--device' in sys.argv and sys.argv[-1] == 'mps' and not os.path.exists(os.pa
 count('loads'); answer(loaded=0.1)
 for text in sys.stdin:
     j = json.loads(text); assert os.path.isfile(j['voice']) and os.path.isfile(j['line']) and j['steps'] == 10
+    if os.path.exists(os.path.join(at, 'killed')): os.kill(os.getpid(), 9)
     if os.path.exists(os.path.join(at, 'dies')): sys.exit('Killed: no memory')
     if os.path.exists(os.path.join(at, 'fails')): answer(error='ValueError: too short'); continue
     count('says'); subprocess.run([film.FFMPEG, '-y', '-v', 'error', '-i', j['line'], '-af', 'highshelf=f=3000:g=12', '-ar', '24000', j['out']], check=True); time.sleep(0.05)
@@ -74,19 +74,30 @@ class InAVoice(InAFilm):
 
     def test_other_words_are_not_used(self):
         self.tool('record.py'); plain = self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'easy-man'); self.mark('hears', 'Knots, once.\nNot once.'); self.tool('record.py', '--redo', 'V01')
-        self.assertEqual((self.lines()['V01']['verified'], self.count('says')), (True, 2)); self.assertNotEqual(self.read('audio/lines/V01-agnes.wav'), plain)       # the second go was right
+        self.assertEqual((self.lines()['V01']['verified'], self.count('says'), self.lines()['V01']['takes'][0]['polish']['seed']), (True, 2, 8)); self.assertNotEqual(self.read('audio/lines/V01-agnes.wav'), plain)       # the second go was right
         self.mark('hears', 'Knots, once.'); out = self.tool('record.py', '--redo', 'V01'); self.assertIn('STILL IN THEIR OWN VOICE: as easy-man it said "Knots, once."', out)
         self.assertEqual((self.lines()['V01']['verified'], self.read('audio/lines/V01-agnes.wav')), (False, plain)); says = self.count('says')
         self.tool('record.py'); self.assertEqual(self.count('says'), says + 0)                               # it is not tried at every run
         self.env['HARNESS_UV'] = '/nowhere/uv'; self.assertIn('Whisper does not run here', self.tool('record.py', '--redo', 'V01')); self.assertEqual((self.lines()['V01']['verified'], polish.said_as(self.lines()['V01'])), (False, 'easy-man'))
 
-    def test_a_box_that_fails_changes_nothing(self):
-        self.tool('record.py'); had = self.read('audio/lines.json'), self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'warm-girl')
-        for name, says in (('dies', 'the voice box stopped: Killed: no memory'), ('fails', 'too short')):
-            self.mark(name); self.assertIn(says, self.tool('record.py', '--redo', 'V01', code=1)); os.remove(os.path.join(self.box, name))
-        self.installed(model='another', parts=''); self.assertIn('voice_box.py install', self.tool('record.py', '--redo', 'V01', code=1))
-        self.assertEqual((self.read('audio/lines.json'), self.read('audio/lines/V01-agnes.wav')), had)
+    def test_a_box_that_fails_leaves_the_own_voice(self):
+        """The film gets the line all the same, and the run and lines.json say why; the next one may work."""
+        self.tool('record.py'); plain = self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'warm-girl'); loads = self.count('loads')
+        def failed(why, n=1):
+            out = self.tool('record.py', '--redo', 'V01', 'V02'); self.assertIn(f'STILL IN THEIR OWN VOICE: warm-girl could not be made: {why}', out); L = self.lines()
+            self.assertEqual([(l['verified'], l['takes'][0]['polish']['said_as'], 'plain' in l) for l in L.values()], [(False, 'warm-girl', False)] * 2); self.assertEqual(self.read('audio/lines/V01-agnes.wav'), plain); self.assertEqual(self.count('loads') - loads, n)
+        self.mark('dies'); failed('the voice box stopped: Killed: no memory'); self.tool('polish.py', 'preview', self.own, '--line', 'V01', code=1)      # one that died is not started anew for each line
+        self.mark('killed'); failed('the voice box was killed, probably because this Mac ran out of memory', 3); os.remove(os.path.join(self.box, 'killed')); os.remove(os.path.join(self.box, 'dies'))
+        self.mark('fails'); failed('the voice box could not do it: ValueError: too short', 4); os.remove(os.path.join(self.box, 'fails')); self.assertIn('0 built', self.tool('record.py', '--changed'))
+        self.installed(model='another', parts=''); failed('the voice box is from before, or not whole', 4)
+        self.installed(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts()); self.assertIn('said as warm-girl', self.tool('record.py', '--redo', 'V01')); self.assertTrue(self.lines()['V01']['verified'])
         self.assertIn('is no voice of the voice box: warm-girl', self.tool('polish.py', 'voice', 'C01', 'nobody', code=1)); self.assertIn('name characters', self.tool('polish.py', 'voice', 'V01', 'own', code=1))
+        self.put('voices/polish.json', '{"V01": {"voice": "warm-girl"}}'); self.assertIn("a voice is a character's (C01)", self.tool('record.py', '--changed', code=1))
+
+    def test_a_line_from_before_there_was_a_choice(self):
+        """Its character has a voice now: it is built with it once, and not at every run."""
+        for i in ('V01', 'V02'): self.put(f'audio/raw/{i}-agnes-1.own.stt.json', json.dumps(dict(json.loads(self.read(f'audio/raw/{i}-agnes-1.own.stt.json')), clean=True)))
+        self.tool('record.py'); self.assertIn('--redo V01 V02', self.tool('polish.py', 'voice', 'C01', 'warm-girl')); self.assertIn('2 built', self.tool('record.py', '--changed')); self.assertIn('0 built', self.tool('record.py', '--changed'))
 
     def test_the_preview_in_a_voice_is_what_the_film_gets(self):
         ask = lambda *a: json.loads(self.tool('polish.py', 'preview', self.own, '--line', 'V01', *a)); self.tool('record.py'); mine = ask(); hers = ask('--voice', 'warm-girl'); his = ask('--voice', 'easy-man')
@@ -94,10 +105,16 @@ class InAVoice(InAFilm):
         self.tool('polish.py', 'voice', 'C01', 'warm-girl'); self.assertEqual(ask()['after_file'], hers['after_file']); self.assertEqual(self.count('says'), 2)       # kept, not made twice
         self.tool('record.py', '--changed'); self.assertTrue(ask()['in_film']); self.assertFalse(ask('--voice', 'own')['in_film'])
         with open(hers['after_file'], 'rb') as fh: self.assertEqual(fh.read(), self.read('audio/lines/V01-agnes.wav'))
+        self.mark('hears', 'Knots, once.'); got = ask('--voice', 'easy-man', '--words=Not once.'); self.assertEqual((got['said_as'], got['other_words'], got['in_film']), ('easy-man', 'Knots, once.', False))      # as the film would
+        with open(got['after_file'], 'rb') as one, open(mine['after_file'], 'rb') as two: self.assertEqual(one.read(), two.read())
+        self.mark('hears', 'Not once.'); self.assertNotIn('unheard', ask('--voice', 'easy-man', '--words=Not once!')); self.assertIn('unheard', ask('--voice', 'easy-man'))
 
     def test_measure_and_the_installer(self):
         self.assertIn('the graphics chip: not used', self.tool('voice_box.py', 'measure')); self.mark('chip'); out = self.tool('voice_box.py', 'measure'); self.assertIn('used from now on: the graphics chip', out)
         with open(os.path.join(self.box, 'speed.json')) as fh: self.assertEqual((json.load(fh)['use']), 'mps')
+        kept = os.path.join(self.d, 'kept.wav')
+        with open(kept, 'w') as fh: fh.write('an original')
+        self.assertIn('nothing is written over', self.tool('voice_box.py', 'say', self.own, kept, '--as', 'warm-girl', code=1)); self.assertEqual(os.path.getsize(kept), 11); self.tool('voice_box.py', 'say', self.own, os.path.join(self.d, 'new.wav'), '--as', 'warm-girl')
         self.assertIn('its model is damaged', self.tool('voice_box.py', 'check', code=1)); self.assertIn('is here already', self.tool('voice_box.py', 'install'))
         self.assertIn('Nothing was done', self.tool('voice_box.py', 'remove', code=1)); self.assertTrue(os.path.exists(os.path.join(self.home, voice_box.MODEL['name'])))
         self.tool('voice_box.py', 'remove', '--yes'); self.assertIn('not on this Mac yet', self.tool('voice_box.py', 'check', code=1)); self.assertFalse(os.path.exists(self.home))

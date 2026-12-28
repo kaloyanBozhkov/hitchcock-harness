@@ -6,6 +6,7 @@ writes it (GAP_BEFORE). Calls no service.
     FILM=<film> .venv/bin/python tools/voices/record.py                    build every line that has a take and no record yet
     FILM=<film> .venv/bin/python tools/voices/record.py --redo V05 V07     rebuild these from their newest raw takes (old kept)
     … --redo V05 --no-wait     does nothing, and exits 75, while another run writes audio/lines.json (the app, which asks again)
+    … --redo V05 --no-read     without a new table read: more lines come right after it (the app, which builds them one by one)
     FILM=<film> .venv/bin/python tools/voices/record.py --changed          rebuild every line whose text or voice changed
     FILM=<film> .venv/bin/python tools/voices/record.py --read [--take N]  only rebuild the table read and the 'start' times
     FILM=<film> .venv/bin/python tools/voices/record.py --todo             list the takes still to speak, with their text
@@ -19,15 +20,14 @@ A character who speaks with a person's own recordings (pick.py --own): its lines
 from them (audio/raw/<VID>-<name>-<n>.own.wav), the whole line at its natural speed with its own pauses (no TEMPO, no
 BEAT), edited by polish.py from the recording itself (raw, clean or studio: voices/polish.json) and made as loud as the other
 characters' lines. When a voice was chosen for the character (polish.py voice), the voice box says each line again in it after
-the edit, on this Mac, and Whisper checks its words: with other words twice, the line stays in the person's own voice and is marked
-to check. The line as it was before that is audio/plain/<VID>-<name>.wav ("plain" in lines.json): the mouth cues are made from it
+the edit, on this Mac, and Whisper checks its words: with other words twice, or when the voice box fails, the line is in the
+person's own voice, marked to check, and the next --redo has other goes at it. The line as it was before that is audio/plain/<VID>-<name>.wav ("plain" in lines.json): the mouth cues are made from it
 (tools/blender/lipsync.py). A take filed before there was a choice is built as it was then. A recording whose words
 are not the line's is never built: the run says what was said and what the script says, and the line stays as it was.
 Writes audio/lines/<VID>-<name>.wav, audio/lines.json, audio/table-read-vN.wav/.mp3."""
 import json, os, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import film, polish
-import voice_box
 from measure import f0, speech_edges, speech_level
 
 TAKEN = 75                    # --no-wait: try again
@@ -96,37 +96,24 @@ def own_take(lid, text):
 
 def wanted(lid, cid, old):
     """The edit an own line is to have: the one chosen, else polish.DEFAULT, or None (as it was made then) for a take filed before
-    there was a choice."""
-    then = any('clean' in t for t in old.get('takes') or [])
+    there was a choice, unless its character has another voice, which comes after an edit."""
+    then = not polish.voice_of(F, cid) and any('clean' in t for t in old.get('takes') or [])
     return polish.chosen(F, lid, cid) or (None if then else polish.DEFAULT)
 
 
-def build_own(fn, info, wav, how, level, voice=None, words=(), language='en', plain=None):
+def build_own(fn, info, wav, how, level, voice=None, words=(), language='en', plain=None, old=None):
     """An own line's file from its take, as loud as level: (its first and last sound). The edit starts from the recording and
     not from the take, as the room is heard best in all of it. voice: the voice box's, that says it after the edit; words: what
-    may be heard then; plain: the file for the line before that."""
+    may be heard then; plain: the file for the line before that; old: the line's record, which knows the goes it had."""
     src, cut = os.path.join(F, info.get('recording') or ''), (info.get('cut_from'), info.get('cut_to'))
     make = lambda **k: polish.polish(src, wav, how, *cut, level, **k) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level, **k)
-    try:
-        for seed in voice_box.SEEDS if voice else ():
-            got = make(voice=voice, seed=seed, plain=plain); heard = in_words(wav, language)
-            if heard is None or film.canon(heard, EQ) in [film.canon(w, EQ) for w in words]: break
-        else:
-            got = make()
-            if voice: got.update(said_as=voice, other_words=heard)
-        if voice and heard is None: got['unheard'] = True
+    try: info['polish'] = polish.said_in(lambda voice=None, seed=None: (make(voice=voice, seed=seed, plain=plain), wav), voice, words, language, polish.edit_of(old, info['raw']), EQ) if voice else make()
     except ValueError as e: sys.exit(f'{info["raw"]}: {e}')
-    info['polish'] = got; return tuple(got['speech'])
+    return tuple(info['polish']['speech'])
 
 
-def in_words(wav, language):
-    """What Whisper hears in a file just made; None when it does not run here."""
-    try: return film.stt_text(wav, language)
-    except (SystemExit, OSError, ValueError, subprocess.SubprocessError): return None
-
-
-def table_read(out, take_n):
-    import numpy as np
+def starts(out):
+    """Each line's place in the table read."""
     # GAP is word to word: each file is placed so its first word falls GAP s after the previous line's last word, so the
     # room the trim leaves either side of the speech (film.trim) does not lengthen the gaps. Lines without speech edges
     # (older records) count their whole file as speech.
@@ -134,7 +121,11 @@ def table_read(out, take_n):
     for i, l in enumerate(out):
         s0, s1 = l.get('speech_start') or 0.0, l.get('speech_end') or l['seconds']
         l['start'] = round(max(0.0, (t + GAP_BEFORE.get(l['id'], GAP)) - s0 if i else 0.0), 3); t = l['start'] + s1
-    A = os.path.join(F, 'audio')
+
+
+def table_read(out, take_n):
+    import numpy as np
+    starts(out); A = os.path.join(F, 'audio')
     if take_n is None:
         nums = [int(m.group(1)) for f in os.listdir(A) for m in [re.match(r'table-read-v(\d+)\.(wav|mp3)$', f)] if m]
         take_n = max(nums or [0]) + 1
@@ -218,9 +209,9 @@ def main():
         if pieces: film.concat(pieces, joined)
         tp = 1.0 if own else tempo_of(cid)
         if polished:
-            s0, s1 = build_own(spoken[0][0], info[0], new, polish.chosen(F, lid, cid) or polish.DEFAULT, level, polish.voice_of(F, cid), (plain, trs[0]), film.language_of(S_, cid), plain_new)
-            if info[0]['polish'].get('other_words') is not None or info[0]['polish'].get('unheard'): oks = [False]
-            voiced = 'said_as' in info[0]['polish'] and 'other_words' not in info[0]['polish']
+            s0, s1 = build_own(spoken[0][0], info[0], new, polish.chosen(F, lid, cid) or polish.DEFAULT, level, polish.voice_of(F, cid), (plain, trs[0]), film.language_of(S_, cid), plain_new, old)
+            not_so = {'other_words', 'no_voice'} & set(info[0]['polish']); voiced = 'said_as' in info[0]['polish'] and not not_so
+            if not_so or info[0]['polish'].get('unheard'): oks = [False]
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, new, level - is_ if is_ is not None else 0.0)
         elif abs(tp - 1.0) > 1e-6: film.atempo(joined, new, tp)
@@ -242,6 +233,7 @@ def main():
             g = info[0]['polish']; print(f'  {g["how"]}: {", ".join(g["did"]) or "as recorded, its ends trimmed"}; noise {g["before"]:.0f} dB under the voice'
                                          + (f', now {g["after"]:.0f}' if g['how'] != 'raw' else '') + ('' if g['rating'] == 'good' else f'\n  {g["words"]}'), flush=True)
             if g.get('other_words') is not None: print(f'  STILL IN THEIR OWN VOICE: as {g["said_as"]} it said "{g["other_words"]}"', flush=True)
+            elif 'no_voice' in g: print(f'  STILL IN THEIR OWN VOICE: {g["said_as"]} could not be made: {g["no_voice"]}', flush=True)
             elif g.get('said_as'): print(f'  said as {g["said_as"]}' + ('; Whisper does not run here, so listen to its words' if g.get('unheard') else ''), flush=True)
         if voiced: os.makedirs(os.path.dirname(plain_wav), exist_ok=True); os.replace(plain_new, plain_wav)
         os.replace(new, wav)                     # a run that is killed leaves the file and the row it had
@@ -267,9 +259,11 @@ def main():
         film.even(wav, tmp, now - l['level']); shutil.move(tmp, wav); l['level'] = now
         print(l['id'], l['name'], 'made as loud as the AI lines are now,', now, 'dBFS')
     if out and (recorded or read_only or dropped):
-        mp3 = table_read(out, take_n)
-        print('table read', round(max(l['start'] + l['seconds'] for l in out), 1), 's (last word at',
-              round(out[-1]['start'] + (out[-1].get('speech_end') or out[-1]['seconds']), 1), 's) ->', os.path.relpath(mp3, F))
+        if '--no-read' in a: starts(out)
+        else:
+            mp3 = table_read(out, take_n)
+            print('table read', round(max(l['start'] + l['seconds'] for l in out), 1), 's (last word at',
+                  round(out[-1]['start'] + (out[-1].get('speech_end') or out[-1]['seconds']), 1), 's) ->', os.path.relpath(mp3, F))
     film.save_lines(F, out)
     shutil.rmtree(TMP, ignore_errors=True)
     print(len(recorded), 'built,', sum(not l.get('verified') for l in out), 'lines to check,', len(waiting), 'takes still to speak'

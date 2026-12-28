@@ -10,7 +10,7 @@ chosen: polish.py voice C01 warm-girl.
     .venv/bin/python tools/voices/voice_box.py remove [--yes]         takes it off this Mac again
 It lives in voice-box/ in the app's own folder (HARNESS_VOICE_BOX: another place): a Python 3.11 of its own, every
 part by its checksum, and the model, one safetensors file. The studio's own Python is not touched. The converter is a part that can
-be swapped: tools/voicebox/<converter>/ has its say.py and requirements.txt, each voice in tools/voicebox/voices/ names its own."""
+be swapped: tools/voicebox/<converter>/ has its say.py, requirements.txt and model.json, each voice in tools/voicebox/voices/ names its own."""
 import argparse, atexit, contextlib, fcntl, hashlib, json, os, platform, select, shutil, subprocess, sys, tempfile, time, urllib.request
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -20,11 +20,12 @@ BOX = os.path.join(os.path.dirname(HERE), 'voicebox'); VOICES = os.path.join(BOX
 CONVERTER = 'chatterbox'                 # what turns one voice into another: its folder here, and in home()
 PARTS, SAY = (os.path.join(BOX, CONVERTER, n) for n in ('requirements.txt', 'say.py'))
 VERSION = 1                              # of how a line sounds in a voice: a new one makes the previews again
-MODEL = dict(name='s3gen.safetensors', size=1056484620, sha256='2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e',
-             url='https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.safetensors')
+with open(os.path.join(BOX, CONVERTER, 'model.json'), encoding='utf-8') as fh: MODEL = json.load(fh)      # name, size, sha256, url
 TAKES, SPARE = 2.5, 5                    # GB: what it takes, and what has to be left on the disk after it
+PYTHON = '3.11.13'                       # uv's own, not the one of this Mac: an upgrade of that would break the box
 START_S, LINE_S = 300, 900               # s: the longest it may take to load, and to say one line
-SEEDS = (7, 8)                           # a line that came out with other words is tried once more
+SEED, GOES = 7, 2                        # the first go at a line, and how many a run has: a line that came out with other words is tried once
+                                         # more, and with the seeds after those the next time somebody asks
 
 
 class BoxError(Exception): pass
@@ -92,21 +93,21 @@ def about(seconds, on=None):
 def alone():
     """One at a time on this Mac: it takes gigabytes of memory, and all of the processor. Waits for the one that runs."""
     os.makedirs(home(), exist_ok=True)
-    with open(os.path.join(home(), 'lock'), 'a') as fh:
+    with open(os.path.join(home(), 'lock'), 'a') as fh:                        # the changer has it too (Box): it is held until both are gone
         try: fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print('the voice box is at work for another run: waiting for it', file=sys.stderr, flush=True); fcntl.flock(fh, fcntl.LOCK_EX)
-        yield
+        yield fh
 
 
 class Box:
     """The changer, loaded once for as many lines as there are: with Box() as b: b.say(line, out, 'warm-girl')"""
     def __init__(self, on=None):
-        why = missing()
+        why = missing(); self.dead = None
         if why: raise BoxError(why)
-        self.on, self.held, self.p = on or device(), alone(), None; self.held.__enter__(); self.log = tempfile.TemporaryFile()
+        self.on, self.held, self.p = on or device(), alone(), None; lock = self.held.__enter__(); self.log = tempfile.TemporaryFile()
         try:
-            self.p = subprocess.Popen([python(), '-I', SAY, model(), '--device', self.on], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
+            self.p = subprocess.Popen([python(), '-I', SAY, model(), '--device', self.on], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, pass_fds=[lock.fileno()])
             self.loaded = self._answer(START_S)['loaded']
         except BaseException:
             self.close(); raise
@@ -117,18 +118,21 @@ class Box:
     def _answer(self, longest):
         end, text = time.time() + longest, b''
         while not text.endswith(b'\n'):
-            if not select.select([self.p.stdout], [], [], max(0, end - time.time()))[0]: raise BoxError(f'the voice box did not answer in {longest} s')
+            if not select.select([self.p.stdout], [], [], max(0, end - time.time()))[0]: self.dead = f'the voice box did not answer in {longest} s'; raise BoxError(self.dead)
             more = os.read(self.p.stdout.fileno(), 65536)
             if not more:
                 self.log.seek(0); last = self.log.read().decode('utf-8', 'replace').strip().split('\n')[-1]
-                raise BoxError(f'the voice box stopped: {last[:300] or "it said nothing"}')
+                killed = self.p.wait() == -9                                   # the system does that; its last words are about something else
+                self.dead = 'the voice box was killed, probably because this Mac ran out of memory' if killed else f'the voice box stopped: {last[:300] or "it said nothing"}'
+                raise BoxError(self.dead)
             text += more
         got = json.loads(text)
         if 'error' in got: raise BoxError(f'the voice box could not do it: {got["error"]}')
         return got
 
-    def say(self, line, out, voice, seed=SEEDS[0]):
+    def say(self, line, out, voice, seed=SEED):
         """line's acting in the voice, into the WAV out, as long as the line: {seconds, moved (ms), took (s)}."""
+        if self.dead: raise BoxError(self.dead)
         try:
             self.p.stdin.write((json.dumps(dict(line=os.path.abspath(line), out=os.path.abspath(out), voice=sample(voice), seed=seed, steps=voices()[voice]['steps'])) + '\n').encode()); self.p.stdin.flush()
         except OSError: pass                                                   # it is gone: _answer() says why
@@ -146,13 +150,18 @@ OPEN = []
 
 
 def shared():
-    """The one this run uses for all its lines, closed when the run ends."""
-    if not OPEN: OPEN.append(Box()); atexit.register(close)
+    """The one this run uses for all its lines, closed when the run ends. One that did not start is not tried again for each."""
+    if not OPEN:
+        try: OPEN.append(Box()); atexit.register(close)
+        except BoxError as e: OPEN.append(e)
+    if isinstance(OPEN[0], BoxError): raise OPEN[0]
     return OPEN[0]
 
 
 def close():
-    while OPEN: OPEN.pop().close()
+    while OPEN:
+        b = OPEN.pop()
+        if isinstance(b, Box): b.close()
 
 
 # ---- on this Mac, and off it
@@ -198,7 +207,7 @@ def install(yes):
     with alone():
         with contextlib.suppress(OSError): os.remove(os.path.join(at, 'installed.json'))
         shutil.rmtree(env(), ignore_errors=True); os.makedirs(os.path.dirname(env()), exist_ok=True); print('1 of 3: its own Python', flush=True)
-        for args in (['venv', '--quiet', '--python', '3.11', env()],
+        for args in (['venv', '--quiet', '--managed-python', '--python', PYTHON, env()],
                      ['pip', 'install', '--quiet', '--python', python(), '--no-deps', '--require-hashes', '--only-binary', ':all:', '--no-cache', '-r', PARTS]):
             r = subprocess.run([_uv(), *args], stderr=subprocess.PIPE, text=True)
             if r.returncode: raise BoxError('its own Python could not be made: ' + r.stderr.strip()[-600:])
@@ -242,7 +251,9 @@ def measure():
             word = {'cpu': 'the processor', 'mps': 'the graphics chip'}[on]
             if not alike > 0.9: print(f'{word}: not used, what it says is not the same line ({alike:.2f})'); continue
             per = max(0.0, (four - two) / 2); got[on] = dict(load=loaded, a_line=round(max(0.0, two - 2 * per), 1), a_second=round(per, 2)); print(f'{word}: {loaded:.0f} s to load, then a line of 2 s in {two:.0f} s, one of 4 s in {four:.0f} s')
-    use = min(got, key=lambda on: got[on]['a_line'] + 3 * got[on]['a_second']); _keep('speed.json', dict(use=use, devices=got, made=time.strftime('%Y-%m-%d')))
+    try: t = time.time(); film.stt_words(sample(names[0])); t = time.time(); film.stt_words(sample(names[0])); listen = round(time.time() - t, 1)      # Whisper checks each line
+    except (SystemExit, OSError, ValueError, subprocess.SubprocessError): listen = 0
+    use = min(got, key=lambda on: got[on]['a_line'] + 3 * got[on]['a_second']); _keep('speed.json', dict(use=use, devices=got, listen=listen, made=time.strftime('%Y-%m-%d')))
     print('used from now on: ' + {'cpu': 'the processor', 'mps': 'the graphics chip'}[use])
 
 
@@ -267,6 +278,7 @@ def main():
             for k, v in voices().items(): print(f'{k:<14} {v["name"]:<16} {v["licence"]}, {v["source"]}')
         elif A.do == 'say':
             if not os.path.isfile(A.line): sys.exit(f'no such file: {A.line}')
+            if os.path.exists(A.out): sys.exit(f'{A.out} is there already, and nothing is written over: give another name')
             sample(A.voice)
             with Box(A.device) as b: got = b.say(A.line, A.out, A.voice)
             print(f'{A.out}: {got["seconds"]:.2f} s as {A.voice}, moved by {got["moved"]} ms, in {got["took"]:.0f} s')

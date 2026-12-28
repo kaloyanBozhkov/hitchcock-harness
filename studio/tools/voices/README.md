@@ -146,7 +146,7 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
 .venv/bin/python tools/voices/voice_box.py voices       # the voices, and where each is from
 .venv/bin/python tools/voices/polish.py preview audio/own/<recording> --line V05 --voice warm-girl     # hear it first
 .venv/bin/python tools/voices/polish.py voice C01 warm-girl      # or own: the person's own voice again
-.venv/bin/python tools/voices/record.py --changed                # builds the lines again
+.venv/bin/python tools/voices/record.py --redo V05 V07            # builds the lines again (polish.py voice names them)
 ```
 
 - **The choice** is in `voices/polish.json` beside the edit: `{"C01": {"how": "studio", "voice": "warm-girl"}, "V05": "raw"}`.
@@ -154,8 +154,9 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
 - **The mouth** goes by the line in the person's own voice, `audio/plain/<VID>-<name>.wav`, which `lines.json` names as `plain`: it is
   said at the same moments, and heard more clearly. When a voice was chosen for a line that a scene has already, run `dialogue.py`
   and `lipsync.py` for the scene again.
-- **Whisper checks the words.** With other words, the line is tried once more. With other words again it stays in the person's own
-  voice and is marked to check, and the run says what was heard. `takes[0].polish` has `said_as`, and then `other_words`.
+- **Whisper checks the words.** With other words, the line is tried once more. With other words again, or when the voice box fails,
+  the line is in the film in the person's own voice, marked to check, and the run says why; `--redo` has other goes at it.
+  `takes[0].polish` has `said_as`, and then `other_words` or `no_voice`. A preview is checked in the same way.
 - **How long it takes** differs from Mac to Mac: `voice_box.py measure` tries the graphics chip and the processor, and the quicker one
   is used from then on. The model is loaded once for all the lines of a run, and one run at a time uses it.
 - **Where it lives:** `voice-box/` in the app's harness folder. `voice_box.py remove` takes it off again; the lines it made stay.
@@ -205,7 +206,7 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
 - **How it sounds** is chosen on the page too, and kept in `voices/polish.json` (The clean-up, above). A line that is in the film already the app builds again with
   `record.py --redo`: its sound changes, its length and word times do not. So a clip made from the line before has the old sound, until its dialogue track is made again.
-- **Whose voice**, under it: the person's own, or one of the voice box's (In another voice, on this Mac, above), when that is on the Mac. It is not offered otherwise.
+- **Sounds like**, under it: the person, or one of the voice box's voices (In another voice, on this Mac, above), when that is on the Mac. It is not offered otherwise.
 - `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.

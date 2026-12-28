@@ -24,7 +24,7 @@ compared; "another": true when it cannot be this line heard wrong: it says anoth
 The app runs it when the person has pressed Send; nobody else needs to. It hands each recording of
 voices/record/submitted-<N>.json to own_voice.py, one line at a time, and writes voices/record/filed-<N>.json: after each line,
 and with "finished" at the end. One run at a time in a film (a lock the system lets go of when the run ends), LINE_SECONDS a
-line at most. own_voice.py runs the film's own spec.py: only while script.md and spec.py are byte for byte those the list was
+line at most, from when no other run writes the film's lines. own_voice.py runs the film's own spec.py: only while script.md and spec.py are byte for byte those the list was
 made from. A submission is filed once: what was not filed is sent again, as the next one. Exit 0: every line is in the
 film; 1: one is not; 2: it cannot be filed; 3: another run was filing for longer than a line takes.
     filed-<N>.json   submission, goes_on, ai (characters the person wants an AI voice for), pid, started, finished, lines, and
@@ -58,7 +58,8 @@ SOURCES = ('script.md', 'voices/spec.py')
 VERSION = 1
 CHECK_SECONDS = int(os.environ.get('HARNESS_RECORD_CHECK_SECONDS') or 200)    # the app stops a check at 180 s; this is for when the app is gone
 LINE_SECONDS = 300               # one line: Whisper on a busy Mac, and its first run
-VOICE_SECONDS = 1800             # more, for a line that the voice box says in another voice, twice if need be (voice_box.py)
+VOICE_SECONDS = 1800             # more, for a line that the voice box says in another voice, twice if need be (voice_box.py); and the longest
+                                 # wait for another run that is writing the film's lines, which counts for no line
 
 
 class Differs(Exception):
@@ -277,9 +278,13 @@ def hand_in(F, src, l, args):
     """One run of own_voice.py, and what it came to."""
     global running
     choice = read_json(os.path.join(F, 'voices', 'polish.json')).get(l['character']); longest = LINE_SECONDS + (VOICE_SECONDS if isinstance(choice, dict) and choice.get('voice') else 0)
-    running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, *args], env=dict(os.environ, FILM=F),
+    until = time.time() + VOICE_SECONDS; own = film.lock_lines(F, wait=False)
+    while own is None and time.time() < until: time.sleep(0.5); own = film.lock_lines(F, wait=False)
+    if own is None: return dict(state='failed', why='another run is writing the film\'s lines, and did not end')
+    running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, *args], env=dict(os.environ, FILM=F, HARNESS_LINES_LOCK=str(own)),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
-                               pass_fds=[lock.fileno()] if lock else ())
+                               pass_fds=[own, *([lock.fileno()] if lock else [])])
+    os.close(own)                                                        # the run has it now, until it ends
     try:
         said, _ = running.communicate(timeout=longest)
     except subprocess.TimeoutExpired:
@@ -312,7 +317,7 @@ def file_(F, n):
     sub = read_json(at('submitted')); S = read_json(path_of(F))
     if not sub.get('lines') and not sub.get('ai'): print(f'there is no submission {n} to file'); return 2
     global lock
-    lock = open(os.path.join(F, 'voices', 'record', '.filing.lock'), 'w'); until = time.time() + LINE_SECONDS + 30
+    lock = open(os.path.join(F, 'voices', 'record', '.filing.lock'), 'w'); until = time.time() + LINE_SECONDS + VOICE_SECONDS + 30
     while True:                                     # what a run that was killed had started may still be at its line: wait for it
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break

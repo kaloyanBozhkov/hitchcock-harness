@@ -357,6 +357,15 @@ class Filing(Film):
         self.put('voices/polish.json', '{"C01": {"voice": "warm-girl"}}'); self.submit(1, self.record('V01', 'Who has my spoon?'))
         with mock.patch.dict(os.environ, HARNESS_VOICE_BOX=box): self.file(1)
         import film; l = film.load_lines(self.film)[0]; self.assertEqual((self.filed(1)['lines'][0]['state'], l['takes'][0]['polish']['said_as'], l['verified']), ('in', 'warm-girl', False))
+        with open(os.path.join(box, 'fails'), 'w'): pass                        # it can't be made: in, in the person's own voice
+        self.submit(2, self.record('V03', 'Come in. Who sent you?'))
+        with mock.patch.dict(os.environ, HARNESS_VOICE_BOX=box): self.file(2)
+        l = next(l for l in film.load_lines(self.film) if l['id'] == 'V03'); self.assertEqual((self.filed(2)['lines'][0]['state'], 'too short' in l['takes'][0]['polish']['no_voice']), ('in', True))
+
+    def test_the_wait_for_another_run_counts_for_no_line(self):
+        import film, record_page, threading; l = self.record('V01', 'Who has my spoon?'); held = film.lock_lines(self.film); threading.Timer(7, os.close, [held]).start(); began = time.time()
+        with mock.patch.dict(os.environ, HARNESS_UV=self.uv), mock.patch.object(record_page, 'LINE_SECONDS', 6): got = record_page.one_line(self.film, l, self.sheet(), self.sheet()['sums'])
+        self.assertEqual((got['state'], time.time() - began > 7), ('in', True), got); os.close(film.lock_lines(self.film, wait=False))      # and it let go of the lock
 
     def test_two_runs_never_write_the_lines_at_once(self):
         self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
