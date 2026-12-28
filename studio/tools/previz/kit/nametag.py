@@ -36,7 +36,8 @@ LEAST = 0.62            # with little room it gets this small at most, of SIZE: 
 EDGE = 0.035            # how far it stays from the picture's sides and its top, of its width and its height
 CLEAR = 0.5             # how far over the head, and over the line drawn round it, in lines
 LOW = 0.65              # the subtitles go under this (talk.py: CHIN)
-FLIP = 5                # frames a tag takes to turn away, and the next one to turn to the lens
+FLIP = 3                # frames a tag takes to turn away, and the next one to turn to the lens
+POP = 0.2, 6            # the one that comes is this much larger for a moment, over so many frames
 SOFT = 8                # frames before and after over which the head's way is evened out: the tag goes with it, it does not shake
 
 
@@ -63,6 +64,11 @@ def spans(tags):
 def turned(f, first, last, comes, goes):
     """how wide a tag is seen on frame f of first to last: it turns to the lens at its start, when it comes in another's place, and away at its end"""
     k = min((f - first + 1) / (FLIP + 1) if comes else 1.0, (last - f + 1) / (FLIP + 1) if goes else 1.0); return math.sin(math.pi / 2 * min(1.0, k))
+
+
+def popped(f, first, comes):
+    """how much larger a tag is on frame f, when it came in another's place at first: up and back"""
+    k = (f - first - FLIP + 1) / POP[1]; return 1 + POP[0] * math.sin(math.pi * k) if comes and 0 < k < 1 else 1.0
 
 
 def _way(head, others):
@@ -290,7 +296,7 @@ def build():
                 at = lay(H, others, *box, k, ink); arms = [sum(q, []) for q in zip(*(limbs(i, n, frames) for n in on))]; far = before(at, k * box[0], k * box[1], arms, [_sharp(s_, sec(f)) for f in frames])
                 o = bpy.data.objects.new('nametag-%s-%s' % (t['who'], lab), me); S.sc.collection.objects.link(o); o.parent = s_['obj']; o['hh_tag'] = t['who']; o.visible_shadow = False
                 for f, (x, y), d in zip(frames, at, far):
-                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); q = k * SIZE * t['size'] * h_; o.scale = q * turned(f, a, b - 1, a > whole[0], b < whole[1]), q, q
+                    diag = cam_state(s_, sec(f))[4]; h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); o.location = ((x - 0.5) * w_, (0.5 - y) * h_, -d); q = k * SIZE * t['size'] * h_ * popped(f, a, a > whole[0]); o.scale = q * turned(f, a, b - 1, a > whole[0], b < whole[1]), q, q
                     o.keyframe_insert('location', frame=f); o.keyframe_insert('scale', frame=f)
                 for f, hidden in ((0, True), (frames[0], False), (frames[-1] + 1, True)): o.hide_render = hidden; o.keyframe_insert('hide_render', frame=f)
                 set_interp(o, 'CONSTANT'); done.append(dict(shot=lab, first=frames[0], last=frames[-1], size=round(k * t['size'], 2)))
