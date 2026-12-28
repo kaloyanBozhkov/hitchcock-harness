@@ -218,17 +218,23 @@ async function main(): Promise<void> {
     assert.ok(!existsSync(at('serve.pid')) && !alive(d.next().pid), d.run.said);
   });
 
-  await ok('killed with -9: the way in closes, and the next start clears the address left behind', async () => {
+  await ok('killed with -9: the way in closes; the next start writes over the address left behind, a refused one leaves it', async () => {
     const d = await dev();
     await d.up();
     const serve = d.pid('serve');
     d.kill('SIGKILL');
     await until('the way in to close', () => !alive(serve));
     process.kill(d.next().pid, 'SIGKILL');   // the app itself stays, on this Mac only
-    assert.ok(existsSync(phoneFile));
-    const again = await dev({ status: status({ state: 'Stopped' }), keep: true });
+    writeFileSync(phoneFile, 'https://another.example\n');   // as a run on another port may have it
+    const refused = await dev({ status: status({ state: 'Stopped' }), keep: true });
+    await refused.over();
+    assert.equal(readFileSync(phoneFile, 'utf8'), 'https://another.example\n', 'it could not start, so it changes nothing');
+    const again = await dev({ keep: true });
+    await again.up();
+    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}\n`);
+    again.kill('SIGINT');
     await again.over();
-    assert.ok(!existsSync(phoneFile), 'also when that start is refused');
+    assert.ok(!existsSync(phoneFile));
   });
 
   await ok('this Mac\'s login in other capitals in .env.local: it says so', async () => {
