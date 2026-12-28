@@ -1,6 +1,7 @@
 // npx tsx scripts/fal-voices-test.ts
 // A person's own recordings (#156): test_own_voice.py runs first: a recording's lines found and built at their natural speed,
 // other words never used, and where a recording's words start (#147). Whisper never runs: the words are given.
+// The record page's list (#218): test_record_page.py, the lines of spec.py in the scenes of script.md.
 // A Blender film's voices on fal.ai (#40): runs the studio's studio/tools/voices/test_fal_tts.py with the studio's Python.
 // It quotes and runs voice candidates, a clone and every line still to speak against the fal stand-in (never fal, with a
 // fake key), checks record.py builds the lines and the table read from those takes, and that a Higgsfield film's voices
@@ -10,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_own_voice.py', 'test_fal_tts.py'].map((f) => path.join(STUDIO, 'tools', 'voices', f));
+const TESTS = ['test_own_voice.py', 'test_record_page.py', 'test_fal_tts.py'].map((f) => path.join(STUDIO, 'tools', 'voices', f));
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');

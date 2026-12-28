@@ -9,7 +9,7 @@
   raw_take() (the newest raw take of a part in audio/raw/), todo() (the parts still to speak), shared by record.py and
   fal_tts.py
 - a person's own recordings (own_voice.py): own() says whether a character speaks with them, own_take() finds a line's,
-  take_note() reads what is written beside one
+  take_note() reads what is written beside one; on_blender() says whether the film can have them at all
 - a voice on fal.ai: fal_id() makes "fal:<endpoint>#<voice>", the voice id a fal pick records; fal_voice() reads it
   back; fal_label() is the endpoint's name in tools/fal/endpoints.json
 - small ffmpeg helpers (trim to speech edges, silence, concat, atempo, dur)"""
@@ -69,6 +69,14 @@ def lines_file(F): return os.path.join(F, 'audio', 'lines.json')
 def own(row):
     """Whether a character's row in voices/cast.json says that a person's own recordings are its voice (pick.py --own)."""
     return (row or {}).get('voice_type') == OWN
+
+
+def on_blender(F):
+    """Whether the film, or a scene of it, is made in Blender: only there can a person speak a character themselves."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'blender'))
+    import film_video                               # here, not at the top: most voice scripts never need it
+    found = film_video.read_film(F); video = film_video.brief_video(found[1])[0] if found else None
+    return bool(video) and any(r['backend'] == 'blender' for r in (video, *video['scenes'].values()))
 
 
 def fal_id(endpoint, voice): return f'fal:{endpoint}#{voice}'

@@ -30,6 +30,9 @@ function getJson(url: string, dep?: string): Promise<{ ok: boolean; status: numb
   return p;
 }
 
+/** useJson's words when nothing answered at all. */
+export const NO_ANSWER = 'The harness server is not answering';
+
 /** GET a JSON route; again whenever `dep` changes (the film state's updatedAt: the watcher saw a change). */
 export function useJson<T>(url: string | undefined, dep?: string): { data?: T; error?: string; loading: boolean } {
   const [v, setV] = useState<{ data?: T; error?: string; url?: string }>(() => (url && lastAnswer.has(url) ? { data: lastAnswer.get(url) as T, url } : {}));
@@ -44,7 +47,7 @@ export function useJson<T>(url: string | undefined, dep?: string): { data?: T; e
         if (ok) { lastAnswer.set(url, j); setV((p) => (p.url === url && p.data === j && !p.error ? p : { data: j, url })); }
         else setV((p) => ({ data: p.url === url ? p.data : undefined, error: j.error ?? `${status}`, url }));
       })
-      .catch(() => { if (live) setV((p) => ({ data: p.url === url ? p.data : undefined, error: 'The harness server is not answering', url })); });
+      .catch(() => { if (live) setV((p) => ({ data: p.url === url ? p.data : undefined, error: NO_ANSWER, url })); });
     return () => { live = false; };
   }, [url, dep]);
   // another address (another scene, another film) never shows the answer of the one before

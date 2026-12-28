@@ -124,7 +124,22 @@ These are instructions she follows, not locks. To lower the risk:
 - Back up `studio/assets/` and anything else on the Mac you cannot afford to lose.
 - Keep keys, passwords and private files out of the app's folder.
 - Only open films and libraries you made or trust: a film folder or a library from someone else can carry code that runs on your Mac.
-- Do not put the app on the internet. To reach it from your phone, run a tunnel on this Mac and set a long remote-access key (`HARNESS_TUNNEL_TOKEN`, see `.env.example`): anyone with the key and the tunnel's address can use the app, Alma included.
+- Do not put the app on the internet. To reach it from your phone, use Tailscale (Your phone, below). Any other tunnel needs a long remote-access key (`HARNESS_TUNNEL_TOKEN`, see `.env.example`): anyone with the key and the tunnel's address can use the app, Alma included.
+
+## Your phone
+
+With [Tailscale](https://tailscale.com) on the Mac and on the phone, the phone opens the app, and nobody outside your own Tailscale network can. On a Blender film it is also how you get to the record page (`/record/<film>`), which shows the lines you speak yourself, scene by scene. Set it up once:
+
+1. Open Tailscale on both. It says connected, and shows the same account.
+2. On the Mac, in Terminal: `tailscale serve --bg 8800`. If it says "command not found": `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8800`. The first time it may open a web page that asks to turn on HTTPS: say yes. The Mac's Tailscale name then stands in a public list of certificates; the name alone lets nobody in.
+3. It prints an address like `https://my-mac.something.ts.net`. Copy it.
+4. In `.env.local`, in the app's folder, add two lines: `HARNESS_TAILNET_USERS=` and your account exactly as Tailscale shows it (often an e-mail address), and `HARNESS_PHONE_URL=` and the address from step 3.
+5. Stop the app (Ctrl-C in its Terminal window) and start it again.
+6. On the phone, open the address. If it says "remote access is off", the account in step 4 is not spelled as Tailscale has it.
+
+It works while the Mac is awake and the app runs. To end it: `tailscale serve --https=443 off`.
+
+This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet.
 
 ## Where things are
 
