@@ -18,6 +18,18 @@ export function Tap({ className, ...rest }: React.ComponentProps<typeof Btn>) {
   return <Btn className={cn('h-auto min-h-11 rounded-full px-3 text-[15px]', className)} {...rest} />;
 }
 
+/** One of a few, side by side, for a finger. `name`: what is chosen, for a screen reader. */
+export function Choice<T extends string>({ name, options, value, off, onPick, className }: { name: string; options: readonly (readonly [T, string])[]; value: T; off?: boolean; onPick: (v: T) => void; className?: string }) {
+  return (
+    <span role="group" aria-label={name} className={cn('flex rounded-full border border-edge-strong p-0.5', className)}>
+      {options.map(([v, word]) => (
+        <button key={v} type="button" aria-pressed={v === value} disabled={off} onClick={() => { if (v !== value) onPick(v); }}
+          className={cn('min-h-11 flex-auto cursor-pointer rounded-full border-0 px-2.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50', v === value ? 'bg-ink text-bg' : 'bg-transparent text-sub')}>{word}</button>
+      ))}
+    </span>
+  );
+}
+
 /** The words, with a written pause and a change of feeling set apart: neither is said. */
 export function Words({ line }: { line: RecordLine }) {
   return line.read.split(/(\(beat\)|\[[^\]]*\])/).map((part, i) => (i % 2

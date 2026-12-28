@@ -10,41 +10,80 @@ interface Now { src: string; playing: boolean; t: number; d: number; failed?: bo
 const IDLE: Now = { src: '', playing: false, t: 0, d: 0 };
 let now: Now = IDLE;
 let audio: HTMLAudioElement | undefined;
+/** The one before it, when another version of a sound took over (switchSound): it may still be heard for a moment. */
+let before: HTMLAudioElement | undefined;
+/** Where the player goes on once it knows its file, and is not to say another place until it is there. */
+let goesOnAt: number | undefined;
 const subs = new Set<() => void>();
 const set = (p: Partial<Now>) => { now = { ...now, ...p }; subs.forEach((f) => f()); };
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 
-function player(): HTMLAudioElement {
-  if (audio) return audio;
+/** A player. What it tells counts only while it is the one of the page. */
+function makePlayer(): HTMLAudioElement {
   const a = new Audio();
   a.preload = 'none';
-  a.addEventListener('timeupdate', () => set({ t: a.currentTime }));
-  a.addEventListener('durationchange', () => set({ d: Number.isFinite(a.duration) ? a.duration : 0 }));
-  a.addEventListener('play', () => set({ playing: true, failed: false }));
-  a.addEventListener('pause', () => set({ playing: false }));
-  a.addEventListener('ended', () => set({ playing: false, t: 0 }));
-  a.addEventListener('error', () => set({ playing: false, failed: true }));
-  audio = a;
+  const on = (type: string, f: () => void) => a.addEventListener(type, () => { if (a === audio) f(); });
+  on('timeupdate', () => { if (goesOnAt === undefined) set({ t: a.currentTime }); });
+  on('durationchange', () => set({ d: Number.isFinite(a.duration) ? a.duration : 0 }));
+  on('play', () => set({ playing: true, failed: false }));
+  on('pause', () => { if (a.paused) set({ playing: false }); });
+  on('ended', () => set({ playing: false, t: 0 }));
+  on('error', () => { before?.pause(); set({ playing: false, failed: true }); });
+  // at its place: only then it is heard, in the other's stead. A phone may forget a place given too early, so it is given twice
+  const go = () => { if (goesOnAt !== undefined) a.currentTime = Math.min(before && !before.paused && !before.muted ? before.currentTime : goesOnAt, a.duration || goesOnAt); };
+  on('loadedmetadata', go);
+  on('canplay', () => { if (goesOnAt !== undefined && !a.seeking) go(); });
+  on('seeked', () => arrive(a));
   return a;
+}
+const player = (): HTMLAudioElement => (audio ??= makePlayer());
+function arrive(a: HTMLAudioElement): void {
+  if (goesOnAt === undefined || a !== audio) return;
+  goesOnAt = undefined;
+  before?.pause();
+  a.muted = false;
 }
 
 // Other players of the page (a sound card's clip of the film): told to stop when a sound starts, so only one
 // thing plays at a time; pauseSound stops the sound when one of them starts.
 const others = new Set<() => void>();
 export function onSoundStart(stop: () => void): () => void { others.add(stop); return () => { others.delete(stop); }; }
-export function pauseSound(): void { if (audio && !audio.paused) audio.pause(); }
+export function pauseSound(): void { before?.pause(); if (audio && !audio.paused) audio.pause(); }
 
 function toggle(src: string, at?: number) {
   const a = player();
   others.forEach((f) => f());
   if (now.src !== src) {
+    before?.pause();
+    goesOnAt = undefined;
+    a.muted = false;
     a.src = src;
     set({ src, t: 0, d: 0, failed: false });
     if (at) { const go = () => { if (a.duration) a.currentTime = at * a.duration; }; a.addEventListener('loadedmetadata', go, { once: true }); }
     void a.play().catch(() => set({ playing: false }));
   } else if (at !== undefined && a.duration) { a.currentTime = at * a.duration; if (a.paused) void a.play().catch(() => set({ playing: false })); }
   else if (a.paused) void a.play().catch(() => set({ playing: false }));
-  else a.pause();
+  else pauseSound();
+}
+
+/** Goes on with another version of the sound (cleaned, say) at the same place, playing or not; nothing while another one is the
+ *  player's. The one that plays is heard until the other is at its place. Two plain <audio>, and no Web Audio: on an iPhone that is
+ *  silent when the switch at its side is. Only from a press: a phone lets no other sound begin. */
+export function switchSound(from: string, to: string): void {
+  const src = srcOf(to);
+  if (!audio || now.src !== srcOf(from) || now.src === src) return;
+  const [was, next] = [audio, before ?? makePlayer()];
+  const on = !was.paused;
+  goesOnAt ??= was.ended ? 0 : was.currentTime;
+  if (!goesOnAt && !on) goesOnAt = undefined;
+  next.pause();
+  [audio, before] = [next, was];
+  next.src = src;
+  next.muted = on && goesOnAt !== undefined;
+  set({ src, playing: on, t: now.t, failed: false });
+  if (!on) return;
+  void next.play().catch(() => { was.pause(); set({ playing: false }); });
+  setTimeout(() => arrive(next), 2000);                                    // one that never says it is there is heard all the same
 }
 
 /** A sound's address: a file of the film repo's through the media route, or an address of the app's own (a library model's
@@ -65,7 +104,7 @@ function useDrawn(src: string): void {
       if (n > 0) { drawn.set(src, n); return; }
       drawn.delete(src);
       // a moment later, so a button drawn again at once (a list re-sorting) keeps it playing
-      setTimeout(() => { if (!drawn.has(src) && now.src === src && audio && !audio.paused) audio.pause(); }, 100);
+      setTimeout(() => { if (!drawn.has(src) && now.src === src) pauseSound(); }, 100);
     };
   }, [src]);
 }
@@ -74,6 +113,9 @@ function useDrawn(src: string): void {
 export function useSound(src: string): Now {
   return useSyncExternalStore(subscribe, () => (now.src === src ? now : IDLE), () => IDLE);
 }
+
+/** Whether this very file is playing. */
+export const usePlaying = (path: string): boolean => useSound(srcOf(path)).playing;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 

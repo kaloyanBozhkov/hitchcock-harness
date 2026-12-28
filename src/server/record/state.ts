@@ -176,8 +176,8 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
   return {
     characters: list.characters.map((c) => {
       const picture = has.face(c.id);
-      const { own: _, ...rest } = c;
-      return { ...rest, how: howOf(choices, c.id, c.id), ...(mine.has(c.id) ? { own: true as const } : theirs(c) && !told.has(personOf(c.id)) ? { untold: true as const } : {}), ...(picture ? { picture } : {}) };
+      const { id, name, language } = c;
+      return { id, name, ...(language ? { language } : {}), how: howOf(choices, c.id, c.id), ...(mine.has(c.id) ? { own: true as const } : theirs(c) && !told.has(personOf(c.id)) ? { untold: true as const } : {}), ...(picture ? { picture } : {}) };
     }),
     scenes: list.scenes.map((s) => {
       const picture = has.background(s.id);
@@ -227,7 +227,7 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     // the page asks again when the answer got lost on the way (an upload of that name that is there is a new one)
     const had = typeof input.line === 'string' ? (await readRecord(slug)).page.lines[input.line] : undefined;
     if (src && had?.upload === input.file && !(await exists(src))) return recordView(slug);
-    const { film, list, page, save } = await readFor(slug, input.rev);
+    const { film, list, page, choices, save } = await readFor(slug, input.rev);
     const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
     if (!line) throw new RecordRefused('That line is not in the list any more. Look again.', 409, true);
     if (!line.words) throw new RecordRefused('That line is only a sound, and is not recorded here.', 409);
@@ -238,6 +238,7 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
     await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);
     await done();
+    void hearLine(film, line.id, file, howOf(choices, line.id, line.character));      // first, as it takes seconds, and says whether to record again
     listenTo(film, line.id, file, (check) => keepCheck(slug, line.id, file, check));
     return recordView(slug);
   });
