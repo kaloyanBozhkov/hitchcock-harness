@@ -220,6 +220,11 @@ class Stills(unittest.TestCase):
             plain, inked = self.still(back, back)[0], self.still(back, back, ink=2.5)[0]; self.assertAlmostEqual(plain['edge'], inked['edge'], places=3); self.assertAlmostEqual(plain['edge_light'], inked['edge_light'], places=3)
         self.assertIn('melts', self.still(self.HEAD, self.HEAD, ink=2.5)[1][0])
 
+    def test_a_face_drawn_without_light_cannot_burn(self):
+        yellow, pale, eye = np.array([1.0, 0.86, 0.1]), np.array([0.98, 0.9, 0.85]), np.array([1.0, 1.0, 1.0]); flat = [(yellow, True)] * 50 + [(np.zeros(3), True)] * 13; lit = [(pale, False)] * 45 + [(eye, True)] * 18
+        self.assertEqual([stills.unlit(s, look.tone_of(s)) for s in (flat, lit)], [True, False]); self.assertFalse(stills.unlit([], look.tone_of([]))); np.testing.assert_array_equal(look.tone_of(flat), yellow)
+        self.HEAD = tuple(yellow); px = np.ones((48, 27, 3)) * yellow; what = np.full((48, 27), 3); self.assertEqual([stills.measure(px, what, w)['blown'] for w in (True, False)], [0.0, 1.0])
+
     def test_a_calm_background_is_never_too_busy(self):
         self.assertEqual([stills.white(c) for c in ((1.0, 1.0, 1.0), (0.96, 0.97, 0.95), (1.0, 0.9, 0.8), None)], [True, True, False, False])
         n = dict(blown=0.0, edge=0.2, edge_light=0.2, side='left', detail=1.4, busy=0.0005, chin=0.6, top=0.1); self.assertEqual(stills.verdict(n, True), []); self.assertEqual(len(stills.verdict({**n, 'busy': 0.03}, True)), 1)

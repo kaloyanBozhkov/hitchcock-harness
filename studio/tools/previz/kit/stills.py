@@ -11,8 +11,18 @@ def white(rgb):
     return rgb is not None and min(rgb) >= 0.95
 
 
+SKIN = 0.22             # sRGB: what is on a face and this near its colour is its skin
+
+
+def unlit(seen, rgb):
+    """whether a face is itself drawn without light, as a flat doodle is: most of what kit/style.py's face_seen() met in the face's own colour rgb is. No
+    light can burn it out. White drawn eyes on a lit face are the few"""
+    own = [] if rgb is None else [flat for c, flat in seen if np.linalg.norm(np.asarray(c) - rgb) < SKIN]; return sum(own) > len(own) / 2
+
+
 def measure(px, what, white=False):
-    """a still's numbers from its pixels and seen(). white: the face's own colour is (white()), and blown says nothing of it: 0"""
+    """a still's numbers from its pixels and seen(). white: the face's own colour is (white()) or it is drawn without light (unlit()), and blown says
+    nothing of it: 0"""
     h, w = px.shape[:2]; gh, gw = what.shape; big = what[np.minimum(np.arange(h) * gh // h, gh - 1)][:, np.minimum(np.arange(w) * gw // w, gw - 1)]; lum = px @ np.array([0.2126, 0.7152, 0.0722]); k = max(1, w // gw)
     skin = big == 3; blown = None if not skin.any() else 0.0 if white else float((px[skin].max(1) >= 250 / 255).mean()); pool = lum[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3))      # (evened to the grid: not the dither's grain)
     fine = np.maximum(0, np.abs(4 * pool[1:-1, 1:-1] - pool[:-2, 1:-1] - pool[2:, 1:-1] - pool[1:-1, :-2] - pool[1:-1, 2:]) - 0.004); inner = big[k // 2::k, k // 2::k][:h // k, :w // k][1:-1, 1:-1]
