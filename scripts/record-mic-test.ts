@@ -3,8 +3,10 @@
 // should, and every way it can end otherwise: refused, no microphone, taken by another app, nothing heard, too short, cut off
 // (the page out of sight, the microphone gone or muted, the browser's recorder failing or stopping by itself, one that never
 // ends), 3 minutes, the page left, before and after the microphone came. After each one the microphone, the wake lock and the
-// meter are given back, and nothing is kept but a good recording. The real microphone is tried by hand.
+// meter are given back, and nothing is kept but a good recording. And a scene played through (#222, heard.ts): in order, with its
+// pauses, each file looked up at its turn, one thing at a time on the page; paused from outside, broken off, refused. The real microphone is tried by hand.
 import { mock } from 'node:test';
+import { createRow, turnAfter } from '../src/components/record/heard';
 import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Take } from '../src/components/record/recorder';
 
 let checks = 0;
@@ -137,6 +139,59 @@ async function main(): Promise<void> {
   s = stage(); s.hold();
   await s.start(); s.r.leave(); s.on.letIn!(); await settle();
   check('left while the browser asks: a microphone that comes late is given back', s.on.opened === 1 && !s.on.recorder && s.r.get().phase === 'idle' && s.clean());
+
+  // ---- a scene played through (heard.ts), with a player stood in
+  type Line = Parameters<typeof turnAfter>[0]['lines'][number];
+  const table = () => {
+    const stops = new Set<(how: 'end' | 'broke' | 'paused') => void>(), takes = new Set<() => void>();
+    const on = { started: [] as string[], hushed: 0, dead: new Set<string>(), refuses: false };
+    /** What each line sounds like now, by its number; the pause before the second is 0.5 s, and none before the others. */
+    const sounds: Record<string, string | undefined> = { V01: 'a', V02: 'b', V03: 'c' };
+    const lines = ['V01', 'V02', 'V03'].map((id) => ({ id, gap: id === 'V02' ? 0.5 : 0 }) as unknown as Line);
+    const row = createRow({
+      start: async (p) => { on.started.push(p); return on.refuses ? 'refused' : on.dead.has(p) ? 'dead' : 'plays'; }, hush: () => { on.hushed++; [...takes].forEach((f) => f()); },
+      stopped: (f) => { stops.add(f); return () => { stops.delete(f); }; }, taken: (f) => { takes.add(f); return () => { takes.delete(f); }; },
+    });
+    row.sees((_, last) => turnAfter({ lines }, (l) => { const p = sounds[l.id]; return p ? { path: p, seconds: 1, lead: 0, tail: 0 } : undefined; }, last));
+    const say = async (how: 'end' | 'broke' | 'paused') => { [...stops].forEach((f) => f(how)); await settle(); };
+    return { row, on, sounds, say, end: () => say('end'), take: () => [...takes].forEach((f) => f()), free: () => !stops.size && !takes.size };
+  };
+  const seen = (t: ReturnType<typeof table>) => [t.on.started.join(''), t.row.get()?.line].join(' ');
+  const begun = async () => { const t = table(); t.row.play('S1'); await settle(); return t; };
+  let t = await begun();
+  check('a scene: what else plays goes quiet, the first line starts and is lit', t.on.hushed === 1 && seen(t) === 'a V01' && t.row.get()?.scene === 'S1');
+  await t.end();
+  check('…the script\'s pause, with the line before still lit', seen(t) === 'a V01');
+  pass(0.6); await settle();
+  check('…then the next', seen(t) === 'ab V02');
+  await t.end(); check('…at once where there is no pause', seen(t) === 'abc V03');
+  await t.end(); check('…and at the end nothing is lit and nothing listens', seen(t) === 'abc ' && t.free());
+  t = await begun(); await t.end(); t.take(); pass(1); await settle();
+  check('something else plays or records in a pause: the scene stops, and nothing starts over it', seen(t) === 'a ' && t.free());
+  t = await begun(); t.row.stop(); await t.end(); pass(1);
+  check('Stop: over, and quiet', seen(t) === 'a ' && t.on.hushed === 2 && t.free());
+  t = await begun(); t.row.play('S2'); await settle(); await t.end(); pass(0.6); await settle();
+  check('another scene: the first one ends, and only the new one goes on', t.row.get()?.scene === 'S2' && t.on.started.join('') === 'aab', t.on.started);
+  t = await begun(); t.sounds.V01 = 'A'; t.sounds.V02 = 'B'; await t.end(); t.sounds.V02 = 'β'; pass(0.6); await settle();
+  check('a file with another address by its turn (saved meanwhile, or made again): the one of now, looked up after the pause', seen(t) === 'aβ V02' && t.row.get()?.path === 'β', t.on.started);
+  t = table(); t.sounds.V02 = undefined; t.row.play('S1'); await settle(); t.sounds.V02 = 'b'; await t.end(); pass(0.6); await settle();
+  check('a line that has a sound only since the scene began is heard, too', seen(t) === 'ab V02');
+  t = await begun(); t.sounds.V02 = t.sounds.V03 = undefined; await t.end(); await settle();
+  check('…and when none is left to hear, it is over', seen(t) === 'a ' && t.free());
+  t = await begun(); await t.say('paused'); pass(1); await settle();
+  check('paused from outside (a call, the lock screen): it ends there', seen(t) === 'a ' && t.free());
+  t = await begun(); await t.end(); await t.say('paused'); pass(1); await settle();
+  check('…and in the pause between two lines', seen(t) === 'a ' && t.free());
+  t = await begun(); await t.say('broke'); pass(0.6); await settle();
+  check('a file that breaks off: the next line', seen(t) === 'ab V02');
+  t = table(); t.on.dead.add('b'); t.row.play('S1'); await settle(); await t.end(); pass(0.6); await settle();
+  check('a line that does not play is passed over', seen(t) === 'abc V03');
+  await t.say('broke');
+  check('…once, and the last one that breaks off ends it', seen(t) === 'abc ' && t.free());
+  t = table(); t.on.dead.add('a'); t.row.play('S1'); await settle(); await t.say('broke'); pass(0.6); await settle();
+  check('…the first one, too, said twice by the browser', seen(t) === 'ab V02', seen(t));
+  t = table(); t.on.refuses = true; t.row.play('S1'); await settle();
+  check('the browser lets nothing play: it ends there', seen(t) === 'a ' && t.free());
 
   check('the bar: silence is empty, speech shows, loud is not over the end', barOf(0) === 0 && barOf(0.01) > 0.3 && barOf(0.01) < 0.5 && barOf(1) === 1);
   console.log(`\n${checks} checks passed`);

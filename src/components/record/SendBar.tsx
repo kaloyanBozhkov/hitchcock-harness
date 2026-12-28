@@ -36,7 +36,7 @@ export function SendBar({ sheet, own, store, busy }: { sheet: RecordSheet; own: 
               : left ? 'Record your lines, then send them.'
                 : kept ? 'Everything is with your Mac.' : 'All your lines are in the film.';
   return (
-    <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+    <footer className="flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
       {store.notice && <p role="alert" className="m-0 text-[13px] leading-normal text-bad">{store.notice}</p>}
       <p role="status" className="m-0 line-clamp-3 text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">{said}</p>
       {(left > 0 || ai.length > 0) && <Btn primary disabled={busy || !!sheet.filing || !!sheet.changed || asked.length > 0 || listening > 0 || (!ready && !ai.length)} onClick={() => void store.send()} className="h-12 w-full justify-center rounded-full text-[16px]">{label}</Btn>}
