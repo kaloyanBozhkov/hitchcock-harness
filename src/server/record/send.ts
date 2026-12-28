@@ -23,12 +23,13 @@ import { childEnv } from '../childEnv';
 import { harnessConfig, pythonBin } from '../config';
 import { pokeFilm } from '../films/watcher';
 import { readJson } from '../library/sources';
+import { readChoices } from './hear';
 import { isOld, RecordRefused, type List } from './sheet';
 import { DIR, inTurn, now, readFor, readRecord, recordView, SENDABLE, type Filed, type RecordView, type Submission } from './state';
 
 const TOOL = path.join('tools', 'voices', 'record_page.py');
-/** The tool stops a line by itself after 300 s; this is for a tool that hangs. */
-const limitMs = (lines: number): number => (60 + 330 * lines) * 1000;
+/** The tool stops a line by itself after 300 s, and 1800 more for one in a voice of the voice box; this is for a tool that hangs. */
+const limitMs = (lines: { character: string }[], voices: Record<string, string> = {}): number => lines.reduce((s, l) => s + 330 + (voices[l.character] ? 1800 : 0), 60) * 1000;
 
 export function send(slug: string, input: { rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
@@ -74,9 +75,10 @@ async function file(film: FilmTarget, list: List, sub: Submission): Promise<void
     await runVoicePick(film, w, [cid, '--own', '--name', list.characters.find((c) => c.id === cid)?.name ?? cid, '--note', `The user, ${sub.at.slice(0, 10)}, on the record page: "My voice"`]).catch((e: unknown) => console.error(`[record page] ${film.slug}, ${cid}:`, e));
   }
   await w.ran(`${TOOL} file --submission ${sub.submission}`, film.show(path.join(film.dir, DIR)));
+  const { voices } = await readChoices(film);
   await new Promise<void>((done) => {
     execFile(pythonBin(), [path.join(film.repo, TOOL), 'file', '--film', film.dir, '--submission', String(sub.submission)],
-      { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), timeout: limitMs(sub.lines.length), maxBuffer: 4 << 20 },
+      { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), timeout: limitMs(sub.lines, voices), maxBuffer: 4 << 20 },
       (err, _out, stderr) => { if (err && err.code !== 1) console.error(`[record page] ${film.slug}, submission ${sub.submission}: ${stderr.trim().split('\n').at(-1) || err.message}`); done(); });
   });
 }

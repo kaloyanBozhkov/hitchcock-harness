@@ -2,6 +2,7 @@
 // POST /api/record/<film>/voice {character, voice: own | ai, rev}: who speaks a character.
 // POST /api/record/<film>/answer {line, answer: mine | script | none, rev}: what the owner says to a line said in other words; none takes it back.
 // POST /api/record/<film>/sound {character | line, how: raw | clean | studio, rev}: how those lines sound in the film (hear.ts).
+// POST /api/record/<film>/whose {character, whose: own | <voice>, rev}: in whose voice those lines are said (voices.ts).
 // POST /api/record/<film>/send {rev} → 202: everything recorded and not in the film yet goes in, behind the answer (send.ts).
 // Each answers the page's new state (RecordView), or {error, stale?, sound?}: 400 a bad field · 403 not a press on the page (which only
 // deters, as the Workshop's: Send approves nothing and pays nothing) · 404 no such film or act · 409 not now; with `stale`, look
@@ -11,11 +12,11 @@ import { isMock } from '@/fixtures/mock';
 import { PRESS_BROKE } from '@/lib/broke';
 import { send } from '@/server/record/send';
 import { RecordRefused } from '@/server/record/sheet';
-import { answerWords, chooseSound, chooseVoice, keepTake, type RecordView } from '@/server/record/state';
+import { answerWords, chooseSound, chooseVoice, chooseWhose, keepTake, type RecordView } from '@/server/record/state';
 import { notAClick } from '@/server/workshop/click';
 
 const fresh = { 'cache-control': 'no-store' };
-const ACTS: Record<string, (slug: string, input: Record<string, unknown>) => Promise<RecordView>> = { take: keepTake, voice: chooseVoice, answer: answerWords, sound: chooseSound, send };
+const ACTS: Record<string, (slug: string, input: Record<string, unknown>) => Promise<RecordView>> = { take: keepTake, voice: chooseVoice, answer: answerWords, sound: chooseSound, whose: chooseWhose, send };
 
 export async function POST(req: Request, { params }: RouteContext<'/api/record/[slug]/[act]'>): Promise<Response> {
   await connection();

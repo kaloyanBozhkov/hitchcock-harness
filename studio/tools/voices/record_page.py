@@ -58,6 +58,7 @@ SOURCES = ('script.md', 'voices/spec.py')
 VERSION = 1
 CHECK_SECONDS = int(os.environ.get('HARNESS_RECORD_CHECK_SECONDS') or 200)    # the app stops a check at 180 s; this is for when the app is gone
 LINE_SECONDS = 300               # one line: Whisper on a busy Mac, and its first run
+VOICE_SECONDS = 1800             # more, for a line that the voice box says in another voice, twice if need be (voice_box.py)
 
 
 class Differs(Exception):
@@ -275,17 +276,19 @@ def one_line(F, l, S, sums):
 def hand_in(F, src, l, args):
     """One run of own_voice.py, and what it came to."""
     global running
+    choice = read_json(os.path.join(F, 'voices', 'polish.json')).get(l['character']); longest = LINE_SECONDS + (VOICE_SECONDS if isinstance(choice, dict) and choice.get('voice') else 0)
     running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, *args], env=dict(os.environ, FILM=F),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                                pass_fds=[lock.fileno()] if lock else ())
     try:
-        said, _ = running.communicate(timeout=LINE_SECONDS)
+        said, _ = running.communicate(timeout=longest)
     except subprocess.TimeoutExpired:
         stop(); running.communicate()
-        return dict(state='failed', why=f'it took more than {LINE_SECONDS} s and was stopped')
+        return dict(state='failed', why=f'it took more than {longest} s and was stopped')
     rec = next((r for r in film.load_lines(F) if r['id'] == l['line']), {})
     take = (rec.get('takes') or [{}])[0]
-    if rec.get('own') and rec.get('verified') and take.get('recording') == l['recording']:
+    # said in another voice it can have come out with other words, or nobody listened: the recording had the right ones, and is in
+    if rec.get('own') and (rec.get('verified') or (take.get('polish') or {}).get('said_as')) and take.get('recording') == l['recording']:
         return dict(state='in', **{k: rec.get(k) for k in ('file', 'seconds', 'speech_start', 'speech_end', 'transcript')})
     other = read_json(os.path.splitext(src)[0] + '.shown.json').get(l['line'])
     if other: return dict(state='words', script=other['text'], heard=other['heard'])
