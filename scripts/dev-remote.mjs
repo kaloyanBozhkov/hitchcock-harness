@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run dev:remote [-- -p 8810]
+// npm run dev:remote [-- -p 8810] [-- --phone-port 8444]
 // The app on the owner's phone with one command: `next dev` as `npm run dev` starts it, and `tailscale serve` beside it,
 // open while the app runs and to this Mac's own Tailscale login only (src/proxy.ts HARNESS_TAILNET_USERS). Serve and not
 // the plain Tailscale address, because a phone gives the microphone to an https page only. Never Funnel.
@@ -15,7 +15,9 @@ import nextEnv from '@next/env';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AGAIN = 'then run npm run dev:remote again';
-const HTTPS_PORTS = [443, 8443, 10000];
+// Never 443: on a port it serves, Tailscale answers the other devices itself, in place of any program of this Mac's own that
+// listens there (ShouldInterceptTCPPort, wgengine/netstack), and 443 is where a web server or a chat server of the owner's is.
+const HTTPS_PORTS = [8443, 10000];
 const START_MS = 20_000;                      // how long `tailscale serve` may take to open
 const STOP_MS = 10_000;                       // how long a program may take to end before it is killed
 
@@ -32,15 +34,23 @@ const next = words.indexOf('next');
 const devEnv = Object.fromEntries(words.slice(0, next).map((w) => w.split('=', 2)));
 const given = process.argv.slice(2);
 if (given.some((a) => /^(-H|--hostname)/.test(a))) refuse('npm run dev:remote keeps the app on this Mac, with Tailscale as the only way in, so it takes no -H. Leave it out.');
+/** --phone-port is this script's; everything else is Next's. */
+const asked = given.findIndex((a) => /^--phone-port(=|$)/.test(a));
+const phonePort = asked < 0 ? undefined : given[asked].split('=')[1] ?? given[asked + 1];
+if (asked >= 0) given.splice(asked, given[asked].includes('=') ? 1 : 2);
+if (asked >= 0 && !(/^\d+$/.test(phonePort) && phonePort > 1023 && phonePort < 65536)) refuse('--phone-port takes a port from 1024 to 65535, such as 8443. Port 443 is never used: Tailscale would answer there in place of a program of your own.');
 const devArgs = [...words.slice(next + 1), ...given];
 /** The last -p counts, as it does for Next. */
 const portAt = devArgs.findLastIndex((a) => /^(-p|--port)(=?\d+)?$/.test(a));
 const port = Number(/\d+$/.exec(devArgs[portAt])?.[0] ?? devArgs[portAt + 1]);
 
-const answers = (at) => new Promise((resolve) => {
-  const s = net.connect(at, '127.0.0.1');
-  s.once('connect', () => { s.destroy(); resolve(true); });
-  s.once('error', () => resolve(false));
+/** Whether a program answers on a port of this Mac, at one of its addresses. */
+const answers = (at, address = '127.0.0.1') => new Promise((resolve) => {
+  const s = net.connect(at, address);
+  const over = (yes) => { s.destroy(); resolve(yes); };
+  s.once('connect', () => over(true));
+  s.once('error', () => over(false));
+  s.setTimeout(1000, () => over(false));
 });
 
 // ---- Tailscale (field names: ipn/ipnstate/ipnstate.go and ipn/serve.go in tailscale/tailscale)
@@ -64,17 +74,17 @@ const NOT_RUNNING = {
   Starting: `Tailscale is still starting. Wait a moment, ${AGAIN}.`,
 };
 
-/** This Mac in Tailscale: its name, and its user's login ('' for a tagged device, which has no user). */
+/** This Mac in Tailscale: its name, its addresses there, and its user's login ('' for a tagged device, which has no user). */
 function thisMac(program) {
   const status = ask(program, ['status']);
   if (status.BackendState !== 'Running') refuse(NOT_RUNNING[status.BackendState] ?? `Tailscale is not logged in on this Mac. Log in in the Tailscale app, ${AGAIN}.`);
   const self = status.Self ?? {};
   const host = (self.DNSName ?? '').replace(/\.$/, '');
   const https = !!status.CertDomains?.length || 'https' in (self.CapMap ?? {});
-  if (!host || !https) refuse(`HTTPS is not switched on in Tailscale yet, and a phone gives the microphone to nothing else. Open https://login.tailscale.com/admin/dns, enable MagicDNS and, under "HTTPS Certificates", HTTPS, ${AGAIN}.`);
+  if (!host || !https) refuse(`HTTPS is not switched on in Tailscale yet, and a phone gives the microphone to nothing else. Open https://login.tailscale.com/admin/dns, enable MagicDNS and, under "HTTPS Certificates", HTTPS, ${AGAIN}. MagicDNS changes how names are looked up on all your devices with Tailscale: if you use names of your own, such as something.internal, check on each device that they still open.`);
   // ids are compared as numbers: they can be longer than JSON.parse keeps exactly, and both sides lose the same digits
   const user = Object.entries(status.User ?? {}).find(([id]) => Number(id) === self.UserID)?.[1];
-  return { host, login: self.Tags?.length ? '' : user?.LoginName ?? '' };
+  return { host, addresses: self.TailscaleIPs ?? status.TailscaleIPs ?? [], login: self.Tags?.length ? '' : user?.LoginName ?? '' };
 }
 
 /** Whether a target of Tailscale's ("http://127.0.0.1:8800", "localhost:8800") is the app. */
@@ -157,16 +167,22 @@ async function main() {
 
   const program = programs.find((p) => !run(p, ['version']).error);
   if (!program) refuse(`Tailscale is not on this Mac${settings.HARNESS_TAILSCALE_BIN ? ` at HARNESS_TAILSCALE_BIN (${settings.HARNESS_TAILSCALE_BIN})` : ''}. Install it from https://tailscale.com/download and log in, ${AGAIN}.`);
-  const { host, login } = thisMac(program);
+  const { host, addresses, login } = thisMac(program);
   const users = whoGetsIn(login);
   const open = openPorts(program, host);
   const shown = open.find((o) => o.funnel && o.reachesApp);
   if (shown) refuse(`Tailscale Funnel shows the app to the whole internet (port ${shown.port}). Switch it off with "${program} funnel --https=${shown.port} off", or with Ctrl-C where it runs, ${AGAIN}.`);
-  const before = open.find((o) => o.servesApp);
-  const at = before?.port ?? HTTPS_PORTS.find((p) => !open.some((o) => o.port === p));
-  if (!at) refuse(`Tailscale already uses the ports ${HTTPS_PORTS.join(', ')} for something else. Free one ("${program} serve status" shows them), ${AGAIN}.`);
+  const ports = phonePort ? [Number(phonePort)] : HTTPS_PORTS;
+  const on443 = open.some((o) => o.servesApp && o.port === 443);
+  const before = open.find((o) => o.servesApp && (phonePort ? ports.includes(o.port) : o.port !== 443));
+  let at = before?.port;
+  for (const p of at ? [] : ports) {
+    const taken = p === port || open.some((o) => o.port === p) || (await Promise.all(['127.0.0.1', '::1', ...addresses].map((a) => answers(p, a)))).includes(true);
+    if (!taken) { at = p; break; }
+  }
+  if (!at) refuse(`${ports.length > 1 ? `The ports ${ports.join(' and ')} are` : `Port ${ports[0]} is`} in use on this Mac, and Tailscale would answer there in place of what runs on ${ports.length > 1 ? 'them' : 'it'}. Name a free one: npm run dev:remote -- --phone-port 8444.`);
 
-  const url = `https://${host}${at === 443 ? '' : `:${at}`}`;
+  const url = `https://${host}:${at}`;
   const phoneUrl = settings.HARNESS_PHONE_URL?.trim();
   const app = start(process.execPath, [path.join(APP, 'node_modules', 'next', 'dist', 'bin', 'next'), ...devArgs], {
     cwd: APP,
@@ -199,7 +215,8 @@ The app is on your phone, for ${users.join(', ')} only. Open there, with Tailsca
 
 ${url}
 
-${before ? 'Tailscale already served the app, so that stays on when the app stops.' : 'It closes with the app: Ctrl-C.'}${login && !users.includes(login) ? `
+${before ? 'Tailscale already served the app, so that stays on when the app stops.' : 'It closes with the app: Ctrl-C.'}${on443 ? `
+Tailscale also serves the app on port 443, from before. There it answers in place of any program of your own; to end that: ${program} serve --https=443 off` : ''}${login && !users.includes(login) ? `
 This Mac's own login, ${login}, is not in HARNESS_TAILNET_USERS (.env.local), so it does not get in. Capitals count.` : ''}${phoneUrl && phoneUrl.replace(/\/$/, '') !== url ? `
 Links for the phone start with ${phoneUrl} instead (HARNESS_PHONE_URL in .env.local).` : ''}
 `);

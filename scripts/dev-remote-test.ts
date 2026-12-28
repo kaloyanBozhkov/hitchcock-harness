@@ -16,6 +16,9 @@ const app = path.join(root, 'app');
 const at = (...p: string[]) => path.join(root, ...p);
 const HOST = 'my-mac.tail1234.ts.net';
 const URL_ = `https://${HOST}`;
+const NOT_443 = [8443, 10000];                                    // what it takes by itself
+/** This computer's own address on a network, in place of its Tailscale one. */
+const ADDRESS = Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1';
 
 mkdirSync(path.join(app, 'scripts'), { recursive: true });
 mkdirSync(path.join(app, 'node_modules', 'next', 'dist', 'bin'), { recursive: true });
@@ -43,7 +46,7 @@ else {
   fs.writeFileSync(${JSON.stringify(at('serve.pid'))}, String(process.pid));
   const port = a[1].split('=')[1];
   say(${JSON.stringify(at('open.txt'))});
-  console.log('Available within your tailnet:\\n\\n${URL_}' + (port === '443' ? '' : ':' + port) + '/\\n|-- proxy ' + a[2] + '\\n\\nPress Ctrl+C to exit.');
+  console.log('Available within your tailnet:\\n\\n${URL_}' + ':' + port + '/\\n|-- proxy ' + a[2] + '\\n\\nPress Ctrl+C to exit.');
   setInterval(() => {}, 1000);
 }
 `);
@@ -54,11 +57,22 @@ const ID = '9007199254740993123';
 type Status = { state?: string; name?: string; https?: boolean; tags?: string[]; login?: string };
 const LOGIN = 'me@example.com';
 const status = ({ state = 'Running', name = `${HOST}.`, https = true, tags, login = LOGIN }: Status = {}) =>
-  `{"BackendState":"${state}","CertDomains":${https ? `["${HOST}"]` : 'null'},"Self":{"DNSName":"${name}","UserID":${ID}${tags ? `,"Tags":${JSON.stringify(tags)}` : ''}},"User":{"12":{"LoginName":"other@example.com"},"${ID}":{"LoginName":"${tags ? 'tagged-devices' : login}"}}}`;
+  `{"BackendState":"${state}","CertDomains":${https ? `["${HOST}"]` : 'null'},"Self":{"DNSName":"${name}","TailscaleIPs":["${ADDRESS}"],"UserID":${ID}${tags ? `,"Tags":${JSON.stringify(tags)}` : ''}},"User":{"12":{"LoginName":"other@example.com"},"${ID}":{"LoginName":"${tags ? 'tagged-devices' : login}"}}}`;
 const web = (port: number, to: string, mount = '/') => ({ TCP: { [port]: { HTTPS: true } }, Web: { [`${HOST}:${port}`]: { Handlers: { [mount]: { Proxy: to } } } } });
 
 const freePort = () => new Promise<number>((resolve) => {
   const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
+});
+/** A program of this computer's own on a port; undefined where the port is taken already, which is as good. */
+const listen = (port: number, address: string) => new Promise<net.Server | undefined>((resolve) => {
+  const s = net.createServer((c) => c.end());
+  s.once('error', () => resolve(undefined));
+  s.listen(port, address, () => resolve(s));
+});
+const answers = (port: number, address: string) => new Promise<boolean>((resolve) => {
+  const s = net.connect(port, address);
+  s.once('connect', () => { s.destroy(); resolve(true); });
+  s.once('error', () => resolve(false));
 });
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (what: string, f: () => boolean, ms = 15_000) => {
@@ -67,7 +81,9 @@ const until = async (what: string, f: () => boolean, ms = 15_000) => {
 
 const spawned: ChildProcess[] = [];
 type World = { status?: string; serve?: unknown; open?: string; envLocal?: string; bin?: string; port?: number; args?: string[]; slow?: boolean; keep?: boolean };
-async function dev(w: World = {}) {
+async function dev(world: World = {}) {
+  // a port of its own for the phone, unless the case is about which one is taken
+  const w = { ...world, args: world.args ?? ['--phone-port', String(await freePort())] };
   for (const f of ['next.json', 'serve.pid', 'calls', ...(w.keep ? [] : ['app/harness'])]) rmSync(at(f), { recursive: true, force: true });
   rmSync(at('slow'), { force: true });
   if (w.slow) writeFileSync(at('slow'), '');
@@ -79,14 +95,14 @@ async function dev(w: World = {}) {
   const port = w.port ?? await freePort();
   const env: NodeJS.ProcessEnv = { ...process.env, HARNESS_TAILSCALE_BIN: w.bin ?? FAKE };
   for (const k of ['HARNESS_TAILNET_USERS', 'HARNESS_PHONE_URL', 'HARNESS_DIR']) delete env[k];
-  const child = spawn(process.execPath, [path.join(app, 'scripts', 'dev-remote.mjs'), '-p', String(port), ...w.args ?? []], { env, cwd: root });
+  const child = spawn(process.execPath, [path.join(app, 'scripts', 'dev-remote.mjs'), '-p', String(port), ...w.args], { env, cwd: root });
   spawned.push(child);
   const run = { said: '', code: undefined as number | null | undefined };
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { run.said += d; });
   child.on('close', (code) => { run.code = code; });
   const pid = (f: string) => (f === 'next' ? (JSON.parse(readFileSync(at('next.json'), 'utf8')) as { pid: number }).pid : Number(readFileSync(at('serve.pid'), 'utf8')));
   return {
-    run, port, pid,
+    run, port, pid, phone: w.args[1],
     kill: (s: NodeJS.Signals) => child.kill(s),
     up: () => until(`the address\n${run.said}`, () => /\n\nhttps:\S+\n\n/.test(run.said) || run.code !== undefined),
     over: () => until(`the end\n${run.said}`, () => run.code !== undefined),
@@ -111,7 +127,7 @@ async function main(): Promise<void> {
     ['its app is not open', { status: '!failed to connect to local Tailscale service; is Tailscale running?' }, /does not answer\. Open the Tailscale app/],
     ['not logged in', { status: status({ state: 'NeedsLogin', name: '' }) }, /not logged in on this Mac/],
     ['switched off', { status: status({ state: 'Stopped' }) }, /switched off on this Mac/],
-    ['HTTPS not switched on', { status: status({ https: false }) }, /HTTPS is not switched on.*admin\/dns/],
+    ['HTTPS not switched on', { status: status({ https: false }) }, /HTTPS is not switched on.*admin\/dns.*MagicDNS changes how names are looked up on all your devices.*something\.internal/],
     ['a tagged device, no login known', { status: status({ tags: ['tag:server'] }) }, /tagged device.*HARNESS_TAILNET_USERS/],
     ['Funnel shows the app', { port: p, serve: { ...web(443, appOn(p)), AllowFunnel: { [`${HOST}:443`]: true } } }, /Funnel shows the app to the whole internet \(port 443\)/],
     ['Funnel shows it from another terminal, under a path', { port: p, serve: { Foreground: { s1: { ...web(8443, `localhost:${p}`, '/hh'), AllowFunnel: { [`${HOST}:8443`]: true } } } } }, /whole internet \(port 8443\)/],
@@ -120,7 +136,9 @@ async function main(): Promise<void> {
     ['a login with a comma', { status: status({ login: 'me,other@example.com' }) }, /has a comma in it.*HARNESS_TUNNEL_TOKEN/],
     ['a list of logins with nobody in it', { envLocal: 'HARNESS_TAILNET_USERS=", ,"\n' }, /names nobody/],
     ['another address to listen on', { args: ['-H', '0.0.0.0'] }, /takes no -H/],
-    ['no https port free', { serve: { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true }, 10000: { HTTPS: true } } } }, /already uses the ports 443, 8443, 10000/],
+    ['no port free for the phone', { args: [], serve: { TCP: { 8443: { HTTPS: true }, 10000: { HTTPS: true } } } }, /The ports 8443 and 10000 are in use.*--phone-port/],
+    ['443 asked for', { args: ['--phone-port', '443'] }, /Port 443 is never used/],
+    ['no port after --phone-port', { args: ['--phone-port'] }, /takes a port from 1024/],
     ['the app\'s port is taken', { port: busyPort }, new RegExp(`already runs on port ${busyPort}`)],
   ];
   for (const [what, world, says] of REFUSED) {
@@ -142,10 +160,11 @@ async function main(): Promise<void> {
     assert.equal(['NEXT_TELEMETRY_DISABLED=1 next', ...args.slice(0, -2)].join(' '), script);
     assert.equal(env.NEXT_TELEMETRY_DISABLED, '1');
     assert.equal(env.HARNESS_TAILNET_USERS, 'me@example.com');
-    assert.equal(env.HARNESS_PHONE_URL, URL_);
-    assert.deepEqual(d.calls(), [`serve --https=443 ${appOn(d.port)}`]);
-    assert.ok(d.run.said.includes(`\n${URL_}\n`) && d.run.said.includes('me@example.com only'), d.run.said);
-    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}\n`);
+    const url = `${URL_}:${d.phone}`;
+    assert.equal(env.HARNESS_PHONE_URL, url);
+    assert.deepEqual(d.calls(), [`serve --https=${d.phone} ${appOn(d.port)}`]);
+    assert.ok(d.run.said.includes(`\n${url}\n`) && d.run.said.includes('me@example.com only'), d.run.said);
+    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}:${d.phone}\n`);
     const serve = d.pid('serve');
     d.kill('SIGINT');
     await d.over();
@@ -157,7 +176,7 @@ async function main(): Promise<void> {
 
   await ok('a way in from before is used and left on, whatever its port', async () => {
     const port = await freePort();
-    const d = await dev({ port, serve: { ...web(8443, `http://localhost:${port}`), Foreground: { s1: web(443, 'http://127.0.0.1:3000') } } });
+    const d = await dev({ port, args: [], serve: { ...web(8443, `http://localhost:${port}`), Foreground: { s1: web(443, 'http://127.0.0.1:3000') } } });
     await d.up();
     assert.ok(d.run.said.includes(`\n${URL_}:8443\n`) && d.run.said.includes('stays on'), d.run.said);
     d.kill('SIGTERM');
@@ -165,13 +184,35 @@ async function main(): Promise<void> {
     assert.deepEqual(d.calls().filter(Boolean), [], 'Tailscale was only asked');
   });
 
-  await ok('443 serves something else, Funnel included: the next port', async () => {
-    const d = await dev({ serve: { ...web(443, 'http://127.0.0.1:3000'), AllowFunnel: { [`${HOST}:443`]: true } } });
-    await d.up();
-    assert.deepEqual(d.calls(), [`serve --https=8443 ${appOn(d.port)}`]);
-    assert.equal(readFileSync(phoneFile, 'utf8'), `${URL_}:8443\n`);
-    d.kill('SIGINT');
-    await d.over();
+  await ok('never 443, also when nothing is there and when it serves the app from before', async () => {
+    const port = await freePort();
+    for (const serve of [{}, web(443, `http://127.0.0.1:${port}`), { ...web(443, 'http://127.0.0.1:3000'), AllowFunnel: { [`${HOST}:443`]: true } }]) {
+      const d = await dev({ port, args: [], serve });
+      await d.up();
+      const [call] = d.calls();
+      assert.ok(NOT_443.some((p) => call === `serve --https=${p} ${appOn(port)}`), call);
+      assert.equal(d.run.said.includes('serve --https=443 off'), JSON.stringify(serve).includes(String(port)), d.run.said);
+      d.kill('SIGINT');
+      await d.over();
+    }
+  });
+
+  await ok('a program of the owner\'s own on the port, at any of the Mac\'s addresses: the next port, and the program is left alone', async () => {
+    for (const address of new Set(['127.0.0.1', '::1', ADDRESS])) {
+      const own = await listen(8443, address);
+      if (!await answers(8443, address)) continue;                  // no IPv6 here, say
+      const d = await dev({ args: [] });
+      await d.up();
+      if (await answers(10000, '127.0.0.1')) assert.match(d.run.said, /are in use on this Mac/);
+      else assert.deepEqual(d.calls(), [`serve --https=10000 ${appOn(d.port)}`], address);
+      assert.ok(await answers(8443, address));
+      d.kill('SIGINT');
+      await d.over();
+      const named = await dev({ args: ['--phone-port=8443'] });       // the one asked for, and no other in its place
+      await named.over();
+      assert.match(named.run.said, /Port 8443 is in use on this Mac/);
+      await new Promise((r) => (own ? own.close(r) : r(undefined)));
+    }
   });
 
   await ok('what .env.local sets wins, also on a tagged device', async () => {
@@ -180,7 +221,7 @@ async function main(): Promise<void> {
     assert.equal(d.next().env.HARNESS_TAILNET_USERS, 'you@example.com');
     assert.equal(d.next().env.HARNESS_PHONE_URL, 'https://phone.example.com');
     assert.ok(d.run.said.includes('you@example.com only') && d.run.said.includes('start with https://phone.example.com'), d.run.said);
-    assert.equal(readFileSync(path.join(app, 'data', 'phone-url'), 'utf8'), `${URL_}\n`);
+    assert.equal(readFileSync(path.join(app, 'data', 'phone-url'), 'utf8'), `${URL_}:${d.phone}\n`);
     d.kill('SIGHUP');
     await d.over();
     d.kept();

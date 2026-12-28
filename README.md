@@ -134,7 +134,12 @@ With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged
 npm run dev:remote
 ```
 
-It prints an address like `https://my-mac.something.ts.net`. Open it on the phone. It works while the Mac is awake and that Terminal window stays open; Ctrl-C stops the app and closes the address. When Tailscale is not ready (not installed, not logged in, HTTPS not switched on), it says in a sentence what to do. HTTPS is switched on once, on a web page of Tailscale's; the Mac's Tailscale name then stands in a public list of certificates, and the name alone lets nobody in.
+It prints an address like `https://my-mac.something.ts.net:8443`. Open it on the phone. It works while the Mac is awake and that Terminal window stays open; Ctrl-C stops the app and closes the address. When Tailscale is not ready (not installed, not logged in, HTTPS not switched on), it says in a sentence what to do. HTTPS and MagicDNS are switched on once, on a web page of Tailscale's; the Mac's Tailscale name then stands in a public list of certificates, and the name alone lets nobody in.
+
+Two things to know when you run other programs of your own over Tailscale:
+
+- **The port.** On a port it serves, Tailscale answers in place of the program that listens there. So the app never takes 443, the usual one: it takes 8443, or 10000 when 8443 is in use, or the one you name (`npm run dev:remote -- --phone-port 8444`).
+- **Names of your own,** such as `something.internal`. MagicDNS changes how names are looked up on all your devices with Tailscale: after switching it on, check on each device that yours still open.
 
 On a record page, tap **Turn on the microphone**, then Allow. Safari may ask again after a minute or so without recording. To allow it for good: the page menu in the address bar, Website Settings, Microphone, Allow.
 
@@ -142,7 +147,7 @@ This opens the **whole app** to your phone, Alma included, and so to whoever hol
 
 While the app runs this way, a few development pages of Next.js, which it is built with, answer before the app asks who is there. They show the app's folder, its pages and its source code, not your films or keys. Whoever reaches the address gets them: in a Tailscale network with only you in it, that is nobody.
 
-By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg 8800` once (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. If the phone says "remote access is off", the account is not spelled as Tailscale has it. `tailscale serve --https=443 off` ends it.
+By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg --https=8443 8800` once (another port than 8443 if a program of yours uses it, and never 443) (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. If the phone says "remote access is off", the account is not spelled as Tailscale has it. `tailscale serve --https=8443 off` ends it.
 
 ## Where things are
 
