@@ -407,7 +407,7 @@ play(baker, 4.0, 'wave', side='L', size=0.7, until=7.0)         # the left hand,
 - **`side`:** `L` or `R`; without it a free hand that the shot holds, the right one first. **`size`:** 0.5 to 1.5, how far it goes (its way from side to side, and a little of how high the hand is held); past 1 it also takes longer.
   **`speed`:** 0.5 to 2. A play that would make a hand jump is slowed, and its line says by how much; when that is not enough, a `WARN` says so. One that starts outside the scene stops. **`until`:** for a movement with a loop.
 - **In the picture.** Where the shot would cut the hand, or lay it over the head, its place is moved a little: drawn in, out or down, never before the face. When that is not enough, the movement plays as it
-  is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does.
+  is, and a `WARN` names the `close_up()` size that holds it, or how much farther off a `shot()` does. The same for its head, when the movement takes that past the picture's edge.
 - **Bodies.** Places are in arm lengths, and hands go round the head and the body as in `talk()`. A cube body raises a straight arm (an upright `medium` is too narrow for its wave: about 1.4 times as far), since its parts come apart at a bent elbow.
   An own rig (an animal) plays its clip of that name, or stops with the ones it has.
 - **A hand on one's own body:** `on` its `brow`, `mouth`, `cheek`, `chest`, `belly`, `side` (the ribs) or `hip`. Places are measured on whoever plays it, those of the face from its eyes, and ride with the head. Arms too short for it play the
