@@ -105,16 +105,17 @@ export function messageFor(list: List, sub: Submission, filed: Filed[], { missin
     `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes.` : done.length && !failed.length && !mine.length && !words.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
 }
 
-/** After telling Alma did not work, looks at the page leave her alone this long. */
-const AGAIN_MS = 60_000;
+/** After telling Alma did not work, looks at the page leave her alone for a minute, and for twice as long each time after, up to
+ *  ten: every try is one more copy of the message in her thread. */
+const againMs = (tries: number): number => Math.min(10, 2 ** (tries - 1)) * 60_000;
 
 /** Tells of every submission that is over and that she has not heard of, oldest first. It is written down before (`telling`) and
  *  again once the message has left her queue (`told`), since the queue is only in memory: an app that finds a `telling` it did
  *  not begin tells it again. So she hears of each at least once, and twice at worst. When it cannot be written down before,
- *  nothing is sent; when she could not be reached, a later look tries again (AGAIN_MS; `atOnce`:
+ *  nothing is sent; when she could not be reached, a later look tries again (againMs; `atOnce`:
  *  something new was filed). */
 export async function tellLast(slug: string, atOnce = false): Promise<void> {
-  if (now.telling.has(slug) || !atOnce && Date.now() - (now.unheard.get(slug) ?? 0) < AGAIN_MS) return;
+  if (now.telling.has(slug) || !atOnce && Date.now() < (now.unheard.get(slug)?.until ?? 0)) return;
   now.telling.add(slug);
   const note = (change: { told?: number; telling?: number }, words: string) => inTurn(slug, async () => { const { page, save } = await readRecord(slug); await save({ ...page, telling: undefined, ...change }, words); });
   try {
@@ -136,7 +137,8 @@ export async function tellLast(slug: string, atOnce = false): Promise<void> {
     }
     now.unheard.delete(slug);
   } catch (e) {
-    now.unheard.set(slug, Date.now());
+    const tries = (now.unheard.get(slug)?.tries ?? 0) + 1;
+    now.unheard.set(slug, { tries, until: Date.now() + againMs(tries) });
     console.error(`[record page] ${slug}: Alma may not have heard of the last lines:`, e);
   } finally {
     now.telling.delete(slug);

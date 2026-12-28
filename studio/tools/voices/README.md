@@ -78,8 +78,7 @@ can have an AI voice.
   person says so, `--said V05` files the stretch that was shown for the line, and nothing else, for exactly the script's words
   of now (what was shown is kept in `audio/own/<recording>.shown.json`). The film's own spellings go in `EQUIV`.
 - **The same words in another spelling are the same words** (`film.py` `canon`, `as_written`; the record page's check uses them too): 0 to 99 in
-  digits and in English or Bulgarian words, contractions ("I'm", "I am"; "don't", "do not"), and a name of the cast of four letters or more with one letter
-  off, which then stands as the cast has it. An "um", "uh" or "ъ" right before a line is left out of it, and so is a "Thank you." at the end that Whisper
+  digits and in English or Bulgarian words, contractions ("I'm", "I am"; "don't", "do not"). A name that Whisper keeps misspelling goes into `EQUIV`. An "um", "uh" or "ъ" right before a line is left out of it, and so is a "Thank you." at the end that Whisper
   wrote over silence. Everything else is asked about: "gonna" for "going to", "една" for "един", an "um" inside the line.
 - **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
   ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some

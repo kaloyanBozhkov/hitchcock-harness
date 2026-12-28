@@ -19,8 +19,7 @@ audio/raw/<VID>-<name>-<n>.own.wav. Then record.py builds the lines: ends trimme
 never sped up; and lines.json has their real length, which the previz lines, the dialogue track and the mouth cues follow.
 The person was meant to speak the lines named, or, with none named, every line of theirs that has no recording yet: one of
 these that was not filed is said, and the exit code is 1. So name the lines when only some were recorded.
-The same words in another spelling are the same words: digits, contractions (I'm, I am), a number in Bulgarian, a cast name with one
-letter off; an "um" right before a line is no part of it, and a "Thank you." that Whisper wrote over silence at the end is nobody's.
+The same words in another spelling are the same words: digits, contractions (I'm, I am), a number in Bulgarian; an "um" right before a line is no part of it, and a "Thank you." that Whisper wrote over silence at the end is nobody's.
 A line whose words differ is not used: both versions are printed, and the person chooses between changing the script (this
 tool never does) and recording the line again. Exit codes: 0 every line the person was meant to speak is
 filed, 1 one is not, or nothing was."""
@@ -196,15 +195,14 @@ def invented(W, silences, texts, eq):
     return 0
 
 
-def listen(x, W, texts=(), names=None, eq=None):
+def listen(x, W, texts=(), eq=None):
     """What was heard in a recording x, made ready for find(): (its words on their sound, the silence between each two of them as
     (from, to) in ms, how loud the voice is and the room, in dBFS); None when nobody speaks in it. W: what Whisper wrote. texts:
-    the script's lines, all of them, and names (film.names_of): the same words in another spelling are put as the lines have
-    them (film.as_written), and words nobody said are left out."""
+    the script's lines, all of them: a number is put as they have it (film.as_written), and words nobody said are left out."""
     W = [w for w in W if w.get('type', 'word') == 'word']
     if not W or speech.empty(x): return None
     silences, loud, floor = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
-    W = on_sound(film.as_written(W, texts, names, eq), silences)
+    W = on_sound(film.as_written(W, texts, eq), silences)
     return W, [between(silences, W, i) for i in range(len(W) - 1)], loud, floor
 
 
@@ -300,7 +298,7 @@ def main():
     else:
         if language != 'en': print(f'Whisper listens in "{language}" (the first time, it downloads a model of about 1.6 GB)', flush=True)
         W = film.words_of(kept, language=language)
-    heard = listen(x, W, text.values(), film.names_of(F), eq)
+    heard = listen(x, W, text.values(), eq)
     if not heard: sys.exit('no speech was heard in it: listen to it, and record it again')
     W, gaps, loud, floor = heard
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])

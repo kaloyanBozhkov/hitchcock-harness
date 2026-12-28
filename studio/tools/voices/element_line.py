@@ -73,7 +73,7 @@ W = [dict(w, type=w.get('type') or 'word') for w in W]
 W = [w for w in W if w['type'] in ('word', 'audio_event')]
 toks = [(i, t) for i, w in enumerate(W) if w['type'] == 'word' for t in film.canon(w['text'])]
 want = film.canon(LINE)
-k = next((j for j in range(len(toks) - len(want) + 1) if [t for _, t in toks[j:j + len(want)]] == want), None)
+k = film.whole_words(toks, want)
 if k is None:
     sys.exit(f'{cid}: the element line is not in {rel(src)}: it starts "' + ' '.join(w['text'] for w in W[:12]) + '"')
 i0, i1 = toks[k][0], toks[k + len(want) - 1][0]

@@ -49,8 +49,8 @@ export const DIR = 'voices/record';
 const OWN = 'audio/own';
 /** Submissions this server is filing now, by film; on globalThis, since every route bundle that loads this module has to see
  *  the same. `telling`: films whose Alma is being told; `heard`: the last submission she has, also when page.json could not take
- *  it; `unheard`: films where telling her did not work, and when that was. */
-const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; heard: Map<string, number>; unheard: Map<string, number> } };
+ *  it; `unheard`: films where telling her did not work, how often, and until when she is left alone. */
+const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; heard: Map<string, number>; unheard: Map<string, { tries: number; until: number }> } };
 export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), heard: new Map(), unheard: new Map() });
 
 /** One change of a film's page at a time. */

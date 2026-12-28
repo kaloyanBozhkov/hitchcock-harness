@@ -236,12 +236,12 @@ class Own(unittest.TestCase):
 
     def test_the_same_words_spelt_otherwise(self):
         """Each way Whisper spells the same words is the line, and beside it one that is not and is still asked about."""
-        cast = self.cast(); cast['C02']['name'] = 'Боби'; cast['C01']['name'] = 'Agnes'; self.put('voices/cast.json', json.dumps(cast))
         for script, same, other in (("I'm here, and I don't care.", 'I am here and I do not care', "I'm here and I didn't care"), ('We are going to eat.', "We're going to eat", 'We are gonna eat'),
                                     ("It is late.", "It's late", 'It was late'), ('I can not. You will not.', "I can't. You won't", "I can. You won't"),
                                     ('Имам пет лева.', 'Имам 5 лева', 'Имам 6 лева'), ('Имам 5 лева.', 'Имам пет лева', 'Имам шест лева'), ('На двадесет и пет съм.', 'На 25 съм', 'На 24 съм'),
                                     ('На 25 съм.', 'На двайсет и пет съм', 'На двайсет и шест съм'), ('Чакам един ден.', 'Чакам 1 ден', 'Чакам една ден'),
-                                    ('Къде е Боби?', 'Къде е Бобби?', 'Къде е Тоби?'), ('Agnes is here.', 'Agness is here', 'Agatha is here'), ('The table is here.', 'The table is here', 'The cable is here'),
+                                    ('Ела в 5.', 'Ела в пет', 'Ела в шест'), ('Пет.', '5', '6'), ('5 часа.', 'пет часа', 'шест часа'), ('Ела в 25.', 'Ела в двайсет и пет', 'Ела в двайсет и'),
+                                    ('Agnes is here.', 'Agnes is here', 'Agness is here'), ("Let's go!", 'Let’s go', 'Let us go'), ("I can.", 'I can', "I can't"),
                                     ("Who ate it?", 'Um who ate it?', 'Well um who ate it?'), ('Who ate it?', 'Ъ who ate it?', 'Who um ate it?'), ('Um, who ate it?', 'Um who ate it?', 'Who ate it?')):
             for heard, right in ((same, True), (other, False)):
                 with self.subTest(script=script, heard=heard):
@@ -249,12 +249,20 @@ class Own(unittest.TestCase):
                     code, out, _ = self.tool('own_voice.py', *self.recording('a.wav', [0.6, heard, 0.6]), '--lines', 'V01')
                     self.assertEqual((code, 'OTHER WORDS' in out), (0, False) if right else (1, True), out)
                     if right: self.assertTrue(self.lines()['V01']['verified'])
-        # two of the cast a letter apart are two people, and a word of the lines is that word
-        spelt = lambda heard, *lines: ' '.join(w['text'] for w in film.as_written([dict(text=t) for t in heard.split()], lines, {'maren': 'Maren', 'marin': 'Marin', 'rosa': 'Rosa'}))
-        self.assertEqual([spelt('Where is Marin?', 'Where is Maren?'), spelt('Where is Maran?', 'Where is Maren?'), spelt('A rose', 'Rosa, a rose.')], ['Where is Marin?', 'Where is Maren?', 'A rose'])
-        # the "um" is not in the line's sound, and the name stands as the cast has it
-        self.spec('Къде е Боби?'); self.ok('own_voice.py', *self.recording('b.wav', [0.6, 'Ъ къде е Бобби?', 0.6]), '--lines', 'V01')
-        l = self.lines()['V01']; self.assertEqual(l['transcript'], 'къде е Боби?'); self.assertAlmostEqual(l['speech_end'] - l['speech_start'], 2 * STEP + WORD, delta=0.08)
+        # the "um" is not in the line's sound
+        self.spec('Къде е той?'); self.ok('own_voice.py', *self.recording('b.wav', [0.6, 'Ъ къде е той?', 0.6]), '--lines', 'V01')
+        l = self.lines()['V01']; self.assertEqual(l['transcript'], 'къде е той?'); self.assertAlmostEqual(l['speech_end'] - l['speech_start'], 2 * STEP + WORD, delta=0.08)
+        # a contraction in the film's own EQUIV
+        self.assertEqual(film.canon('I dunno', {'dunno': "don't know"}), film.canon("I don't know"))
+
+    def test_an_ai_voice_that_says_the_opposite(self):
+        """A line is looked for inside a take, which may speak the line before it too: only on whole words."""
+        for script, heard, right in (('I can.', "I can't.", False), ('Yes, I do.', "Yes, I don't.", False), ('Now we will.', "Now we won't.", False), ('She is.', "She isn't.", False), ('Will you?', "I'll you?", False),
+                                     ('I can.', 'I can.', True), ("I can't.", 'I cannot.', True), ('I can.', 'Who is it? I can.', True), ('We will.', "She can't. We'll", True)):
+            with self.subTest(script=script, heard=heard):
+                shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+                self.put('voices/spec.py', f"LINES = [('V01', 'C02', '', [{script!r}])]\n"); self.ai_take('V01', 1, heard); self.tool('record.py')
+                self.assertEqual(self.lines()['V01']['verified'], right)
 
     def test_a_thank_you_that_nobody_said(self):
         def said(script, parts, *over):

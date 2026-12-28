@@ -62,7 +62,7 @@ def take(lid, k, text, nparts, language='en'):
     if [t for _, t in toks] == want:
         ok = lid in ALLOW or ('[' not in heard and '(' not in heard)
         return fn, heard, ok, info
-    j = next((j for j in range(len(toks) - len(want) + 1) if want and [t for _, t in toks[j:j + len(want)]] == want), None)
+    j = film.whole_words(toks, want)
     if j is None:
         return fn, heard, False, info
     i0, i1 = toks[j][0], toks[j + len(want) - 1][0]
