@@ -482,6 +482,7 @@ def _holds(who, q, B, plan_):
             trial = SHOTS.pop()
             if plane: plane['hh_backdrop'] = words
             if fits(trial): return 'close_up(..., %r) holds it' % size
+    from mathutils import Vector
     for k in range(11, 31):
         far = lambda p: q['pt'] + (p - q['pt']) * k / 10
         there = dict(q, pos=far(q['pos']), move=q['move'] and dict(q['move'], **({'pos': far(Vector(q['move']['pos']))} if 'pos' in q['move'] else {})))
