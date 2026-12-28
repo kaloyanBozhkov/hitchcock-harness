@@ -1,0 +1,20 @@
+// GET /api/record/<film> → RecordView (src/server/record/sheet.ts): what the record page shows, a Blender film's lines scene
+// by scene; `sheet` is null while there is no list yet. 404 no such film · 409 not a Blender film · 422 a list that can't be
+// read; each with its words for the page. The parameter is `slug`, not `film`: the app's frame takes a page with `film` in
+// its address for one of that film's own.
+import { connection } from 'next/server';
+import { isMock } from '@/fixtures/mock';
+import { recordView, RecordRefused } from '@/server/record/sheet';
+
+const fresh = { 'cache-control': 'no-store' };
+
+export async function GET(_req: Request, { params }: RouteContext<'/api/record/[slug]'>): Promise<Response> {
+  await connection();
+  const { slug } = await params;
+  if (isMock()) return Response.json({ error: 'The sample films have no lines to record.' }, { status: 404, headers: fresh });
+  try {
+    return Response.json(await recordView(slug), { headers: fresh });
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: e instanceof RecordRefused ? e.status : 500, headers: fresh });
+  }
+}

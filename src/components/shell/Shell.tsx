@@ -316,6 +316,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // the Workshop's Alma is the library's: its models live there (blenderGuard.ts gives that thread their folder)
   const workshop = !film && (pathname === '/workshop' || pathname?.startsWith('/workshop/'));
   const settings = !film && pathname === '/settings';
+  // the record page is held in the hand: no films list and no Alma round it, and the window itself scrolls
+  if (pathname?.startsWith('/record/')) return children;
   return (
     <FilmsProvider>
       {library || workshop ? (
