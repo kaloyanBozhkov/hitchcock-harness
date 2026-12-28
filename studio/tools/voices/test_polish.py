@@ -95,7 +95,7 @@ class Sound(unittest.TestCase):
             x = np.concatenate([before, self.dry, after]); x += room(len(x)); p = self.at(name); write(p, x); js = p[:-4] + '.stt.json'
             if os.path.exists(js): os.remove(js)
             if words is not None:
-                with open(js, 'w') as fh: json.dump([dict(text='word', start=a, end=b) for a, b in words], fh)
+                with open(js, 'w') as fh: json.dump([dict(text=(*t, 'word')[0], start=a, end=b) for a, b, *t in words], fh)
             g = polish.polish(p, self.at(name, 'out'), 'clean'); return g['speech'][1] - g['speech'][0], polish.samples(self.at(name, 'out')) / polish.FULL, g
         lead = lambda *p: np.concatenate([*p, z(0.8 - sum(map(len, p)) / RATE)]); long = GO[-1][1]
         for v in (-4, -19):
@@ -107,6 +107,12 @@ class Sound(unittest.TestCase):
         for name, w, words in (('no', word(0.2, -5), [*said, (4.4, 4.7)]), ('soft yes', word(0.24, -18), [*said, (4.45, 4.8)]), ('soft yes', word(0.24, -18), None), ('no', word(0.12, -8), [*said, (4.3, 4.6)])):
             with self.subTest(name, words=words):
                 n, _, _ = cut(name, z(0.8), np.concatenate([z(0.5), w, z(0.35), tap * db(-6), z(0.3)]), words); self.assertAlmostEqual(n, long + 0.05 + 0.5 + len(w) / RATE, delta=0.12)       # the word stays, the tap does not
+        uh = lambda s, v: (lambda w: w / np.sqrt(np.mean(w ** 2)) * db(v))(voice([(0, s)], s=0)[:int(s * RATE)])
+        k = np.random.default_rng(3).normal(0, 1, int(0.11 * RATE)); k[RATE // 50:] *= 0.4; k = np.concatenate([k[:int(0.05 * RATE)] * 0.6, uh(0.06, 0) / db(0)]) * db(-4)       # its burst and breath, and the start of a vowel
+        thanks = [*said[:1], (2.5, 3.9, 'Thank'), (4.35, 4.5, 'you.')]; nobody = [*said, (4.05, 4.3, 'Thank'), (4.3, 4.5, 'you.')]
+        for name, w, words in (('uh', uh(0.12, -6), said), ('uh', uh(0.12, -6), None), ('short uh', uh(0.07, -6), said), ('K', k, said), ('Thank you', uh(0.11, -6), thanks)):
+            with self.subTest(name, words=words): n, _, _ = cut(name, z(0.8), np.concatenate([z(0.45), w, z(0.5)]), words); self.assertAlmostEqual(n, long + 0.05 + 0.45 + len(w) / RATE, delta=0.08)      # Whisper leaves such sounds out
+        n, _, _ = cut('nobody', z(0.8), np.concatenate([z(0.6), tap * db(-6), z(0.9)]), nobody); self.assertAlmostEqual(n, long, delta=0.08)     # a "Thank you." over silence keeps no tap
         n, _, _ = cut('no first', np.concatenate([word(0.12, -6), z(0.6)]), z(0.5), [(0.0, 0.2), *said]); self.assertGreater(n, long + 0.6)
 
     def test_studio_keeps_the_s_down_and_the_quiet_quiet(self):

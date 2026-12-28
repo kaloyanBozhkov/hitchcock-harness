@@ -520,6 +520,13 @@ async function main(): Promise<void> {
   rmSync(path.join(films, 'sound/taken'));
   v = await until('the lines are free', (x) => line(x, 'V01').film === undefined);
   check('…and goes on when they are free', json<{ takes: { polish: { how: string } }[] }[]>('sound', 'audio/lines.json')[0].takes[0].polish.how === 'raw', v);
+  put('sound', 'taken', '');
+  process.env.HARNESS_RECORD_WAIT_MS = '1';
+  a = await press('sound', 'sound', { line: 'V01', how: 'clean', rev: v.rev });
+  v = await until('the end of the waiting', (x) => line(x, 'V01').film !== 'changing');
+  check('…and gives up when they stay taken: the film has the old sound, with Try again', line(v, 'V01').film === 'old', v);
+  delete process.env.HARNESS_RECORD_WAIT_MS;
+  rmSync(path.join(films, 'sound/taken'));
   a = await press('sound', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
   v = await until('studio again', (x) => line(x, 'V01').film === undefined);
   const built = rows('redone.jsonl').length;

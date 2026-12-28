@@ -352,6 +352,8 @@ class Filing(Film):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--film', self.film, '--redo', 'V01', '--no-wait'], capture_output=True, text=True); self.assertEqual((r.returncode, 'another run' in r.stderr), (75, True), r)
         time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
         os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
+        held = film.lock_lines(self.film); self.put('voices/spec.py', 'raise SystemExit("spec.py ran")'); self.addCleanup(os.close, held)      # it looks at the lock first
+        self.assertEqual(subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--film', self.film, '--redo', 'V01', '--no-wait'], capture_output=True).returncode, 75)
 
     def test_the_lines_are_written_whole(self):
         import film; L = [dict(id=f'V{i}', text='x' * 400) for i in range(200)]; os.makedirs(os.path.join(self.film, 'audio')); film.save_lines(self.film, L)

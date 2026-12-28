@@ -26,10 +26,14 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import film, polish
 from measure import f0, speech_edges, speech_level
 
-F = film.film_root(); S_ = film.load_spec(F)
+TAKEN = 75                    # --no-wait: try again
+F = film.film_root(); LOCK = None
+if '--no-wait' in sys.argv:   # before the film's own Python is loaded: the app asks every second
+    LOCK = film.lock_lines(F, wait=False)
+    if LOCK is None: print('audio/lines.json is being written by another run', file=sys.stderr); sys.exit(TAKEN)
+S_ = film.load_spec(F)
 LINES = S_.LINES; GAP = getattr(S_, 'GAP', 0.5); BEAT = getattr(S_, 'BEAT', 0.8); GAP_BEFORE = getattr(S_, 'GAP_BEFORE', {})
 TEMPO = getattr(S_, 'TEMPO', 1.2); EQ = getattr(S_, 'EQUIV', {}); ALLOW = set(getattr(S_, 'ALLOW_EVENTS', ()))
-TAKEN = 75                    # --no-wait: try again
 LD = os.path.join(F, 'audio', 'lines'); TMP = os.path.join(F, 'audio', '.tmp')
 
 
@@ -138,8 +142,7 @@ def main():
     cast = json.load(open(os.path.join(F, 'voices', 'cast.json')))
     missing = sorted({c for _, c, _, _ in LINES} - set(cast))
     if missing and not (redo and not redo & {l for l, c, _, _ in LINES if c in missing}): sys.exit('no voice in voices/cast.json for ' + ' '.join(missing) + ' (pick.py records the approved voice)')
-    lock = None if todo else film.lock_lines(F, '--no-wait' not in a)          # held until this run ends
-    if lock is None and not todo: print('audio/lines.json is being written by another run', file=sys.stderr); sys.exit(TAKEN)
+    lock = None if todo else LOCK or film.lock_lines(F)  # held until this run ends
     done = {l['id']: l for l in film.load_lines(F)}
     if any(film.own(r) for r in cast.values()):
         try: polish.choices(F)
