@@ -159,9 +159,9 @@ def newer_style(style, folder=None):
 def levels(style, light=None, turn=None):
     """the numbers of the light: key (the sun's share at a surface square to it), ambient, and the colours lit and dark (toon),
     all linear. light: B.background's, or None; turn: the degrees between the key and the way the faces look (the rig's own side)"""
-    li, m = style['lighting'], style['materials']; rig = RIGS[li['rig']]; light = light or {}
-    tint = full(light.get('rgb') or (1, 1, 1)); sky = [(1 + x) / 2 for x in even_light(li['world'])]
-    if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, [(1 + x) / 2 for x in even_light(light['fill'])])]
+    li, m = style['lighting'], style['materials']; rig = RIGS[li['rig']]; light = light or {}; take = lambda c: [1 + (x - 1) * li['backdrop_tint'] for x in c]      # (how much of the background's colour)
+    tint = take(full(light.get('rgb') or (1, 1, 1))); sky = [(1 + x) / 2 for x in even_light(li['world'])]
+    if light.get('fill'): sky = [(a + b) / 2 for a, b in zip(sky, take([(1 + x) / 2 for x in even_light(light['fill'])]))]
     top = (LIT if m['shader'] != 'principled' else GLOSS) * li['key_power']; fill = li['fill_ratio']
     front = math.cos(math.radians(rig['up'])) * math.cos(math.radians(rig['side'] if turn is None else min(50.0, abs(turn))))      # how square the faces are to the key
     behind = light.get('behind'); top *= 1 - DIM * min(1.0, max(0.0, (srgb(behind) - 0.6) / 0.2)) if behind is not None and m['shader'] != 'toon' else 1; rim = m['toon']['rim'] * (1.0 if behind is None else 1.4 - 0.8 * min(1.0, max(0.0, behind)))

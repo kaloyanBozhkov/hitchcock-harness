@@ -73,6 +73,11 @@ class Light(unittest.TestCase):
         self.assertEqual(look.levels(warm)['lit'], look.levels(CUTE)['lit'], 'only the rim'); self.assertEqual(look.unused(warm), [])
         self.assertEqual(look.unused(style(materials__toon__rim_color=[1.0, 0.8, 0.5], materials__toon__rim=0)), ['materials.toon.rim_color'])
 
+    def test_how_much_of_the_backdrops_colour_the_light_takes(self):
+        sky = dict(rgb=[0.6, 0.8, 1.0], fill=[0.3, 0.6, 1.0]); all_, half, none = (look.levels(style(lighting__backdrop_tint=k), sky) for k in (1.0, 0.5, 0.0))
+        self.assertEqual(all_['tint'], [0.6, 0.8, 1.0]); np.testing.assert_allclose(half['tint'], [0.8, 0.9, 1.0]); self.assertEqual(none['tint'], [1.0] * 3); self.assertEqual(len(set(none['lit'])), 1, 'white is white')
+        self.assertLess(all_['dark'][0], none['dark'][0]); self.assertEqual(look.levels(style(lighting__backdrop_tint=0.0))['tint'], look.levels(CUTE)['tint'])
+
     def test_the_rim_is_stronger_before_the_dark(self):
         rim = [look.levels(CUTE, dict(behind=b))['rim'] for b in (0.0, 0.5, 1.0)]
         self.assertEqual(rim, sorted(rim, reverse=True)); self.assertEqual(look.levels(CUTE)['rim'], CUTE['materials']['toon']['rim'])
