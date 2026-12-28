@@ -271,18 +271,26 @@ class Worn(unittest.TestCase):
     def test_not_a_part_of_its_face(self):
         face = cast.face_keys({'face': {'shapes': {'A': 'viseme_PP', 'X': {}, 'D': {'jawOpen': 0.7}}, 'blink_key': ['blinkL', 'blinkR'], 'moods': {'sad': {'brows': {'browDown': 1.0}, 'eyes': 'open'}}}})
         self.assertEqual(face, {'viseme_PP', 'jawOpen', 'blinkL', 'blinkR', 'browDown'}); self.assertEqual(cast.face_keys({}), set())
-        head, hat = mesh('fur', 'mouth', keys=['Basis', 'viseme_PP']), mesh('hat', keys=['Basis', 'dented'])
+        head, hat, lids = mesh('fur', 'mouth', keys=dict(Basis=0, viseme_PP=0.01)), mesh('hat', keys=dict(Basis=0, dented=0.02, jawOpen=0)), mesh('lids', of='lids')
         with self.assertRaisesRegex(cast.CastError, 'mouth of BAKER is a part of its face, with fur'): cast.worn([head, hat], 'mouth', 'BAKER', face)
-        self.assertEqual(cast.worn([head, hat], 'hat', 'BAKER', face), ([hat], []))
+        with self.assertRaisesRegex(cast.CastError, 'lids of BAKER is a part of its face'): cast.worn([head, lids], 'lids', 'BAKER', face)              # a painted face's
+        self.assertEqual(cast.worn([head, hat], 'hat', 'BAKER', face), ([hat], []))          # (it has a key of the face, which does nothing to it)
 
     def test_it_is_there_before_it_comes_off(self):
         keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first(['hat', 'drop'], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
         self.assertEqual(keys, {'hat': [(0.0, True)], 'drop': [(0.0, False)]})
 
 
-def mesh(*names, keys=None):
+def mesh(*names, keys=None, of=None):
+    """a stand-in for a mesh object: its materials, how far each shape key moves its points, which mesh of face.py's it is"""
     from types import SimpleNamespace as N
-    return N(data=N(materials=[n and N(name=n) for n in names], shape_keys=keys and N(key_blocks=[N(name=k) for k in keys])))
+    class Points:
+        def __init__(self, by): self.by = by
+        def __len__(self): return 2
+        def foreach_get(self, _, out): out[:] = self.by
+    key = lambda k, by: N(name=k, data=Points(by))
+    ks = [key(k, by) for k, by in (keys or {}).items()]
+    return N(data=N(materials=[n and N(name=n) for n in names], shape_keys=N(key_blocks=ks, reference_key=ks[0]) if ks else None), get=lambda k: of if k == 'hh_face' else None)
 
 
 class Follow(unittest.TestCase):

@@ -295,13 +295,21 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
 
 def worn(meshes, name, key, face=()):
     """(those of a character's meshes that are of the material called name (Blender's own .001 aside), the other materials that go along with them).
-    CastError when none is, with the names there are, or when one moves with the face (it has one of the shape keys face): that is no thing to take off"""
+    CastError when none is, with the names there are, or when one is of the face (face.py's own mesh, or one of the shape keys face moves it): that is no thing to take off"""
     own = lambda o: {m.name.rpartition('.')[0] if m.name[-4:-3] == '.' and m.name[-3:].isdigit() else m.name for m in o.data.materials if m}
-    keys = lambda o: {k.name for k in o.data.shape_keys.key_blocks} if o.data.shape_keys else set()
+    def moved(o):
+        ks = o.data.shape_keys
+        return bool(ks) and any(k.name in face and k != ks.reference_key and _apart(k, ks.reference_key) for k in ks.key_blocks)
     out = [o for o in meshes if name in own(o)]
     if not out: raise CastError('%s wears nothing called %s: its model has %s' % (key, name, ', '.join(sorted(set().union(*map(own, meshes)))) or 'no materials'))
-    if any(keys(o) & set(face) for o in out): raise CastError('%s of %s is a part of its face, with %s: that cannot be hidden' % (name, key, ', '.join(sorted(set().union(*map(own, out)) - {name})) or 'the mouth'))
+    if any(o.get('hh_face') or moved(o) for o in out): raise CastError('%s of %s is a part of its face, with %s: that cannot be hidden' % (name, key, ', '.join(sorted(set().union(*map(own, out)) - {name})) or 'the mouth'))
     return out, sorted(set().union(*map(own, out)) - {name})
+
+
+def _apart(key, rest):
+    """whether a shape key moves any point of its mesh by more than a hundredth of a millimetre (a file may give every mesh every key)"""
+    import numpy as np
+    a, b = (np.empty(3 * len(k.data), np.float32) for k in (key, rest)); key.data.foreach_get('co', a); rest.data.foreach_get('co', b); return bool(np.abs(a - b).max(initial=0) > 1e-5)
 
 
 def face_keys(data):
