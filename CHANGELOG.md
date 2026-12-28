@@ -38,6 +38,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### Changed
 
+- **Animals with tall or very big ears** can go into the library with a rig of their own. When the ears are taken for a neck or for arms, the rig's own joints are measured instead.
 - **Seated hands lie in front of a round belly.** On a Blender film, a character with a big belly over short legs sat with its hands inside it. Now they rest before it. Slim characters sit as they did; a scene that is rendered again gets it, takes that are made keep theirs.
 
 ## 0.6.0 (20 December 2026)

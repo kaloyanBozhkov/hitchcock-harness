@@ -89,6 +89,7 @@ import numpy as np
 
 UNSURE = 0.01               # facing: a toe offset under this much of the height says nothing
 NECK = 0.03                 # the neck joint this much of the height below the head base (the spike's head - neck)
+H2H_BAND = 0.25             # head_to_height within +-25 % of the style's
 STEP = 1.3                  # the head base: a cross-section area this many times another, above or below it
 LEG_GAP = 0.005             # landmarks: legs closer than 0.03 of the height: the crotch is where the gap between them
                             # closes, the first slice (this much of the height thick) with a point this close to x 0
@@ -822,6 +823,14 @@ def tpose_angle(p, L):
 
 def head_to_height(L):
     return (L['H'] - L['head']) / L['H']
+
+
+def rig_check(check, record, new, want, band):
+    """checks.proportions of a character on a rig of its own (path C): the import's check, unless it had found no T-pose to measure (tall ears taken
+    for a neck, an A-pose: record, its proportions, is None). Then the record made from the rig's own joints (new) is judged in its place, by the
+    share of its height above the head's base, within band of the style's (want; None: a style that asks for none)"""
+    if record is not None: return check
+    top = new['head_top']; share = (top - new['bones']['head'][0][2]) / top; return 'pass' if not want or abs(share / want - 1) <= band else 'fail'
 
 
 def parts(n, edges):
