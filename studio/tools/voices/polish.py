@@ -7,8 +7,8 @@ how is one of
               room's steady noise taken down, by what is heard of them in the pauses
     studio    also: a little less mud (200 to 400 Hz) and more presence (3 to 5 kHz), hard s sounds softened, loud and soft
               words nearer to each other (3:1), with breaths and pauses held down
-Then, for each of them, the pitch: some half-tones higher or lower, for a small or a big creature. The voice's body goes along half the way
-(BODY). All end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
+Then, for each of them, the pitch: some half-tones higher or lower, for a small or a big creature. The voice's body goes
+along half the way (BODY). All end as loud as level (measure.py's speech_level()) with their peaks under PEAK dBTP. Every setting follows what is
 measured in that recording, and a step with nothing to do is left out. All three are cut at the same place, and no step moves a
 word: they have the same length and the same word times. The clicks go before the noise and not after it, as a click in a
 pause would count as the room.
@@ -19,7 +19,8 @@ pause would count as the room.
         after.wav is made by the function that makes the film's line. --line: that line's part of the recording once it is
         filed, and its choice (else the default) when --how is not given
     FILM=<film> .venv/bin/python tools/voices/polish.py choose V05|C01 raw|clean|studio|8|-3|default
-        kept in voices/polish.json, a line's own choice before its character's; a number is the pitch, in half-tones; then record.py --redo V05 builds it
+        kept in voices/polish.json, a line's own choice before its character's; a number is the
+        pitch, in half-tones; then record.py --redo V05 builds it
 How well it works: fixtures/polish/measure_polish.py. Needs numpy and ffmpeg."""
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 sys.dont_write_bytecode = True
@@ -423,7 +424,7 @@ def preview(F, src, line=None, how=None, pitch=None):
         if os.path.realpath(os.path.join(F, note.get('recording') or '')) != os.path.realpath(src): note = {}
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
     now = chosen(F, line, (line_ or {}).get('character')) or DEFAULT; how = how or now[0]; pitch = now[1] if pitch is None else pitch; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
-    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, how, pitch, cut, level, words_beside(src))).encode()).hexdigest()[:20]
+    with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, pitch, cut, level, words_beside(src))).encode()).hexdigest()[:20]
     home = previews(); d = os.path.join(home, key); js = os.path.join(d, 'preview.json')
     for old in os.listdir(home):
         p = os.path.join(home, old)
@@ -434,7 +435,7 @@ def preview(F, src, line=None, how=None, pitch=None):
         tmp = tempfile.mkdtemp(prefix='.making-', dir=home)
         try:
             polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); got = polish(src, os.path.join(tmp, 'after.wav'), how, *cut, level, pitch)
-            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(got, fh, indent=1, ensure_ascii=False)
+            with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(dict(got, film=os.path.basename(F)), fh, indent=1, ensure_ascii=False)     # whose it is: the app gives it for no other
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -9,18 +9,22 @@ import { childEnv } from '../childEnv';
 import { pythonBin } from '../config';
 
 /** On globalThis: every route bundle that loads this module has to see the same queue. */
-const G = globalThis as unknown as { __hhRecordQueue?: { waiting: { run: () => Promise<void>; soon: boolean }[]; busy: boolean } };
+const G = globalThis as unknown as { __hhRecordQueue?: { waiting: { run: () => Promise<void>; rank: number }[]; busy: boolean } };
 const queue = (G.__hhRecordQueue ??= { waiting: [], busy: false });
 
-/** Does this in its turn. `soon`: before what is not, as it takes seconds and somebody waits to hear it. */
-export function inQueue(run: () => Promise<void>, soon = false): void {
-  queue.waiting.push({ run, soon });
+/** What goes first: the sound of a recording that has just come up, whose owner waits to hear it; then other sounds, which take
+ *  seconds; then the rest. */
+export const RANK = { rest: 0, sound: 1, newest: 2 } as const;
+
+/** Does this in its turn. */
+export function inQueue(run: () => Promise<void>, rank: number = RANK.rest): void {
+  queue.waiting.push({ run, rank });
   void next();
 }
 
 async function next(): Promise<void> {
   if (queue.busy) return;
-  const i = Math.max(0, queue.waiting.findIndex((j) => j.soon));
+  const i = queue.waiting.reduce((best, j, at) => (j.rank > queue.waiting[best].rank ? at : best), 0);
   const [job] = queue.waiting.splice(i, 1);
   if (!job) return;
   queue.busy = true;
@@ -30,8 +34,8 @@ async function next(): Promise<void> {
   void next();
 }
 
-/** One run of a voice tool of the studio on a film: what it printed, or why it came to nothing. */
-export function voiceTool(film: FilmTarget, tool: string, args: string[], limitMs: number): Promise<{ out: string } | { why: string }> {
+/** One run of a voice tool of the studio on a film: what it printed, or why it came to nothing, with its exit code. */
+export function voiceTool(film: FilmTarget, tool: string, args: string[], limitMs: number): Promise<{ out: string } | { why: string; code?: number }> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -44,7 +48,7 @@ export function voiceTool(film: FilmTarget, tool: string, args: string[], limitM
     child.on('error', (e) => { clearTimeout(timer); resolve({ why: e.message }); });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve(late ? { why: `it took longer than ${limitMs / 1000} s` } : code !== 0 ? { why: err.trim().split('\n').at(-1) || `exit ${code}` } : { out });
+      resolve(late ? { why: `it took longer than ${limitMs / 1000} s` } : code !== 0 ? { why: err.trim().split('\n').at(-1) || `exit ${code}`, code: code ?? undefined } : { out });
     });
   });
 }

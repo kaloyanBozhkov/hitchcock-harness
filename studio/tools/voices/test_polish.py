@@ -189,8 +189,8 @@ class InAFilm(unittest.TestCase):
         self.assertEqual([(l['seconds'], l['speech_start'], l['speech_end']) for l in old.values()], [(l['seconds'], l['speech_start'], l['speech_end']) for l in new.values()])
         self.tool('polish.py', 'choose', 'C01', 'V02', 'default'); self.tool('record.py', '--changed'); self.assertEqual(self.how(), ['clean', 'clean'])
         self.assertEqual((self.read('audio/lines/V01-agnes.wav'), self.read('audio/own/kitchen.wav')), (first, own))      # the same edit, the same file
-        self.tool('polish.py', 'choose', 'V01', 'Studio'); self.assertEqual(polish.choices(self.film), {'V01': 'studio'}); self.tool('polish.py', 'choose', 'V01', 'default')
-        self.assertIn('invalid choice', self.tool('polish.py', 'choose', 'V01', 'loud', code=2)); self.assertIn('name lines (V05)', self.tool('polish.py', 'choose', '../x', 'raw', code=1))
+        self.tool('polish.py', 'choose', 'V01', 'Studio'); self.assertEqual(polish.choices(self.film), {'V01': {'how': 'studio'}}); self.tool('polish.py', 'choose', 'V01', 'default')
+        self.assertIn('or half-tones from -12 to 12', self.tool('polish.py', 'choose', 'V01', 'loud', code=2)); self.assertIn('name lines (V05)', self.tool('polish.py', 'choose', '../x', 'raw', code=1))
 
     def test_a_choice_broken_by_hand_is_said_and_kept(self):
         self.tool('record.py'); lines = self.read('audio/lines.json')

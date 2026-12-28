@@ -131,6 +131,8 @@ export function useRecord(slug: string) {
     answer: (line: string, answer: 'mine' | 'script') => press('answer', { line, answer }),
     /** How a character's lines sound in the film, or one line. */
     sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
+    /** Half-tones higher, for all of a character's lines. */
+    pitch: (character: string, pitch: number) => press('sound', { character, pitch }),
     send: () => press('send', {}),
   }), [view, error, notice, pending, keep, sendUp, press]);
 }
