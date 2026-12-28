@@ -156,7 +156,8 @@ def todo(F, LINES, beat):
 
 def load_lines(F):
     p = lines_file(F)
-    return json.load(open(p)) if os.path.exists(p) else []
+    if not os.path.exists(p): return []
+    with open(p, encoding='utf-8') as fh: return json.load(fh)
 
 
 def save_lines(F, L):
@@ -166,10 +167,10 @@ def save_lines(F, L):
 
 def lock_lines(F):
     """audio/lines.json for this run alone, from before it is read until the run ends (keep what this returns): two runs that
-    read it at once would each write back without the other's lines. Waits for the one that has it. The system lets go of the
-    lock when a run ends, however it ends."""
+    read it at once would each write back without the other's lines. Waits for the one that has it. The lock is on the audio
+    folder itself, so no file is left behind, and the system lets go of it when a run ends, however it ends."""
     import fcntl
-    os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = open(os.path.join(F, 'audio', '.lines.lock'), 'w')
+    os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:

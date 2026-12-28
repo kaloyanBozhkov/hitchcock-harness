@@ -292,7 +292,7 @@ class Filing(Film):
         self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)
         import film; held = film.lock_lines(self.film); self.submit(2, self.record('V03', 'Come in. Who sent you?')); p = self.run_file(2)
         time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
-        held.close(); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
+        os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
 
     def test_a_line_that_is_only_a_sound_is_not_waited_for(self):
         self.put('script.md', SCRIPT.replace('"I paid 40 dollars for it."', '"[laughs]"')); self.put('voices/spec.py', SPEC.replace('"I paid $40 for it."', '"[laughs]"')); self.make()
