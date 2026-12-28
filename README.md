@@ -79,7 +79,7 @@ Two ways of running it are optional and off unless you turn them on: Alma's keep
 ## Make your first film
 
 1. Press **New film** at the top left.
-2. Give it a title and paste your idea in your own words. The rest of the form (9:16, a budget of 2,000 credits, Higgsfield voices, 1080p by Seedance 2.5) is already filled in; change only what you want different. The frame is upright 9:16; click it to make the film 16:9, landscape. For 21:9 or square 1:1, tell Alma when you start: she sets it in the film's brief, and the Edit page and the renders follow.
+2. Give it a title and paste your idea in your own words. The rest of the form (9:16, a budget of 2,000 credits, Higgsfield voices, 1080p by Seedance 2.5) is already filled in; change only what you want different. **Project** is for films that belong together; it may stay empty. The frame is upright 9:16; click it to make the film 16:9, landscape. For 21:9 or square 1:1, tell Alma when you start: she sets it in the film's brief, and the Edit page and the renders follow.
 3. Press **Start the film**. Alma makes the film's folder and writes a first story. Read it on the Story page, change it yourself or ask her to, and tell her when it is settled. Then she writes the script.
 4. From then on, Alma puts every choice in front of you as a card in one list, **Waiting for you**, the most important first: pick a place, a face, a voice, say yes to a script. Tap your choices, then press **Done picking** to send them all to her at once; or just write to her.
 5. When every scene's previz (the rough preview of each scene, laid out in Blender) is ready, Alma puts it on the Edit page with the price of the first take of every scene. Watch it, tell her what to change, and approve it: your approval is also the go for those first takes.
@@ -128,7 +128,7 @@ These are instructions she follows, not locks. To lower the risk:
 
 ## Your phone
 
-With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. In the app's folder, start the app with this instead of `npm run dev`:
+With [Tailscale](https://tailscale.com) on the Mac and on the phone, both logged in to the same account, the phone opens the app, and no other login gets into it. On a Blender film it is also how you get to the record page (`/record/<film>`), which shows the lines you speak yourself, scene by scene. In the app's folder, start the app with this instead of `npm run dev`:
 
 ```bash
 npm run dev:remote
@@ -140,7 +140,7 @@ This opens the **whole app** to your phone, Alma included, and so to whoever hol
 
 While the app runs this way, a few development pages of Next.js, which it is built with, answer before the app asks who is there. They show the app's folder, its pages and its source code, not your films or keys. Whoever reaches the address gets them: in a Tailscale network with only you in it, that is nobody.
 
-By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg 8800` once (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. `tailscale serve --https=443 off` ends it.
+By hand, for example for the built app (`docs/built-app.md`): run `tailscale serve --bg 8800` once (`/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale` if the command is not found), and add two lines to `.env.local`: `HARNESS_TAILNET_USERS=` with your account as Tailscale spells it, and `HARNESS_PHONE_URL=` with the address it printed. Then start the app again. If the phone says "remote access is off", the account is not spelled as Tailscale has it. `tailscale serve --https=443 off` ends it.
 
 ## Where things are
 

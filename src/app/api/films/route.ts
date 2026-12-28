@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   return Response.json(reg.films, { headers: { 'x-harness-drive': reg.drive, ...(quiet.length ? { 'x-harness-not-answering': quiet.join(', ') } : {}), ...(workshop ? { 'x-harness-workshop': '1' } : {}), 'cache-control': 'no-store' } });
 }
 
-// POST {title, idea, ratio, code, budgetCredits, voices?, elements?, upscale?, pending?, attachments?} → 201 {slug, film, cmd, output, attached}:
+// POST {title, idea, ratio, code, budgetCredits, project?, voices?, elements?, upscale?, pending?, attachments?} → 201 {slug, film, cmd, output, attached}:
 // an empty title (or the form's placeholder) is made from the idea first (titleMade: true in the answer);
 // new_film.py makes assets/films/<slug>, the registry is rebuilt and the film's Alma gets her first message
 // (the Idea page). `attachments` are the names the form's files were kept under in harness/uploads/.new/<pending>/

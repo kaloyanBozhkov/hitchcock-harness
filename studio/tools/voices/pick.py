@@ -52,10 +52,7 @@ if not a:
 if own:
     if len(a) > 1 or preview_arg or vid or vtype:
         sys.exit('--own is a pick of its own: no option number, --preview, --voice-id or --voice-type with it')
-    sys.path.insert(0, os.path.join(os.path.dirname(film.HERE), 'blender'))
-    import film_video
-    found = film_video.read_film(F); video = film_video.brief_video(found[1])[0] if found else None
-    if not video or not any(r['backend'] == 'blender' for r in (video, *video['scenes'].values())):
+    if not film.on_blender(F):
         sys.exit('own recordings are for a Blender film ("- Video: Blender" in the brief): on Higgsfield the video model speaks the '
                  'lines itself, and a recording would have to be sent to it')
 cid = a[0]; num = int(a[1]) if len(a) > 1 else None
