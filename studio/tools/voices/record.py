@@ -105,8 +105,8 @@ def wanted(lid, cid, old):
 
 def settled(lid, cid, old):
     """Whether an own line is as it is to be, or was tried: one that the voice box could not build again waits for --redo."""
-    want, p = wanted(lid, cid, old), polish.polished(old)
-    return (p.get('said_as'), want in (p.get('how'), p.get('not_built', {}).get('how'))) == (polish.voice_of(F, cid), True)
+    p = polish.polished(old); tried = [p.get('how'), *([p['not_built']['how']] if 'not_built' in p else [])]
+    return p.get('said_as') == polish.voice_of(F, cid) and wanted(lid, cid, old) in tried
 
 
 def as_it_was(rec):
