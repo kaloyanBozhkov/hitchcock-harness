@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   const row = falService(none);
   check('no .env.local: no key', !none.keySet && row.state === 'no key', row);
   check('…its words', row.detail === 'no FAL_KEY: add FAL_KEY=… to .env.local in the harness folder (fal.ai › API keys); Higgsfield films do not need it', row.detail);
-  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 14 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
+  check('…the catalogue\'s endpoints and €10', none.endpoints.length === 16 && none.budgetEur === 10 && none.ask === 'uncovered' && !none.warnings.length, none);
   check('…the image kind is listed: FLUX.2 text-to-image, its default (#51)', none.endpoints.some((e) => e.id === 'fal-ai/flux-2' && e.kind === 'image' && e.isDefault), none.endpoints);
   check('…a list endpoint is never a default: Hyper3D stock clips', none.endpoints.some((e) => e.kind === 'list') && !none.endpoints.some((e) => e.kind === 'list' && e.isDefault), none.endpoints);
   check('the defaults line', falBudgetDefault(none).value.startsWith('€10 a film (HARNESS_FAL_BUDGET_EUR), unless the brief says "- fal budget: €N"; Blender films only'), falBudgetDefault(none));
