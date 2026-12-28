@@ -1,12 +1,13 @@
 """A place: a real 3D set that a scene plays in, in any film (#235). It is a folder, $FILM/places/<name>/, with a set.py made of the blocks
-of tools/blender/realset.py, which says how to write one. The scene script builds it by name, before its figures sit down in it:
+of tools/blender/realset.py, which says how to write one, and what tools/blender/build_place.py built from it. The scene script asks for it by
+name, before its figures sit down in it, and gets the built file, never running set.py itself:
 
     R = room('living-room', time='evening', sofa='#2f7f86')      what a place lets a scene change is listed when a word is wrong
     sit(fig, 0, R.seat('sofa-2')); stand(fig, 0, *R.mark('middle')); R.top('low')      its seats, marks and tops, by name
     shot('1', 0, 2.4, **R.view('wide'))                          its camera places: from, at, lens
     R.picture('poster', 'locations/poster.png')                  a picture of the film's on a wall, a lid, a book (R.prints lists them)
 
-Previz and finished shot run the same file, so a mark or a seat is in both where it is in one. The previz shows it grey, with its lamps; the
+Previz and finished shot load the same file, so a mark or a seat is in both where it is in one. The previz shows it grey, with its lamps; the
 beauty run shows it in its colours, lit by its own lamps, which light nobody: a character's light is the film's look, a little of the
 room's colour in it, or a face would change with every step. The characters throw their shadows in the room.
 
@@ -22,13 +23,15 @@ BEFORE = 0.35                   # a piece nearer the lens than this share of the
 CLOSE = 0.6                     # m: and one nearer than this
 HIDING = 0.6                    # m: who is within this of a hiding mark hides there
 GRID = (5, 9)                   # the rays that look for what stands right before the lens, across and up
+NAME = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
+BLOCKS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
 KINDS = {'floor': 'floor', 'ceiling': 'ceiling'}
 
 
 def folder(name):
     """the folder of the film's place of that name, or None"""
     from .core import S
-    if not re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', str(name)): return None
+    if not NAME.fullmatch(str(name)): return None
     d = os.path.join(S.film_dir, 'places', name); return d if os.path.isfile(os.path.join(d, 'set.py')) else None
 
 
@@ -77,29 +80,48 @@ class Place(Room):
         nt.links.new(t.outputs['Color'], q.inputs['Base Color']); o.data.materials.clear(); o.data.materials.append(m); o.hide_render = o.hide_viewport = False; self.files.append(path); self.given[name] = file
 
 
+def soft(film):
+    """whether the film's style has round edges (a style of blocks has not)"""
+    from .cast import _model
+    styles = _model().styles
+    try: return styles.load(None, film=film)['materials']['texture_filter'] != 'Closest'
+    except styles.StyleError: return True
+
+
+def built(folder_, name, changes, soft_):
+    """the built file of a place with these changes (tools/blender/build_place.py writes it, its record beside it as .json)"""
+    word = json.dumps(changes, sort_keys=True) + ('' if soft_ else ' blocks')
+    return os.path.join(folder_, 'built', name + ('' if word == '{}' else '-' + hashlib.sha1(word.encode()).hexdigest()[:8]) + '.blend')
+
+
+def sources(folder_):
+    """what a built place was made from: {file: its hash}"""
+    out = {}
+    for f in (os.path.join(folder_, 'set.py'), os.path.join(BLOCKS, 'realset.py'), os.path.join(BLOCKS, 'place.py')):
+        with open(f, 'rb') as fh: out[os.path.basename(f)] = hashlib.sha1(fh.read()).hexdigest()
+    return out
+
+
 def build(name, changes):
-    """room('<place>'): the set's script run in the scene, each piece one object, grey in a previz"""
+    """room('<place>'): the built place put in the scene, grey in a previz. Its set.py is never run here (build_place.py says why)"""
     import bpy
     from .core import S, grey, world
     from .cast import beauty
     from .style import glows
-    d = folder(name); path = os.path.join(d, 'set.py'); tools = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
     if getattr(S.room, 'place', None): raise ValueError('the scene plays in %s already: one place a scene' % S.room.name)
-    if tools not in sys.path: sys.path.append(tools)
-    import realset
-    was = {o.name for o in bpy.data.objects}; soft = True
-    if beauty() or os.path.isfile(os.path.join(S.film_dir, 'blender', 'style.json')):
-        from .backdrop import _soft
-        from .beauty import Refused, film_style
-        try: soft = _soft(film_style(S.film_dir))
-        except Refused: pass
-    realset.begin(name, soft, **changes)
-    with open(path, encoding='utf-8') as fh: code = fh.read()
-    exec(compile(code, path, 'exec'), {'__name__': 'set', '__file__': path})
-    if realset.SET['size'] is None: raise ValueError('%s has no room(): a set begins with its floor and walls' % path)
-    realset.finish(); R = Place(name, realset.SET, [path, os.path.join(tools, 'realset.py'), os.path.join(tools, 'place.py')])
-    mine = [o for o in bpy.data.objects if o.name not in was]
-    for o in mine: o['hh_place'] = name
+    d = folder(name); path = built(d, name, changes, soft(S.film_dir)); how = 'build it first, not through blender_run.py: <blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film %s --place %s%s' % (S.film_dir, name, " --changes '%s'" % json.dumps(changes) if changes else '')
+    if not os.path.isfile(path) or not os.path.isfile(path[:-6] + '.json'): sys.exit('previz kit: room(): %s is not built%s: %s' % (name, ' with these changes' if changes else '', how))
+    with open(path[:-6] + '.json', encoding='utf-8') as fh: made = json.load(fh)
+    now = sources(d)
+    if made['sources']['set.py'] != now['set.py']: sys.exit('previz kit: room(): %s changed since it was built: %s' % (name, how))
+    if made['sources'] != now: print('previz kit: NOTE %s was built with older blocks (tools/blender/realset.py); to take the new ones, %s' % (name, how))
+    with bpy.data.libraries.load(path, link=False) as (src, dst): names = list(src.objects); dst.objects = list(names)
+    now_ = {n: o for n, o in zip(names, dst.objects) if o is not None}; mine = list(now_.values())
+    for o in mine: S.sc.collection.objects.link(o)
+    made['pieces'] = {k: [now_[n].name for n in v if n in now_] for k, v in made['pieces'].items()}
+    for p in made['prints'].values(): p['object'] = now_[p['object']].name
+    for o in mine: o.hide_viewport = o.hide_render = bool(o.get('hh_print'))          # (a print is seen once it has its picture)
+    R = Place(name, made, [os.path.join(d, 'set.py'), path, path[:-6] + '.json'])
     if not beauty():
         for o in [o for o in mine if o.type == 'LIGHT' and o.data.type == 'POINT' and not o.data.use_shadow]: mine.remove(o); bpy.data.objects.remove(o)      # (the small lamps' own shine: a colour, and slow)
         for o in mine:
@@ -200,6 +222,19 @@ def _group(R, name, only):
     return c
 
 
+def _air(air, materials):
+    """the light from everywhere (realset.py's air()): each colour gives off a share of itself, but for what gives off its own"""
+    if not air: return
+    tint, share = air
+    for m in materials:
+        b = m.node_tree.nodes.get('Principled BSDF')
+        if not b or b.inputs['Emission Strength'].default_value: continue
+        c, e = b.inputs['Base Color'], b.inputs['Emission Color']
+        if c.links: mix = m.node_tree.nodes.new('ShaderNodeVectorMath'); mix.operation = 'MULTIPLY'; mix.inputs[1].default_value = tint; m.node_tree.links.new(c.links[0].from_socket, mix.inputs[0]); m.node_tree.links.new(mix.outputs[0], e)
+        else: e.default_value = (*(a * t for a, t in zip(c.default_value, tint)), 1)
+        b.inputs['Emission Strength'].default_value = share
+
+
 def apart(lights):
     """the look's lights on everything but the room, whose pieces throw no shadow in them; the room's lamps on the room alone"""
     R = here()
@@ -219,8 +254,7 @@ def around(B):
     import bpy
     from .core import S, F, set_interp
     from .cameras import SHOTS, PLAN
-    import realset
-    realset.SET['air'] = R.air; mats = {s.material for o in S.sc.objects if o.get('hh_place') and o.type == 'MESH' and not o.hide_viewport for s in o.material_slots if s.material}; realset.lit_by_air(mats)
+    mats = {s.material for o in S.sc.objects if o.get('hh_place') and o.type == 'MESH' and not o.hide_viewport for s in o.material_slots if s.material}; _air(R.air, mats)
     dim = [QUIET.get(len(SHOTS[i].get('close_up') or ()), 1.0) for _, i, _, _ in PLAN]
     if min(dim, default=1.0) < 1.0:
         what = [(m.node_tree, n.inputs['Strength' if n.type == 'EMISSION' else 'Emission Strength']) for m in mats for n in m.node_tree.nodes if n.type in ('EMISSION', 'BSDF_PRINCIPLED')]

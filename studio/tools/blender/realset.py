@@ -2,8 +2,8 @@
 hide behind it, and the cameras look at it from every side. Made of place.py's blocks and the ones below; it costs nothing.
 
 A place is a folder of its own, $FILM/places/<name>/, with a set.py that says what stands where, in metres (x to the right, y away from
-the front, z up; the middle of the floor is 0, 0). It has no character and no film's name in it. The scene script builds it by name, with
-what it wants changed (kit/places.py), so the grey previz and the finished shot have one and the same room:
+the front, z up; the middle of the floor is 0, 0). It has no character and no film's name in it. build_place.py builds it; the scene script asks for it by
+name, with what it wants changed (kit/places.py), so the grey previz and the finished shot have one and the same room:
 
     R = room('living-room', time='evening', sofa='#2f7f86')
 
@@ -349,19 +349,6 @@ def finish():
         SET['pieces'][piece] = whole
     SET['pieces'] = {k: v for k, v in SET['pieces'].items() if v}
     return SET['pieces']
-
-
-def lit_by_air(materials):
-    """air()'s light put in these materials, but for what gives off its own"""
-    if not SET['air']: return
-    tint, share = SET['air']
-    for m in materials:
-        b = m.node_tree.nodes.get('Principled BSDF')
-        if b and not b.inputs['Emission Strength'].default_value:
-            c = b.inputs['Base Color']; e = b.inputs['Emission Color']
-            if c.links: mix = m.node_tree.nodes.new('ShaderNodeVectorMath'); mix.operation = 'MULTIPLY'; mix.inputs[1].default_value = tint; m.node_tree.links.new(c.links[0].from_socket, mix.inputs[0]); m.node_tree.links.new(mix.outputs[0], e)
-            else: e.default_value = (*(a * t for a, t in zip(c.default_value, tint)), 1)
-            b.inputs['Emission Strength'].default_value = share
 
 
 def soft_light(at_, to, power, colour, size=2.5, shadow=True):
