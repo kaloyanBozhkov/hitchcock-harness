@@ -798,11 +798,12 @@ and its mouth cues first, made from its previz take:
 - **Ears and a tail move along by themselves** (`kit/trails.py`) on a model whose record names them (`rig.trails`; `rig.py --path C` finds them:
   `tools/blender/README.md`, Rigging, Path C). A scene does nothing for it. Each bone hangs on a damped spring, so it comes a little late when the body
   speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
-  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. However fast the head turns a bone
-  bends only a few degrees off its place, and none goes deeper into the head, the torso or the thighs than it is at rest, or under the floor (z 0).
-  Who lies down on the side the tail is curled to has it straight behind while he lies there. They don't know the furniture or the character's own
-  arms: look at a sit. The same scene gives the same movement; the run says which moved, and the take
-  json has it (`rigs.<KEY>.trails`: the chains, the bones, `deepest_mm`). The grey previz has no ears and no tail, and a model without `rig.trails` renders as it did.
+  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Nothing jumps: the spring follows the body's path
+  evened out over half a second, and a bone bends only a few degrees off its place however fast the head turns. What stands clear of the head, the torso and the
+  thighs at rest does not go into them, and nothing goes under the floor (z 0): the chain is bent only as far as there is room, and gets there slowly, before it is needed. So who
+  lies down on the side the tail is curled to has it straighter behind meanwhile. They don't know the furniture or the character's own arms: look at a sit.
+  The same scene gives the same movement. The run says which moved, and the take json has it (`rigs.<KEY>.trails`: the chains, the bones, `fastest_deg` from one
+  frame to the next, a few degrees, and `deepest_mm` too deep, about 0). The grey previz has no ears and no tail, and a model without `rig.trails` renders as it did.
   How stiff, how far and what each feeling does are the tables at the top of the file (`KINDS`, `FELT`). Tests: `test_trails.py`.
 - **What a figure feels** (`feel()`, `kit/moods.py`) shows on its own face, which got its moods from `face.py`
   (`tools/blender/README.md`, Faces):

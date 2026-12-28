@@ -31,8 +31,11 @@ def tips(turns, carry, rel):
     return way, end
 
 
-def run(chain, carry, rel, felt=None, seed='s', touch=None):
-    carry = np.array(carry); felt = felt if isinstance(felt, list) else [felt or {}] * len(carry); return tips(trails.simulate(chain, carry, HEAD, rel, felt, seed, FPS, touch), carry, rel)
+def turns(chain, carry, rel, felt=None, seed='s'):
+    carry = np.array(carry); felt = felt if isinstance(felt, list) else [felt or {}] * len(carry); return trails.simulate(chain, carry, HEAD, rel, felt, seed, FPS)
+
+
+def run(chain, carry, rel, felt=None, seed='s'): return tips(turns(chain, carry, rel, felt, seed), carry, rel)
 
 
 def degrees(a, b): return np.degrees(np.arccos(np.clip((a * b).sum(-1), -1, 1)))
@@ -55,7 +58,7 @@ class Moving(unittest.TestCase):
     def test_it_comes_late_and_is_still_again(self):
         x = lambda f: 1.2 * moods.smooth((f - 24) / 12); carry = [matrix(at=(x(f), 0, 0)) for f in range(120)]; quiet = [matrix()] * 120
         way, still = run(TAIL, carry, CHAIN)[0], run(TAIL, quiet, CHAIN)[0]; late = way[:, -1, 0] - still[:, -1, 0]
-        self.assertLess(late[26:31].min(), -0.1, 'it stays behind as he starts'); self.assertGreater(late[32:44].max(), 0.1, 'and swings on as he stops'); self.assertLess(np.abs(late[80:]).max(), 0.01); np.testing.assert_allclose(late[:24], 0, atol=1e-9)
+        self.assertLess(late[26:31].min(), -0.1, 'it stays behind as he starts'); self.assertGreater(late[32:44].max(), 0.1, 'and swings on as he stops'); self.assertLess(np.abs(late[80:]).max(), 0.01); np.testing.assert_allclose(late[:12], 0, atol=1e-9)
 
     def test_a_fast_turn_of_the_head_is_no_whip(self):
         a = lambda f: math.radians(90) * (1 if f % 8 < 4 else -1) * (f > 10); carry = [matrix(trails.about([0, 0, 1], a(f))) for f in range(72)]
@@ -88,25 +91,39 @@ class Felt(unittest.TestCase):
         self.assertLess(run(TAIL, [matrix()] * 72, CHAIN, {'sad': 1.0})[1][24:, -1, 2].max(), -0.05)
 
 
-class Body(unittest.TestCase):
-    def test_it_is_turned_out_of_what_it_meets(self):
-        wall = 0.05                                                                          # all that is left of it (x over it) is body
-        def touch(i, M, f):
-            end = M[:3, 3] + 0.1 * M[:3, 1]; deep = end[0] - wall; return (np.array([-1.0, 0, 0]), deep, end - M[:3, 3]) if deep > 1e-5 else None
-        to = dict(TAIL, rest=[[40, 0], [20, 0], [0, 0], [0, 0]]); free, held = (run(to, [matrix()] * 48, CHAIN, touch=t)[1][..., 0].max() for t in (None, touch)); self.assertGreater(free, 0.2); self.assertLess(held, wall + 0.004)
+class Smooth(unittest.TestCase):
+    """what a bone turns against the one it hangs on from one frame to the next: no jump, whatever the body does"""
+    MOST, SUDDEN = 7.0, 3.0           # degrees a frame; how much faster than the frame before
+
+    def smooth(self, name, carry, felt=None):
+        for chain, rel in ((dict(TAIL, rest=[[-40, -10], [-30, 0], [0, 15], [0, 20]]), CHAIN), (EAR, LUG)):
+            t = turns(chain, carry, rel, felt); each = [trails.fastest(t[f:f + 2]) for f in range(len(t) - 1)]; self.assertLess(max(each), self.MOST, (name, chain['kind'])); self.assertLess(np.abs(np.diff(each)).max(), self.SUDDEN, (name, chain['kind']))
+
+    def test_standing(self): self.smooth('standing', [matrix()] * 240)
+
+    def test_talking(self):
+        R = np.random.default_rng(3); nod = sum(a * np.sin(np.arange(200) / FPS * 2 * math.pi * f + p) for a, f, p in zip((6, 4, 3), (0.6, 1.3, 2.4), R.uniform(0, 6, 3))); self.smooth('talking', [matrix(trails.about([1, 0, 0], math.radians(x)) @ trails.about([0, 0, 1], math.radians(1.5 * x))) for x in nod])
+
+    def test_walking(self):
+        for speed, steps in ((0.16, 1.6), (0.57, 3.2)):                     # m and steps in a second: the hips go up and down with every step, and turn from side to side
+            step = lambda f: 2 * math.pi * steps * f / FPS; self.smooth('walking %g m/s' % speed, [matrix(trails.about([0, 0, 1], 0.12 * math.sin(step(f) / 2)), (0, -speed * f / FPS, 0.02 * abs(math.sin(step(f) / 2)))) for f in range(200)])
+
+    def test_turning_round_and_feeling(self):
+        self.smooth('turning', [matrix(trails.about([0, 0, 1], math.radians(90) * min(1, max(0, (f - 24) / 12)))) for f in range(96)]); self.smooth('moods', [matrix()] * 200, [{'sad': 1.0} if f // 50 % 2 else {'laugh': 1.0} for f in range(200)])
 
 
-    def test_what_points_straight_into_the_floor_folds(self):
-        def touch(i, M, f):
-            end = M[:3, 3] + 0.1 * M[:3, 1]; return (np.array([0, 0, 1.0]), -end[2], end - M[:3, 3]) if end[2] < -1e-5 else None
-        down = [(matrix(trails.about([1, 0, 0], -math.pi / 2)), 0.1)] + CHAIN[1:]; at = [matrix(at=(0, 0, 0.12))] * 48; free, held = (run(TAIL, at, down, touch=t)[1][..., 2].min() for t in (None, touch)); self.assertLess(free, -0.2); self.assertGreater(held, -0.01)
+class Room(unittest.TestCase):
+    def test_only_as_far_as_there_is_room_and_never_at_once(self):
+        def deep(f, share): return share - 0.4 if 40 <= f < 80 else -1.0
+        got = trails.room(deep, 120, [0], FPS); self.assertLessEqual(got[40:80].max(), 0.4); self.assertGreater(got[45:75].min(), 0.35); np.testing.assert_allclose([got[0], got[119]], 1); self.assertLess(np.abs(np.diff(got)).max(), 0.12)
+        np.testing.assert_allclose(trails.room(lambda f, share: 0.1 - 0.05 * share, 9, [0], FPS), 1, err_msg='what is there without any bend is no reason')
 
-    def test_no_room_for_the_curl(self):
-        def low(f, share): return share - 0.4 if 40 <= f < 80 else -1.0
-        low.frames = 120; got = trails.room(low, FPS); np.testing.assert_allclose(got[40:80], 0.25, atol=1e-9); np.testing.assert_allclose([got[0], got[119]], 1); self.assertLess(np.abs(np.diff(got)).max(), 0.1); low.frames = 30; self.assertIsNone(trails.room(low, FPS), 'room all along')
-        def flat(f, share): return 1.1 - share
-        flat.frames = 5; self.assertIsNone(trails.room(flat, FPS), 'on his back it is best held to the side, though under the floor')
-        rest = dict(TAIL, rest=[[-40, 0]] * 4); a, b = (tips(trails.simulate(rest, np.array([matrix()] * 48), HEAD, CHAIN, [{}] * 48, 's', FPS, None, c), [matrix()] * 48, CHAIN)[1] for c in (np.zeros(48), None)); self.assertGreater(a[:, -1, 1].min(), 0.35, 'straight behind'); self.assertLess(b[:, -1, 1].max(), 0.3)
+    def test_a_share_of_a_turn(self):
+        t = trails.about([1, 2, 3], 1.2); np.testing.assert_allclose(trails.part_of(t, 0.25), trails.about([1, 2, 3], 0.3), atol=1e-9); np.testing.assert_allclose(trails.part_of(t, 0), np.eye(3), atol=1e-9); np.testing.assert_array_equal(trails.part_of(t, 1), t); np.testing.assert_allclose(trails.part_of(np.diag([1.0, -1, -1]), 0.5), trails.about([1, 0, 0], math.pi / 2), atol=1e-9)
+
+    def test_over_the_floor(self):
+        down = [(matrix(trails.about([1, 0, 0], -math.pi / 2)), 0.1)] + CHAIN[1:]; M = matrix(at=(0, 0, 0.12)); held = trails.over_floor([np.eye(3)] * 4, M, down, [0.03] * 4); _, end = tips(held[None], [M], down); self.assertGreater(end[0, :, 2].min(), 0.03 - 1e-6)
+        high = matrix(at=(0, 0, 2)); np.testing.assert_allclose(trails.over_floor([np.eye(3)] * 4, high, down, [0.03] * 4), [np.eye(3)] * 4)
 
     def test_the_outermost_points_stand_for_the_skin(self):
         p = np.random.default_rng(1).normal(size=(500, 3)); got = trails.spread(p, 20); self.assertEqual(len(got), 20); self.assertGreater(np.ptp(got[:, 2]), 0.9 * np.ptp(p[:, 2])); self.assertEqual(len(trails.spread(p[:5], 20)), 5)

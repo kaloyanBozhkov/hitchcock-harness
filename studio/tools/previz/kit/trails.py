@@ -10,9 +10,11 @@ the body speeds up or stops, and is still with it at an even pace. On top:
     a small sway of its own, and now and then an ear twitches (KINDS), from a seed made of the scene and the character
     what the character feels (feel(), as strong as it is): FELT; sad and crying let the ears down and the tail hang, happy and laughing
     raise the ears and wag the tail, anger lays the ears back
-Never far from there: a bone bends at most its kind's `most` degrees, softly, however fast the head turns. Never through the body:
-where a part of it would go deeper into the head, the torso or the thighs than it is at rest, it is pushed out again (Body), and it
-stays over the floor (z 0; room()). What stands on the set, and the character's own arms, it does not know. The same scene gives the same keys.
+Nothing jumps. The spring follows the path of the body evened out over SMOOTH seconds (evened()), or every step of a walk would shake a tail; a bone bends
+at most its kind's `most` degrees off its place, softly, however fast the head turns. And it is never pushed: where the whole bend would take a part of it that
+stands clear into the head, the torso or the thighs (Body), or under the floor (z 0), it is only bent as far as there is room (room()), and it comes there
+and goes back over half a second, before it is needed. An ear is then nearer to its rest; a tail more straight behind, as it is in the file.
+What stands on the set, and the character's own arms, it does not know. The same scene gives the same keys.
 
 All but play() and Body is plain numpy: tools/previz/test_trails.py."""
 import math, random
@@ -31,8 +33,9 @@ TWITCH, EVERY = 0.30, (3.5, 8.0)        # s it takes; s from one to the next
 LAG = 0.55                              # rad a bone swings and wags after the one before it: a wave down the tail
 STEPS = 4                               # of the spring in a frame
 JUMP = 0.5                              # chain lengths its base goes in one frame: that is no movement but a new place, and it starts anew there
-SHARES = (1.0, 0.75, 0.5, 0.25, 0.0)    # of the way a chain is held, that room() tries
-ROUNDS = 8                              # tries to push a bone out of the body, each step
+SMOOTH = 0.5                            # s: over how long the body's path, what is felt and the room there is are evened out
+SOFT = 0.25                             # s: the same for the chain's own turns, at the end
+SHARES = tuple(1 - i / 8 for i in range(9))    # of its whole bend, that room() tries
 
 
 def unit(v): return v / max(1e-12, float(np.linalg.norm(v)))
@@ -91,37 +94,102 @@ def wish(chain, i, t, felt, axes, along, own):
     return R
 
 
-def simulate(chain, carry, first, rel, felt, seed, fps, touch=None, curl=None):
-    """The chain over a take. carry: the matrices (frames, 4, 4), in the world, of the bone it hangs on; first: that bone's own turn at rest (3 x 3, its
-    columns in the character's axes: left, back, up); rel: each bone's matrix at rest in the one before it (the first's in the bone it hangs on), and its
-    length: [(4 x 4, length)]; felt: {mood: strength} a frame; touch(i, M, f): how to get bone i, at M, out of the body on frame f, (the way out, how far, the
-    point from the bone's root), or None; curl: how much of the way it is held (rest) there is room for on each
-    frame, 0 to 1 (room()). Returns the bones' own turns (frames, bones, 3, 3), each on top of its rest: what a pose bone's rotation is"""
+def bell(fps, wide=SMOOTH):
+    """the weights things are evened out with: so many seconds wide, the middle most"""
+    n = max(1, round(wide * fps / 2)); w = np.cos(np.linspace(-math.pi / 2, math.pi / 2, 2 * n + 3)[1:-1]) ** 2; return w / w.sum()
+
+
+def along(values, fps, wide=SMOOTH):
+    """a row of numbers or matrices evened out over time (bell()); its ends go on as they are"""
+    v, w = np.asarray(values, float), bell(fps, wide); n = len(w) // 2; v = np.concatenate([np.repeat(v[:1], n, 0), v, np.repeat(v[-1:], n, 0)]); return sum(k * v[i:len(v) - 2 * n + i] for i, k in enumerate(w))
+
+
+def places(carry, reach):
+    """the frames a bone's path (frames, 4, 4) starts anew on, 0 the first: it goes farther than any movement does in one"""
+    return [0] + [f for f in range(1, len(carry)) if np.linalg.norm(carry[f][:3, 3] - carry[f - 1][:3, 3]) > JUMP * reach]
+
+
+def evened(carry, starts, fps, wide=SMOOTH):
+    """a bone's path (frames, 4, 4), or its turns (frames, 3, 3), without the shakes: evened out in each stretch between two starts, a turn still a turn"""
+    out = np.array(carry, float)
+    for a, b in zip(starts, starts[1:] + [len(carry)]):
+        m = along(out[a:b], fps, wide); size = np.linalg.norm(carry[a][:3, 0]); u, _, v = np.linalg.svd(m[:, :3, :3]); m[:, :3, :3] = u @ v * size; out[a:b] = m
+    return out
+
+
+def simulate(chain, carry, first, rel, felt, seed, fps):
+    """The chain over a take, as if nothing were in its way. carry: the matrices (frames, 4, 4), in the world, of the bone it hangs on; first: that bone's own
+    turn at rest (3 x 3, its columns in the character's axes: left, back, up); rel: each bone's matrix at rest in the one before it (the first's in the bone it
+    hangs on), and its length: [(4 x 4, length)]; felt: {mood: strength} a frame. Returns the bones' own turns (frames, bones, 3, 3), each on top of its
+    rest: what a pose bone's rotation is"""
     k, n = KINDS[chain['kind']], len(rel); R = random.Random(seed); own = dict(phase=R.uniform(0, 2 * math.pi), twitch=twitches(seed + '.', len(carry) / fps) if k['twitch'] else [])
-    ends = lambda pair, i: pair[0] + (pair[1] - pair[0]) * i / max(1, n - 1); size = float(np.linalg.norm(carry[0][:3, 0])); reach = size * sum(l for _, l in rel)
-    rests = []; T = np.asarray(first, float)
+    ends = lambda pair, i: pair[0] + (pair[1] - pair[0]) * i / max(1, n - 1); size = float(np.linalg.norm(carry[0][:3, 0])); starts = places(carry, size * sum(l for _, l in rel)); carry = evened(carry, starts, fps)
+    moods = sorted({m for f in felt for m in f}); strong = {m: along([f.get(m, 0.0) for f in felt], fps) for m in moods}; rests = []; T = np.asarray(first, float)
     for m, _ in rel: T = T @ even(m); rests.append(T)                                     # each bone's turn at rest, in the character's axes
-    rested = lambda f: chain if curl is None or not chain.get('rest') else dict(chain, rest=[[x * curl[f] for x in p] for p in chain['rest']])
     held = [np.asarray(first, float)] + rests[:-1]; tip, speed, goal = [None] * n, [None] * n, [None] * n; out = np.zeros((len(carry), n, 3, 3)); h = 1 / (fps * STEPS)
     for f in range(len(carry)):
-        kept = rested(f); was = carry[max(0, f - 1)]; new = f == 0 or np.linalg.norm(carry[f][:3, 3] - was[:3, 3]) > JUMP * reach
+        new = f in starts; was = carry[f if new else f - 1]; feels = [{m: float(strong[m][g]) for m in moods if strong[m][g] > 1e-3} for g in (max(0, f - 1), f)]
         for s in range(1 if new else STEPS):
             q = 1.0 if new else (s + 1) / STEPS; M = was * (1 - q) + carry[f] * q; M = np.block([[even(M) * size, M[:3, 3:]], [np.zeros((1, 3)), np.ones((1, 1))]]); t = (f + q - 1) / fps
+            now = {m: feels[0].get(m, 0.0) * (1 - q) + feels[1].get(m, 0.0) * q for m in {**feels[0], **feels[1]}}
             for i, (m, length) in enumerate(rel):
-                H = M @ m; root, turned, l = H[:3, 3], even(H), size * length; along = turned[:, 1]; axes = even(M) @ held[i].T; W = wish(kept, i, t, felt[f], axes, along, own); want = W @ along; aim = root + l * want
+                H = M @ m; root, turned, l = H[:3, 3], even(H), size * length; points = turned[:, 1]; axes = even(M) @ held[i].T; W = wish(chain, i, t, now, axes, points, own); want = W @ points; aim = root + l * want
                 if new: p = aim
                 else:
                     w, moved = 2 * math.pi * ends(k['hz'], i), (aim - goal[i]) / h; had = moved if speed[i] is None else speed[i]; v = had + h * (w * w * (aim - tip[i]) - 2 * k['damp'] * w * (had - moved)); p = tip[i] + h * v
-                off = angle(want, unit(p - root)); most = math.radians(k['most']); way = between(want, unit(p - root), share=most * math.tanh(off / most) / off if off > 1e-6 else 0.0) @ want
-                for _ in range(ROUNDS if touch else 0):
-                    B = np.eye(4); B[:3, :3] = between(want, way) @ W @ turned * size; B[:3, 3] = root; hit = touch(i, B, f)
-                    if hit is None: break
-                    axis = np.cross(hit[2], hit[0]); arm = float(np.linalg.norm(hit[2]))              # turned about its root, the way that brings that point out
-                    if np.linalg.norm(axis) < 0.2 * arm: axis = np.cross(hit[2], axes[:, 1]); axis = 0.2 * arm * unit(axis if np.linalg.norm(axis) > 1e-3 * arm else axes[:, 0])      # (pushed straight back along itself: it folds, backward)
-                    way = about(axis, min(0.3, hit[1] / max(1e-6, float(np.linalg.norm(axis))))) @ way
-                p = root + l * way; speed[i] = None if new else (p - tip[i]) / h; tip[i], goal[i] = p, aim; own_turn = between(want, way) @ W; N = np.eye(4); N[:3, :3] = own_turn @ turned * size; N[:3, 3] = root
+                off = angle(want, unit(p - root)); most = math.radians(k['most']); bent = between(want, unit(p - root), share=most * math.tanh(off / most) / off if off > 1e-6 else 0.0); p = root + l * (bent @ want)
+                speed[i] = None if new else (p - tip[i]) / h; tip[i], goal[i] = p, aim; own_turn = bent @ W; N = np.eye(4); N[:3, :3] = own_turn @ turned * size; N[:3, 3] = root
                 out[f, i] = turned.T @ own_turn @ turned; M = N
+    return np.stack([evened(out[:, i], starts, fps, SOFT) for i in range(n)], 1)          # (what a very fast turn whips up in the last bones)
+
+
+def part_of(turn, share):
+    """a share of a turn (3 x 3): 0 none of it, 1 all"""
+    if share >= 1: return turn
+    axis = np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]]); s = float(np.linalg.norm(axis)) / 2; w = math.atan2(s, (float(np.trace(turn)) - 1) / 2)
+    if s > 1e-6: return about(axis, w * share)
+    if w < 1: return np.eye(3)
+    m = (turn + np.eye(3)) / 2; return about(m[:, int(np.argmax(np.diag(m)))], w * share)      # (half round: no axis in the difference)
+
+
+def posed(turns, M, rel):
+    """the chain's bones (4 x 4, world) with their own turns, where it hangs on M"""
+    out = []
+    for (m, _), T in zip(rel, turns): M = M @ m; M[:3, :3] = M[:3, :3] @ T; out.append(M)
     return out
+
+
+def room(deep, frames, starts, fps):
+    """how much of its whole bend there is room for on each frame, 0 to 1. deep(f, share): how much too deep in the body or under the floor the chain is with that
+    share of it (m; 0 or less: it is not); what it is without any bend, a thigh that swings back against the tail's root, is no reason to bend less. The least there is room for within half of SMOOTH before and after, evened out: it is there when it is needed, and comes and goes slowly"""
+    def most(f):
+        under, least = [], max(0.0, deep(f, 0.0))
+        for i, k in enumerate(SHARES):
+            under.append(deep(f, k) - least)
+            if under[-1] > 0: continue
+            if not i: return k
+            low, high = k, SHARES[i - 1]
+            for _ in range(4): mid = (low + high) / 2; low, high = (mid, high) if deep(f, mid) <= least else (low, mid)
+            return low
+        return 0.0
+    need = np.array([most(f) for f in range(frames)]); n = len(bell(fps)) // 2; out = np.ones(frames)
+    for a, b in zip(starts, starts[1:] + [frames]): pad = np.pad(need[a:b], n, 'edge'); out[a:b] = along([pad[f:f + 2 * n + 1].min() for f in range(b - a)], fps)
+    return out
+
+
+def over_floor(turns, M, rel, thick):
+    """a chain's own turns on one frame with every bone kept over the floor (z 0): one whose end would be lower than it is thick (m) is lifted until it lies on it"""
+    out = []; size = float(np.linalg.norm(M[:3, 0]))
+    for (m, length), T, r in zip(rel, turns, thick):
+        H = M @ m; B = even(H) @ T; way = B[:, 1]; need = min(0.95, (r - H[2, 3]) / (size * length))
+        if way[2] < need: flat = np.array([way[0], way[1], 0.0]) + 0.25 * np.array([*even(M)[:2, 1], 0.0]); flat = unit(flat) * math.sqrt(1 - need * need); B = between(way, np.array([flat[0], flat[1], need])) @ B; T = even(H).T @ B
+        out.append(T); M = H.copy(); M[:3, :3] = B * size
+    return np.array(out)
+
+
+def fastest(turns, starts=(0,)):
+    """the most any bone turns against the one it hangs on from one frame to the next, in degrees (not where it starts anew)"""
+    d = np.einsum('fbji,fbjk->fbik', turns[:-1], turns[1:]); a = np.degrees(np.arccos(np.clip((np.trace(d, axis1=2, axis2=3) - 1) / 2, -1, 1))); a[[f - 1 for f in starts if f]] = 0; return float(a.max()) if len(a) else 0.0
 
 
 def still(chain, M, first, rel):
@@ -130,20 +198,6 @@ def still(chain, M, first, rel):
     for i, (m, _) in enumerate(rel):
         H = M @ m; H[:3, :3] = wish(chain, i, 0.0, {}, even(M) @ T.T, even(H)[:, 1], dict(phase=LAG * i, twitch=[])) @ H[:3, :3]; out.append(H); T = T @ even(m); M = H
     return out
-
-
-def room(low, fps):
-    """how much of the way a tail is held there is room for over the floor on each frame, 0 to 1. low(f, share): how far under the floor it would be
-    (m) held by that share. Who lies down on the side it is curled to has it straight behind instead; there in half a second, before it is needed"""
-    def most(f):
-        under = []
-        for k in SHARES:
-            under.append(low(f, k))
-            if under[-1] <= 0: return k
-        return SHARES[int(np.argmin(under))]                                             # (none is over the floor: the one least under it)
-    need = np.array([most(f) for f in range(low.frames)])
-    if need.min() == 1: return None
-    n = max(1, round(fps / 4)); pad = np.pad(need, 2 * n, 'edge'); least = np.array([pad[f:f + 2 * n + 1].min() for f in range(len(need) + 2 * n)]); return np.convolve(least, np.ones(2 * n + 1) / (2 * n + 1), 'valid')
 
 
 def spread(points, n):
@@ -156,12 +210,13 @@ def spread(points, n):
 
 class Body:
     """What a chain must not go through, and where its own skin is: read off the model's meshes at rest. The head's faces ride its bone, the torso's and the
-    thighs' theirs. A point of the chain may be as deep in them as it is at rest (its root is), and SLACK more"""
-    PARTS, POINTS, SLACK = ('head', 'spine', 'hips', 'thigh.L', 'thigh.R'), 32, 0.004      # SLACK: of the body's height
+    thighs' theirs. What stands clear of them at rest, by CLEAR, may not go in, but for SLACK. The skin round the root is planted there: as the chain turns, it slides
+    in on one side and out on the other, ROOT deep at most"""
+    PARTS, POINTS, SLACK, CLEAR, ROOT = ('head', 'spine', 'hips', 'thigh.L', 'thigh.R'), 48, 0.004, 0.02, 0.04      # shares of the body's height
 
     def __init__(self, rig, meshes, kit_of, drive, own, height):
         from mathutils.bvhtree import BVHTree
-        self.trees, self.skins, self.at, self.free, self.slack, self.worst = {}, {}, {}, {}, self.SLACK * height, 0.0; own = set(own); faces = {k: ([], []) for k in self.PARTS}; skins = {b: [] for b in own}; back = rig.matrix_world.inverted()
+        self.trees, self.skins, self.at, self.may, self.tall = {}, {}, {}, {}, height; own = set(own); faces = {k: ([], []) for k in self.PARTS}; skins = {b: [] for b in own}; back = rig.matrix_world.inverted()
         for o in meshes:
             me, names, M = o.data, {g.index: g.name for g in o.vertex_groups}, np.array(back @ o.matrix_world); co = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', co); co = np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ M.T[:, :3]; main = []
             for v in me.vertices:
@@ -184,31 +239,35 @@ class Body:
             self.skins[b] = np.array([inside(b, p) for p in spread(np.array(pts), self.POINTS)]).reshape(-1, 4)
 
     def depths(self, points, frame):
-        """how deep each point (n, 4; world) is in the body on a frame, and the way out: [(m, way or None)]"""
-        out = [(-p[2], np.array([0, 0, 1.0])) if p[2] < 0 else (0.0, None) for p in points]            # (the floor)
+        """how deep each point (n, 4; world) is in the body on a frame (m)"""
+        out = np.zeros(len(points))
         for b, tree, low, high in self.trees.values():
             M, I, size = self.at[b][frame]; at = (points @ I.T)[:, :3]
             for j in np.where((at > low).all(1) & (at < high).all(1))[0]:
                 on, n, _, _ = tree.find_nearest(at[j].tolist())
                 if on is None: continue
                 d = at[j] - np.array(on); far = float(np.linalg.norm(d)) * size
-                if far > out[j][0] and np.dot(d, n) < -0.8 * np.linalg.norm(d) and far < 0.25 * self.slack / self.SLACK: out[j] = (far, unit(M[:3, :3] @ np.array(n)))       # (straight behind a face: beside an open rim is not inside)
+                if far > out[j] and np.dot(d, n) < -0.8 * np.linalg.norm(d) and far < 0.25 * self.tall: out[j] = far       # (straight behind a face: beside an open rim is not inside)
         return out
 
-    def resting(self, bones, mats):
-        """how deep each point is where the chain rests: it may be so all along"""
-        for b, M in zip(bones, mats): self.free[b] = np.array([max(d, e) for d, e in zip(self.free.get(b, [0.0] * len(self.skins[b])), [d for d, _ in self.depths(self.skins[b] @ M.T, 0)])])
+    def planted(self, points, frame):
+        """how much each point (n, 4; world) belongs to the root: 1 in the body or nearer to it than CLEAR, down to 0 at three times that"""
+        out = np.zeros(len(points))
+        for b, tree, _, _ in self.trees.values():
+            _, I, size = self.at[b][frame]
+            for j, p in enumerate((points @ I.T)[:, :3]):
+                on, n, _, far = tree.find_nearest(p.tolist()); far = (far or 0.0) * size / (self.CLEAR * self.tall); out[j] = max(out[j], 1.0 if far < 3 and np.dot(p - np.array(on), n) < 0 else (3 - far) / 2)
+        return np.clip(out, 0, 1)
 
-    def touch(self, bones, rel):
-        """simulate()'s touch: a bone's own skin and the next one's, as if that went straight on: a tail bends out of the way before its end is there"""
-        def one(i, M, frame):
-            worst = (1e-5, None, None)
-            for b, B in [(bones[i], M)] + ([(bones[i + 1], M @ rel[i + 1][0])] if i + 1 < len(bones) else []):
-                pts = self.skins[b] @ B.T
-                for (d, way), free, p in zip(self.depths(pts, frame), self.free[b], pts):
-                    if d - free - self.slack > worst[0]: worst = (d - free - self.slack, way, p[:3] - M[:3, 3])
-            return (worst[1], worst[0], worst[2]) if worst[1] is not None else None
-        return one
+    def resting(self, bones, mats):
+        """how deep each point may go, from where the chain is at rest: SLACK, and ROOT more than it is there for what is planted"""
+        for b, M in zip(bones, mats): pts = self.skins[b] @ M.T; self.may[b] = np.maximum(self.may.get(b, 0.0), self.depths(pts, 0) + (self.SLACK + self.ROOT * self.planted(pts, 0)) * self.tall)
+
+    def deeper(self, bones, mats, frame):
+        """how much deeper than it may any of a chain's skin is in the body on a frame, or under the floor (m; under 0: there is room)"""
+        worst = -np.inf
+        for b, M in zip(bones, mats): pts = self.skins[b] @ M.T; worst = max(worst, float((self.depths(pts, frame) - self.may[b]).max()), -float(pts[:, 2].min()) - self.SLACK * self.tall)
+        return worst
 
 
 def hold(rig, trails):
@@ -226,7 +285,8 @@ def hold(rig, trails):
 
 
 def play(key, r, trails, seed, fps, felt):
-    """the chains of a baked rig (kit/cast.py RIGGED's r) keyed over the take. Returns {chains, bones, deepest_mm: how much deeper than at rest any of it is in the body}"""
+    """the chains of a baked rig (kit/cast.py RIGGED's r) keyed over the take. Returns {chains, bones, deepest_mm: how much
+    deeper in the body than it may be (Body), or under the floor, any of it is; fastest_deg: the most a bone turns from one frame to the next}"""
     import bpy
     from .core import S, fcurves
     from . import cast
@@ -239,31 +299,23 @@ def play(key, r, trails, seed, fps, felt):
     for f in range(f0, f1 + 1):
         sc.frame_set(f); W = rig.matrix_world
         for b in need: seen[b].append(mats(W @ rig.pose.bones[b].matrix))
-    body.at = {b: [(M, np.linalg.inv(M), float(np.linalg.norm(M[:3, 0]))) for M in seen[b]] for b in need}; curves = {(fc.data_path, fc.array_index): fc for fc in fcurves(rig)}; frames = np.arange(f0, f1 + 1, dtype=float); deepest = 0.0
+    body.at = {b: [(M, np.linalg.inv(M), float(np.linalg.norm(M[:3, 0]))) for M in seen[b]] for b in need}; curves = {(fc.data_path, fc.array_index): fc for fc in fcurves(rig)}; frames = np.arange(f0, f1 + 1, dtype=float); deepest = quickest = 0.0
     for name, c in chains.items():
         on = parents[c['bones'][0]]; rel = [(mats(bones[parents[b]].matrix_local.inverted() @ bones[b].matrix_local), bones[b].length) for b in c['bones']]; turned = even(mats(r['arm'].matrix_world.inverted() @ rig.matrix_world)); first = turned @ even(mats(bones[on].matrix_local))
         tip = turned @ mats(bones[c['bones'][-1]].tail_local); mid = turned @ mats(bones[on].head_local); c = dict(c, side=int(np.sign(tip[0] - mid[0])) if abs(tip[0] - mid[0]) > 0.15 * sum(l for _, l in rel) else 0)
         for quiet in (dict(c, rest=None), c): body.resting(c['bones'], still(quiet, seen[on][0], first, rel))          # how deep its own skin is in the body as the file has it, and as it is held
-        def low(f, share): return max(float((-(body.skins[b] @ M.T)[:, 2] - body.slack).max()) for b, M in zip(c['bones'], still(dict(c, rest=[[x * share for x in p] for p in c['rest']]), seen[on][f], first, rel)))
-        low.frames = len(frames); curl = room(low, fps) if c.get('rest') else None
-        turns = simulate(c, np.array(seen[on]), first, rel, felt, '%s %s %s' % (seed, key, name), fps, body.touch(c['bones'], rel), curl); deepest = max(deepest, _deepest(body, c['bones'], turns, seen[on], rel))
+        path = np.array(seen[on]); starts = places(path, float(np.linalg.norm(path[0][:3, 0])) * sum(l for _, l in rel)); turns = simulate(c, path, first, rel, felt, '%s %s %s' % (seed, key, name), fps)
+        bend = lambda f, share: [part_of(T, share) for T in turns[f]]; deep = lambda f, share: body.deeper(c['bones'], posed(bend(f, share), path[f], rel), f)
+        kept = room(deep, len(frames), starts, fps); thick = [float(np.quantile(np.linalg.norm(body.skins[b][:, [0, 2]], axis=1), 0.9)) * body.at[on][0][2] for b in c['bones']]
+        free = np.array([bend(f, kept[f]) for f in range(len(frames))]); turns = np.array([over_floor(T, M, rel, thick) for T, M in zip(free, path)])
+        if np.abs(turns - free).max() > 1e-6: turns = np.stack([evened(turns[:, i], starts, fps) for i in range(len(rel))], 1)          # (who lies down on a tail: it gives way slowly)
+        quickest = max(quickest, fastest(turns, starts)); deepest = max(deepest, *(deep(f, 1.0) for f in range(len(frames))))
         for i, b in enumerate(c['bones']): _key(rig, b, turns[:, i], frames, curves)
-    return dict(chains=sorted(chains), bones=len(own), deepest_mm=round(1000 * deepest, 1))
+    return dict(chains=sorted(chains), bones=len(own), deepest_mm=round(1000 * max(0.0, deepest), 1), fastest_deg=round(quickest, 1))
 
 
 def _tall(meshes):
     z = [(o.matrix_world @ v.co).z for o in meshes for v in list(o.data.vertices)[::7]]; return max(z) - min(z)
-
-
-def _deepest(body, bones, turns, on, rel):
-    """how much deeper than at rest any of a chain's skin is in the body, on every third frame (m)"""
-    worst = 0.0
-    for f in range(0, len(turns), 3):
-        M = on[f]
-        for i, (m, _) in enumerate(rel):
-            M = M @ m; M[:3, :3] = M[:3, :3] @ turns[f, i]; b = bones[i]
-            worst = max(worst, max((d - free for (d, w), free in zip(body.depths(body.skins[b] @ M.T, f), body.free[b])), default=0.0))
-    return worst
 
 
 def _key(rig, bone, turns, frames, curves):

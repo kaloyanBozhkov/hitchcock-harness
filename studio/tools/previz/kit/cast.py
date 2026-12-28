@@ -536,7 +536,7 @@ def _move_along(key, r):
     n = S.sc.frame_end - S.sc.frame_start + 1; got = trails.play(key, r, r['trails'], S.gen, S.fps, moods.frames_of(moods.written(S.sc), key, S.fps, n))
     if got:
         r['baked']['trails'] = got
-        print('previz kit: %s: %s move along by themselves (%d bones), at most %.1f mm deeper in the body than at rest' % (key, ', '.join(got['chains']), got['bones'], got['deepest_mm']))
+        print('previz kit: %s: %s move along by themselves (%d bones), at most %.1f degrees from one frame to the next, %.1f mm too deep in the body or the floor' % (key, ', '.join(got['chains']), got['bones'], got['fastest_deg'], got['deepest_mm']))
 
 
 def _bake_external(key, r):
