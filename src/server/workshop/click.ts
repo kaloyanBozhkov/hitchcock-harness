@@ -19,13 +19,14 @@ import { claudeConfig } from '../claude/config';
 
 export const approvalsLog = (): string => path.join(claudeConfig().harnessDir, 'workshop-approvals.jsonl');
 
-/** Why a request is not a click on the app's own page; undefined when it reads as one. */
-export function notAClick(headers: Headers): string | undefined {
+/** Why a request is not a click on the app's own page; undefined when it reads as one. `why`: the words, for a page that
+ *  is not the Workshop's. */
+export function notAClick(headers: Headers, why = 'This is the owner’s own button: it works only from the Workshop page, in a browser'): string | undefined {
   let from: string | undefined;
   try { from = new URL(headers.get('origin') ?? '').host; } catch { from = undefined; }
   const own = !!from && [headers.get('host'), headers.get('x-forwarded-host')].includes(from);
   if (own && headers.get('sec-fetch-site') === 'same-origin' && headers.get('sec-fetch-mode') === 'cors') return undefined;
-  return 'This is the owner’s own button: it works only from the Workshop page, in a browser';
+  return why;
 }
 
 /** The headers that say where a request came from, as they came. Never a cookie. */

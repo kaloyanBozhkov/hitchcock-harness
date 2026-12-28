@@ -48,8 +48,8 @@ function toggle(src: string, at?: number) {
 }
 
 /** A sound's address: a file of the film repo's through the media route, or an address of the app's own (a library model's
- *  voice, /api/workshop/…) as it is. */
-const srcOf = (path: string): string => (path.startsWith('/api/') ? path : mediaUrl(path));
+ *  voice, /api/workshop/…) or of this page's (a recording not sent up yet, blob:…) as it is. */
+const srcOf = (path: string): string => (/^(?:\/api\/|blob:)/.test(path) ? path : mediaUrl(path));
 
 /** Plays this file (from `at`, a fraction of it, when given), or pauses it when it plays and no place is given. */
 export const playSound = (path: string, at?: number): void => toggle(srcOf(path), at);
@@ -88,6 +88,21 @@ export function PlayButton({ path, label, className }: { path: string; label: st
       {s.playing
         ? <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></svg>
         : <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" className="ml-px"><path d="M2 1l7 4-7 4z" /></svg>}
+    </button>
+  );
+}
+
+/** Listen, as a word: a tall button with the sound's length, for a finger. */
+export function ListenButton({ path, seconds, label, disabled, className }: { path: string; seconds: number; label: string; disabled?: boolean; className?: string }) {
+  const src = srcOf(path);
+  const s = useSound(src);
+  useDrawn(src);
+  return (
+    <button type="button" disabled={disabled} onClick={() => toggle(src)} aria-label={`${s.playing ? 'Pause' : 'Listen to'} ${label}`}
+      className={cn('inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge-strong bg-transparent px-3 text-[15px] font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50', className)}>
+      <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{s.playing ? <><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></> : <path d="M2 1l7 4-7 4z" />}</svg>
+      {s.failed ? 'It did not play' : s.playing ? 'Pause' : 'Listen'}
+      <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || s.t) ? s.t : seconds)}</span>
     </button>
   );
 }

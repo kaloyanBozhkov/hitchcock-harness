@@ -1,5 +1,5 @@
-"""The record page's list: a film's lines, scene by scene, for a person who speaks them on their phone (the app's page
-/record/<film>, src/components/record/).
+"""The record page's two jobs in the studio (the app's page /record/<film>, src/components/record/): the list of a film's
+lines, scene by scene, for a person who speaks them on their phone; and filing what they sent.
     FILM=<film> .venv/bin/python tools/voices/record_page.py make [--own C01 …] [--goes-on alma|director]
 Writes <film>/voices/record/sheet.json from script.md and voices/spec.py, and prints the page's link. The app only ever reads
 that file: it never runs spec.py. Run it again whenever a line or a scene changed. Any python3 will do (standard library only).
@@ -13,19 +13,35 @@ not made in Blender, and an episode of a series.
 The link starts with HARNESS_PHONE_URL from the app's .env.local, else with the address `npm run dev:remote` keeps in
 harness/phone-url while it runs, else with $HARNESS_URL, the running app's own (set in Alma's shell). With none, only the page's path is printed: no address is guessed.
 
-    lines_of(spec) -> [{id, character, feeling, words, read}]   words: what is said. read: the same with its (beat)s, and
-                      [directions] where the feeling changes on the way
+    FILM=<film> .venv/bin/python tools/voices/record_page.py file --submission N
+The app runs it when the person has pressed Send; nobody else needs to. It hands each recording of
+voices/record/submitted-<N>.json to own_voice.py, one line at a time, and writes voices/record/filed-<N>.json: after each line,
+and with "finished" at the end. One run at a time in a film (a lock the system lets go of when the run ends), LINE_SECONDS a
+line at most. own_voice.py runs the film's own spec.py: only while script.md and spec.py are byte for byte those the list was
+made from. A submission is filed once: what was not filed is sent again, as the next one. Exit 0: every line is in the
+film; 1: one is not; 2: it cannot be filed; 3: another run was filing for longer than a line takes.
+    filed-<N>.json   submission, goes_on, ai (characters the person wants an AI voice for), pid, started, finished, lines, and
+                     missing: the ids of the lines a person speaks that are not in the film yet, and sounds: those of theirs that
+                     are only a sound ("[laughs]"), which the page cannot record: still to be made some other way
+    a line that is in   line, character, state "in", recording (as it came), file (the line's sound), seconds, speech_start and
+                     speech_end (s in that file), transcript
+    one that is not  state "words" (said otherwise: script, heard), "nothing" (no speech in it) or "failed" (why: the tool's words)
+
+    lines_of(spec) -> [{id, character, feeling, words, read, fold}]   words: what is said. read: the same with its (beat)s, and
+                      [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon)
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
     sheet(F, own, goes_on) -> the list
 Tested by tools/voices/test_record_page.py."""
-import argparse, hashlib, json, os, re, sys, time
+import argparse, fcntl, hashlib, json, os, re, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'lib')]
 import film, person, scene_id, script_md
 
 WHO = ('alma', 'director')
+SOURCES = ('script.md', 'voices/spec.py')
 VERSION = 1
+LINE_SECONDS = 300               # one line: Whisper on a busy Mac, and its first run
 
 
 class Differs(Exception):
@@ -35,17 +51,21 @@ class Differs(Exception):
 def path_of(F): return os.path.join(F, 'voices', 'record', 'sheet.json')
 
 
+def folded(text, eq): return film.canon(re.sub(r'\((?:a )?beat\)', ' ', text, flags=re.I), eq)
+
+
 def base(cid):
     """The person behind a look: C01b speaks as C01."""
     return cid and re.sub(r'[a-z]$', '', cid)
 
 
 def lines_of(spec):
-    out = []
+    out, eq = [], getattr(spec, 'EQUIV', {})
     for lid, cid, tags, parts in spec.LINES:
         P = film.parts_of(tags, parts, 0)
         read = ' (beat) '.join((f'[{t}] ' if t and t != tags else '') + re.sub(r'\s+', ' ', text).strip() for text, t, _ in P)
-        out.append(dict(id=lid, character=cid, feeling=tags or '', words=' '.join(film.clean(p[0]) for p in P), read=read))
+        words = ' '.join(film.clean(p[0]) for p in P)
+        out.append(dict(id=lid, character=cid, feeling=tags or '', words=words, read=read, fold=' '.join(folded(words, eq))))
     bad = [l['id'] for i, l in enumerate(out) if not re.fullmatch(r'V\d+[A-Za-z]?', l['id'], re.A) or l['id'] in {m['id'] for m in out[:i]}]
     if bad: raise Differs(f'voices/spec.py: {", ".join(bad)}: each line needs an id of its own, as V01')
     bad = sorted({l['character'] for l in out if not re.fullmatch(r'C\d+[a-z]?', l['character'], re.A)})
@@ -67,7 +87,7 @@ def check_scenes(scenes):
 def speaker(name, names):
     """Whose row it is, as base() has them; None for a name the ID table does not have, or that two people share."""
     cid = person.find(name, names)
-    return base(cid) if cid and len({base(c) for c, n in names.items() if person.same(n, names[cid])}) == 1 else None
+    return base(cid) if cid and len({base(c) for c, n in names.items() if person.spelt(n) == person.spelt(names[cid])}) == 1 else None
 
 
 def match(ours, script):
@@ -109,6 +129,11 @@ def read_json(p):
         return {}
 
 
+def own_people(cast):
+    """Who voices/cast.json says speaks with own recordings, as base() has them; a note in it is nobody."""
+    return {base(c) for c, row in cast.items() if isinstance(row, dict) and film.own(row)}
+
+
 def sha(F, rel):
     with open(os.path.join(F, rel), 'rb') as fh: return 'sha256:' + hashlib.sha256(fh.read()).hexdigest()
 
@@ -116,16 +141,15 @@ def sha(F, rel):
 def sheet(F, own=None, goes_on=None):
     script = os.path.join(F, 'script.md')
     if not os.path.isfile(script): raise Differs('the film has no script.md yet')
-    sums = {rel: sha(F, rel) for rel in ('script.md', 'voices/spec.py') if os.path.isfile(os.path.join(F, rel))}     # of what is read below
+    sums = {rel: sha(F, rel) for rel in SOURCES if os.path.isfile(os.path.join(F, rel))}     # of what is read below
     spec = film.load_spec(F); eq = getattr(spec, 'EQUIV', {}); ours = lines_of(spec)
     with open(script, encoding='utf-8') as fh: names = {c: n for c, n in script_md.names_in(fh.read().splitlines()).items() if re.fullmatch(r'C\d+[a-z]?', c, re.A)}
     said, scenes = script_md.lines(script), script_md.scenes(script)
     check_scenes(scenes)
-    fold = lambda t: film.canon(re.sub(r'\((?:a )?beat\)', ' ', t, flags=re.I), eq)
-    at = match([(base(l['character']), fold(l['words'])) for l in ours], [(speaker(r['name'], names), fold(r['line'])) for r in said])
+    at = match([(base(l['character']), l['fold']) for l in ours], [(speaker(r['name'], names), ' '.join(folded(r['line'], eq))) for r in said])
     cast = read_json(os.path.join(F, 'voices', 'cast.json'))
     name = lambda cid: (names.get(cid) or names.get(base(cid)) or (getattr(spec, 'SPEC', {}).get(cid) or {}).get('name')
-                        or (cast.get(cid) or {}).get('name') or cid)
+                        or (cast[cid].get('name') if isinstance(cast.get(cid), dict) else '') or cid)
     wrong = [f'  {l["id"]}  {name(l["character"])}: "{l["words"]}"  is in voices/spec.py, and not in script.md at its place' for i, l in enumerate(ours) if i not in at]
     wrong += [f'  {r["gen"]} line {r["n"]}  {r["who"]}: "{r["line"]}"  is in script.md, and not in voices/spec.py at its place' for j, r in enumerate(said) if j not in at.values()]
     if wrong:
@@ -136,7 +160,7 @@ def sheet(F, own=None, goes_on=None):
     unknown = [c for c in own or () if base(c) not in map(base, speak)]
     if unknown: raise Differs(f'nobody speaks as {", ".join(unknown)}: the lines are of {", ".join(f"{c} {name(c)}" for c in speak)}')
     kept = before.get('own') if isinstance(before.get('own'), list) else []
-    theirs = {base(c) for c in (kept if own is None else own)} | {base(c) for c, row in cast.items() if film.own(row)}
+    theirs = {base(c) for c in (kept if own is None else own)} | own_people(cast)
     mine = [c for c in speak if base(c) in theirs]                    # every look of a person has their voice
     out = []
     for s in scenes:
@@ -147,6 +171,92 @@ def sheet(F, own=None, goes_on=None):
     people = list(dict.fromkeys(speak + [c for s in out for c in s['people']]))
     return dict(version=VERSION, made=time.strftime('%Y-%m-%dT%H:%M:%S%z'), goes_on=goes_on or (before.get('goes_on') if before.get('goes_on') in WHO else WHO[0]),
                 own=mine, sums=sums, equiv=eq, characters=[dict(id=c, name=name(c), **(dict(language=film.language_of(spec, c)) if c in speak else {})) for c in people], scenes=out)
+
+
+def write_whole(p, data):
+    """whole or not at all: the page may be reading it"""
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(data, fh, indent=1, ensure_ascii=False)
+    os.replace(p + '.tmp', p)
+
+
+running = None                                      # the tool at work on a line: a process group of its own, with Whisper in it
+lock = None                                         # held while lines are filed, by that tool too: it may outlive this run
+
+
+def stop(*_):
+    if running and running.poll() is None: os.killpg(running.pid, signal.SIGKILL)
+
+
+def heard_in(src):
+    """All the words Whisper heard in a recording, as own_voice.py keeps them beside it."""
+    try:
+        with open(os.path.splitext(src)[0] + '.stt.json', encoding='utf-8') as fh: d = json.load(fh)
+    except (OSError, ValueError):
+        return ''
+    return ' '.join(w['text'] for w in (d['words'] if isinstance(d, dict) else d) if w.get('type', 'word') == 'word')
+
+
+def one_line(F, l, sums):
+    """Hands one recording in, and says what became of it, by the film's files and not by what the tool printed."""
+    global running
+    out = dict(line=l['line'], character=l['character'], recording=l['recording'])
+    if sums != {rel: sha(F, rel) for rel in SOURCES if os.path.isfile(os.path.join(F, rel))}:
+        return dict(out, state='failed', why='script.md or voices/spec.py changed after the lines were sent: make the list again (record_page.py make), then send them again')
+    src = os.path.join(F, l['recording'])
+    running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, '--lines', l['line']], env=dict(os.environ, FILM=F),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                               pass_fds=[lock.fileno()] if lock else ())
+    try:
+        said, _ = running.communicate(timeout=LINE_SECONDS)
+    except subprocess.TimeoutExpired:
+        stop(); running.communicate()
+        return dict(out, state='failed', why=f'it took more than {LINE_SECONDS} s and was stopped')
+    rec = next((r for r in film.load_lines(F) if r['id'] == l['line']), {})
+    take = (rec.get('takes') or [{}])[0]
+    if rec.get('own') and rec.get('verified') and take.get('recording') == l['recording']:
+        return dict(out, state='in', **{k: rec.get(k) for k in ('file', 'seconds', 'speech_start', 'speech_end', 'transcript')})
+    other = read_json(os.path.splitext(src)[0] + '.shown.json').get(l['line'])
+    if other: return dict(out, state='words', script=other['text'], heard=other['heard'])
+    if 'NOT HEARD' in said:                                              # another line's words, say
+        return dict(out, state='words', script=l['words'], heard=heard_in(src))
+    if 'no speech was heard' in said or 'there is no sound in it' in said: return dict(out, state='nothing')
+    return dict(out, state='failed', why=(said.strip().split('\n') or [''])[-1][:400] or f'own_voice.py stopped (exit {running.returncode})')
+
+
+def still_missing(F, S, ai):
+    """(the lines a person speaks that have no recording of the words of now in the film, those of theirs that are only a sound
+    ("[laughs]") and are not in it at all: nobody can record one on the page, so somebody has to make it)"""
+    theirs = {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
+    built = film.load_lines(F); have = {r['id']: ' '.join(folded(r.get('text', ''), S['equiv'])) for r in built if r.get('own')}
+    mine = [l for s in S['scenes'] for l in s['lines'] if base(l['character']) in theirs - {base(c) for c in ai}]
+    return [l['id'] for l in mine if l['fold'] and have.get(l['id']) != l['fold']], [l['id'] for l in mine if not l['fold'] and l['id'] not in {r['id'] for r in built}]
+
+
+def file_(F, n):
+    at = lambda name: os.path.join(F, 'voices', 'record', f'{name}-{n}.json')
+    sub = read_json(at('submitted')); S = read_json(path_of(F))
+    if not sub.get('lines') and not sub.get('ai'): print(f'there is no submission {n} to file'); return 2
+    global lock
+    lock = open(os.path.join(F, 'voices', 'record', '.filing.lock'), 'w'); until = time.time() + LINE_SECONDS + 30
+    while True:                                     # what a run that was killed had started may still be at its line: wait for it
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if time.time() > until: print('another run is filing lines of this film'); return 3
+            time.sleep(0.2)
+    if os.path.exists(at('filed')): print(f'submission {n} was filed already, or was cut off: send the lines again'); return 2
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):                # cut off: "finished" stays away, and the page says so
+        signal.signal(s, lambda n, _: (stop(), os._exit(128 + n)))
+    now = lambda: time.strftime('%Y-%m-%dT%H:%M:%S%z')
+    out = dict(version=VERSION, submission=n, goes_on=sub.get('goes_on'), ai=sub.get('ai', []), pid=os.getpid(), started=now(), lines=[])
+    write_whole(at('filed'), out)
+    for l in sub['lines']:
+        out['lines'].append(one_line(F, l, sub['sums'])); write_whole(at('filed'), out)
+    missing, sounds = still_missing(F, S, out['ai'])
+    out.update(missing=missing, sounds=sounds, finished=now()); write_whole(at('filed'), out)
+    print(f'voices/record/filed-{n}.json: ' + (', '.join(f'{l["line"]} {l["state"]}' for l in out['lines']) or 'no lines'))
+    return 0 if all(l['state'] == 'in' for l in out['lines']) else 1
 
 
 def phone_address():
@@ -176,19 +286,21 @@ def main():
     mk.add_argument('--film', default=argparse.SUPPRESS)
     mk.add_argument('--own', nargs='*', metavar='CID')
     mk.add_argument('--goes-on', choices=WHO)
+    fl = sub.add_parser('file', help='what the app runs after Send')
+    fl.add_argument('--film', default=argparse.SUPPRESS)
+    fl.add_argument('--submission', type=int, required=True, metavar='N')
     A = ap.parse_args()
     F = film.film_root(['--film', A.film] if A.film else [])
     if os.path.basename(os.path.dirname(F)) != 'films' or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,80}', os.path.basename(F)):
         sys.exit(f'the record page is for a film with a folder of its own under assets/films/, not an episode of a series: {F}')
     if not film.on_blender(F):
         sys.exit('the record page is for a Blender film ("- Video: Blender" in the brief): on Higgsfield the video model speaks the lines itself')
+    if A.do == 'file': sys.exit(file_(F, A.submission))
     try:
         S = sheet(F, A.own, A.goes_on)
     except Differs as e:
         sys.exit(f'{e}\nNothing was written.')
-    p = path_of(F); os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(S, fh, indent=1, ensure_ascii=False)
-    os.replace(p + '.tmp', p)                       # whole or not at all: the page may be reading it
+    write_whole(path_of(F), S)
     name = {c['id']: c['name'] for c in S['characters']}; n = sum(l['character'] in S['own'] for s in S['scenes'] for l in s['lines'])
     print(f'voices/record/sheet.json: {sum(len(s["lines"]) for s in S["scenes"])} lines in {len(S["scenes"])} scenes; '
           + (f'{n} for the person to speak, as {" and ".join(name[c] for c in S["own"])}' if S['own'] else 'nobody is spoken by a person yet (--own C01)')

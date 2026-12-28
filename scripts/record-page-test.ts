@@ -48,7 +48,8 @@ const SPEC = `LINES = [
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
-  const { parseSheet, recordView, RecordRefused } = await import('../src/server/record/sheet');
+  const { parseSheet, RecordRefused } = await import('../src/server/record/sheet');
+  const { recordView } = await import('../src/server/record/state');
   const put = (slug: string, rel: string, data: string | object): string => { const f = path.join(films, slug, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, typeof data === 'string' ? data : JSON.stringify(data)); return f; };
   const film = (slug: string, video = 'Blender, style cute') => { put(slug, 'brief.md', `# The Spoon\n\n- Title: The Spoon\n- Video: ${video}\n`); put(slug, 'script.md', SCRIPT); put(slug, 'voices/spec.py', SPEC); };
   const make = (slug: string, ...args: string[]) => {
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
   film('the-spoon');
   mkdirSync(path.join(films, 'the-spoon', 'generations', 'S7'), { recursive: true });
   put('the-spoon', 'harness/scene-names.json', { S7: 'S2.1' });
-  check('no list yet: the film by its title, and no list', JSON.stringify(await recordView('the-spoon')) === JSON.stringify({ film: { slug: 'the-spoon', title: 'The Spoon' }, sheet: null }));
+  check('no list yet: the film by its title, and no list', JSON.stringify(await recordView('the-spoon')) === JSON.stringify({ film: { slug: 'the-spoon', title: 'The Spoon' }, rev: 0, sheet: null }));
   const made = make('the-spoon', '--own', 'C01');
   const plain = (await recordView('the-spoon')).sheet!;
   check('every scene and line, in the script\'s order, a scene under its shown name', JSON.stringify(plain.scenes.map((s) => [s.label, s.title, s.happens, s.people, s.lines.map((l) => l.id)])) === JSON.stringify([['S1', 'The lost spoon', 'Rain outside.', ['C01', 'C02'], ['V01', 'V02']], ['S2.1', 'The yard', '', ['C01'], ['V03']]]), plain.scenes);

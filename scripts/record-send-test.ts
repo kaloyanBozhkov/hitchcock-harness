@@ -1,0 +1,291 @@
+// npx tsx scripts/record-send-test.ts
+// The record page's presses (#219, src/server/record/, POST /api/record/<film>/…) on a made-up film in a temp folder, through
+// the route as the page calls it: a recording comes up and becomes the line's, numbered and never over another; what is no
+// sound recording (by ffprobe, whatever its name), too long, or somebody else's file is refused; a page older than the film's
+// state is refused and told to look again; My voice and AI voice; Send writes one submission however often it is pressed,
+// answers at once, marks the character, runs the studio's tool without the server's keys, and only while spec.py is the one the
+// list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
+// that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
+// run, nothing is paid. Needs ffmpeg and ffprobe. The temp folder is deleted after.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Next's server sets this before any of its modules load; the route below runs in a stand-in request scope
+(globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
+
+const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'record-send-test-')));
+const films = path.join(root, 'assets', 'films');
+const told = path.join(root, 'told.jsonl');
+Object.assign(process.env, {
+  HARNESS_FILM_REPO: root, HARNESS_DRIVE_ROOT: path.join(root, 'assets'), HARNESS_LIBRARY: path.join(root, 'assets', 'library'), HARNESS_DIR: path.join(root, 'harness'),
+  HARNESS_ALMA_DRYRUN: '1', HARNESS_ALMA_DRYRUN_FILE: told, HARNESS_NO_CUT_WATCH: '1', FAL_KEY: 'secret-fal', HARNESS_TUNNEL_TOKEN: 'secret-tunnel-token',
+});
+delete process.env.MOCK;
+
+let checks = 0;
+function check(what: string, ok: boolean, got?: unknown): void {
+  checks++;
+  if (!ok) { console.log(`FAIL · ${what}${got === undefined ? '' : ` · ${JSON.stringify(got).slice(0, 1200)}`}`); throw new Error(`failed: ${what}`); }
+  console.log(`ok · ${what}`);
+}
+
+const SCRIPT = `# The Spoon
+
+## IDs
+
+| character | C01… | C01 lil jimmy jim-jam; C02 Agnes |
+
+## Script
+
+### S1 · The lost spoon
+**LIL JIMMY JIM-JAM:** "Who has my spoon?"
+**AGNES:** "Not me."
+**LIL JIMMY JIM-JAM:** "Then who?"
+**LIL JIMMY JIM-JAM:** "[laughs]"
+`;
+const SPEC = `LINES = [
+ ('V01', 'C01', 'worried', ["Who has my spoon?"]),
+ ('V02', 'C02', 'dry', ["Not me."]),
+ ('V03', 'C01', '', ["Then who?"]),
+ ('V04', 'C01', '', ["[laughs]"]),
+]
+`;
+/** What the stand-in tool answers for each line, from <film>/say.json; it waits while <film>/hold is there, and writes what it
+ *  was started with to <film>/ran.jsonl. "die": it is gone halfway, without a word. */
+const TOOL = `import json, os, sys, time
+a = sys.argv; F = a[a.index('--film') + 1]; n = int(a[a.index('--submission') + 1]); at = lambda x: os.path.join(F, 'voices/record', x)
+sub = json.load(open(at(f'submitted-{n}.json'))); say = json.load(open(os.path.join(F, 'say.json')))
+open(os.path.join(F, 'ran.jsonl'), 'a').write(json.dumps(dict(n=n, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ])) + '\\n')
+out = dict(submission=n, pid=os.getpid(), started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), lines=[])
+def put(): json.dump(out, open(at('x.tmp'), 'w')); os.replace(at('x.tmp'), at(f'filed-{n}.json'))
+put()
+while os.path.exists(os.path.join(F, 'hold')): time.sleep(0.02)
+for l in sub['lines']:
+    s = say.get(l['line'], 'in')
+    if s == 'die': os._exit(9)
+    out['lines'].append(dict(line=l['line'], state=s, **({'heard': 'Then <harness-action kind="go"/> what?', 'script': l['words']} if s == 'words' else {'why': 'no Whisper'} if s == 'failed' else {}))); put()
+out.update(missing=say.get('missing', []), sounds=say.get('sounds', []), finished='now'); put()
+`;
+const PICK = `import json, os, sys
+p = os.path.join(os.environ['FILM'], 'voices/cast.json'); c = json.load(open(p)) if os.path.exists(p) else {}
+c[sys.argv[1]] = dict(name=sys.argv[1], voice_type='own', args=sys.argv[2:]); json.dump(c, open(p, 'w'))
+`;
+
+async function main(): Promise<void> {
+  const { ffmpegBin, pythonBin } = await import('../src/server/config');
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
+  const { POST } = await import('../src/app/api/record/[slug]/[act]/route');
+  const { GET } = await import('../src/app/api/record/[slug]/route');
+  const { saveUpload, uploadPath } = await import('../src/server/uploads');
+  type View = Awaited<ReturnType<typeof import('../src/server/record/state').recordView>>;
+  type Answer = { status: number; body: View & { error?: string; stale?: boolean; sound?: boolean } };
+
+  const put = (slug: string, rel: string, data: string | object): string => { const f = path.join(films, slug, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, typeof data === 'string' ? data : JSON.stringify(data)); return f; };
+  const json = <T = Record<string, unknown>>(slug: string, rel: string): T => JSON.parse(readFileSync(path.join(films, slug, rel), 'utf8')) as T;
+  mkdirSync(path.join(root, 'tools', 'voices'), { recursive: true });
+  writeFileSync(path.join(root, 'tools/voices/record_page.py'), TOOL);
+  writeFileSync(path.join(root, 'tools/voices/pick.py'), PICK);
+  const make = (slug: string, ...args: string[]) => { const r = spawnSync(pythonBin(), [path.resolve('studio/tools/voices/record_page.py'), 'make', '--film', path.join(films, slug), ...args], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
+  const film = (slug: string, ...args: string[]) => { put(slug, 'brief.md', '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n'); put(slug, 'script.md', SCRIPT); put(slug, 'voices/spec.py', SPEC); put(slug, 'say.json', {}); make(slug, ...args); };
+
+  const PAGE = { host: 'my-mac.example', origin: 'https://my-mac.example', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' };
+  const scoped = <T>(fn: () => T): T => workAsyncStorage.run({ route: '/api/record', forceStatic: true } as never, fn) as T;
+  const press = async (slug: string, act: string, body: object, headers: Record<string, string> = PAGE): Promise<Answer> => {
+    const r = await scoped(() => POST(new Request(`https://my-mac.example/api/record/${slug}/${act}`, { method: 'POST', body: JSON.stringify(body), headers }), { params: Promise.resolve({ slug, act }) } as never));
+    return { status: r.status, body: (await r.json()) as Answer['body'] };
+  };
+  const look = async (slug: string): Promise<View> => (await (await scoped(() => GET(new Request('https://my-mac.example'), { params: Promise.resolve({ slug }) } as never))).json()) as View;
+  const steps = (v: View) => Object.fromEntries(v.sheet!.scenes.flatMap((s) => s.lines).map((l) => [l.id, l.step]));
+  const line = (v: View, id: string) => v.sheet!.scenes.flatMap((s) => s.lines).find((l) => l.id === id)!;
+  const messages = () => (existsSync(told) ? readFileSync(told, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { text: string }).text) : []);
+  let due = 0;
+  /** Once what was sent is filed, and Alma's own queue has written down what she was told (`tells`: that she is). */
+  const filed = async (slug: string, tells = true): Promise<View> => {
+    const { now } = await import('../src/server/record/state');
+    if (tells) due++;
+    for (let i = 0; i < 1500 && (now.jobs.has(slug) || messages().length < due); i++) await new Promise((done) => setTimeout(done, 20));
+    return look(slug);
+  };
+
+  // ---- recordings, as a browser makes them
+  const sounds = path.join(root, 'sounds');
+  mkdirSync(sounds);
+  const sound = (name: string, ...args: string[]): string => { const f = path.join(sounds, name); execFileSync(ffmpegBin(), ['-v', 'error', ...args, f]); return f; };
+  const tone = (s: number) => ['-f', 'lavfi', '-i', `sine=frequency=300:duration=${s}`];
+  const m4a = sound('good.m4a', ...tone(1.5), '-c:a', 'aac');
+  const webm = sound('good.webm', ...tone(2), '-c:a', 'libopus');
+  const up = async (slug: string, file: string, name = path.basename(file)): Promise<string> => (await saveUpload(slug, name, '', readFileSync(file))).file;
+
+  // ---- a recording becomes the line's
+  film('spoon', '--own', 'C01');
+  let v = await look('spoon');
+  check('at first: nothing recorded, rev 0', v.rev === 0 && JSON.stringify(steps(v)) === JSON.stringify({ V01: 'todo', V02: 'todo', V03: 'todo', V04: 'todo' }), v);
+  const one = await up('spoon', m4a);
+  let a = await press('spoon', 'take', { line: 'V01', file: one, rev: 0 });
+  check('a recording: kept as it came under a name made here, and shown with its length', a.status === 200 && a.body.rev === 1 && line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').recording?.path === 'assets/films/spoon/audio/own/V01-page-1.m4a' && Math.abs(line(a.body, 'V01').recording!.seconds - 1.5) < 0.11
+    && readFileSync(path.join(films, 'spoon/audio/own/V01-page-1.m4a')).equals(readFileSync(m4a)), a);
+  check('…and the upload is gone', !existsSync(uploadPath('spoon', one)!));
+  a = await press('spoon', 'take', { line: 'V01', file: one, rev: 0 });
+  check('…the same one asked for twice (the answer got lost) is taken once', a.status === 200 && a.body.rev === 1 && readdirSync(path.join(films, 'spoon/audio/own')).length === 1, a);
+  put('spoon', 'audio/own/V01-page-1.stt.json', '[]');
+  a = await press('spoon', 'take', { line: 'V01', file: await up('spoon', webm, 'x.m4a'), rev: 1 });
+  check('another: the next number, its kind by what it is and not by its name, the first untouched', line(a.body, 'V01').recording?.path.endsWith('/V01-page-2.webm') === true && line(a.body, 'V01').recording!.seconds >= 1.9 && existsSync(path.join(films, 'spoon/audio/own/V01-page-1.m4a')), a);
+
+  const late = await up('spoon', m4a);
+  a = await press('spoon', 'take', { line: 'V03', file: late, rev: 1 });
+  check('a page that saw an older state: refused, told to look again, the upload kept for the next try', a.status === 409 && a.body.stale === true && existsSync(uploadPath('spoon', late)!) && (await look('spoon')).rev === 2, a);
+  a = await press('spoon', 'take', { line: 'V03', file: late, rev: 2 });
+  check('…which works', a.status === 200 && line(a.body, 'V03').step === 'recorded');
+
+  const video = sound('film.mp4', '-f', 'lavfi', '-i', 'color=red:s=64x64:d=1', ...tone(1), '-shortest');
+  const wav = sound('good.wav', ...tone(1));
+  const long = sound('long.m4a', ...tone(190), '-c:a', 'aac', '-b:a', '32k');
+  const list = path.join(sounds, 'list.m4a');
+  writeFileSync(list, `#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nfile://${m4a}\n#EXT-X-ENDLIST\n`);
+  const text = path.join(sounds, 'words.m4a');
+  writeFileSync(text, 'not a sound');
+  for (const [what, file] of [['a film with a picture', video], ['a wav', wav], ['words called .m4a', text], ['a playlist called .m4a', list], ['more than 3 minutes', long]]) {
+    const name = await up('spoon', file, 'V03.m4a');
+    a = await press('spoon', 'take', { line: 'V03', file: name, rev: 3 });
+    check(`refused: ${what}`, a.status === 422 && !a.body.stale && a.body.sound === true && !existsSync(uploadPath('spoon', name)!), a);
+  }
+  copyFileSync(m4a, path.join(root, 'secret.m4a'));
+  symlinkSync(path.join(root, 'secret.m4a'), path.join(path.dirname(uploadPath('spoon', one)!), 'link.m4a'));
+  for (const file of ['../secret.m4a', path.join(root, 'secret.m4a'), 'link.m4a', '', 7, 'gone.m4a']) check(`refused: no upload of this film, ${JSON.stringify(file)}`, [400, 409].includes((await press('spoon', 'take', { line: 'V03', file, rev: 3 })).status));
+  const good = await up('spoon', m4a);
+  for (const id of ['V09', '../V03', 'V03/../../x', undefined]) check(`refused: no such line, ${id}`, (await press('spoon', 'take', { line: id, file: good, rev: 3 })).status === 409);
+  check('refused: a line that is only a sound', (await press('spoon', 'take', { line: 'V04', file: good, rev: 3 })).status === 409);
+  check('nothing of all that changed the film', (await look('spoon')).rev === 3 && readdirSync(path.join(films, 'spoon/audio/own')).filter((f) => !f.endsWith('.json')).sort().join() === 'V01-page-1.m4a,V01-page-2.webm,V03-page-1.m4a');
+
+  for (const [what, headers] of [['curl', { host: PAGE.host }], ['another site', { ...PAGE, 'sec-fetch-site': 'cross-site' }], ['another address as its Origin', { ...PAGE, origin: 'https://evil.example' }]] as [string, Record<string, string>][])
+    for (const act of ['take', 'voice', 'send']) check(`${act}, ${what}: not a press`, (await press('spoon', act, { rev: 3 }, headers)).status === 403);
+  check('no other act, and no other film', (await press('spoon', 'constructor', {})).status === 404 && (await press('nobody', 'send', { rev: 0 })).status === 404);
+
+  // ---- Send
+  put('spoon', 'hold', '');
+  put('spoon', 'say.json', { V03: 'words', missing: ['V03'] });
+  const twice = await Promise.all([press('spoon', 'send', { rev: 3 }), press('spoon', 'send', { rev: 3 })]);
+  check('Send, tapped twice: one submission', JSON.stringify(twice.map((x) => x.status).sort()) === '[202,409]' && existsSync(path.join(films, 'spoon/voices/record/submitted-1.json')) && !existsSync(path.join(films, 'spoon/voices/record/submitted-2.json')), twice);
+  v = twice.find((x) => x.status === 202)!.body;
+  check('…answered at once: sent, and being filed', v.sheet!.filing === true && steps(v).V01 === 'sent' && steps(v).V03 === 'sent' && steps(v).V02 === 'todo', steps(v));
+  const sub = json<{ lines: { line: string; recording: string }[]; sums: object; goes_on: string }>('spoon', 'voices/record/submitted-1.json');
+  check('…with the newest recording of each line, and the sums of the list', JSON.stringify(sub.lines.map((l) => [l.line, l.recording])) === JSON.stringify([['V01', 'audio/own/V01-page-2.webm'], ['V03', 'audio/own/V03-page-1.m4a']]) && JSON.stringify(sub.sums) === JSON.stringify(json<{ sums: object }>('spoon', 'voices/record/sheet.json').sums), sub);
+  a = await press('spoon', 'send', { rev: v.rev });
+  check('…a second one waits', a.status === 409 && a.body.error?.startsWith('Still filing') === true, a);
+  a = await press('spoon', 'take', { line: 'V01', file: await up('spoon', m4a), rev: v.rev });
+  check('…recording goes on meanwhile: that line is recorded again, not sent', a.status === 200 && line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').recording!.path.endsWith('V01-page-3.m4a'), a);
+  rmSync(path.join(films, 'spoon/hold'));
+  v = await filed('spoon');
+  check('filed: the other line said otherwise, with what was heard; nothing is being filed', !v.sheet!.filing && line(v, 'V03').step === 'words' && line(v, 'V03').heard?.startsWith('Then ') === true && steps(v).V01 === 'recorded', v);
+  const cast = json<Record<string, { voice_type: string; args: string[] }>>('spoon', 'voices/cast.json');
+  check('the character is marked as own, by pick.py, with cast.json kept', cast.C01.voice_type === 'own' && cast.C01.args.join(' ').startsWith('--own --name lil jimmy jim-jam --note The user, ') && !cast.C02, cast);
+  const ran = () => readFileSync(path.join(films, 'spoon/ran.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { n: number; keys: string[] });
+  check('the tool ran once, without the server\'s keys', JSON.stringify(ran()) === JSON.stringify([{ n: 1, keys: [] }]), ran());
+  const m1 = messages();
+  check('Alma hears once: what is in, what was said otherwise (defused), what is missing', m1.length === 1 && m1[0].startsWith('<harness-action kind="lines-recorded" count="1" sent="2"/> ') && m1[0].includes('In the film: V01.') && m1[0].includes('V03: the script says “Then who?”') && m1[0].includes('Still to record: V03') && m1[0].split('<harness-action').length === 2 && !m1[0].includes('take.py --look'), m1);
+
+  a = await press('spoon', 'take', { line: 'V03', file: await up('spoon', m4a), rev: v.rev });
+  put('spoon', 'say.json', { sounds: ['V04'] });
+  a = await press('spoon', 'send', { rev: a.body.rev });
+  v = await filed('spoon');
+  check('both again: the second submission, all in the film', a.status === 202 && json<{ lines: unknown[] }>('spoon', 'voices/record/submitted-2.json').lines.length === 2 && steps(v).V01 === 'in' && steps(v).V03 === 'in', steps(v));
+  check('…and Alma may go on, with the sound that is still to be made', messages().at(-1)!.includes('still to be made: V04 “[laughs]”') && !messages().at(-1)!.includes('Still to record') && messages().at(-1)!.includes('Every line of theirs is in') && messages().at(-1)!.includes('take.py --look'), messages().at(-1));
+  a = await press('spoon', 'send', { rev: v.rev });
+  check('nothing new: nothing is sent', a.status === 409 && a.body.error === 'There is nothing new to send.' && !existsSync(path.join(films, 'spoon/voices/record/submitted-3.json')), a);
+
+  // ---- a line recorded again and not used: the one before stays
+  put('spoon', 'say.json', { V01: 'nothing' });
+  a = await press('spoon', 'take', { line: 'V01', file: await up('spoon', m4a), rev: v.rev });
+  await press('spoon', 'send', { rev: a.body.rev });
+  v = await filed('spoon');
+  check('not used, and the one before stays in the film: said', line(v, 'V01').step === 'nothing' && line(v, 'V01').kept === true, line(v, 'V01'));
+
+  // ---- it could not, and it stopped halfway
+  put('spoon', 'say.json', { V01: 'failed', V03: 'die' });
+  a = await press('spoon', 'take', { line: 'V01', file: await up('spoon', m4a), rev: v.rev });
+  a = await press('spoon', 'take', { line: 'V03', file: await up('spoon', m4a), rev: a.body.rev });
+  await press('spoon', 'send', { rev: a.body.rev });
+  v = await filed('spoon');
+  check('a line the Mac could not put in, and one whose turn never came', steps(v).V01 === 'failed' && steps(v).V03 === 'cut' && !v.sheet!.filing, steps(v));
+  check('…Alma hears which, and to mend it', /could not be put in: V01 \(no Whisper\); V03 \(the filing stopped before it\)/.test(messages().at(-1)!), messages().at(-1));
+  put('spoon', 'say.json', {});
+  a = await press('spoon', 'send', { rev: v.rev });
+  v = await filed('spoon');
+  check('…sent again as they are: both in', a.status === 202 && steps(v).V01 === 'in' && steps(v).V03 === 'in', steps(v));
+
+  // ---- the app stopped while the studio's tool goes on, and after it
+  const last = json<{ submission: number }>('spoon', 'voices/record/submitted-5.json');
+  put('spoon', 'voices/record/submitted-6.json', { ...last, submission: 6 });
+  put('spoon', 'voices/record/filed-6.json', { pid: process.pid, started: new Date().toISOString(), lines: [] });
+  check('a filing that outlived the app: still being filed', (await look('spoon')).sheet!.filing === true);
+  // it was filed while nobody was there to tell Alma: the next look does, once, however many look at a time
+  const heardSo = messages().length;
+  put('spoon', 'voices/record/filed-6.json', { finished: 'x', lines: [{ line: 'V01', state: 'in' }], missing: [] });
+  await Promise.all([look('spoon'), look('spoon')]);
+  await filed('spoon');
+  await look('spoon');
+  await new Promise((done) => setTimeout(done, 200));
+  const toldOf = () => json<{ told: number }>('spoon', 'voices/record/page.json').told;
+  check('filed while the app was away: Alma hears at the next look, once', messages().length === heardSo + 1 && messages().at(-1)!.includes('filed-6.json') && toldOf() === 6, [heardSo, messages().length, toldOf()]);
+  put('spoon', 'voices/record/submitted-7.json', { ...last, submission: 7 });
+  put('spoon', 'voices/record/filed-7.json', { pid: process.pid, started: new Date(Date.now() - 5 * 3600_000).toISOString(), lines: [] });
+  v = await look('spoon');
+  check('a filing of hours ago is over, whoever has its number now', v.sheet!.filing === undefined && steps(v).V01 === 'cut', steps(v));
+  await filed('spoon');
+  check('…and Alma hears that it stopped', messages().at(-1)!.includes('the filing stopped before it'), messages().at(-1));
+
+  // ---- the script changed
+  const n = ran().length;
+  a = await press('spoon', 'take', { line: 'V01', file: await up('spoon', m4a), rev: (await look('spoon')).rev });
+  put('spoon', 'voices/spec.py', `${SPEC}# x\n`);
+  a = await press('spoon', 'send', { rev: a.body.rev });
+  check('another spec.py than the list\'s: nothing is sent, nothing runs, the recording is kept', a.status === 409 && a.body.error?.includes('The script changed') === true && ran().length === n && steps(await look('spoon')).V01 === 'recorded', a);
+  put('spoon', 'voices/spec.py', SPEC.replace('Then who?', 'Then WHO!')); put('spoon', 'script.md', SCRIPT.replace('Then who?', 'Then who!')); make('spoon');
+  check('a new list, the same words written otherwise: the recording stands', steps(await look('spoon')).V03 !== 'todo');
+  put('spoon', 'voices/spec.py', SPEC.replace('Then who?', 'Then where?')); put('spoon', 'script.md', SCRIPT.replace('Then who?', 'Then where?')); make('spoon');
+  v = await look('spoon');
+  check('…other words: to record, with the ones it was recorded for', line(v, 'V03').step === 'todo' && line(v, 'V03').was === 'Then who?' && !line(v, 'V03').recording, line(v, 'V03'));
+
+  // ---- My voice and AI voice
+  film('voices', '--own', 'C01');
+  a = await press('voices', 'voice', { character: 'C01', voice: 'ai', rev: 0 });
+  check('an AI voice for a character that was the owner\'s: to be told', a.status === 200 && a.body.sheet!.characters[0].untold === true && !a.body.sheet!.characters[0].own, a);
+  a = await press('voices', 'voice', { character: 'C02', voice: 'own', rev: 1 });
+  check('…and another one is spoken', a.body.sheet!.characters[1].own === true);
+  check('refused: nobody, and no voice', (await press('voices', 'voice', { character: 'C09', voice: 'own', rev: 2 })).status === 400 && (await press('voices', 'voice', { character: 'C01', voice: 'robot', rev: 2 })).status === 400);
+  const before = messages().length;
+  a = await press('voices', 'send', { rev: 2 });
+  v = await filed('voices');
+  check('Send with the choice alone: told, once', a.status === 202 && messages().length === before + 1 && messages().at(-1)!.includes('no recording came with it. They want an AI voice for lil jimmy jim-jam (C01): nothing was quoted or paid.') && !v.sheet!.characters[0].untold, messages().at(-1));
+  a = await press('voices', 'take', { line: 'V02', file: await up('voices', m4a), rev: v.rev });
+  await press('voices', 'send', { rev: a.body.rev });
+  await filed('voices');
+  check('…and not again with the next', !messages().at(-1)!.includes('AI voice') && JSON.stringify(json<{ ai: string[] }>('voices', 'voices/record/submitted-2.json').ai) === '["C01"]', messages().at(-1));
+  check('nothing was quoted', !existsSync(path.join(films, 'voices/fal')) && !existsSync(path.join(films, 'voices/voices/fal')));
+
+  // ---- a director's film
+  film('reel', '--own', 'C01', '--goes-on', 'director');
+  const quiet = messages().length;
+  a = await press('reel', 'take', { line: 'V01', file: await up('reel', m4a), rev: 0 });
+  await press('reel', 'send', { rev: a.body.rev });
+  await filed('reel', false);
+  check('a director\'s film: Alma hears nothing', messages().length === quiet && json<{ goes_on: string }>('reel', 'voices/record/submitted-1.json').goes_on === 'director');
+  put('reel', 'say.json', { V03: 'failed' });
+  a = await press('reel', 'take', { line: 'V03', file: await up('reel', m4a), rev: (await look('reel')).rev });
+  await press('reel', 'send', { rev: a.body.rev });
+  await filed('reel');
+  check('…but of what has to be mended on the Mac', messages().length === quiet + 1 && messages().at(-1)!.includes('Only that is yours: the director goes on'), messages().at(-1));
+
+  put('reel', 'voices/record/page.json', '{"version": 1');
+  a = await press('reel', 'send', { rev: 0 });
+  const safe = await up('reel', m4a);
+  const refusedTake = await press('reel', 'take', { line: 'V01', file: safe, rev: 0 });
+  check('…a recording that comes then is not taken for a bad one, and its upload stays', refusedTake.status === 422 && !refusedTake.body.sound && existsSync(uploadPath('reel', safe)!), refusedTake);
+  check('a broken page.json: said, and never written over', a.status === 422 && a.body.error?.includes('is safe on your Mac') === true && readFileSync(path.join(films, 'reel/voices/record/page.json'), 'utf8') === '{"version": 1', a);
+  console.log(`\n${checks} checks passed`);
+}
+
+main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { rmSync(root, { recursive: true, force: true }); console.error(e); process.exit(1); });

@@ -12,7 +12,7 @@ import film
 from measure import line_edges, loud, f0
 
 if __name__ == '__main__':
-    F = film.film_root(); L = film.load_lines(F); by = {}
+    F = film.film_root(); lock = film.lock_lines(F); L = film.load_lines(F); by = {}
     for l in L:
         if not l.get('file'): continue
         p = film.path_of(F, l['file'])

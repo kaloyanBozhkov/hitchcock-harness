@@ -19,7 +19,8 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
   '.mp4': 'video/mp4', '.m4v': 'video/x-m4v', '.mov': 'video/quicktime',
   '.pdf': 'application/pdf',
-  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
+  // webm: what a browser other than Safari records (the record page); no video of the app's is one
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.webm': 'audio/webm',
 };
 export const contentTypeOf = (p: string): string | undefined => TYPES[path.extname(p).toLowerCase()];
 export const isVideo = (p: string): boolean => /^video\//.test(contentTypeOf(p) ?? '');

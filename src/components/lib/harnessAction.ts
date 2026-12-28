@@ -79,6 +79,11 @@ export function actionLabel(a: HarnessAction): string {
     case 'model-voices': return `You asked for voices for ${at.name ?? 'a model'}`;
     case 'model-discarded': return `You discarded ${at.name ?? 'a model'}`;
     case 'cast-model': return `You cast ${at.model ?? 'a character'}${at.name && at.name !== at.model ? ` as ${at.name}` : ''}`;
+    case 'lines-recorded': {
+      const [n, sent] = [Number(at.count), Number(at.sent)];
+      if (!sent) return 'You chose an AI voice';
+      return n === sent ? `You recorded ${plural(n, 'line')}` : `You sent ${plural(sent, 'recorded line')} · ${n} in the film`;
+    }
     default: return `You pressed a button: ${words(a.kind)}`;
   }
 }

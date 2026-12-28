@@ -43,6 +43,9 @@ is('pick: a take', '<harness-action kind="pick" what="take" target="s1-2" candid
 is('pick: from the library', '<harness-action kind="pick" what="voice" target="tobias" candidate="lib" source="library" library-id="x"/> The user picked Old Man from the library (Trial) for tobias\'s voice on x.', 'You picked Old Man from the library for Tobias’s voice');
 is('pick: a sound try', '<harness-action kind="pick" what="sfx" target="cheer-toast" candidate="2"/> x', 'You picked try 2 of Cheer toast');
 is('pick: no sound try', '<harness-action kind="pick" what="sfx" target="cheer-toast" candidate="none"/> x', 'You took none of the tries of Cheer toast');
+is('lines recorded', '<harness-action kind="lines-recorded" count="3" sent="3"/> x', 'You recorded 3 lines');
+is('lines recorded, not all used', '<harness-action kind="lines-recorded" count="1" sent="3"/> x', 'You sent 3 recorded lines · 1 in the film');
+is('an AI voice chosen on the record page', '<harness-action kind="lines-recorded" count="0" sent="0"/> x', 'You chose an AI voice');
 is('an unknown kind', '<harness-action kind="cut-rendered" v="2"/> x', 'You pressed a button: cut rendered');
 
 // the time
