@@ -148,7 +148,8 @@ class Page(unittest.TestCase):
         self.assertIn('nobody speaks as C03', self.make('--own', 'C03', code=1))
 
     def test_the_link(self):
-        out = self.make(); self.assertIn('http://127.0.0.1:8800/record/the-spoon', out); self.assertIn('HARNESS_PHONE_URL', out)
+        out = self.make(); self.assertIn("\n/record/the-spoon\nThis goes after the app's own address", out); self.assertIn('HARNESS_PHONE_URL', out)
+        out = self.make(HARNESS_URL='http://this-mac.example/'); self.assertIn('\nhttp://this-mac.example/record/the-spoon\nThis opens on this computer only', out)
         with open(os.path.join(self.root, '.env.local'), 'w') as fh: fh.write('HARNESS_PHONE_URL="https://my-mac.example.ts.net/"\n')
         out = self.make(); self.assertIn('https://my-mac.example.ts.net/record/the-spoon\n', out); self.assertNotIn('HARNESS_PHONE_URL', out)
 
