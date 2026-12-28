@@ -9,7 +9,7 @@ found by their words. Runs on this Mac and calls no service: nothing is paid and
         [--said V05]         the person says that what a run before showed for this line does have the script's words, and was
                              only heard wrong: that stretch of the recording is filed, for the script's text of now
         [--whisper <json>]   words Whisper already wrote for this file (tools/stt), instead of running it
-The recording is any file ffmpeg reads: m4a, mp3, wav, ogg or opus (a chat's voice note). It is copied to audio/own/ and
+The recording is any file ffmpeg reads, by its path from here or from the film's folder (audio/own/V05-page-1.m4a): m4a, mp3, wav, ogg or opus (a chat's voice note). It is copied to audio/own/ and
 that copy, like the file itself, is never changed. Whisper hears it once (the words are kept beside the copy).
 A line is found when all its words are heard, in order, with no other word run on to them (a pause under RUN_ON). A line said
 more than once is taken from the last time. Speech that goes on within GOES_ON after a line, when the line was named or a long
@@ -20,6 +20,7 @@ lines: cleaned up (polish.py), ends trimmed, as loud as the other characters' li
 length, which the previz lines, the dialogue track and the mouth cues follow.
 The person was meant to speak the lines named, or, with none named, every line of theirs that has no recording yet: one of
 these that was not filed is said, and the exit code is 1. So name the lines when only some were recorded.
+The same words in another spelling are the same words: digits, contractions (I'm, I am), a number in Bulgarian; an "um" right before a line is no part of it, and a "Thank you." that Whisper wrote over silence at the end is nobody's.
 A line whose words differ is not used: both versions are printed, and the person chooses between changing the script (this
 tool never does) and recording the line again. Exit codes: 0 every line the person was meant to speak is
 filed, 1 one is not, or nothing was."""
@@ -34,6 +35,8 @@ RUN_ON = 350                     # ms: words with a shorter pause between them w
 GOES_ON = 1000                   # ms: words after a line and a shorter pause may still be the sentence
 ROOM = 1000                      # ms: no more than this is kept before a line's first word and after its last
 ALIKE = 0.5                      # how much of a line has to be heard, anywhere, for it to be the line said in other words
+FILLERS = {'um', 'umm', 'uhm', 'uh', 'uhh', 'erm', 'hm', 'hmm', 'ъ', 'ъъ', 'ъм'}
+INVENTED = (('thank', 'you'), ('thank', 'you', 'for', 'watching'), ('thanks', 'for', 'watching'))     # what Whisper writes over silence
 
 
 def heard_tokens(W, eq):
@@ -53,7 +56,13 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=Non
     used = {w for i, j in said.values() for w in range(i, j + 1)}               # words of W that belong to a line
     pause = lambda i: pauses[i] if 0 <= i < len(W) - 1 else float('inf')        # after word i
     free = lambda i, j: not used & set(range(i, j + 1))
-    alone = lambda i, j: (pause(i - 1) >= RUN_ON or i - 1 in used) and (pause(j) >= RUN_ON or j + 1 in used)
+    heard_as = {w: [t for a, t in toks if a == w] for w in range(len(W))}; ours = {t for w in want.values() for t in w}
+    filler = lambda w: bool(heard_as.get(w)) and all(t in FILLERS and t not in ours for t in heard_as[w])      # "Um," before a line, when no line has one
+    def opens(i):
+        """Where the go that word i begins has begun, with the fillers right before it."""
+        while filler(i - 1) and pause(i - 1) < RUN_ON: i -= 1
+        return i
+    alone = lambda i, j: (pause(opens(i) - 1) >= RUN_ON or opens(i) - 1 in used) and (pause(j) >= RUN_ON or j + 1 in used)
     take = lambda place, lid, i, j: (place.__setitem__(lid, (i, j)), used.update(range(i, j + 1)))
 
     def goes(most):
@@ -133,6 +142,7 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=Non
     for lid in [l for l in found if l not in said and (l in named or l in meant)]:
         i, j = found[lid]
         for a, b in goes(GOES_ON):
+            if b < i and all(map(filler, range(a, b + 1))): continue
             heard = [t for w, t in toks if a <= w <= b]
             # said before the good one: a false start, or an earlier go at the line
             again_ = heard == want[lid][:len(heard)] or difflib.SequenceMatcher(None, want[lid], heard, autojunk=False).ratio() >= ALIKE
@@ -144,12 +154,12 @@ def find(W, pauses, lines, eq, script=(), meant=(), again=(), named=(), said=Non
 
 
 def silences_of(x, W):
-    """(the recording's silences as spans in ms, how loud its voice is and its background, in dBFS). The voice is measured on
+    """The recording's silences as spans in ms. How loud the voice is, is measured on
     the words only: a recording can be mostly silence."""
     e = speech.level(x); said = np.zeros(len(e), bool)
     for w in W: said[int(1000 * w['start'] / speech.HOP):int(1000 * w['end'] / speech.HOP) + 1] = True
     loud = np.percentile(e[said] if said.any() else e, 95)
-    return speech.silences(e - loud), loud - speech.FULL, float(np.percentile(e, 3)) - speech.FULL
+    return speech.silences(e - loud)
 
 
 def on_sound(W, silences):
@@ -169,6 +179,30 @@ def between(silences, W, i):
     mid = lambda w: 500 * (w['start'] + w['end'])
     a, b = mid(W[i]), mid(W[i + 1]); edge = 500 * (W[i]['end'] + W[i + 1]['start'])
     return max(((max(p, a), min(q, b)) for p, q in silences if q > a and p < b), key=lambda s: s[1] - s[0], default=(edge, edge))
+
+
+def invented(W, silences, texts, eq):
+    """How many words at the end nobody said: Whisper ends a silence with "Thank you." now and then. Only when they lie in silence
+    altogether, and no line has them; the same words with a voice under them stay."""
+    def silent(w):
+        a, b = 1000 * w['start'], 1000 * w['end']
+        return sum(max(0, min(b, q) - max(a, p)) for p, q in silences) >= 0.9 * (b - a) if b > a else any(p <= a <= q for p, q in silences)
+    lines = [' ' + ' '.join(film.canon(t, eq)) + ' ' for t in texts]
+    for n in range(min(4, len(W) - 1), 0, -1):
+        said = [t for w in W[-n:] for t in film.canon(w['text'], eq)]
+        if tuple(said) in INVENTED and all(map(silent, W[-n:])) and not any(f' {" ".join(said)} ' in l for l in lines): return n
+    return 0
+
+
+def listen(x, W, texts=(), eq=None):
+    """What was heard in a recording x, made ready for find(): (its words on their sound, the silence between each two of them as
+    (from, to) in ms); None when nobody speaks in it. W: what Whisper wrote. texts:
+    the script's lines, all of them: a number is put as they have it (film.as_written), and words nobody said are left out."""
+    W = [w for w in W if w.get('type', 'word') == 'word']
+    if not W or speech.empty(x): return None
+    silences = silences_of(x, W); W = W[:len(W) - invented(W, silences, texts, eq)]
+    W = on_sound(film.as_written(W, texts, eq), silences)
+    return W, [between(silences, W, i) for i in range(len(W) - 1)]
 
 
 def keep_original(F, src):
@@ -231,6 +265,7 @@ def options(a):
 def main():
     """Files what is found, shows what is not, and keeps what it showed: --said goes by that."""
     F = film.film_root(); src, opt = options(sys.argv[1:]); S = film.load_spec(F); eq = getattr(S, 'EQUIV', {})
+    if not os.path.isfile(src): src = next(filter(os.path.isfile, [os.path.join(F, os.path.relpath(src))]), src)      # audio/own/…, as the film has it
     if not os.path.isfile(src): sys.exit(f'no such recording: {src}')
     try: polish.choices(F)                                   # record.py goes by it, and --how writes in it
     except ValueError as e: sys.exit(str(e))
@@ -266,10 +301,9 @@ def main():
     else:
         if language != 'en': print(f'Whisper listens in "{language}" (the first time, it downloads a model of about 1.6 GB)', flush=True)
         W = film.words_of(kept, language=language)
-    W = [w for w in W if w.get('type', 'word') == 'word']
-    if not W or speech.empty(x): sys.exit('no speech was heard in it: listen to it, and record it again')
-    silences, loud, floor = silences_of(x, W); W = on_sound(W, silences)
-    gaps = [between(silences, W, i) for i in range(len(W) - 1)]
+    heard = listen(x, W, text.values(), eq)
+    if not heard: sys.exit('no speech was heard in it: listen to it, and record it again')
+    W, gaps = heard
     words = lambda i, j: ' '.join(w['text'] for w in W[i:j + 1])
     seen, said = shown(kept), {}
     for lid in wanted:           # what was shown for it, and nothing else that may be found now; once vouched for, it stays so

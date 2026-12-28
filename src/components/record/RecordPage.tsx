@@ -101,7 +101,7 @@ function Scene({ scene, all, old, tools }: { scene: RecordScene; all: People; ol
 /** "3 of 7 lines recorded". */
 function count(sheet: RecordSheet, all: People): string {
   const mine = sheet.scenes.flatMap((s) => s.lines).filter((l) => all.get(l.character)?.own && l.words);
-  const done = mine.filter((l) => l.step !== 'todo' && l.step !== 'words' && l.step !== 'nothing').length;
+  const done = mine.filter((l) => l.step !== 'todo' && l.step !== 'nothing').length;
   return mine.length ? `${done} of ${plural(mine.length, 'line')} recorded` : 'No lines for you yet';
 }
 

@@ -13,6 +13,13 @@ not made in Blender, and an episode of a series.
 The link starts with HARNESS_PHONE_URL from the app's .env.local, else with the address `npm run dev:remote` keeps in
 harness/phone-url while it runs, else with $HARNESS_URL, the running app's own (set in Alma's shell). With none, only the page's path is printed: no address is guessed.
 
+    FILM=<film> .venv/bin/python tools/voices/record_page.py check --take audio/own/V05-page-2.m4a --line V05
+The app runs it on each recording as it comes up: does it say the line? Whisper hears it once (the words are kept beside it, for
+filing), and the line is looked for as own_voice.py looks for it, among the list's lines and never with spec.py. It writes
+nothing else, and prints one line of JSON: line, state "right", "words" (said otherwise: heard, and fold, the same as they are
+compared; "another": true when it cannot be this line heard wrong: it says another one, or hardly a word fits) or
+"nothing" (nobody speaks in it). Exit 0; anything else: it could not listen.
+
     FILM=<film> .venv/bin/python tools/voices/record_page.py file --submission N
 The app runs it when the person has pressed Send; nobody else needs to. It hands each recording of
 voices/record/submitted-<N>.json to own_voice.py, one line at a time, and writes voices/record/filed-<N>.json: after each line,
@@ -25,14 +32,21 @@ film; 1: one is not; 2: it cannot be filed; 3: another run was filing for longer
                      are only a sound ("[laughs]"), which the page cannot record: still to be made some other way
     a line that is in   line, character, state "in", recording (as it came), file (the line's sound), seconds, speech_start and
                      speech_end (s in that file), transcript
-    one that is not  state "words" (said otherwise: script, heard), "nothing" (no speech in it) or "failed" (why: the tool's words)
+    one that is not  state "words" (said otherwise: script, heard, fold), "nothing" (no speech in it) or "failed" (why: the tool's words)
+    one whose words are to stand   state "mine": the person said it in words of their own and wants to keep them, for this line only.
+                     script (the words of now), heard (theirs, as Whisper wrote them) and at, the line of each file where they
+                     are to go: {"script.md": 31, "voices/spec.py": 12}. Whoever goes on with the film puts them into both
+                     (script.md as a new version), and runs make: the page then sends the same recording again, or
+                     own_voice.py <recording> --lines V05 files it
+A line the person says was only heard wrong ("answer": "script") goes through own_voice.py --said.
 
     lines_of(spec) -> [{id, character, feeling, words, read, fold}]   words: what is said. read: the same with its (beat)s, and
-                      [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon)
+                      [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon).
+                      In the list each has `at` too: where it stands in the two files, as a kept line's below
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
     sheet(F, own, goes_on) -> the list
 Tested by tools/voices/test_record_page.py."""
-import argparse, fcntl, hashlib, json, os, re, signal, subprocess, sys, time
+import argparse, ast, fcntl, hashlib, json, os, re, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'lib')]
@@ -41,6 +55,7 @@ import film, person, scene_id, script_md
 WHO = ('alma', 'director')
 SOURCES = ('script.md', 'voices/spec.py')
 VERSION = 1
+CHECK_SECONDS = int(os.environ.get('HARNESS_RECORD_CHECK_SECONDS') or 200)    # the app stops a check at 180 s; this is for when the app is gone
 LINE_SECONDS = 300               # one line: Whisper on a busy Mac, and its first run
 
 
@@ -88,6 +103,14 @@ def speaker(name, names):
     """Whose row it is, as base() has them; None for a name the ID table does not have, or that two people share."""
     cid = person.find(name, names)
     return base(cid) if cid and len({base(c) for c, n in names.items() if person.spelt(n) == person.spelt(names[cid])}) == 1 else None
+
+
+def rows_of(F):
+    """{line id: where its row stands in voices/spec.py, from 1}, read without running it; a table that is put together by the
+    file's own code has none."""
+    with open(os.path.join(F, 'voices', 'spec.py'), encoding='utf-8') as fh: tree = ast.parse(fh.read())
+    return {n.elts[0].value: n.lineno for a in tree.body if isinstance(a, ast.Assign) and any(getattr(t, 'id', '') == 'LINES' for t in a.targets)
+            for n in ast.walk(a.value) if isinstance(n, ast.Tuple) and n.elts and isinstance(n.elts[0], ast.Constant)}
 
 
 def match(ours, script):
@@ -155,6 +178,8 @@ def sheet(F, own=None, goes_on=None):
     if wrong:
         raise Differs('\n'.join([*wrong, 'script.md and voices/spec.py have to hold the same lines, word for word and in the same order. Mend the one that is wrong, then run this again.']))
     if not ours: raise Differs('voices/spec.py has no lines')
+    rows = rows_of(F)
+    for i, l in enumerate(ours): l['at'] = {'script.md': said[at[i]]['at'], **({'voices/spec.py': rows[l['id']]} if l['id'] in rows else {})}
     before = read_json(path_of(F))
     speak = list(dict.fromkeys(l['character'] for l in ours))
     unknown = [c for c in own or () if base(c) not in map(base, speak)]
@@ -197,31 +222,75 @@ def heard_in(src):
     return ' '.join(w['text'] for w in (d['words'] if isinstance(d, dict) else d) if w.get('type', 'word') == 'word')
 
 
-def one_line(F, l, sums):
+def give_up(*_):
+    """A check that hangs, with nobody left to stop it: this run, and all it started when it leads its own group (the app's do)."""
+    if os.getpgid(0) == os.getpid(): os.killpg(0, signal.SIGKILL)
+    os._exit(1)
+
+
+def check(F, take, line):
+    """Whether a recording says its line, as own_voice.py will find it later: see "check" above."""
+    import own_voice                                                          # numpy: the list needs none
+    S = read_json(path_of(F)); lines = [l for s in S.get('scenes', []) for l in s['lines']]; eq = S.get('equiv', {})
+    mine = next((l for l in lines if l['id'] == line), None)
+    if not mine: raise Differs(f'voices/record/sheet.json has no line {line}')
+    speaks = {c['id']: c.get('language', 'en') for c in S['characters']}; language = speaks[mine['character']]
+    theirs = {base(mine['character'])} | {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
+    pool = sorted((l for l in lines if base(l['character']) in theirs and speaks[l['character']] == language), key=lambda l: l['id'] != line)
+    src = os.path.join(F, take); x = own_voice.samples(src)
+    got = own_voice.listen(x, film.words_of(src, language=language), [l['words'] for l in lines], eq) if len(x) else None
+    if not got: return dict(line=line, state='nothing')
+    W, gaps = got
+    found, other, _ = own_voice.find(W, [b - a for a, b in gaps], [(l['id'], l['words']) for l in pool], eq, [l['id'] for l in lines], [line], set(), [line])
+    if line in found: return dict(line=line, state='right')
+    i, j = other.get(line, (0, len(W) - 1)); heard = ' '.join(w['text'] for w in W[i:j + 1])
+    return dict(line=line, state='words', heard=heard, fold=' '.join(folded(heard, eq)), **({} if line in other and could_be(mine['fold'], folded(heard, eq)) else {'another': True}))
+
+
+def could_be(fold, heard):
+    """Whether a line can have been heard as this. Whisper can miss every word of a short one (Niamh, Neve); of four words or more
+    it gets at least one in four."""
+    want = fold.split()
+    return len(want) < 4 or len(heard) < 3 or 4 * len(set(want) & set(heard)) >= len(set(want))
+
+
+def one_line(F, l, S, sums):
     """Hands one recording in, and says what became of it, by the film's files and not by what the tool printed."""
-    global running
-    out = dict(line=l['line'], character=l['character'], recording=l['recording'])
+    out = dict(line=l['line'], character=l['character'], recording=l['recording']); eq = S.get('equiv', {})
     if sums != {rel: sha(F, rel) for rel in SOURCES if os.path.isfile(os.path.join(F, rel))}:
         return dict(out, state='failed', why='script.md or voices/spec.py changed after the lines were sent: make the list again (record_page.py make), then send them again')
+    if l.get('answer') == 'mine':
+        at = next((x.get('at') for s in S.get('scenes', []) for x in s['lines'] if x['id'] == l['line']), None)
+        return dict(out, state='mine', script=l['words'], heard=l['heard'], at=at or {})
     src = os.path.join(F, l['recording'])
-    running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, '--lines', l['line']], env=dict(os.environ, FILM=F),
+    got = hand_in(F, src, l, ['--lines', l['line']])
+    if got['state'] == 'words' and l.get('answer') == 'script' and folded(got['heard'], eq) == folded(l.get('heard') or '', eq):      # what they were shown, and nothing else
+        got = hand_in(F, src, l, ['--said', l['line']])
+    if got['state'] == 'words': got['fold'] = ' '.join(folded(got['heard'], eq))
+    return dict(out, **got)
+
+
+def hand_in(F, src, l, args):
+    """One run of own_voice.py, and what it came to."""
+    global running
+    running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, *args], env=dict(os.environ, FILM=F),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                                pass_fds=[lock.fileno()] if lock else ())
     try:
         said, _ = running.communicate(timeout=LINE_SECONDS)
     except subprocess.TimeoutExpired:
         stop(); running.communicate()
-        return dict(out, state='failed', why=f'it took more than {LINE_SECONDS} s and was stopped')
+        return dict(state='failed', why=f'it took more than {LINE_SECONDS} s and was stopped')
     rec = next((r for r in film.load_lines(F) if r['id'] == l['line']), {})
     take = (rec.get('takes') or [{}])[0]
     if rec.get('own') and rec.get('verified') and take.get('recording') == l['recording']:
-        return dict(out, state='in', **{k: rec.get(k) for k in ('file', 'seconds', 'speech_start', 'speech_end', 'transcript')})
+        return dict(state='in', **{k: rec.get(k) for k in ('file', 'seconds', 'speech_start', 'speech_end', 'transcript')})
     other = read_json(os.path.splitext(src)[0] + '.shown.json').get(l['line'])
-    if other: return dict(out, state='words', script=other['text'], heard=other['heard'])
+    if other: return dict(state='words', script=other['text'], heard=other['heard'])
     if 'NOT HEARD' in said:                                              # another line's words, say
-        return dict(out, state='words', script=l['words'], heard=heard_in(src))
-    if 'no speech was heard' in said or 'there is no sound in it' in said: return dict(out, state='nothing')
-    return dict(out, state='failed', why=(said.strip().split('\n') or [''])[-1][:400] or f'own_voice.py stopped (exit {running.returncode})')
+        return dict(state='words', script=l['words'], heard=heard_in(src), another=True)
+    if 'no speech was heard' in said or 'there is no sound in it' in said: return dict(state='nothing')
+    return dict(state='failed', why=(said.strip().split('\n') or [''])[-1][:400] or f'own_voice.py stopped (exit {running.returncode})')
 
 
 def still_missing(F, S, ai):
@@ -242,7 +311,7 @@ def file_(F, n):
     while True:                                     # what a run that was killed had started may still be at its line: wait for it
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
-        except OSError:
+        except BlockingIOError:
             if time.time() > until: print('another run is filing lines of this film'); return 3
             time.sleep(0.2)
     if os.path.exists(at('filed')): print(f'submission {n} was filed already, or was cut off: send the lines again'); return 2
@@ -252,9 +321,10 @@ def file_(F, n):
     out = dict(version=VERSION, submission=n, goes_on=sub.get('goes_on'), ai=sub.get('ai', []), pid=os.getpid(), started=now(), lines=[])
     write_whole(at('filed'), out)
     for l in sub['lines']:
-        out['lines'].append(one_line(F, l, sub['sums'])); write_whole(at('filed'), out)
+        out['lines'].append(one_line(F, l, S, sub['sums'])); write_whole(at('filed'), out)
+    kept = {l['line'] for l in out['lines'] if l['state'] == 'mine'}                                 # recorded; the script comes to them
     missing, sounds = still_missing(F, S, out['ai'])
-    out.update(missing=missing, sounds=sounds, finished=now()); write_whole(at('filed'), out)
+    out.update(missing=[l for l in missing if l not in kept], sounds=sounds, finished=now()); write_whole(at('filed'), out)
     print(f'voices/record/filed-{n}.json: ' + (', '.join(f'{l["line"]} {l["state"]}' for l in out['lines']) or 'no lines'))
     return 0 if all(l['state'] == 'in' for l in out['lines']) else 1
 
@@ -289,6 +359,9 @@ def main():
     fl = sub.add_parser('file', help='what the app runs after Send')
     fl.add_argument('--film', default=argparse.SUPPRESS)
     fl.add_argument('--submission', type=int, required=True, metavar='N')
+    ck = sub.add_parser('check', help='whether a recording says its line (the app runs it)')
+    ck.add_argument('--film', default=argparse.SUPPRESS)
+    ck.add_argument('--take', required=True, metavar='FILE'); ck.add_argument('--line', required=True, metavar='VID')
     A = ap.parse_args()
     F = film.film_root(['--film', A.film] if A.film else [])
     if os.path.basename(os.path.dirname(F)) != 'films' or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,80}', os.path.basename(F)):
@@ -297,6 +370,9 @@ def main():
         sys.exit('the record page is for a Blender film ("- Video: Blender" in the brief): on Higgsfield the video model speaks the lines itself')
     if A.do == 'file': sys.exit(file_(F, A.submission))
     try:
+        if A.do == 'check':
+            signal.signal(signal.SIGALRM, give_up); signal.alarm(CHECK_SECONDS)
+            print(json.dumps(check(F, A.take, A.line), ensure_ascii=False)); return
         S = sheet(F, A.own, A.goes_on)
     except Differs as e:
         sys.exit(f'{e}\nNothing was written.')

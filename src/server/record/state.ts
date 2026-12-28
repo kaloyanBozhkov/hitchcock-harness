@@ -1,6 +1,6 @@
 // What the owner recorded on a film's record page and what became of it, all in <film>/voices/record/:
 //   page.json           the app's own, and the only file here that is written over: `rev`, who speaks (My voice or AI voice), and for each line the
-//                       recording that counts, with the words it was spoken for
+//                       recording that counts, with the words it was spoken for, what was heard in it (check.ts) and the owner's answer
 //   submitted-<n>.json  one press of Send (send.ts), never changed
 //   filed-<n>.json      what became of each line of it (the studio's record_page.py file writes it, after each line)
 // The recordings are in <film>/audio/own/, V05-page-1.m4a and on, as they came: none is ever changed, written over or deleted.
@@ -14,37 +14,44 @@ import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
+import { hearing, listenTo, type Check } from './check';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListLine } from './sheet';
 import { soundOf } from './sound';
 
 export type Voice = 'own' | 'ai';
-/** todo: to record (`was`: the words it was recorded for, when they changed) · recorded: here, not sent · sent: being put in · in: in the film ·
- *  words, nothing: not used, said otherwise or not heard · failed: the Mac could not put it in · cut: the app stopped before its turn. */
-export type Step = 'todo' | 'recorded' | 'sent' | 'in' | 'words' | 'nothing' | 'failed' | 'cut';
+/** The owner's answer when they said it in other words: their words are to stand, or it was only heard wrong. */
+export type Said = 'mine' | 'script';
+/** todo: to record (`was`: the words it was recorded for, when they changed)
+ *  listening: the Mac hears it now · right: it says the line · words: said otherwise, and the owner is asked · nothing: no words in it ·
+ *  recorded: here, and not checked · mine, said: asked and answered (their words stand; it was only heard wrong)
+ *  sent: being put in · in: in the film · kept: their words are to come into the script, and the recording waits for them ·
+ *  failed: the Mac could not put it in · cut: the app stopped before its turn. */
+export type Step = 'todo' | 'listening' | 'right' | 'words' | 'nothing' | 'recorded' | 'mine' | 'said' | 'sent' | 'in' | 'kept' | 'failed' | 'cut';
 /** The steps from which a line goes with the next Send. */
-export const SENDABLE: readonly Step[] = ['recorded', 'failed', 'cut'];
+export const SENDABLE: readonly Step[] = ['recorded', 'right', 'mine', 'said', 'failed', 'cut'];
 
-export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** An earlier recording of these words is in the film, and stays there. */ kept?: true; recording?: { path: string; seconds: number } }
+export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** It says another line, so it was not heard wrong. */ another?: true; /** An earlier recording of these words is in the film, and stays there. */ stays?: true; /** The script has the owner's own words now. */ yours?: true; /** It was to be checked, and could not be. */ unchecked?: true; recording?: { path: string; seconds: number } }
 export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; people: string[]; /** The place's picked background. */ picture?: string; lines: RecordLine[] }
 export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Alma did not hear of the last lines. */ unheard?: true }
 /** `sheet`: null while there is no list yet. */
 export interface RecordView { film: { slug: string; title: string }; rev: number; sheet: RecordSheet | null }
 
-interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string }
+interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string; check?: Check; answer?: Said }
 /** `voices`: by person (C01, never a look of theirs). */
-interface PageFile { version: 1; rev: number; /** The last submission that was told to whoever goes on (send.ts); nothing before it is told again. */ told?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
-export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string }[] }
+interface PageFile { version: 1; rev: number; /** The last submission that Alma has heard of, or that was none of hers (send.ts). */ told?: number; /** One she is being told of: found by an app that did not begin it, it may never have reached her, and is told again. */ telling?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
+export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string; answer?: Said; heard?: string }[] }
 /** A line's result as record_page.py writes it (its docstring has the fields). */
-export interface Filed { line: string; state: string; heard?: string; script?: string; why?: string }
+export interface Filed { line: string; state: string; recording?: string; heard?: string; fold?: string; another?: boolean; script?: string; why?: string; at?: Record<string, number> }
 export interface Sent extends Submission { filed: Filed[]; finished: boolean; missing: string[]; /** Lines that are only a sound, and still to be made. */ sounds: string[]; running: boolean }
 
 export const DIR = 'voices/record';
 const OWN = 'audio/own';
 /** Submissions this server is filing now, by film; on globalThis, since every route bundle that loads this module has to see
- *  the same. `telling`: films whose Alma is being told; `unheard`: those where that did not work the last time. */
-const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; unheard: Set<string> } };
-export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), unheard: new Set() });
+ *  the same. `telling`: films whose Alma is being told; `heard`: the last submission she has, also when page.json could not take
+ *  it; `unheard`: films where telling her did not work, how often, and until when she is left alone. */
+const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; heard: Map<string, number>; unheard: Map<string, { tries: number; until: number }> } };
+export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), heard: new Map(), unheard: new Map() });
 
 /** One change of a film's page at a time. */
 export function inTurn<T>(slug: string, run: () => Promise<T>): Promise<T> {
@@ -98,27 +105,61 @@ export async function submissions(film: FilmTarget): Promise<Sent[]> {
   }));
 }
 
-const RESULT: Record<string, Step> = { in: 'in', words: 'words', nothing: 'nothing' };
-function stands(line: ListLine, take: Take | undefined, sent: Sent[]): Pick<RecordLine, 'step' | 'was' | 'heard' | 'kept'> {
+/** Lines whose recording is in the film by audio/lines.json, whoever filed it: "V05" → the recording. */
+async function inFilm(film: FilmTarget): Promise<Map<string, string>> {
+  let lines: unknown;
+  try { lines = JSON.parse((await readText(path.join(film.dir, 'audio', 'lines.json'))) ?? '[]'); } catch { lines = []; }
+  return new Map((Array.isArray(lines) ? lines : []).map(asRecord).flatMap((l): [string, string][] => {
+    const from = asString(asRecord(Array.isArray(l?.takes) ? l.takes[0] : undefined)?.recording);
+    return l?.own === true && l.verified === true && asString(l.id) && from ? [[l.id as string, from]] : [];
+  }));
+}
+
+type Stand = Pick<RecordLine, 'step' | 'was' | 'heard' | 'another' | 'stays' | 'yours' | 'unchecked'> & { /** What was heard, as words are compared. */ fold?: string };
+function stands(line: ListLine, take: Take | undefined, { sent, there }: { sent: Sent[]; there: Map<string, string> }, listening: boolean): Stand {
   if (!take) return { step: 'todo' };
-  if (take.fold !== line.fold && take.words !== line.words) return { step: 'todo', was: take.words };
+  // the owner's own words, which the script has now
+  const yours = take.answer === 'mine' && take.check?.fold === line.fold;
+  if (take.fold !== line.fold && take.words !== line.words && !yours) return { step: 'todo', was: take.words };
+  if (there.get(line.id) === take.file) return { step: 'in' };
+  const asked = (x: { heard?: string; fold?: string; another?: boolean } | undefined): Stand => ({ step: 'words', heard: asString(x?.heard) ?? '', fold: asString(x?.fold) ?? '', ...(x?.another ? { another: true as const } : {}) });
+  const stays = there.has(line.id) || sent.some((s) => s.lines.some((l) => l.line === line.id && l.words === line.words) && s.filed.some((f) => f.line === line.id && f.state === 'in')) ? { stays: true as const } : {};
+  const answered: Stand | undefined = take.answer && { ...asked(take.check), step: take.answer === 'mine' ? 'mine' : 'said' };
+
   const last = sent.findLast((s) => s.lines.some((l) => l.line === line.id && l.recording === take.file));
-  if (!last) return { step: 'recorded' };
-  const got = last.filed.find((f) => f.line === line.id);
-  if (!got) return { step: last.running ? 'sent' : 'cut' };
-  const kept = got.state !== 'in' && sent.some((s) => s.lines.some((l) => l.line === line.id && l.words === line.words) && s.filed.some((f) => f.line === line.id && f.state === 'in'));
-  return { step: RESULT[got.state] ?? 'failed', ...(kept ? { kept: true as const } : {}), ...(got.state === 'words' && asString(got.heard) ? { heard: got.heard } : {}) };
+  const got = last?.filed.find((f) => f.line === line.id);
+  if (last && !got) return { step: last.running ? 'sent' : 'cut' };
+  if (yours && got?.state !== 'failed' && got?.state !== 'in') return { step: 'right', yours: true };
+  switch (got?.state) {
+    case undefined: break;
+    case 'in': return { step: 'in' };
+    case 'mine': return { step: 'kept', heard: take.check?.heard };
+    case 'nothing': return { step: 'nothing', ...stays };
+    // answered since, or to be asked (again)
+    case 'words': return answered && take.answer !== last!.lines.find((l) => l.line === line.id)!.answer ? answered : { ...asked(got), ...stays };
+    default: return { step: 'failed', ...(yours ? { yours: true as const } : {}) };
+  }
+  if (answered) return answered;
+  if (listening) return { step: 'listening' };
+  switch (take.check?.state) {
+    case 'right': return { step: 'right' };
+    case 'words': return { ...asked(take.check), ...stays };
+    case 'nothing': return { step: 'nothing', ...stays };
+    case 'failed': return { step: 'recorded', unchecked: true };
+    default: return { step: 'recorded' };
+  }
 }
 
 /** Everything a change needs to know, read once in its turn. */
 export async function readRecord(slug: string) {
   const { film, list } = await openList(slug);
-  const [{ page, text }, sent] = await Promise.all([readPage(film), submissions(film)]);
-  return { film, list, page, sent, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
+  const [{ page, text }, sent, there] = await Promise.all([readPage(film), submissions(film), inFilm(film)]);
+  const stand = (l: ListLine): Stand => { const take = page.lines[l.id]; return stands(l, take, { sent, there }, !!take && hearing(film, take.file)); };
+  return { film, list, page, sent, stand, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
 }
 type Read = Awaited<ReturnType<typeof readRecord>>;
 
-async function sheetOf(film: FilmTarget, list: List, { page, sent }: Read): Promise<RecordSheet> {
+async function sheetOf(film: FilmTarget, list: List, { page, sent, stand }: Read): Promise<RecordSheet> {
   const [has, old] = await Promise.all([filmNow(film, list), isOld(film, list)]);
   const told = new Set(sent.at(-1)?.ai);
   return {
@@ -132,14 +173,17 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent }: Read): Prom
       const picture = has.background(s.id);
       return {
         id: s.id, label: has.label(s.id), title: s.title, happens: s.happens, people: s.people, ...(picture ? { picture } : {}),
-        lines: s.lines.map(({ fold, ...l }): RecordLine => {
-          const take = page.lines[l.id];
-          const at = stands({ ...l, fold }, take, sent);
+        lines: s.lines.map((line): RecordLine => {
+          const { id, character, feeling, words, read } = line;
+          const l = { id, character, feeling, words, read };
+          const take = page.lines[id];
+          const at = { ...stand(line) };
+          delete at.fold;
           return { ...l, ...at, ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
         }),
       };
     }),
-    ...(old ? { changed: true as const } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) ? { unheard: true as const } : {}),
+    ...(old ? { changed: true as const } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) && sent.some((s) => !s.running && s.submission > Math.max(page.told ?? 0, now.heard.get(film.slug) ?? 0)) ? { unheard: true as const } : {}),
   };
 }
 
@@ -183,6 +227,31 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
     await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);
     await done();
+    listenTo(film, line.id, file, (check) => keepCheck(slug, line.id, file, check));
+    return recordView(slug);
+  });
+}
+
+/** What was heard, written beside the recording it was heard in, when that is still the line's. It is no change of the owner's, so
+ *  `rev` stays and no page is out of date by it. */
+function keepCheck(slug: string, line: string, file: string, check: Check): Promise<void> {
+  return inTurn(slug, async () => {
+    const { page, save } = await readRecord(slug);
+    if (page.lines[line]?.file === file) await save({ ...page, lines: { ...page.lines, [line]: { ...page.lines[line], check } } }, `${line}: listened to, ${check.state}`);
+  });
+}
+
+/** The owner's answer to "You said it differently", for this line and this recording only. Nothing is changed in the script here:
+ *  their words are told with Send. */
+export function answerWords(slug: string, input: { line?: unknown; answer?: unknown; rev?: unknown }): Promise<RecordView> {
+  return inTurn(slug, async () => {
+    const { list, page, stand, save } = await readFor(slug, input.rev);
+    const line = list.scenes.flatMap((s) => s.lines).find((l) => l.id === input.line);
+    const at = line && stand(line);
+    if (!line || !at || !['words', 'mine', 'said'].includes(at.step) || (input.answer !== 'mine' && input.answer !== 'script') || (input.answer === 'script' && at.another) || !at.heard)
+      throw new RecordRefused('That answer does not fit the line any more. Look again.', 409, true);
+    const check: Check = { state: 'words', heard: at.heard, fold: at.fold ?? '', ...(at.another ? { another: true as const } : {}) };
+    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { ...page.lines[line.id], check, answer: input.answer } } }, `${line.id}: ${input.answer === 'mine' ? 'the owner’s words are to stand' : 'it was only heard wrong'}`);
     return recordView(slug);
   });
 }

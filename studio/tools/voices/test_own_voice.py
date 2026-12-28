@@ -236,6 +236,56 @@ class Own(unittest.TestCase):
             self.assertEqual([film._stt.whisper_cmd('a', 'b', language=l)[-4:] for l in ('bg', 'en')],
                              [['--model', 'large-v3-turbo', '--language', 'bg'], ['a', 'b', '--model', 'small.en']])
 
+    def test_the_same_words_spelt_otherwise(self):
+        """Each way Whisper spells the same words is the line, and beside it one that is not and is still asked about."""
+        for script, same, other in (("I'm here, and I don't care.", 'I am here and I do not care', "I'm here and I didn't care"), ('We are going to eat.', "We're going to eat", 'We are gonna eat'),
+                                    ("It is late.", "It's late", 'It was late'), ('I can not. You will not.', "I can't. You won't", "I can. You won't"),
+                                    ('Имам пет лева.', 'Имам 5 лева', 'Имам 6 лева'), ('Имам 5 лева.', 'Имам пет лева', 'Имам шест лева'), ('На двадесет и пет съм.', 'На 25 съм', 'На 24 съм'),
+                                    ('На 25 съм.', 'На двайсет и пет съм', 'На двайсет и шест съм'), ('Чакам един ден.', 'Чакам 1 ден', 'Чакам една ден'),
+                                    ('Ела в 5.', 'Ела в пет', 'Ела в шест'), ('Пет.', '5', '6'), ('5 часа.', 'пет часа', 'шест часа'), ('Ела в 25.', 'Ела в двайсет и пет', 'Ела в двайсет и'),
+                                    ('Agnes is here.', 'Agnes is here', 'Agness is here'), ("Let's go!", 'Let’s go', 'Let us go'), ("I can.", 'I can', "I can't"),
+                                    ("Who ate it?", 'Um who ate it?', 'Well um who ate it?'), ('Who ate it?', 'Ъ who ate it?', 'Who um ate it?'), ('Um, who ate it?', 'Um who ate it?', 'Who ate it?')):
+            for heard, right in ((same, True), (other, False)):
+                with self.subTest(script=script, heard=heard):
+                    shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw')); self.spec(script)
+                    code, out, _ = self.tool('own_voice.py', *self.recording('a.wav', [0.6, heard, 0.6]), '--lines', 'V01')
+                    self.assertEqual((code, 'OTHER WORDS' in out), (0, False) if right else (1, True), out)
+                    if right: self.assertTrue(self.lines()['V01']['verified'])
+        # the "um" is not in the line's sound
+        self.spec('Къде е той?'); self.ok('own_voice.py', *self.recording('b.wav', [0.6, 'Ъ къде е той?', 0.6]), '--lines', 'V01')
+        l = self.lines()['V01']; self.assertEqual(l['transcript'], 'къде е той?'); self.assertAlmostEqual(l['speech_end'] - l['speech_start'], 2 * STEP + WORD, delta=0.08)
+        # a contraction in the film's own EQUIV
+        self.assertEqual(film.canon('I dunno', {'dunno': "don't know"}), film.canon("I don't know"))
+
+    def test_an_ai_voice_that_says_the_opposite(self):
+        """A line is looked for inside a take, which may speak the line before it too: only on whole words."""
+        for script, heard, right in (('I can.', "I can't.", False), ('Yes, I do.', "Yes, I don't.", False), ('Now we will.', "Now we won't.", False), ('She is.', "She isn't.", False), ('Will you?', "I'll you?", False),
+                                     ('I can.', 'I can.', True), ("I can't.", 'I cannot.', True), ('I can.', 'Who is it? I can.', True), ('We will.', "She can't. We'll", True)):
+            with self.subTest(script=script, heard=heard):
+                shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw'))
+                self.put('voices/spec.py', f"LINES = [('V01', 'C02', '', [{script!r}])]\n"); self.ai_take('V01', 1, heard); self.tool('record.py')
+                self.assertEqual(self.lines()['V01']['verified'], right)
+
+    def test_a_thank_you_that_nobody_said(self):
+        def said(script, parts, *over):
+            """over: words Whisper wrote over the silence at the end, one second after the sound"""
+            shutil.rmtree(os.path.join(self.film, 'audio')); os.makedirs(os.path.join(self.film, 'audio', 'raw')); self.spec(script)
+            rec = self.recording('a.wav', [0.6, *parts, 2.5])
+            with open(rec[2]) as fh: W = json.load(fh)
+            for w in over: at = W[-1]['end'] + (0.3 if W[-1]['text'] not in over else 0); W.append(dict(text=w, start=at, end=at + 0.4, type='word'))
+            with open(rec[2], 'w') as fh: json.dump(W, fh)
+            code, out, _ = self.tool('own_voice.py', *rec, '--lines', 'V01'); return code, 'OTHER WORDS' in out
+        self.assertEqual(said('Not once.', ['Not once.'], 'Thank', 'you.'), (0, False))
+        self.assertEqual(said('Not once.', ['Not once.'], 'Never', 'again.'), (1, True))                  # not one of its inventions
+        self.assertEqual(said('Not once.', ['Not once.', 0.5, 'Thank you.']), (1, True))                  # somebody said it
+        self.assertEqual(said('Not once, thank you.', ['Not once, thank you.']), (0, False))
+        self.assertEqual(said('Not once, thank you.', ['Not once,'], 'Thank', 'you.'), (0, False))        # the line has it: Whisper is believed
+
+    def test_a_recording_by_its_path_in_the_film(self):
+        self.ok('own_voice.py', *self.recording('note.wav', [0.5, "Who's there?", 0.5]), '--lines', 'V01'); n = len(self.lines()['V01'].get('previous', []))
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'own_voice.py'), 'audio/own/note.wav', '--lines', 'V01'], cwd=STUDIO, env=dict(os.environ, FILM=self.film), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertEqual(len(self.lines()['V01'].get('previous', [])), n + 1)
+
     def test_the_files_are_kept(self):
         first = self.recording('Note.wav', [0.5, "Who's there?", 0.5]); second = self.recording('two/note.wav', [0.7, "Who's there?", 0.7])
         self.ok('own_voice.py', *first, '--lines', 'V01'); self.ok('own_voice.py', *second, '--lines', 'V01')

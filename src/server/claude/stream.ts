@@ -23,6 +23,9 @@ function now(): string {
 export interface StreamSignals {
   sessionId?: string;
   init?: { model?: string; cwd?: string; permissionMode?: string; mcp: { name: string; status: string }[]; tools: number; skills: number };
+  /** Alma's own words or tool in the main thread: the model answered, and not the CLI in its place ("Please run /login",
+   *  a limit), nor a sub-agent. */
+  hers?: true;
   result?: { ok: boolean; totalCostUsd?: number; durationMs?: number; sessionId: string };
   controlRequest?: { requestId: string; subtype?: string };
   /** rate_limit_event's rate_limit_info as sent: the account's usage windows (accounts.ts reads it). */
@@ -71,6 +74,7 @@ export class StreamParser {
       case 'system':
         return this.system(msg, at, signals);
       case 'stream_event':
+        if (!msg.parent_tool_use_id && obj(msg.event).type === 'content_block_delta') signals.hers = true;
         return this.partial(msg, at);
       case 'assistant':
         return this.assistant(msg, at, signals);
@@ -200,6 +204,7 @@ export class StreamParser {
     const m = obj(msg.message);
     const mid = s(m.id) ?? s(msg.uuid) ?? randomUUID();
     const content = Array.isArray(m.content) ? m.content : [];
+    if (!parent && content.length && !msg.error && m.model !== '<synthetic>') signals.hers = true;
     const out: ThreadEvent[] = [];
     if (msg.error && !content.length) out.push({ kind: 'error', id: s(msg.uuid) ?? randomUUID(), at, text: oneLine(`Alma could not answer: ${String(msg.error)}`) });
     for (const raw of content) {

@@ -316,7 +316,14 @@ async function call(op: string, film: string | undefined, args: Record<string, u
       const text = String(args.text ?? '');
       const key = typeof args.key === 'string' ? `${need()}\n${createHash('sha256').update(text).digest('hex').slice(0, 16)}\n${args.key}` : undefined;
       const hit = key ? sent.get(key) : undefined;
-      if (hit) return hit.p;
+      if (hit) {
+        // a message that was dropped on its way to her (she could not start, say) was none: the same key sends it again
+        const was = await hit.p.catch(() => undefined);
+        if (!was || ensure(need()).messageAt(was.event.id) !== 'dropped') return hit.p;
+        const again = sent.get(key!);
+        if (again && again !== hit) return again.p;
+        sent.delete(key!);
+      }
       // a message calls a restart's closing off and is taken here (it never waits for the next keeper)
       callOff(`a message for film ${need()}`);
       const a = ensure(need());
@@ -329,6 +336,7 @@ async function call(op: string, film: string | undefined, args: Record<string, u
       }
       return p;
     }
+    case 'messageAt': return ensure(need()).messageAt(String(args.id)) ?? null;
     case 'interrupt': return ensure(need()).interrupt();
     case 'setModel': {
       const a = ensure(need());

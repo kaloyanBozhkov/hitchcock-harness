@@ -2,7 +2,8 @@
 - film_root(): the film folder, from --film PATH or the FILM environment variable
 - load_spec(): the film's own tables in <film>/voices/spec.py (copy spec_template.py there)
 - lines.json read/write, lock_lines() for a run that does both, a snapshot before a run changes it, and keep_previous() for a file about to be replaced
-- canon(): transcript folding so "23" matches "twenty-three"
+- canon(): transcript folding so "23" matches "twenty-three" and "I'm" matches "I am"; as_written(): a recording's numbers
+  as the script has them, in digits or in Bulgarian words; whole_words(): where words stand in what was heard
 - stt_words(), stt_text(), words_of(): word times from Whisper on this Mac (tools/lib/stt.py); words_of() caches them in
   a <file>.stt.json beside the file; words_for(): cached in audio/caption-words.json under "LID:seconds"
 - the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
@@ -170,7 +171,9 @@ def load_lines(F):
 
 def save_lines(F, L):
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True)
-    json.dump(L, open(lines_file(F), 'w'), indent=1, ensure_ascii=False)
+    p = lines_file(F)                               # whole or not at all: others read it without the lock
+    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(L, fh, indent=1, ensure_ascii=False)
+    os.replace(p + '.tmp', p)
 
 
 def lock_lines(F):
@@ -181,7 +184,7 @@ def lock_lines(F):
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         print('audio/lines.json is being written by another run: waiting for it', file=sys.stderr, flush=True); fcntl.flock(lock, fcntl.LOCK_EX)
     return lock
 
@@ -208,6 +211,21 @@ def keep_previous(F, path, tag='t'):
 # spellings and numbers the transcriber may choose for the same spoken words; a film adds its own numbers in
 # spec.EQUIV ('100': 'a hundred'); 0 to 99 are known (number())
 EQUIV = {'summarize': 'summarise', 'summarized': 'summarised', 'neighbor': 'neighbour', 'honor': 'honour', 'ok': 'okay'}
+# a Bulgarian number's short form is the long one: двайсет, единайсет
+EQUIV.update({'двайсет': 'двадесет', 'трийсет': 'тридесет', 'четирийсет': 'четиридесет', 'шейсет': 'шестдесет'},
+             **{f'{n}найсет': f'{n}надесет' for n in 'еди два три четири пет шест седем осем девет'.split()})
+CONTRACTED = {"can't": 'can not', 'cannot': 'can not', "won't": 'will not', "shan't": 'shall not', "i'm": 'i am'}      # not let's: "let us go" can ask to be let go
+IS = {"it's", "he's", "she's", "that's", "there's", "here's", "what's", "who's", "where's", "how's", "when's", "why's"}      # no name's: Agnes's
+
+
+def whole(t):
+    """A contraction as the words it stands for ("don't": "do not"); anything else as it is, and so are words of their own (gonna,
+    ain't). "It's" is "it is", "I'd" is "I would": said for "it has", "I had", they are asked about."""
+    if t in CONTRACTED: return CONTRACTED[t]
+    if t in IS: return t[:-2] + ' is'
+    m = re.fullmatch(r"(\w+)(n't|'re|'ve|'ll)", t)
+    if m and t != "ain't": return f'{m[1]} ' + {"n't": 'not', "'re": 'are', "'ve": 'have', "'ll": 'will'}[m[2]]
+    return re.sub(r"^(i|you|he|she|it|we|they)'d$", r'\1 would', t)
 
 
 ONES = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen '
@@ -251,7 +269,49 @@ def canon(text, extra=None):
         t = t.strip("'")
         if t == unit: unit = None; continue          # the film's own {'5': 'five dollars'} has said it already
         unit = next((w for w in eq[t].split()[-1:] if w.rstrip('s') in MONEY.values()), None) if t in eq else None
-        for u in eq.get(t, t).split() if t else (): out.extend(number(u).split())
+        for u in eq.get(t, t).split() if t else ():
+            for v in whole(u).split(): out.extend(number(v).split())
+    return out
+
+
+def whole_words(toks, want):
+    """Where the words want (as canon has them) stand in what was heard, toks: [(which word, a word of canon's)]: the place of the first
+    in toks, None when they do not. On whole words only: "I can" is not in "I can't", which canon has as three."""
+    n = len(want)
+    return next((j for j in range(len(toks) - n + 1) if n and [t for _, t in toks[j:j + n]] == want
+                 and sum(toks[j][0] <= i <= toks[j + n - 1][0] for i, _ in toks) == n), None)
+
+
+def _bulgarian():
+    """{0 to 99: [its words, one form a gender]}"""
+    ones = [['нула'], ['един', 'една', 'едно'], ['два', 'две'], ['три'], ['четири'], ['пет'], ['шест'], ['седем'], ['осем'], ['девет']]
+    out = {n: [(w,) for w in ws] for n, ws in enumerate(ones)}; out[10] = [('десет',)]
+    out.update({10 + n: [(w + 'надесет',)] for n, w in enumerate('еди два три четири пет шест седем осем девет'.split(), 1)})
+    for t, w in enumerate('двадесет тридесет четиридесет петдесет шестдесет седемдесет осемдесет деветдесет'.split(), 2):
+        out[10 * t] = [(w,)]
+        out.update({10 * t + n: [(w, 'и', one) for one in ones[n]] for n in range(1, 10)})
+    return out
+
+
+BULGARIAN = _bulgarian()
+BULGARIAN_IS = {form: n for n, forms in BULGARIAN.items() for form in forms}
+
+
+def as_written(W, texts, extra=None):
+    """The words heard in a recording, a number of 0 to 99 put as the lines have it: in digits or in Bulgarian words ("5", "пет"; "една"
+    is never "един"). texts: the lines' words. Everything else stays, for the person to be asked about; a name Whisper
+    keeps misspelling goes into the film's EQUIV."""
+    lines = [' ' + ' '.join(canon(t, extra)) + ' ' for t in texts]; has = lambda toks: any(f' {" ".join(toks)} ' in l for l in lines)
+    out, i = [], 0
+    while i < len(W):
+        w, step = W[i], 1; toks = canon(w['text'], extra); bare = words(w['text'])
+        for k in (3, 1) if i + 3 <= len(W) else (1,):
+            form = tuple(t for x in W[i:i + k] for t in canon(x['text'], extra)); n = BULGARIAN_IS.get(form)
+            if n is not None and not has(form) and has(canon(str(n))): w, step = dict(w, text=str(n), end=W[i + k - 1]['end']), k; break
+        else:
+            if len(bare) == 1 and re.fullmatch(r'\d|[1-9]\d', bare[0]) and not has(toks):
+                w = dict(w, text=next((' '.join(f) for f in BULGARIAN[int(bare[0])] if has(f)), w['text']))
+        out.append(w); i += step
     return out
 
 

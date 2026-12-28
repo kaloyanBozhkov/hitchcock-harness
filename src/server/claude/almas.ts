@@ -30,6 +30,8 @@ export interface AlmaHandle {
   subscribe(fn: (ev: ThreadEvent) => void, onInfo?: (info: ThreadInfo) => void): () => void;
   /** `key`: the same key again is the same message (keeper only; in process it is not needed). */
   send(text: string, context?: HarnessContext, key?: string): Promise<ThreadEvent>;
+  /** Where a message is that send() took (process.ts); undefined for one nobody knows any more. */
+  messageAt(id: string): 'waiting' | 'out' | 'dropped' | undefined | Promise<'waiting' | 'out' | 'dropped' | undefined>;
   interrupt(): Promise<{ ok: boolean; error?: string }>;
   setModel(model: AlmaModel): Promise<{ ok: boolean; error?: string }>;
   stopTask(id: string): Promise<{ ok: boolean; error?: string }>;

@@ -167,6 +167,14 @@ export class RemoteAlma {
     if (r.info) this.lastInfo = r.info;
     return r.event;
   }
+  async messageAt(id: string): Promise<'waiting' | 'out' | 'dropped' | undefined> {
+    try {
+      return ((await this.client.call('messageAt', this.film, { id })) ?? undefined) as 'waiting' | 'out' | 'dropped' | undefined;
+    } catch (e) {
+      // away for a moment: asked again. A keeper from before this question took the message, and that is all it can say
+      return e instanceof KeeperUnavailable ? 'waiting' : 'out';
+    }
+  }
   interrupt(): Promise<{ ok: boolean; error?: string }> {
     return this.client.call('interrupt', this.film) as Promise<{ ok: boolean; error?: string }>;
   }

@@ -2,8 +2,8 @@
 (the whole file when it has no such heading), one entry per dialogue row in film order. A dialogue row is
     **NAME:** "words"      or      **NAME** *(direction):* "words"
 and only the words in quotes are spoken; rows without quotes, action lines and "[N s]" timings are skipped.
-    lines(path) -> [{"gen": "S1", "n": 1, "who": "Maren", "name": "MAREN", "line": "Is the lamp lit?"}, ...]
-"who" is the name as the captions spell it (who_of()): as the ID table does, else a capitalised name title-cased (MAREN -> Maren, AI stays).
+    lines(path) -> [{"gen": "S1", "n": 1, "who": "Maren", "name": "MAREN", "line": "Is the lamp lit?", "at": 31}, ...]
+"at" is the row's line in the file, from 1. "who" is the name as the captions spell it (who_of()): as the ID table does, else a capitalised name title-cased (MAREN -> Maren, AI stays).
     scenes(path) -> [{"gen": "S1", "title": "The lamp", "place": "L01", "placed": "the shore", "action": ["Rain on the glass."]}, ...]
 every such section in film order, also one nobody speaks in: its heading, and what the frame shows, line by line without the timings.
 Shared by tools/release/make_script_json.py, tools/takes/verify_clip.py and tools/voices/record_page.py."""
@@ -43,12 +43,12 @@ def who_of(name, names=None):
 
 
 def _script(path):
-    """script.md's lines, and those under "## Script" alone (all of them without that heading)"""
+    """script.md's lines, those under "## Script" alone (all of them without that heading), and how many stand before those"""
     with open(path, encoding='utf-8') as fh:
         text = fh.read().splitlines()
     start = next((i for i, l in enumerate(text) if re.match(r'^##\s+Script\b', l)), None)
     end = next((i for i in range((start or 0) + 1, len(text)) if re.match(r'^##\s', text[i])), len(text))
-    return text, text if start is None else text[start + 1:end]
+    return text, text if start is None else text[start + 1:end], 0 if start is None else start + 1
 
 
 def scenes(path):
@@ -69,9 +69,9 @@ def scenes(path):
 
 
 def lines(path):
-    whole, text = _script(path); names = names_in(whole)
+    whole, text, before = _script(path); names = names_in(whole)
     out, gen, n = [], None, 0
-    for l in text:
+    for at, l in enumerate(text, before + 1):
         s = l.strip()
         if s.startswith('### '):
             m = GEN.match(s); gen = m.group(1) if m else None; n = 0
@@ -85,7 +85,7 @@ def lines(path):
         if not said:
             continue
         n += 1
-        out.append(dict(gen=gen, n=n, who=who_of(m.group('name'), names), name=m.group('name').strip(), line=said))
+        out.append(dict(gen=gen, n=n, who=who_of(m.group('name'), names), name=m.group('name').strip(), line=said, at=at))
     return out
 
 

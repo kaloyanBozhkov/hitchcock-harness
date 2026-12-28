@@ -6,5 +6,6 @@ export async function register(): Promise<void> {
   // compressed JSON answers: Next's own gzip on every route answer, the state and thread's own brotli (server/encoding.ts)
   (await import('./server/encoding')).fixResponses();
   const { startAlmaLayer } = await import('./server/claude/almas');
-  void startAlmaLayer().catch(() => undefined);
+  // then lines filed on a record page while the app was away: whoever goes on with the film hears of them
+  void startAlmaLayer().catch(() => undefined).then(async () => (await import('./server/record/send')).tellAll()).catch(() => undefined);
 }

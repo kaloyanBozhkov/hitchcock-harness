@@ -38,7 +38,7 @@ recording, so the spec matches the file.
 | `record.py` | `record.py [--todo] [--redo V05 …] [--changed] [--read [--take N]]` | builds every line from its raw takes in `audio/raw/<VID>-<name>-<part>.mp3`: checks the words, cuts a line out of a take with context, joins parts, trims, applies `TEMPO` → `audio/lines/`, `audio/lines.json`, `audio/table-read-vN`; `--todo` lists the takes still to speak |
 | `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--how raw\|clean\|studio] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
 | `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
-| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `file --submission N` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
+| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -77,8 +77,10 @@ can have an AI voice.
   command again) or record the line again. With few or no words in common, a line is still told by its place between the
   lines around it. The tool never edits the script. When Whisper only misheard a name, and the
   person says so, `--said V05` files the stretch that was shown for the line, and nothing else, for exactly the script's words
-  of now (what was shown is kept in `audio/own/<recording>.shown.json`). 0 to 99 count the same in digits
-  and in words; the film's other numbers go in `EQUIV`.
+  of now (what was shown is kept in `audio/own/<recording>.shown.json`). The film's own spellings go in `EQUIV`.
+- **The same words in another spelling are the same words** (`film.py` `canon`, `as_written`; the record page's check uses them too): 0 to 99 in
+  digits and in English or Bulgarian words, contractions ("I'm", "I am"; "don't", "do not"). A name that Whisper keeps misspelling goes into `EQUIV`. An "um", "uh" or "ъ" right before a line is left out of it, and so is a "Thank you." at the end that Whisper
+  wrote over silence. Everything else is asked about: "gonna" for "going to", "една" for "един", an "um" inside the line.
 - **Nothing is passed over.** The lines named, or with none named every line of theirs that has no recording yet, are the
   ones the person was meant to speak: each one that was not filed is named, and the run ends with exit 1. So when only some
   lines were recorded, name them with `--lines`.
@@ -162,8 +164,15 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
   with `finished` at the end. Whoever goes on with the film reads that file: for each line its `state`, `in` (with `file`, `seconds`,
-  `speech_start`, `speech_end`, `transcript`), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
+  `speech_start`, `speech_end`, `transcript`), `mine` (their own words are to stand, below), `words` (`script` and `heard`; not used), `nothing` (no speech in it) or `failed` (`why`); `missing`, the lines still to
   record; and `ai`, the characters the person wants an AI voice for after all.
+- **Each recording is checked as it comes up** (`record_page.py check --take <file> --line V05`, which the app runs): against the list's words, never with
+  `spec.py`. The person is asked when they said it differently. "I did say the script" is filed with `own_voice.py --said`, when what is heard at filing is what
+  they were shown; else they are asked again.
+- **"Keep my words"** is their yes to those words, for that line only. `filed-<n>.json` then has `state` `mine`, `script` (the words of now), `heard` (theirs,
+  as Whisper wrote them: mend a comma or a capital, never a word) and `at`, the line of each file where they go (`{"script.md": 31,
+  "voices/spec.py": 12}`). Put them into both, `script.md` as a new version, and run `make`. The page then has the same recording as right, and it goes in with
+  their next Send; on the Mac, `own_voice.py <recording> --lines V05` files it at once. Nobody records it again.
 - `sounds` in that file: their lines that are only a sound ("[laughs]"). The page cannot record one, and nothing waits for it, but it is still to be made.
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.
