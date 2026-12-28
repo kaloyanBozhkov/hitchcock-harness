@@ -267,6 +267,8 @@ avoid: realistic, photoreal, smooth skin, rounded shapes, detailed fingers
 | `toon.bands` | integer 2–4 | `2` | The number of light bands (with `shader` `toon`) |
 | `toon.shadow_tint` | colour | `[0.6, 0.6, 0.75]` | The colour multiplied into the shadow band |
 | `toon.rim` | number 0–1 | `0` | Rim-light strength; 0 is off |
+| `toon.rim_color` | colour | `[1, 1, 1]` | The rim's colour, on top of the light's own: `[1, 0.7, 0.32]` is a warm edge |
+| `toon.shadow_edge` | number 0–0.5 | `0` | How softly a shadow ends: `0.25` is painted, `0.01` cut out. `0`: as `lighting.shadows` says (`soft` 0.1, `hard` 0.012) |
 | `outline.on` | boolean | `false` | Draw an ink outline |
 | `outline.width_px` | number 0.5–40 | `2` | Line width in pixels at a 1080 short side, the same near and far; a 480p draft scales it down. With `of_height` it is the most a close-up gets: a wide one there and a small share here make a line that grows with the character, as if drawn on it |
 | `outline.color` | colour | `[0.05, 0.05, 0.05]` | The line colour |
