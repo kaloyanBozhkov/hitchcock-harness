@@ -194,6 +194,13 @@ class Lap(unittest.TestCase):
             self.assertAlmostEqual(dist(tip, body.shoulder(P, s)), body.REACH * P['arm'], delta=1e-9)  # as far toward the knee as it reaches
             self.assertEqual(body.hand(P, 'lap', x, None), tip)
 
+    def test_a_round_belly_over_the_lap_has_the_hands_before_it(self):
+        P0 = fixtures()['tall-1.95']; far = body.lap(P0, 1)[0]; E = {n: dict(dict.fromkeys(body.EXTENT_KEYS, 0.05), vertices=10) for n in body.BONES}; belly = lambda r: dict(P0, extents={**E, 'hips': dict(E['hips'], front=r, left=r, right=r)})
+        self.assertEqual(body.lap(belly(0.1), 1)[0], far, 'a slim one keeps its lap'); r = 1.3 * math.hypot(*far[:2]); self.assertLess(r + 0.05, body.REACH * P0['arm'])
+        for s, x in body.SIDES:
+            tip, short = body.lap(belly(r), x); self.assertEqual((short, tip[2]), (0.0, far[2])); self.assertAlmostEqual(math.hypot(*tip[:2]), r + 0.05, delta=1e-9); self.assertGreater(x * tip[0], 0); self.assertLess(tip[1], 0)
+        self.assertEqual(body.lap(dict(belly(r), arm=0.3), 1)[1] > 0, body.lap(dict(P0, arm=0.3), 1)[1] > 0, 'and what no arm reaches is as it was')
+
     def test_out_of_reach_as_low_as_the_arm_goes(self):
         P = fixtures(1.0)['cute']                     # the chibi fixture: its hanging hands are at its belly
         for s, x in body.SIDES:

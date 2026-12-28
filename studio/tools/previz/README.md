@@ -245,7 +245,8 @@ On a fitted figure the `lap` hands land on the seated thighs' top (the thighs' f
 slid back toward the hip when the knee end is past the arm's reach; a figure whose arms reach no point of its thighs'
 top (a chibi whose hanging hands are at its belly) keys them as low as the arms go and prints `previz kit: WARN <FIG> lap
 at <t>s is <d> m past its <side> arm's reach`. Its grey thighs are as thick as the body's (`thigh_r` behind, `thigh_top`
-in front), so it rests on the cushion; the mannequin's keep 0.062. With a version's extents, the presets whose hands pass
+in front), so it rests on the cushion; the mannequin's keep 0.062. Where a round belly (the extents') covers the lap of short
+legs, the hands lie before it, to its sides (`body.beside()`). With a version's extents, the presets whose hands pass
 the torso clear it (`front`, `wrists_front` and `crossed` in front, `behind` at the back): the fingertips and the elbow
 poles move by as much as the torso and the arms are thicker than the grey parts, and a short arm's hands stop toward
 their own side (within 0.85 of the arm, the elbow bent and out); `crossed` folds the forearms on the torso's front, as
