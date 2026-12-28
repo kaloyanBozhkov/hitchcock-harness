@@ -9,7 +9,7 @@ Each bone hangs on a damped spring (simulate()): its tip is drawn to where its p
 the body speeds up or stops, and is still with it at an even pace. On top:
     a small sway of its own, and now and then an ear twitches (KINDS), from a seed made of the scene and the character
     what the character feels (feel(), as strong as it is): FELT; sad and crying let the ears down and the tail hang, happy and laughing
-    raise the ears and wag the tail, anger lays the ears back
+    raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down; a short round tail wags a little
 Nothing jumps. The spring follows the path of the body evened out over SMOOTH seconds (evened()), or every step of a walk would shake a tail; a bone bends
 at most its kind's `most` degrees off its place, softly, however fast the head turns. And it is never pushed: where the whole bend would take a part of it that
 stands clear into the head, the torso or the thighs (Body), or under the floor (z 0), it is only bent as far as there is room (room()), and it comes there
@@ -30,6 +30,8 @@ FELT = {
     'tail': {'happy': dict(wag=(24, 1.5)), 'laugh': dict(wag=(32, 2.1)), 'sad': dict(to='down', by=34, sway=0.4), 'cry': dict(to='down', by=44, sway=0.3), 'angry': dict(wag=(12, 2.6), sway=0.5)}}
 WAYS = {'up': (0.0, 0.0, 1.0), 'down': (0.85, 0.15, -0.5), 'back': (0.25, 1.0, 0.1)}      # for the left side of the head: outward is mirrored for the right; a chain in the middle hangs straight down
 TWITCH, EVERY = 0.30, (3.5, 8.0)        # s it takes; s from one to the next
+HANGS = 0.25                            # over the last so much of the way down (of its length) an ear leans less and less: no edge its own sway could cross
+STUB = 3                                # bones a tail needs to wag as far as FELT says; a shorter one (a rabbit's, one bone) wags by its share
 LAG = 0.55                              # rad a bone swings and wags after the one before it: a wave down the tail
 STEPS = 4                               # of the spring in a frame
 JUMP = 0.5                              # chain lengths its base goes in one frame: that is no movement but a new place, and it starts anew there
@@ -80,9 +82,10 @@ def wish(chain, i, t, felt, axes, along, own):
     k, n = KINDS[chain['kind']], len(chain['bones']); part = share(i, n); feels = [(v, FELT[chain['kind']][m]) for m, v in felt.items() if m in FELT[chain['kind']]]
     turn, lift = (chain.get('rest') or [(0, 0)] * n)[i]; calm = 1.0
     for v, f in feels: calm *= 1 + v * (f.get('sway', 1.0) - 1)
-    wave = lambda hz: math.sin(2 * math.pi * hz * t + own['phase'] - LAG * i); side = part * k['sway'][0] * calm * wave(k['sway'][1])
+    short = min(1.0, n / STUB) if chain['kind'] == 'tail' else 1.0                         # (one bone would take a whole tail's wag)
+    wave = lambda hz: math.sin(2 * math.pi * hz * t + own['phase'] - LAG * i); side = part * k['sway'][0] * calm * short * wave(k['sway'][1])
     for v, f in feels:
-        if 'wag' in f: side += part * v * f['wag'][0] * wave(f['wag'][1])
+        if 'wag' in f: side += part * v * f['wag'][0] * short * wave(f['wag'][1])
     for s in own['twitch']: side += part * k['twitch'] * math.sin(math.pi * min(1.0, max(0.0, (t - s) / TWITCH))) ** 2
     up = axes[:, 2]; level = np.cross(along, up); R = about(up, math.radians(-turn)) @ (about(level, math.radians(lift)) if np.linalg.norm(level) > 1e-3 else np.eye(3))
     swing = np.cross(axes[:, 1], along) if chain['kind'] == 'ear' else up                 # (an ear sways in the head's own plane, a tail from side to side)
@@ -90,7 +93,8 @@ def wish(chain, i, t, felt, axes, along, own):
     for v, f in feels:
         if 'to' in f:
             out, back, high = WAYS[f['to']]; goal = axes @ unit(np.array([out * chain.get('side', 0), back, high if chain.get('side') or f['to'] != 'down' else -1.0]))
-            R = between(R @ along, goal, most=math.radians(v * part * f['by'])) @ R
+            over = min(1.0, max(0.0, float((R @ along - goal) @ up) / HANGS)) if f['to'] == 'down' and chain['kind'] == 'ear' else 1.0       # an ear that hangs as low already (a dog's) is left
+            R = between(R @ along, goal, most=math.radians(v * part * f['by'] * over)) @ R
     return R
 
 
