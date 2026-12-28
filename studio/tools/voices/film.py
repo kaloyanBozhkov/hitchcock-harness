@@ -176,15 +176,16 @@ def save_lines(F, L):
     os.replace(p + '.tmp', p)
 
 
-def lock_lines(F):
+def lock_lines(F, wait=True):
     """audio/lines.json for this run alone, from before it is read until the run ends (keep what this returns): two runs that
-    read it at once would each write back without the other's lines. Waits for the one that has it. The lock is on the audio
+    read it at once would each write back without the other's lines. Waits for the one that has it, or without wait gives None. The lock is on the audio
     folder itself, so no file is left behind, and the system lets go of it when a run ends, however it ends."""
     import fcntl
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        if not wait: os.close(lock); return None
         print('audio/lines.json is being written by another run: waiting for it', file=sys.stderr, flush=True); fcntl.flock(lock, fcntl.LOCK_EX)
     return lock
 
