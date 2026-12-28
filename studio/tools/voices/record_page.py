@@ -238,7 +238,7 @@ def check(F, take, line):
     theirs = {base(mine['character'])} | {base(c) for c in S['own']} | own_people(read_json(os.path.join(F, 'voices', 'cast.json')))
     pool = sorted((l for l in lines if base(l['character']) in theirs and speaks[l['character']] == language), key=lambda l: l['id'] != line)
     src = os.path.join(F, take); x = own_voice.samples(src)
-    got = own_voice.listen(x, film.words_of(src, language=language), [l['words'] for l in lines], film.names_of(F), eq) if len(x) else None
+    got = own_voice.listen(x, film.words_of(src, language=language), [l['words'] for l in lines], eq) if len(x) else None
     if not got: return dict(line=line, state='nothing')
     W, gaps, _, _ = got
     found, other, _ = own_voice.find(W, [b - a for a, b in gaps], [(l['id'], l['words']) for l in pool], eq, [l['id'] for l in lines], [line], set(), [line])
