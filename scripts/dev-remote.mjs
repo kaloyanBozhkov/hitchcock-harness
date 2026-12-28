@@ -4,7 +4,7 @@
 // open while the app runs and to this Mac's own Tailscale login only (src/proxy.ts HARNESS_TAILNET_USERS). Serve and not
 // the plain Tailscale address, because a phone gives the microphone to an https page only. Never Funnel.
 // .env.local is read and never written: what it sets wins. The address also goes into harness/phone-url while it works,
-// for a tool in another shell. It stops only what it started: a `tailscale serve` that was on before stays on.
+// for a tool in another shell (studio/tools/voices/record_page.py). It stops only what it started: a `tailscale serve` that was on before stays on.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
