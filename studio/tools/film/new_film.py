@@ -4,12 +4,15 @@ films.txt. Flow v3.5 - 1 Setup and story, done in one command. Never overwrites 
 
     .venv/bin/python tools/film/new_film.py assets/films/<film> --title "<Public Title>" --code <ABC> [--ratio 9:16|16:9|21:9|1:1]
                                             [--budget-credits N] [--date YYYY-MM-DD] [--video blender --style <id>]
+                                            [--project "<name>"]
 
 --code is the film's short code (2 to 6 capitals or digits, e.g. LHK): the prefix of its Higgsfield element and upload
 names. --ratio defaults to 9:16 and --budget-credits to 2000 (the setup defaults). The ratio goes into brief.md as its
 "- Aspect ratio:" line, which the Hitchcock Harness reads for the frame of the film's cut (9:16 1080x1920, 16:9 1920x1080,
 21:9 2520x1080, 1:1 1080x1080), and into higgsfield.json for every Seedance job.
 --date is the day the film starts (default today); it dates the delivery folder assets/final-cuts/<date> <Title>.
+--project puts the film in a project, up to 80 characters: brief.md gets "- Project: <name>" after its "- Code:" line, which
+the app reads (src/lib/project.ts); capitals do not make another project. No --project: no line, as every film before.
 --video blender --style <id> makes a film rendered in Blender: brief.md gets "- Video: Blender, style <id>" after its
 "- Aspect ratio:" line (the line the app and tools/blender/film_video.py read for the film's route) and the folder gets
 blender/ with the style frozen in it, blender/style.json (tools/blender/style.py copy). An unknown or broken style is
@@ -17,7 +20,7 @@ refused before anything is made. A Blender film's brief also gets "- fal budget:
 "- Budget:" line: the most its paid models, rigs and voices on fal.ai may cost (HARNESS_FAL_BUDGET_EUR, else €10;
 tools/fal/README.md), which the user may change in the brief. No --video, or --video higgsfield, is a Higgsfield film: no
 Video line and no fal budget line, as every film before."""
-import argparse, datetime, json, os, re, sys
+import argparse, datetime, json, os, re, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -26,6 +29,7 @@ sys.path.insert(0, os.path.join(TOOLS, 'blender'))
 sys.path.insert(0, os.path.join(TOOLS, 'fal'))
 import film_video, style, fallib
 DEFAULT_BUDGET = 2000
+PROJECT_MAX = 80   # as in the app's src/lib/project.ts
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
 # refs/characters/SOURCES.md and video/ come with the steps that fill them).
@@ -54,6 +58,14 @@ def write_new(path, text, made, kept):
         kept.append(path)
 
 
+def project_name(raw):
+    """The name as the app keeps it (projectName in src/lib/project.ts): one line, single spaces, no invisible characters,
+    no stars round it."""
+    kinds = [(c, unicodedata.category(c)) for c in raw]
+    shown = [' ' if k == 'Cc' or k[0] == 'Z' else c for c, k in kinds if k != 'Cf' or c in '\u200c\u200d']
+    return ' '.join(''.join(shown).split()).strip(' *')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
@@ -66,6 +78,7 @@ def main():
     ap.add_argument('--date', help='the day the film starts, YYYY-MM-DD (default today)')
     ap.add_argument('--video', choices=['higgsfield', 'blender'], help='the film\'s video route (default: Higgsfield, no Video line)')
     ap.add_argument('--style', help='the Blender style id, lower case with hyphens, e.g. blocky (only with --video blender)')
+    ap.add_argument('--project', help=f'the project the film belongs to, up to {PROJECT_MAX} characters (default none, no Project line)')
     A = ap.parse_args()
     blender = A.video == 'blender'
 
@@ -88,6 +101,11 @@ def main():
     title = A.title.strip()
     if not title or '/' in title:
         sys.exit('--title must be a plain title (no "/"; it names the delivery folder)')
+    project = project_name(A.project or '')
+    if A.project is not None and not project:
+        sys.exit('--project needs a name (leave it out for a film with no project)')
+    if len(project) > PROJECT_MAX:
+        sys.exit(f'--project is longer than {PROJECT_MAX} characters')
     day = A.date or datetime.date.today().isoformat()
     try:
         d = datetime.date.fromisoformat(day)
@@ -114,6 +132,8 @@ def main():
     delivery = f'{day} {title}'
     video_line = f'- Video: Blender, style {A.style}' if blender else ''     # the brief's line, the film's route
     video_row = video_line + '\n' if video_line else ''
+    project_line = f'- Project: {project}' if project else ''
+    project_row = project_line + '\n' if project_line else ''
     budget = f'{A.budget_credits} credits (the user\'s figure)' if A.budget_credits else f'{DEFAULT_BUDGET} credits (the setup default)'
     fal_row = f'- fal budget: €{fallib.money(fal_cap)} (the setup default)\n' if blender else ''
 
@@ -123,7 +143,7 @@ Started {day_long}. Folder `{name}`.
 
 - Title: {title}
 - Code: {A.code} (Higgsfield element and upload names start with `{A.code}-`)
-- Aspect ratio: {A.ratio}
+{project_row}- Aspect ratio: {A.ratio}
 {video_row}- Budget: {budget}
 {fal_row}- Delivery folder: `assets/final-cuts/{delivery}`
 - Setup defaults: {A.ratio}; voices from Higgsfield; video elements 1920x1080, 5 s; 1080p by Seedance 2.5 finalize
@@ -197,6 +217,8 @@ each with what fixes it: the previz, the prompt, a reference, or the edit with n
         if mt and mt.group(1).strip() != title:
             print(f'note: brief.md keeps the title "{mt.group(1).strip()}"; the new title was not applied anywhere')
             title = mt.group(1).strip()
+        if project and project_line not in b.splitlines():
+            print(f'note: brief.md is kept as it was; write "{project_line}" in it by hand')
         cj = os.path.join(film, 'review', 'cards.json')
         if os.path.exists(cj):
             cd = json.load(open(cj, encoding='utf-8'))
