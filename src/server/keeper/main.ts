@@ -329,6 +329,7 @@ async function call(op: string, film: string | undefined, args: Record<string, u
       }
       return p;
     }
+    case 'messageAt': return ensure(need()).messageAt(String(args.id)) ?? null;
     case 'interrupt': return ensure(need()).interrupt();
     case 'setModel': {
       const a = ensure(need());

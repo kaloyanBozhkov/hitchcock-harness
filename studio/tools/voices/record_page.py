@@ -296,7 +296,7 @@ def file_(F, n):
     while True:                                     # what a run that was killed had started may still be at its line: wait for it
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
-        except OSError:
+        except BlockingIOError:
             if time.time() > until: print('another run is filing lines of this film'); return 3
             time.sleep(0.2)
     if os.path.exists(at('filed')): print(f'submission {n} was filed already, or was cut off: send the lines again'); return 2

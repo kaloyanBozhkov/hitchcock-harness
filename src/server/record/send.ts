@@ -3,7 +3,7 @@
 //   2. file() goes on behind it: pick.py --own for a character who is newly the owner's, then the studio's record_page.py file, which
 //      hands each recording to own_voice.py and writes filed-<n>.json line by line.
 //   3. tellLast() lets Alma know, when the film is hers to go on with, and page.json keeps that she was told. One that was not (the
-//      app stopped meanwhile, or she could not be reached) is told when the page is next looked at. A film whose list says `director` is somebody else's: they read
+//      app stopped meanwhile, or she could not be reached) is told when the app starts, or when the page is next looked at. A film whose list says `director` is somebody else's: they read
 //      filed-<n>.json, and Alma hears only of what has to be mended on this Mac.
 // own_voice.py loads voices/spec.py, the film's own Python, which no other press in the app runs. So: only here, never when the
 // page opens or a recording comes up; only while script.md and spec.py are byte for byte those the list was made from (asked
@@ -11,14 +11,15 @@
 // Send approves nothing and pays nothing. A character set to an AI voice is only told: Alma quotes it, and the price card is the
 // owner's, as ever.
 import { execFile } from 'node:child_process';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
 import { personOf } from '@/lib/person';
 import { runVoicePick } from '../actions/pick';
 import type { FilmTarget } from '../actions/film';
-import { Writer } from '../actions/writes';
+import { isDir, Writer } from '../actions/writes';
 import { childEnv } from '../childEnv';
-import { pythonBin } from '../config';
+import { harnessConfig, pythonBin } from '../config';
 import { pokeFilm } from '../films/watcher';
 import { readJson } from '../library/sources';
 import { isOld, RecordRefused, type List } from './sheet';
@@ -58,7 +59,7 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
       now.jobs.delete(slug);
       throw e;
     }
-    void file(film, list, sub).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); void tellLast(slug); });
+    void file(film, list, sub).catch((e: unknown) => console.error(`[record page] ${slug}, submission ${n}:`, e)).finally(() => { now.jobs.delete(slug); pokeFilm(slug); void tellLast(slug, true); });
     return recordView(slug);
   });
 }
@@ -104,26 +105,46 @@ export function messageFor(list: List, sub: Submission, filed: Filed[], { missin
     `${toRecord.length ? `Still to record: ${toRecord.join(', ')}. Wait for them before you time their scenes.` : done.length && !failed.length && !mine.length && !words.length ? 'Every line of theirs is in. Go on: the scenes’ times from the lines, then the rough clip (take.py --look), and say when it is there.' : ''}`)}`.trim();
 }
 
-/** Tells of every submission that is over and was not told yet, oldest first, and writes down that it was. Nothing for one that is
- *  still being filed, and nothing when there is nothing to tell. */
-export async function tellLast(slug: string): Promise<void> {
-  if (now.telling.has(slug)) return;
+/** After telling Alma did not work, looks at the page leave her alone this long. */
+const AGAIN_MS = 60_000;
+
+/** Tells of every submission that is over and that she has not heard of, oldest first. It is written down before (`telling`) and
+ *  again once the message has left her queue (`told`), since the queue is only in memory: an app that finds a `telling` it did
+ *  not begin tells it again. So she hears of each at least once, and twice at worst. When it cannot be written down before,
+ *  nothing is sent; when she could not be reached, a later look tries again (AGAIN_MS; `atOnce`:
+ *  something new was filed). */
+export async function tellLast(slug: string, atOnce = false): Promise<void> {
+  if (now.telling.has(slug) || !atOnce && Date.now() - (now.unheard.get(slug) ?? 0) < AGAIN_MS) return;
   now.telling.add(slug);
+  const note = (change: { told?: number; telling?: number }, words: string) => inTurn(slug, async () => { const { page, save } = await readRecord(slug); await save({ ...page, telling: undefined, ...change }, words); });
   try {
-    const { film, list, page, sent } = await readRecord(slug);
-    const due = sent.filter((s) => s.submission > (page.told ?? 0));
-    for (const s of due) {
-      if (!list || s.running || now.jobs.has(slug)) return;
-      const before = new Set(sent.findLast((x) => x.submission < s.submission)?.ai);
+    for (;;) {
+      const { film, list, page, sent } = await readRecord(slug);
+      const heard = Math.max(page.told ?? 0, now.heard.get(slug) ?? 0);
+      const s = sent.find((x) => x.submission > heard);
+      if (heard > (page.told ?? 0)) await note({ told: heard }, `submission ${heard}: told`);
+      if (!s || !list || s.running || now.jobs.has(slug)) break;
+      const n = s.submission;
+      const before = new Set(sent.findLast((x) => x.submission < n)?.ai);
       const message = messageFor(list, s, s.filed, s, s.ai.filter((id) => !before.has(id)));
-      if (message) { const { sendToAlma } = await import('../claude/thread'); await sendToAlma(film.slug, message); }
-      await inTurn(slug, async () => { const r = await readRecord(slug); await r.save({ ...r.page, told: s.submission }, `submission ${s.submission}: told`); });
+      if (message) {
+        if (page.telling !== n) await note({ telling: n }, `submission ${n}: being told`);
+        const { sendAndSee } = await import('../claude/thread');
+        if (!(await sendAndSee(film.slug, message, `record-page-${slug}-${n}`))) throw new Error('the message did not leave her queue');
+      }
+      now.heard.set(slug, n);
     }
     now.unheard.delete(slug);
   } catch (e) {
-    now.unheard.add(slug);
-    console.error(`[record page] ${slug}: Alma did not hear of the last lines:`, e);
+    now.unheard.set(slug, Date.now());
+    console.error(`[record page] ${slug}: Alma may not have heard of the last lines:`, e);
   } finally {
     now.telling.delete(slug);
   }
+}
+
+/** Once when the app starts: what was filed, or cut off, while it was away. */
+export async function tellAll(): Promise<void> {
+  const films = path.join(harnessConfig().filmRepo, 'assets', 'films');
+  for (const slug of await fs.readdir(films).catch(() => [] as string[])) if (await isDir(path.join(films, slug, DIR))) void tellLast(slug);
 }

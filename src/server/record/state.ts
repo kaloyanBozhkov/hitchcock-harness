@@ -39,7 +39,7 @@ export interface RecordView { film: { slug: string; title: string }; rev: number
 
 interface Take { file: string; words: string; fold: string; seconds: number; at: string; /** The upload it came from, so that the same one asked for twice is taken once. */ upload: string; check?: Check; answer?: Said }
 /** `voices`: by person (C01, never a look of theirs). */
-interface PageFile { version: 1; rev: number; /** The last submission that was told to whoever goes on (send.ts); nothing before it is told again. */ told?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
+interface PageFile { version: 1; rev: number; /** The last submission that Alma has heard of, or that was none of hers (send.ts). */ told?: number; /** One she is being told of: found by an app that did not begin it, it may never have reached her, and is told again. */ telling?: number; voices: Record<string, Voice>; lines: Record<string, Take> }
 export interface Submission { version: 1; submission: number; at: string; goes_on: GoesOn; sums: Record<string, string>; /** The people the owner wants an AI voice for (C01). */ ai: string[]; lines: { line: string; character: string; recording: string; words: string; answer?: Said; heard?: string }[] }
 /** A line's result as record_page.py writes it (its docstring has the fields). */
 export interface Filed { line: string; state: string; recording?: string; heard?: string; fold?: string; another?: boolean; script?: string; why?: string; at?: Record<string, number> }
@@ -48,9 +48,10 @@ export interface Sent extends Submission { filed: Filed[]; finished: boolean; mi
 export const DIR = 'voices/record';
 const OWN = 'audio/own';
 /** Submissions this server is filing now, by film; on globalThis, since every route bundle that loads this module has to see
- *  the same. `telling`: films whose Alma is being told; `unheard`: those where that did not work the last time. */
-const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; unheard: Set<string> } };
-export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), unheard: new Set() });
+ *  the same. `telling`: films whose Alma is being told; `heard`: the last submission she has, also when page.json could not take
+ *  it; `unheard`: films where telling her did not work, and when that was. */
+const G = globalThis as unknown as { __hhRecord?: { jobs: Map<string, number>; turns: Map<string, Promise<unknown>>; telling: Set<string>; heard: Map<string, number>; unheard: Map<string, number> } };
+export const now = (G.__hhRecord ??= { jobs: new Map(), turns: new Map(), telling: new Set(), heard: new Map(), unheard: new Map() });
 
 /** One change of a film's page at a time. */
 export function inTurn<T>(slug: string, run: () => Promise<T>): Promise<T> {
@@ -182,7 +183,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand }: Read
         }),
       };
     }),
-    ...(old ? { changed: true as const } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) ? { unheard: true as const } : {}),
+    ...(old ? { changed: true as const } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) && sent.some((s) => !s.running && s.submission > Math.max(page.told ?? 0, now.heard.get(film.slug) ?? 0)) ? { unheard: true as const } : {}),
   };
 }
 

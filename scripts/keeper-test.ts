@@ -176,6 +176,7 @@ async function unit(): Promise<void> {
   await sleep(600);
   const lines = fakeRecs().filter((r) => r.kind === 'line' && r.text?.includes('only once please')).length - before;
   check('3 · the same key three times: one message, one event id, one line to the CLI', e1.id === e2.id && e2.id === e3.id && lines === 1, { ids: [e1.id, e2.id, e3.id], lines });
+  check('3 · where a message is, asked through the keeper: with her once it went out, unknown for any other', (await m.messageAt(e1.id)) === 'out' && (await m.messageAt('nobody')) === undefined, [await m.messageAt(e1.id)]);
   // two pages whose keys happen to match: another film, or other words, is another message
   const e4 = await s1.client.mirror('mem1').send('only once please', undefined, 'k-dup');
   const e5 = await m.send('other words, same key', undefined, 'k-dup');

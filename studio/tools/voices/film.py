@@ -162,7 +162,9 @@ def load_lines(F):
 
 def save_lines(F, L):
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True)
-    json.dump(L, open(lines_file(F), 'w'), indent=1, ensure_ascii=False)
+    p = lines_file(F)                               # whole or not at all: others read it without the lock
+    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(L, fh, indent=1, ensure_ascii=False)
+    os.replace(p + '.tmp', p)
 
 
 def lock_lines(F):
@@ -173,7 +175,7 @@ def lock_lines(F):
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         print('audio/lines.json is being written by another run: waiting for it', file=sys.stderr, flush=True); fcntl.flock(lock, fcntl.LOCK_EX)
     return lock
 

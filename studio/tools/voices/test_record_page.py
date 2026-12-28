@@ -339,6 +339,13 @@ class Filing(Film):
         time.sleep(3); self.assertIsNone(p.poll()); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01'])      # record.py waits its turn
         os.close(held); p.communicate(); self.assertEqual([l['id'] for l in film.load_lines(self.film)], ['V01', 'V03'])
 
+    def test_the_lines_are_written_whole(self):
+        import film; L = [dict(id=f'V{i}', text='x' * 400) for i in range(200)]; os.makedirs(os.path.join(self.film, 'audio')); film.save_lines(self.film, L)
+        code = f"import sys; sys.path.insert(0, {HERE!r}); import film\nfor _ in range(400): film.save_lines({self.film!r}, film.load_lines({self.film!r}))"
+        p = subprocess.Popen([sys.executable, '-c', code]); reads = 0
+        while p.poll() is None: self.assertEqual(len(film.load_lines(self.film)), 200); reads += 1
+        self.assertEqual((p.returncode, reads > 20, os.listdir(os.path.join(self.film, 'audio'))), (0, True, ['lines.json']))
+
     def test_a_line_that_is_only_a_sound_is_not_waited_for(self):
         self.put('script.md', SCRIPT.replace('"I paid 40 dollars for it."', '"[laughs]"')); self.put('voices/spec.py', SPEC.replace('"I paid $40 for it."', '"[laughs]"')); self.make()
         self.submit(1, self.record('V01', 'Who has my spoon?'), self.record('V03', 'Come in. Who sent you?')); self.file(1); d = self.filed(1)

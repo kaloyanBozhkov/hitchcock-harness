@@ -353,6 +353,24 @@ export class AlmaSession {
     return ev;
   }
 
+  /** What became of the messages that left the queue, the last few dozen: taken by her process, which has said something
+   *  since, or dropped (she could not start, stopped, or was interrupted). Made at its first use, so a session from before a hot reload has it too. */
+  private fates?: Map<string, 'out' | 'dropped'>;
+  private leaves(fate: 'out' | 'dropped', ...gone: Queued[]): void {
+    const fates = (this.fates ??= new Map());
+    for (const q of gone) fates.set(q.id, fate);
+    for (const id of fates.keys()) { if (fates.size <= 60) break; fates.delete(id); }
+  }
+  private dropQueue(): void {
+    this.leaves('dropped', ...this.queue);
+    this.queue = [];
+  }
+  /** Where a message is that send() took: waiting, `out` (her process has it) or dropped. Undefined for one this session
+   *  does not know, as after a restart, which loses the queue. */
+  messageAt(id: string): 'waiting' | 'out' | 'dropped' | undefined {
+    return this.queue.some((q) => q.id === id) ? 'waiting' : this.fates?.get(id) ?? (this.inFlight?.id === id ? 'waiting' : undefined);
+  }
+
   private pump(): void {
     // while Alma moves to another account, waits for a reset or is about to be moved off a limit, messages wait
     if (this.inFlight || !this.queue.length || this.closing || this.switching || this.waitTimer || (this.limitHit && this.canSwitch())) return;
@@ -380,6 +398,7 @@ export class AlmaSession {
       message: { role: 'user', content: [{ type: 'text', text: prefixContext(next.make ? '' : next.text, next.context, note) }] },
     };
     child.stdin.write(JSON.stringify(line) + '\n');
+    // it counts as hers with her process's first word after it (onLine): one that never started takes a line as well
   }
 
   /** HARNESS_ALMA_DRYRUN=1 (test servers): each message is appended to a file instead of reaching a claude process,
@@ -407,7 +426,8 @@ export class AlmaSession {
     void fsp.mkdir(path.dirname(file), { recursive: true })
       .then(async () => { if (start) await fsp.appendFile(dryStartsFile(file), JSON.stringify(await start) + '\n'); })
       .then(() => fsp.appendFile(file, JSON.stringify(rec) + '\n'))
-      .catch((e: Error) => this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: `Dry run: could not record the message (${e.message})` }))
+      .then(() => this.leaves('out', next))
+      .catch((e: Error) => (this.leaves('dropped', next), this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: `Dry run: could not record the message (${e.message})` })))
       .finally(() => {
         const at = new Date().toISOString();
         this.emit({ kind: 'system', id: randomUUID(), at, text: `Dry run: the message was recorded to ${path.basename(file)}; no claude process was started` });
@@ -495,7 +515,7 @@ export class AlmaSession {
     if (!this.child) {
       // nothing started: the waiting messages are dropped, as when Alma stops (the user sends again)
       this.inFlight = null;
-      this.queue = [];
+      this.dropQueue();
       this.emitInfo();
       return;
     }
@@ -564,11 +584,14 @@ export class AlmaSession {
     });
     child.on('error', (e) => {
       this.emit({ kind: 'error', id: randomUUID(), at: new Date().toISOString(), text: redact(`Alma's process failed: ${e.message}`) });
+      // one that never came to be has no `exit`: without this her turn would go on for ever
+      if (child.pid === undefined) this.onExit(child, null, null);
     });
     child.on('exit', (code, signal) => this.onExit(child, code, signal));
   }
 
   private onLine(line: string): void {
+    if (this.inFlight && !this.fates?.has(this.inFlight.id)) this.leaves('out', this.inFlight);
     if (!line.trim()) return;
     if (this.onRaw) this.onRaw(redact(line));
     if (line.startsWith('{"type":"control_response"')) return this.onControlResponse(line);
@@ -683,6 +706,7 @@ export class AlmaSession {
     if (child.pid) void recordExit(this.film, child.pid);
     if (this.child !== child) return;
     this.child = null;
+    if (this.inFlight && !this.fates?.has(this.inFlight.id)) this.leaves('dropped', this.inFlight); // she ended without a word on it
     this.liveTurn = null;
     this.clearIdle();
     for (const [, done] of this.pendingControl) done(false, 'Alma stopped');
@@ -697,7 +721,7 @@ export class AlmaSession {
       this.emit({ kind: 'error', id: randomUUID(), at, text: redact(`Alma stopped (${signal ?? `exit ${String(code)}`})${tail ? ` · ${tail}` : ''}`).slice(0, 600) });
       // the turn in flight is lost; messages queued behind it are dropped too (the user sends again)
       this.inFlight = null;
-      this.queue = [];
+      this.dropQueue();
     }
     this.closing = false;
     this.pump();
@@ -785,7 +809,7 @@ export class AlmaSession {
 
   /** Stops Alma's current turn (the session stays; queued messages are dropped). */
   async interrupt(): Promise<{ ok: boolean; error?: string }> {
-    this.queue = [];
+    this.dropQueue();
     if (this.waitTimer) {
       // waiting for an account's reset: she does not resume by herself now
       clearTimeout(this.waitTimer);

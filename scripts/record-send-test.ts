@@ -118,9 +118,9 @@ async function main(): Promise<void> {
   let due = 0;
   /** Once what was sent is filed, and Alma's own queue has written down what she was told (`tells`: that she is). */
   const filed = async (slug: string, tells = true): Promise<View> => {
-    const { now } = await import('../src/server/record/state');
+    const { now: G } = await import('../src/server/record/state');
     if (tells) due++;
-    for (let i = 0; i < 1500 && (now.jobs.has(slug) || messages().length < due); i++) await new Promise((done) => setTimeout(done, 20));
+    for (let i = 0; i < 1500 && (G.jobs.has(slug) || G.telling.has(slug) || messages().length < due); i++) await new Promise((done) => setTimeout(done, 20));
     return look(slug);
   };
 
@@ -250,6 +250,39 @@ async function main(): Promise<void> {
   check('a filing of hours ago is over, whoever has its number now', v.sheet!.filing === undefined && steps(v).V01 === 'cut', steps(v));
   await filed('spoon');
   check('…and Alma hears that it stopped', messages().at(-1)!.includes('the filing stopped before it'), messages().at(-1));
+
+  // ---- Alma could not be reached, or the app stopped while the message waited: told later, and never lost
+  const { now } = await import('../src/server/record/state');
+  const { tellAll } = await import('../src/server/record/send');
+  const restart = () => { now.telling.clear(); now.heard.clear(); now.unheard.clear(); };
+  const page7 = () => json<{ told?: number; telling?: number }>('spoon', 'voices/record/page.json');
+  const quietly = async (what: () => Promise<unknown>) => { const say = console.error; console.error = () => undefined; try { await what(); for (let i = 0; i < 300 && (now.telling.size || !now.unheard.size); i++) await new Promise((done) => setTimeout(done, 20)); } finally { console.error = say; } };
+  const n0 = messages().length;
+  put('spoon', 'voices/record/submitted-8.json', { ...last, submission: 8 });
+  put('spoon', 'voices/record/filed-8.json', { finished: 'x', lines: [{ line: 'V01', state: 'in' }, { line: 'V03', state: 'in' }], missing: [] });
+  process.env.HARNESS_ALMA_DRYRUN_FILE = root;        // a folder: the message is dropped on its way to her
+  await quietly(() => look('spoon'));
+  check('dropped on the way: written down as being told, not as told, and the page says so', page7().telling === 8 && page7().told === 7 && (await look('spoon')).sheet!.unheard === true, page7());
+  process.env.HARNESS_ALMA_DRYRUN_FILE = told;
+  await Promise.all([look('spoon'), look('spoon')]);
+  await new Promise((done) => setTimeout(done, 200));
+  check('…looks right after that do not start her over and over', messages().length === n0 && page7().told === 7);
+  restart();
+  await tellAll();
+  await filed('spoon');
+  for (let i = 0; i < 100 && page7().told !== 8; i++) await new Promise((done) => setTimeout(done, 20));
+  check('…the app starts again: she hears of it, once, and then it is told', messages().length === n0 + 1 && page7().told === 8 && page7().telling === undefined && !(await look('spoon')).sheet!.unheard, page7());
+  put('spoon', 'voices/record/submitted-9.json', { ...last, submission: 9 });
+  put('spoon', 'voices/record/filed-9.json', { finished: 'x', lines: [{ line: 'V01', state: 'in' }, { line: 'V03', state: 'in' }], missing: [] });
+  const shut = put('spoon', 'voices/record/page.json.lock', '');
+  await quietly(() => look('spoon'));
+  check('page.json cannot be written: nothing is sent', messages().length === n0 + 1 && page7().told === 8);
+  rmSync(shut);
+  restart();
+  await look('spoon');
+  await filed('spoon');
+  for (let i = 0; i < 100 && page7().told !== 9; i++) await new Promise((done) => setTimeout(done, 20));
+  check('…and once it can be, she hears', messages().length === n0 + 2 && page7().told === 9);
 
   // ---- the script changed
   const n = ran().length;

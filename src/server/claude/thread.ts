@@ -77,6 +77,17 @@ export function parseContext(film: string, v: unknown): HarnessContext | undefin
   };
 }
 
+/** sendToAlma, and then whether her process took the message: true once it did, however long her turns before
+ *  it take; false when it was dropped on the way, or nobody knows of it any more. */
+export async function sendAndSee(film: string, text: string, key?: string): Promise<boolean> {
+  const { event } = await sendToAlma(film, text, undefined, key);
+  for (;;) {
+    const at = await almaOf(film).messageAt(event.id);
+    if (at !== 'waiting') return at === 'out';
+    await new Promise<void>((done) => { setTimeout(done, 500).unref(); });
+  }
+}
+
 /** `key` (keeper only): the page's own key for the message, so a retry of one the keeper already took is not doubled. */
 export async function sendToAlma(film: string, text: string, context?: HarnessContext, key?: string): Promise<{ event: ThreadEvent; info: ThreadInfo }> {
   const alma = almaOf(film);

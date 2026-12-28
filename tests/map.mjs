@@ -108,6 +108,7 @@ export default [
   { file: 'scripts/newer-take-test.ts', tier: 'quick', covers: ['src/components/edit/newerTake.ts', 'src/components/edit/shots.ts'], secs: 1 },
   { file: 'scripts/notesforalma-test.ts', tier: 'quick', covers: ['src/components/edit/notesForAlma.ts', 'src/components/edit/sameCut.ts'], secs: 1 },
   { file: 'scripts/ondemand-test.ts', tier: 'slow', covers: ['src/server/edit/render*.ts', 'src/server/edit/watch.ts', 'src/server/edit/working*.ts', 'src/server/edit/alma-drop.ts'], secs: 11 },
+  { file: 'scripts/message-at-test.ts', tier: 'quick', covers: ['src/server/claude/process.ts', 'src/server/claude/thread.ts', 'src/server/claude/almas.ts', 'scripts/fixtures/fake-claude.mjs'], secs: 6 },
   { file: 'scripts/one-alma-test.ts', tier: 'quick', covers: ['src/server/claude/procs.ts', 'src/server/claude/process.ts', 'src/server/context.ts'], secs: 4 },
   { file: 'scripts/openat-test.ts', tier: 'quick', covers: ['src/components/edit/openAt.ts', 'src/components/edit/seenTakes.ts', 'src/components/edit/cutLink.ts', 'src/components/feed/CutButton.tsx', 'src/server/films/read/feed.ts'], secs: 1 },
   { file: 'scripts/optional-folders-test.ts', tier: 'slow', covers: ['src/server/films/optional.ts', 'src/server/films/util.ts', 'src/server/films/registry.ts', 'src/server/films/read/release.ts', 'src/server/media.ts', 'src/app/api/films/route.ts'], secs: 12 },
