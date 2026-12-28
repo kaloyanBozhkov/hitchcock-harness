@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { RecordCharacter, RecordLine, RecordScene, RecordSheet, RecordView } from '@/server/record/sheet';
 import { Media } from '@/components/media/Media';
-import { useJson } from '@/components/pages/postCommon';
+import { NO_ANSWER, useJson } from '@/components/pages/postCommon';
 import { Badge, Card } from '@/components/shell/atoms';
 import { Loading } from '@/components/shell/StageTitle';
 import { cn } from '@/lib/utils';
@@ -124,7 +124,8 @@ function Sheet({ sheet, all }: { sheet: RecordSheet; all: People }) {
 
 export function RecordPage() {
   const slug = useParams<{ slug: string }>().slug;
-  const { data, error } = useJson<RecordView>(`/api/record/${encodeURIComponent(slug)}`, String(useSeenAgain()));
+  const { data, error: failed } = useJson<RecordView>(`/api/record/${encodeURIComponent(slug)}`, String(useSeenAgain()));
+  const error = failed === NO_ANSWER ? 'Your Mac did not answer. It may be asleep, or the app is not running there.' : failed;
   if (!data) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Reading your lines…" />}</main>;
   const { film, sheet } = data;
   const all: People = new Map(sheet?.characters.map((c) => [c.id, c]));
@@ -135,7 +136,7 @@ export function RecordPage() {
         {sheet && <p className="m-0 text-[13px] text-sub">{yours(sheet, all)}</p>}
       </header>
       <div className="flex flex-col gap-4 px-4 pb-12 pt-4">
-        {error && <Note alert>This page could not be read again: {error}</Note>}
+        {error && <Note alert>{error} What you see here may be old.</Note>}
         {sheet ? <Sheet sheet={sheet} all={all} /> : <Note>There is nothing to record yet. The link works: come back when you are told the scenes are ready.</Note>}
       </div>
     </main>

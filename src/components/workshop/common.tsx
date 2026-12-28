@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { forgetGet } from '@/components/lib/sharedGet';
-import { useJson } from '@/components/pages/postCommon';
+import { NO_ANSWER, useJson } from '@/components/pages/postCommon';
 import { Dot } from '@/components/shell/atoms';
 import type { ModelStatus } from '@/server/library/models';
 import type { WorkshopVersion, WorkshopView } from '@/server/workshop/view';
@@ -54,8 +54,6 @@ export function turntableOf(v: WorkshopVersion): { src: string; poster?: string 
 const EVERY_MS = 5000;
 /** Since when a read fails, and what the server said when it did answer. */
 export interface Lost { since: string; said?: string }
-/** useJson's words when nothing answered at all. */
-const NO_ANSWER = 'The harness server is not answering';
 /** A Workshop read, made again every few seconds while the page is in view (a version lands from the Modeler's side), and
  *  at once by `again`. The same answer draws nothing. `lost`: since when it could not be read, and what the server
  *  said if it did answer, while something older shows. */
