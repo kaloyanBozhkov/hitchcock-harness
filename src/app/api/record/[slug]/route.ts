@@ -18,7 +18,7 @@ export async function GET(_req: Request, { params }: RouteContext<'/api/record/[
   try {
     const view = await recordView(slug);
     void tellLast(slug);
-    void cutFromTalk(slug).catch((e: unknown) => console.error(`[record page] ${slug}, its talk:`, e));
+    void cutFromTalk(slug).catch((e: unknown) => { if (!(e instanceof RecordRefused)) console.error(`[record page] ${slug}, its talk:`, e); });
     return Response.json(view, { headers: fresh });
   } catch (e) {
     if (e instanceof RecordRefused) return Response.json({ error: e.message }, { status: e.status, headers: fresh });
