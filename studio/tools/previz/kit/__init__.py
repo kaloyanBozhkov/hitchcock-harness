@@ -25,7 +25,7 @@ if bpy is not None:
     from .nametag import nametag
     from .bubble import bubble, thinking_shot
     from .titles import *
-    from .moods import feel
+    from .moods import feel, close_eyes
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements, _speech, _moods, _nametag, _bubble):
         if _m._reset not in _core.RESET: _core.RESET.append(_m._reset)

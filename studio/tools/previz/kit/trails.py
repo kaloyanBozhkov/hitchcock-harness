@@ -23,11 +23,13 @@ import numpy as np
 
 KINDS = {       # hz: how fast its spring is, from the first bone to the last; damp: 1 is no swing at all; most: degrees off its place; sway: degrees and Hz of its own; twitch: degrees (these, and FELT's, for the whole chain: share())
     'ear': dict(hz=(3.4, 2.8), damp=0.62, most=9.0, sway=(2.2, 0.23), twitch=14.0),
-    'tail': dict(hz=(2.4, 1.5), damp=0.55, most=12.0, sway=(12.0, 0.31), twitch=0.0)}
+    'tail': dict(hz=(2.4, 1.5), damp=0.55, most=12.0, sway=(12.0, 0.31), twitch=0.0),
+    'hair': dict(hz=(2.8, 2.0), damp=0.45, most=12.0, sway=(3.0, 0.27), twitch=0.0)}         # a loose strand, a bun: rig.py --trail hair...=<bones>; it feels nothing
 # what a feeling does to a chain at full strength. to: which way it leans (WAYS) and by how many degrees; wag: degrees and Hz; sway: times its own
 FELT = {
     'ear': {'happy': dict(to='up', by=9), 'laugh': dict(to='up', by=6), 'sad': dict(to='down', by=38), 'cry': dict(to='down', by=50), 'angry': dict(to='back', by=36)},
     'tail': {'happy': dict(wag=(24, 1.5)), 'laugh': dict(wag=(32, 2.1)), 'sad': dict(to='down', by=34, sway=0.4), 'cry': dict(to='down', by=44, sway=0.3), 'angry': dict(wag=(12, 2.6), sway=0.5)}}
+FELT['hair'] = {m: {} for m in FELT['ear']}
 WAYS = {'up': (0.0, 0.0, 1.0), 'down': (0.85, 0.15, -0.5), 'back': (0.25, 1.0, 0.1)}      # for the left side of the head: outward is mirrored for the right; a chain in the middle hangs straight down
 TWITCH, EVERY = 0.30, (3.5, 8.0)        # s it takes; s from one to the next
 HANGS = 0.25                            # over the last so much of the way down (of its length) an ear leans less and less: no edge its own sway could cross
@@ -88,7 +90,7 @@ def wish(chain, i, t, felt, axes, along, own):
         if 'wag' in f: side += part * v * f['wag'][0] * short * wave(f['wag'][1])
     for s in own['twitch']: side += part * k['twitch'] * math.sin(math.pi * min(1.0, max(0.0, (t - s) / TWITCH))) ** 2
     up = axes[:, 2]; level = np.cross(along, up); R = about(up, math.radians(-turn)) @ (about(level, math.radians(lift)) if np.linalg.norm(level) > 1e-3 else np.eye(3))
-    swing = np.cross(axes[:, 1], along) if chain['kind'] == 'ear' else up                 # (an ear sways in the head's own plane, a tail from side to side)
+    swing = {'ear': np.cross(axes[:, 1], along), 'tail': up, 'hair': axes[:, 1]}[chain['kind']]          # (an ear sways in the head's own plane, a tail and loose hair from side to side)
     R = (about(swing, math.radians(side)) if np.linalg.norm(swing) > 1e-3 else np.eye(3)) @ R
     for v, f in feels:
         if 'to' in f:

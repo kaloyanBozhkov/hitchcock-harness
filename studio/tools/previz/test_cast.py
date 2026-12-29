@@ -277,8 +277,10 @@ class Worn(unittest.TestCase):
         self.assertEqual(cast.worn([head, hat], 'hat', 'BAKER', face), ([hat], []))          # (it has a key of the face, which does nothing to it)
 
     def test_it_is_there_before_it_comes_off(self):
-        keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first(['hat', 'drop'], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
+        class Thing(str): get = lambda s, k: None
+        hat, drop = Thing('hat'), Thing('drop'); keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first([hat, drop], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
         self.assertEqual(keys, {'hat': [(0.0, True)], 'drop': [(0.0, False)]})
+        got = []; cast.there_first([dict(hh_off=True), {}], lambda o: False, lambda o, t, on: got.append(on)); self.assertEqual(got, [False, True], 'what the model has off stays off')
 
 
 def mesh(*names, keys=None, of=None):

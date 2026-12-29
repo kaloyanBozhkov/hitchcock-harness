@@ -402,8 +402,8 @@ class Trails(unittest.TestCase):
     def test_named_and_dropped_by_hand(self):
         parents = {'Head': None, 'Lug1': 'Head', 'Lug2': 'Lug1', 'Tail': 'Head', 'EarL': 'Head'}; of = lambda *given: bonemap.trails([b for b in parents if b != 'Head'], parents, set(parents), given)
         self.assertEqual(of('ear.R=Lug1,Lug2')['ear.R'], {'kind': 'ear', 'bones': ['Lug1', 'Lug2']}); self.assertEqual(set(of('ear.R=Lug1,Lug2')), {'ear.L', 'ear.R', 'tail'}); self.assertEqual(set(of('tail=')), {'ear.L'})
-        self.assertEqual(of('none'), {}); self.assertEqual(set(of('none', 'tail=Lug1')), {'tail'}); self.assertEqual(of('tail2=EarL')['tail2']['kind'], 'tail'); self.assertNotIn('ear.L', of('tail2=EarL'), 'a bone is in one chain')
-        for given, says in (('wing=Lug1', 'ear.L, ear.R or tail'), ('tail', 'drops one'), ('ear.R=', 'no such ear or tail'), ('ear.R=Lug9', 'no bone Lug9'), ('ear.R=Head', 'drives Head itself'), ('ear.R=Lug2,Lug1', 'does not hang on')):
+        self.assertEqual(of('none'), {}); self.assertEqual(set(of('none', 'tail=Lug1')), {'tail'}); self.assertEqual(of('tail2=EarL')['tail2']['kind'], 'tail'); self.assertNotIn('ear.L', of('tail2=EarL'), 'a bone is in one chain'); self.assertEqual(of('hair.bun=Lug1,Lug2')['hair.bun'], {'kind': 'hair', 'bones': ['Lug1', 'Lug2']})
+        for given, says in (('wing=Lug1', 'ear.L, ear.R, tail or hair.L'), ('tail', 'drops one'), ('ear.R=', 'no such ear or tail'), ('ear.R=Lug9', 'no bone Lug9'), ('ear.R=Head', 'drives Head itself'), ('ear.R=Lug2,Lug1', 'does not hang on')):
             with self.assertRaisesRegex(MapError, says): of(given)
 
     def test_how_one_is_held(self):

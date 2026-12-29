@@ -166,6 +166,12 @@ class Feels(unittest.TestCase):
         self.assertEqual(faces.play(CUTE, C, 24, n, 2, ['sad'] * n), faces.play(CUTE, C, 24, n, 2))        # a face without moods
 
 
+class Shut(unittest.TestCase):
+    def test_eyes_that_stay_shut(self):
+        calls = [dict(who='A', t0=0.5, t1=1.0), dict(who='B', t0=0.0, t1=2.0)]; got = moods.shut_frames(calls, 'A', 24, 48)
+        self.assertEqual([f for f, s in enumerate(got, 1) if s], list(range(13, 25))); self.assertEqual(sum(moods.shut_frames(calls, 'C', 24, 48)), 0)
+
+
 class Blinks(unittest.TestCase):
     LONG = 24 * 60
 
