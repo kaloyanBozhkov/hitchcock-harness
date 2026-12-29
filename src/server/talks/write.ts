@@ -47,9 +47,11 @@ export async function lookAtWords(t: Held, coming: number): Promise<void> {
 const stoppedIn = (parts: TalkPart[]): [string, string][] => parts.flatMap((p) => (p.state === 'failed' && !p.out ? [[p.id, p.why ?? '']] : []));
 
 /** The transcript with what the owner has just put right, for an answer that waits for it: without the talk's turn, so that nothing else
- *  waits, too. */
-export async function writeNow(t: Talk): Promise<void> {
-  if (await canWrite()) await write(t, stoppedIn(await partsOf(t, (await readPage(t)).page)));
+ *  waits, too. False when it could not be made: what was put right is safe in page.json, and a later look makes it. */
+export async function writeNow(t: Talk): Promise<boolean> {
+  const { page } = await readPage(t);
+  if (await canWrite()) await write(t, stoppedIn(await partsOf(t, page)));
+  return ((await readTranscript(t))?.rev ?? -1) >= page.rev;
 }
 
 /** The transcript, once more. One at a time; whoever asks while one is made gets the next, which has what they changed. Resolves when that

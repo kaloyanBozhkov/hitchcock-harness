@@ -695,6 +695,16 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     const five = await Promise.all([1, 2, 3, 4, 5].map(async () => (await mend(7, change('P02', 0, 0, 'And'))).status));
     check('pressed five times at once: once', five.filter((x) => x === 200).length === 1 && five.filter((x) => x === 409).length === 4, five);
     await until('…and both files have it', () => files_()[0].includes('And Jimmy went.') && files_()[1].includes('"rev": 8'), 'mend');
+    rmSync(dir('mend', 'transcript.json')); mkdirSync(dir('mend', 'transcript.json'));
+    const later_ = await mend(8, change('P02', 0, 0, 'Then'));
+    check('the text can\'t be written just now: said, and what was put right is safe', later_.status === 409 && later_.body.error?.startsWith('It is saved.') === true && later_.body.stale === undefined && readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'), later_);
+    rmSync(dir('mend', 'transcript.json'), { recursive: true }); restart();
+    await until('…and it comes by itself', (x) => both_(x) && words(x, 1)[0]?.text === 'Then', 'mend');
+    v = await look('mend');
+    await post('mend', 'language', { part: 'P02', language: 'en', rev: v.rev });
+    check('the language it had: nothing is lost', readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'));
+    await post('mend', 'language', { part: 'P02', language: 'bg', rev: v.rev + 1 });
+    v = await until('another language: other words, and no mends for them', (x) => both_(x) && x.parts[1].language === 'bg' && words(x, 1)[0]?.text === 'So', 'mend');
     await record('mend', 'mend-0003', six, { part: 'P01' });
     v = await until('a part recorded again starts with none', (x) => both_(x) && x.parts[0].id === 'P01-2' && words(x)[1].text === 'jimmey', 'mend');
     e = await post('mend', 'use', { part: 'P01', id: 'P01-1', rev: v.rev });

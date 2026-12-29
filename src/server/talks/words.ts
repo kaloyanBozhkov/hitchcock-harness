@@ -19,14 +19,14 @@ type Json = Record<string, unknown>;
 const json = async (t: Talk, rel: string): Promise<Json | undefined> => { try { return asRecord(JSON.parse((await readText(t.dir, rel)) ?? '')); } catch { return undefined; } };
 const items = (x: unknown): Json[] => (Array.isArray(x) ? x : []).flatMap((i) => { const r = asRecord(i); return r ? [r] : []; });
 
-export interface Transcript { /** What it was made from: which recordings, left out or not, the page's `rev`, and whether it is done. */ of: string; complete: boolean; parts: Map<string, Json> }
+export interface Transcript { /** What it was made from: which recordings, left out or not, the page's `rev`, and whether it is done. */ of: string; rev: number; complete: boolean; parts: Map<string, Json> }
 export async function readTranscript(t: Talk): Promise<Transcript | undefined> {
   const T = await json(t, 'transcript.json');
   if (!T) return undefined;
   const [parts, out] = [items(T.parts), items(T.left_out)];
   const ids = (xs: Json[]) => xs.map((p) => asString(p.recording) ?? '').join();
   // one of an older talk.py is made again: the page needs what stands in this one
-  return { of: `${String(T.version)}:${String(T.rev)}:${ids(parts)}:${ids(out)}:${String(T.done)}`, complete: T.complete === true, parts: new Map([...parts, ...out].map((p) => [asString(p.recording) ?? '', p])) };
+  return { of: `${String(T.version)}:${String(T.rev)}:${ids(parts)}:${ids(out)}:${String(T.done)}`, rev: asNumber(T.rev) ?? -1, complete: T.complete === true, parts: new Map([...parts, ...out].map((p) => [asString(p.recording) ?? '', p])) };
 }
 /** The same of the page now: a transcript that says something else is made again. */
 export const pageOf = (page: PageFile): string => {

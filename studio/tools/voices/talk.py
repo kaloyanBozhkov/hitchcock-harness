@@ -191,7 +191,7 @@ def paragraphs(words):
     for w in words:
         last = out[-1] if out else None; gap = w['start'] - last[-1]['end'] if last else 0
         full = last and re.search(r'[.!?…]["”’)]*$', last[-1]['text'])
-        if not last or gap >= BREAK or (full and (gap >= REST or len(last) >= LONG)): out.append([w])
+        if not last or (w['n'] != last[-1]['n'] and (gap >= BREAK or (full and (gap >= REST or len(last) >= LONG)))): out.append([w])      # never inside what stands for one place
         else: last.append(w)
     return out
 

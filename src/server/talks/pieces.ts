@@ -185,7 +185,7 @@ export async function pressed(slug: string, act: Parameters<typeof press>[1], in
     return [held, act === 'mend' ? undefined : await answerOf(held)];
   });
   if (view) return view;
-  await writeNow(t);
+  if (!(await writeNow(t))) throw new TalkRefused('It is saved. Your Mac could not write it into the text yet, and tries again in a minute.', 409);
   return withTurn(slug, answerOf);
 }
 

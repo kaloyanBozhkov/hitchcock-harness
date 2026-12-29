@@ -154,6 +154,8 @@ class Transcript(Talks):
         self.assertEqual(p['words'][5:], [dict(n=6, to=6, text='jimmy', start=2.6, end=3.058, heard='jimmyjamjam'), dict(n=6, to=6, text='jim-jam', start=3.058, end=p['words'][6]['end'], heard='jimmyjamjam'), dict(n=7, text='twice.', start=4.0, end=4.4)])
         self.assertAlmostEqual(p['words'][6]['end'], 3.7); self.assertEqual(self.read('recordings/P01-1.stt.json')['words'], raw)       # Whisper's own stay
         rec['mends'] = []; self.page(rev=3); self.assertIn('Save it to spoon (?) bocks, said jimmyjamjam (?) twice.', (self.write(), self.read('transcript.md'))[1])
+        many = W(*[(f'w{k}', k * 0.3, k * 0.3 + 0.3) for k in range(90)]); self.words('P01-1', many); rec['mends'] = [{'from': 84, 'to': 84, 'was': 'w84', 'text': 'Mr. Jim Jam'}]; self.page(rev=4)
+        self.assertEqual(len(self.write()['parts'][0]['text']), 1); self.words('P01-1', raw)                                       # its dot ends no paragraph
         # not for these words, or no mend at all: nothing is changed
         for bad in (mend(3, 4, 'SpoonBox', was='spoon box'), mend(7, 9, 'x'), mend(4, 3, 'x'), mend(-1, 0, 'x'), mend(3, 3, '  '), dict(mend(3, 3, 'x'), text=7), {'from': 3}, 'x', None, dict(mend(3, 3, 'x'), **{'from': True})):
             rec['mends'] = [bad]; self.page(rev=4); self.assertEqual([w['text'] for w in self.write()['parts'][0]['words']], [w['text'] for w in raw], bad)
