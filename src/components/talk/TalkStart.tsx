@@ -7,6 +7,8 @@ import type { TalkCard, TalkList, TalkView } from '@/lib/talk';
 import { Btn, Card } from '@/components/shell/atoms';
 import { clock, Note, plural } from '@/components/record/parts';
 import { AWAY, fetchJson, post } from './road';
+import { unsentWords } from './say';
+import { useAsksBeforeClosing, useUnsent } from './useTalk';
 
 const STATE: Record<TalkCard['state'], string> = { open: 'not done yet', done: 'done', complete: 'written down' };
 const day = (at: string): string => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
@@ -18,6 +20,8 @@ export function TalkStart() {
   const [title, setTitle] = useState('');
   const [starting, setStarting] = useState(false);
   const field = useId();
+  const unsent = useUnsent();
+  useAsksBeforeClosing(unsent.size > 0);
 
   const read = useCallback(async () => {
     const { status, data } = await fetchJson<TalkList>('/api/talks');
@@ -63,7 +67,8 @@ export function TalkStart() {
                 <li key={t.slug} className="border-b border-line last:border-b-0">
                   <Link href={`/talk/${t.slug}`} className="flex min-h-11 flex-col gap-0.5 px-4 py-3 hover:bg-raised">
                     <span className="text-[17px] font-medium leading-snug [overflow-wrap:anywhere]">{t.title}</span>
-                    <span className="text-[13px] leading-normal text-sub">{[day(t.at), t.parts ? `${plural(t.parts, 'part')}, ${clock(t.seconds)}` : 'nothing recorded yet', STATE[t.state]].filter(Boolean).join(' · ')}</span>
+                    <span className="text-[13px] leading-normal text-sub">{[day(t.at), t.parts ? `${plural(t.parts, 'part')}, ${clock(t.seconds)}` : unsent.has(t.slug) ? '' : 'nothing recorded yet', STATE[t.state]].filter(Boolean).join(' · ')}</span>
+                    {unsent.has(t.slug) && <span className="text-[13px] leading-normal text-warn">{unsentWords(unsent.get(t.slug)!)}</span>}
                   </Link>
                 </li>
               ))}

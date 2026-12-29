@@ -37,16 +37,31 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
     if (mic.problem === 'silent') return { text: 'That was too short to keep.', bad: true };
     return mic.problem === 'cut' ? { text: 'It stopped before anything could be kept. Say it again.', bad: true } : undefined;
   }
-  const { take, seconds, how } = last;
+  const { take, seconds, how, old, never } = last;
   const part = onMac(sending, take) ? view.parts.find((p) => p.take === take || p.others?.some((o) => o.take === take)) : undefined;
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
   const whole = has !== undefined && has > seconds - NEAR;
   const where = part && beside && `It is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  if (never) return { text: `${old ? big(partWords(old.part)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
   if (part && !whole) return { text: where ?? `${big(partWords(part.part))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
   return part && { text: where ?? `${big(partWords(part.part))} is saved, ${clock(seconds)}.` };
+}
+
+/** The new recording of a part is much shorter than the old one: the question, and the new one's id once it can be answered. */
+export function askWhich(last: Last | undefined, view: TalkView, sending: readonly Sending[]): { text: string; id?: string } | undefined {
+  if (!last?.ask || !last.old) return undefined;
+  const id = onMac(sending, last.take) ? view.parts.find((p) => p.part === last.old?.part)?.others?.find((o) => o.take === last.take)?.id : undefined;
+  return { text: `The new one is ${clock(last.seconds)}, and the old one ${clock(last.old.seconds)}. ${id ? 'Which one do you want?' : 'The old one counts until the new one is on your Mac.'}`, id };
+}
+
+/** On the list of talks: what of this one is only here. */
+export function unsentWords(sending: readonly Sending[]): string | undefined {
+  if (!sending.length) return undefined;
+  const long = sending.reduce((s, x) => s + (x.ended?.seconds ?? 0), 0);
+  return `${long >= 1 ? clock(long) : 'Something'} of it is not on your Mac yet. Keep this page open.`;
 }
 
 /** Under "I'm done", before it is pressed. */

@@ -4,7 +4,7 @@
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
-import { beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords } from '../src/components/talk/say';
+import { askWhich, beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords, unsentWords } from '../src/components/talk/say';
 import { createSending, SLICE, SMALLEST, type Reply, type Sending } from '../src/components/talk/sending';
 
 let checks = 0;
@@ -232,7 +232,13 @@ async function main(): Promise<void> {
   check('…on the Mac: kept', says(cut, talk({ parts: [part(1, { seconds: 252.2 })] })) === 'Your phone stopped the recording at 4:12. Everything up to there is kept.');
   check('…the last piece never came: up to where it is kept', says({ ...cut, seconds: 14.2 }, talk({ parts: [part(1, { seconds: 10.05 })] })) === 'Your phone stopped the recording at 0:14. It is kept up to 0:10.');
   const beside = (seconds: number) => talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x', seconds })] })] });
-  check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
+  check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
+  const old = { part: 'P02', id: 'P02-1', seconds: 60 };
+  const never = { take: 'x', seconds: 2, how: 'stop' as const, old, never: true as const };
+  check('called off: the old one stays, and where the new one is', says(never) === 'Part 2 stays as it was.' && says(never, beside(2)) === 'Part 2 stays as it was. The new one, 0:02, is kept under it.');
+  const ask = { take: 'x', seconds: 2, how: 'stop' as const, old, ask: true as const };
+  check('much shorter than the old one: asked, once it is on the Mac', askWhich(ask, beside(2), none)?.text === 'The new one is 0:02, and the old one 1:00. Which one do you want?' && askWhich(ask, beside(2), none)?.id === 'P02-2' && !askWhich(ask, beside(2), [s({ ended })])?.id && !askWhich({ ...ask, ask: undefined }, beside(2), none));
+  check('the list of talks: what of one is only here', unsentWords([]) === undefined && unsentWords([s({ ended }), s({ ended })]) === '0:10 of it is not on your Mac yet. Keep this page open.' && /^Something/.test(unsentWords([s({})])!));
   const [full, stop] = [{ ...cut, how: 'full' as const, seconds: 1800 }, { ...cut, how: 'stop' as const, seconds: 60 }];
   check('full: kept only when it is', says(full) === 'This part is full.' && says(full, talk({ parts: [part(1, { seconds: 1800 })] })) === 'This part is full, and kept.');
   check('saved: only when all of it is', says(stop) === undefined && says(stop, talk({ parts: [part(1)] }), [s({ take: 'P01-1', ended })]) === undefined && says(stop, talk({ parts: [part(1)] })) === 'Part 1 is saved, 1:00.' && says({ ...stop, seconds: 90 }, talk({ parts: [part(1)] })) === 'Part 1 is kept up to 1:00. The rest did not come.');
