@@ -112,7 +112,9 @@ export async function partsOf(t: Talk, page: PageFile): Promise<TalkPart[]> {
 export async function talkView(t: Talk, onTheWay: Omit<Coming, 'n'>[]): Promise<TalkView> {
   const [{ page }, room] = await Promise.all([readPage(t), hasRoom()]);
   const parts = await partsOf(t, page);
-  const coming = onTheWay.map((c) => ({ ...c, n: page.parts.filter((p) => numberOf(p.part) < numberOf(c.part)).length + 1 }));
+  // those that will be parts stand among the others by their ids, too
+  const ids = [...new Set([...page.parts, ...onTheWay].map((x) => numberOf(x.part)))];
+  const coming = onTheWay.map((c) => ({ ...c, n: ids.filter((id) => id < numberOf(c.part)).length + 1 }));
   const done = !!page.done;
   return {
     slug: t.slug, title: t.title, prompts: t.prompts, language: page.language ?? t.language, rev: page.rev, parts, coming, done,

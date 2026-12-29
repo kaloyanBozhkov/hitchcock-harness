@@ -239,10 +239,10 @@ async function main(): Promise<void> {
   check('…then the rest of both, in the other order: each a part of its own, where it was begun', stand(v) === 'P01 talk-0001, P02 lock-0001, P03 lock-0002, P04 talk-0002' && v.parts.every((p) => Math.abs(p.seconds - (p.take.startsWith('lock') ? 10 : 6)) <= 0.1) && v.coming.length === 0, stand(v));
   check('…byte for byte', ['P02', 'P03'].every((p) => readFileSync(dir('locked', `recordings/${p}-1.m4a`)).equals(ten)) && (await play('locked', 'P03-1', { range: 'bytes=0-9' })).status === 206);
   check('one number for a person, without gaps; the ids keep theirs', v.parts.map((p) => p.n).join() === '1,2,3,4');
-  await start('locked', 'num-0001', { part: 'P03' }); await start('locked', 'num-0002');
+  await start('locked', 'num-0001', { part: 'P03' }); await start('locked', 'num-0002'); await start('locked', 'num-0003');
   v = await look('locked');
-  check('…also for what is on its way: the place it has, or gets', v.coming.map((c) => `${c.part} ${c.n}`).sort().join() === 'P03 3,P05 5', v.coming);
-  rmSync(dir('locked', '.incoming/num-0001.json')); rmSync(dir('locked', '.incoming/num-0002.json'));
+  check('…also for what is on its way: the place it has, or gets', v.coming.map((c) => `${c.part} ${c.n}`).sort().join() === 'P03 3,P05 5,P06 6', v.coming);
+  rmSync(dir('locked', '.incoming/num-0001.json')); rmSync(dir('locked', '.incoming/num-0002.json')); rmSync(dir('locked', '.incoming/num-0003.json'));
   await lock('lock-0003', 641, { part: 'P01' }); v = await later('lock-0003', { part: 'P01' });
   check('recorded again, and locked: it is still that part', stand(v) === 'P01 lock-0003 and 1, P02 lock-0001, P03 lock-0002, P04 talk-0002', stand(v));
   await lock('lock-0004', 641);
