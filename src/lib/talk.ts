@@ -6,6 +6,13 @@ export const LANGUAGES = [['en', 'English'], ['bg', 'Bulgarian']] as const;
 export type Language = (typeof LANGUAGES)[number][0];
 export const isLanguage = (x: unknown): x is Language => LANGUAGES.some(([l]) => l === x);
 
+/** What a recording can be: Safari's, Chrome's, and what a file from elsewhere is, too. */
+export const SOUND_KINDS = ['m4a', 'webm', 'mp3', 'wav'] as const;
+export type SoundKind = (typeof SOUND_KINDS)[number];
+export const isSoundKind = (x: unknown): x is SoundKind => SOUND_KINDS.some((k) => k === x);
+/** All of a part, at most. */
+export const PART_BYTES = 200 * 1024 * 1024;
+
 /** One piece of a recording, at most (Next hands on only the first 10 MB of a request). */
 export const PIECE_BYTES = 4 * 1024 * 1024;
 /** The page ends a part by itself here, and keeps it. */
@@ -92,8 +99,9 @@ export interface TalkList { talks: TalkCard[]; room: boolean }
 /** `POST …/begin`. The same `take` again changes nothing and says how much of it is here, whatever became of it: one that
  *  ended, or was closed meanwhile, goes on with the next piece, with all that came before. It is the same part, and the longer one counts. `part`: this is that part, recorded again.
  *  `spare`: only beside the one that counts, however long it is and however it ends, until the owner says otherwise (`use`). It can be said
- *  at any time, in another `begin` of the same `take`, also when that one counts already: then the one before counts again. */
-export interface BeginBody { take: string; ext: 'm4a' | 'webm'; language: Language; part?: string; spare?: true }
+ *  at any time, in another `begin` of the same `take`, also when that one counts already: then the one before counts again.
+ *  `file`: it was made elsewhere, and picked on the page: what is wrong with it is said in other words. */
+export interface BeginBody { take: string; ext: SoundKind; language: Language; part?: string; spare?: true; file?: true }
 /** The answer to `begin` and `piece`: how many bytes of this recording the Mac has. The page goes on from there, whatever it thought. */
 export interface Have { have: number }
 /** `POST …/piece` is the bytes, with these headers: whose they are, and the place of the first. */

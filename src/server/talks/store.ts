@@ -5,7 +5,7 @@
 import { randomInt } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { isLanguage, type Coming, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
+import { isLanguage, SOUND_KINDS, type Coming, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
 import { showPathFor } from '../actions/film';
 import { Writer, type ShowPath } from '../actions/writes';
 import { harnessConfig } from '../config';
@@ -73,7 +73,7 @@ export const PART = /^P(\d{2,3})$/;
 export const numberOf = (part: string): number => Number(PART.exec(part)![1]);
 const PAGE = 'page.json';
 /** Named and kept as pieces.ts does it: what stands here becomes a file's name. The studio's talk.py sound_page() asks the same. */
-const isNamed = (r: Recording): boolean => /^P\d{2,3}-\d+$/.test(r.id) && (r.file === `recordings/${r.id}.m4a` || r.file === `recordings/${r.id}.webm`) && (r.tail === undefined || r.tail === `recordings/${r.id}.tail`);
+const isNamed = (r: Recording): boolean => /^P\d{2,3}-\d+$/.test(r.id) && SOUND_KINDS.some((k) => r.file === `recordings/${r.id}.${k}`) && (r.tail === undefined || r.tail === `recordings/${r.id}.tail`);
 
 export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string }> {
   const text = await readText(t.dir, PAGE);

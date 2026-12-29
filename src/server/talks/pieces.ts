@@ -12,7 +12,7 @@
 //  - sound is taken away in one place only (discard), and only when a kept recording holds the very same bytes. It is never emptied or
 //    written over. What is no sound recording is set aside (<take>.refused.m4a), and what nobody can explain is moved to .incoming/aside/.
 import path from 'node:path';
-import { isLanguage, PIECE_BYTES, type Coming, type Have, type Language, type TalkView } from '@/lib/talk';
+import { isLanguage, isSoundKind, PART_BYTES, PIECE_BYTES, SOUND_KINDS, type SoundKind, type Coming, type Have, type Language, type TalkView } from '@/lib/talk';
 import { asRecord } from '../films/util';
 import { RecordRefused } from '../record/sheet';
 import { shared } from '../record/shared';
@@ -21,7 +21,7 @@ import { append, folder, joined, named, namesIn, read, readText, realOf, remove,
 import { counting, hasRoom, NO_ROOM, numberOf, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
 import { lookAtWords, writeAgain, writeNow } from './write';
 
-export const LIMITS = { bytes: 200 * 1024 * 1024, seconds: 60 * 60 };
+export const LIMITS = { bytes: PART_BYTES, seconds: 60 * 60, any: true as const };
 const MAX_PARTS = 50;
 const MAX_COMING = 4;
 /** With no piece for this long, a recording is closed with what came. */
@@ -30,13 +30,18 @@ const QUIET_MS = 10 * 60 * 1000;
 const SILENT_MS = 60 * 1000;
 
 const TAKE = /^[A-Za-z0-9-]{8,64}$/;
-const SOUND = /^([A-Za-z0-9-]{8,64})\.(m4a|webm)$/;
-type Ext = 'm4a' | 'webm';
-/** `again`: that part, recorded once more. `mended`: its part and its language are a guess, until its page says them. */
-interface Begun { take: string; part: string; ext: Ext; language: Language; at: string; again?: true; spare?: boolean; mended?: true }
+const KIND = SOUND_KINDS.join('|');
+const SOUND = new RegExp(`^([A-Za-z0-9-]{8,64})\\.(${KIND})$`);
+const REFUSED = new RegExp(`^([A-Za-z0-9-]+)\\.refused(?:-(\\d+))?\\.(?:${KIND}|json)$`);
+const KEPT = new RegExp(`^(P\\d+-\\d+)\\.(?:${KIND})$`);
+/** A file that talk.py add put into inbox/, by what is in it. */
+const HANDED = new RegExp(`^(added-[0-9a-f]{12})\\.(${KIND})$`);
+/** `again`: that part, recorded once more. `file`: made elsewhere. `whole`: all of it came at once, and it needs no end. `mended`: its part and its language are a guess, until its page says them. */
+interface Begun { take: string; part: string; ext: SoundKind; language: Language; at: string; again?: true; spare?: boolean; file?: true; whole?: true; mended?: true }
 
 const INCOMING = '.incoming';
 const RECORDINGS = 'recordings';
+const INBOX = 'inbox';
 const incoming = (name: string): string => path.join(INCOMING, name);
 const soundIn = (b: Pick<Begun, 'take' | 'ext'>): string => incoming(`${b.take}.${b.ext}`);
 const sizeOf = async (t: Talk, rel: string): Promise<number> => (await statOf(t.dir, rel))?.size ?? 0;
@@ -46,7 +51,7 @@ const takeOf = (x: unknown): string => { if (typeof x !== 'string' || !TAKE.test
 async function begunOf(t: Talk, take: string, name = take): Promise<Begun | undefined> {
   let b: Record<string, unknown> | undefined;
   try { b = asRecord(JSON.parse((await readText(t.dir, incoming(`${name}.json`))) ?? '')); } catch (e) { if (e instanceof SyntaxError) return undefined; throw e; }
-  if (b?.take !== take || !PART.test(String(b.part)) || (b.ext !== 'm4a' && b.ext !== 'webm') || !isLanguage(b.language) || typeof b.at !== 'string') return undefined;
+  if (b?.take !== take || !PART.test(String(b.part)) || !isSoundKind(b.ext) || !isLanguage(b.language) || typeof b.at !== 'string') return undefined;
   return b as unknown as Begun;
 }
 const writeBegun = (t: Held, b: Begun): Promise<void> => write(t.dir, incoming(`${b.take}.json`), `${JSON.stringify(b)}\n`);
@@ -113,7 +118,7 @@ async function mend(t: Held): Promise<void> {
     if (before && (await sameAs(t, before.made, incoming(f)))) { await discard(t, incoming(f)); continue; }
     const st = await statOf(t.dir, incoming(f));
     await writeBegun(t, {
-      take, ext: ext as Ext, part: before?.part.part ?? await nextPart(t), language: before?.made.language ?? page.language ?? t.language,
+      take, ext: ext as SoundKind, part: before?.part.part ?? await nextPart(t), language: before?.made.language ?? page.language ?? t.language,
       at: before?.made.at ?? new Date(st?.mtimeMs ?? Date.now()).toISOString(), ...(before ? {} : { mended: true as const }),
     });
     console.warn(`[talk] ${t.slug}: a recording had lost what it is, and is a recording again (${st?.size ?? 0} bytes)`);
@@ -131,14 +136,14 @@ async function reopen(t: Held, take: string, was?: { part: Part; made: Recording
     // its number is its own (nextPart). One from before that was so can have been given to another since: then it is a part beside that
     const taken = [...page.parts, ...await begunIn(t)].some((p) => p.part === b?.part);
     const own = b && (b.again || !taken) ? b.part : undefined;
-    const back: Begun = { take, ext: aside.ext, part: own ?? await nextPart(t), ...(b?.again ? { again: true as const } : {}), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b?.spare === undefined ? {} : { spare: b.spare }), ...(b && !b.mended ? {} : { mended: true as const }) };
+    const back: Begun = { take, ext: aside.ext, part: own ?? await nextPart(t), ...(b?.again ? { again: true as const } : {}), ...(b?.file ? { file: true as const } : {}), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b?.spare === undefined ? {} : { spare: b.spare }), ...(b && !b.mended ? {} : { mended: true as const }) };
     if (aside.sound) await rename(t.dir, incoming(`${aside.name}.${aside.ext}`), soundIn(back));
     await writeBegun(t, back);
     await remove(t.dir, incoming(`${aside.name}.json`));
     return back;
   }
   const { made } = was;
-  const b: Begun = { take, ext: made.file.endsWith('.webm') ? 'webm' : 'm4a', part: was.part.part, language: made.language, at: made.at, ...(made.spare === undefined ? {} : { spare: made.spare }) };
+  const b: Begun = { take, ext: path.extname(made.file).slice(1) as SoundKind, part: was.part.part, language: made.language, at: made.at, ...(made.spare === undefined ? {} : { spare: made.spare }) };
   await folder(t.dir, INCOMING);
   // one that the app was stopped at while it took it up is the same; anything else in its place is moved aside
   await discard(t, soundIn(b));
@@ -149,12 +154,12 @@ async function reopen(t: Held, take: string, was?: { part: Part; made: Recording
 
 /** What was set aside of a take, the first one first: <take>.refused, then <take>.refused-2. One that nothing had come of has only its
  *  .json (no `sound`): its number and its place are kept. */
-async function setAside(t: Talk, take: string): Promise<{ name: string; ext: Ext; n: number; sound: boolean }[]> {
+async function setAside(t: Talk, take: string): Promise<{ name: string; ext: SoundKind; n: number; sound: boolean }[]> {
   const names = await namesIn(t.dir, INCOMING);
-  const found = names.flatMap((f) => { const m = /^([A-Za-z0-9-]+)\.refused(?:-(\d+))?\.(?:m4a|webm|json)$/.exec(f); return m && m[1] === take ? [Number(m[2] ?? 1)] : []; });
+  const found = names.flatMap((f) => { const m = REFUSED.exec(f); return m && m[1] === take ? [Number(m[2] ?? 1)] : []; });
   return Promise.all([...new Set(found)].sort((a, b) => a - b).map(async (n) => {
     const name = `${take}.refused${n > 1 ? `-${n}` : ''}`;
-    const ext = (['m4a', 'webm'] as const).find((e) => names.includes(`${name}.${e}`));
+    const ext = SOUND_KINDS.find((e) => names.includes(`${name}.${e}`));
     return { name, ext: ext ?? (await begunOf(t, take, name))?.ext ?? 'm4a', n, sound: !!ext };
   }));
 }
@@ -194,7 +199,8 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
   const take = takeOf(input.take);
   const { ext, language, part } = input;
   const spare = input.spare === true ? { spare: true as const } : {};
-  if ((ext !== 'm4a' && ext !== 'webm') || !isLanguage(language) || (part !== undefined && !(typeof part === 'string' && PART.test(part))) || (input.spare !== undefined && input.spare !== true)) throw new TalkRefused('That is not a recording of this page.', 400);
+  const made = input.file === true ? { file: true as const } : {};
+  if (!isSoundKind(ext) || !isLanguage(language) || (part !== undefined && !(typeof part === 'string' && PART.test(part))) || (input.spare !== undefined && input.spare !== true) || (input.file !== undefined && input.file !== true)) throw new TalkRefused('That is not a recording of this page.', 400);
   return withTurn(slug, async (t) => {
     const { page, text } = await readPage(t);
     if (part !== undefined && !page.parts.some((p) => p.part === part)) throw new TalkRefused('There is no such part.', 404);
@@ -222,7 +228,7 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     if (!(await hasRoom())) throw new TalkRefused(NO_ROOM, 507);
     await folder(t.dir, INCOMING);
     // on the disk before the page hears of it. The sound's file comes with its first byte
-    await writeBegun(t, { take, part: (part as string | undefined) ?? await nextPart(t), ...(part !== undefined ? { again: true as const } : {}), ext, language, at: new Date().toISOString(), ...spare });
+    await writeBegun(t, { take, part: (part as string | undefined) ?? await nextPart(t), ...(part !== undefined ? { again: true as const } : {}), ext, language, at: new Date().toISOString(), ...spare, ...made });
     // the files say that all of it is there: not any more (and so above, for one that was set aside)
     if (now.done) await lookAtWords(t, others.length + 1);
     return { have: 0 };
@@ -255,7 +261,7 @@ export async function piece(slug: string, id: unknown, offset: number, bytes: Ui
     const have = await sizeOf(t, file);
     if (offset > have) throw new TalkRefused(GAP, 409, { have });
     if (end <= have) return { have };
-    if (end > LIMITS.bytes) throw new TalkRefused('This part is as long as one can be. End it, and go on with the next.', 413, { have });
+    if (end > LIMITS.bytes) throw new TalkRefused(begun.file ? `That file is too large (${PART_BYTES / 1024 / 1024} MB at most).` : 'This part is as long as one can be. End it, and go on with the next.', 413, { have });
     try { await append(t.dir, file, bytes.subarray(have - offset)); } catch (e) {
       // what did get in is good: the page goes on from it
       if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw new TalkRefused(NO_ROOM, 507, { have: await sizeOf(t, file) });
@@ -322,7 +328,7 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
     // of a kept one that was taken up again nothing is missing
     if (madeOf((await readPage(t)).page, b.take)) await over(); else await putAside(t, b);
     if (how.closed) return;
-    throw new TalkRefused('There is no sound in that recording. Record it again.', 422);
+    throw new TalkRefused(`There is no sound in that recording.${b.file ? '' : ' Record it again.'}`, 422);
   }
   const { page, text } = await readPage(t);
   const was = madeOf(page, b.take)?.made;
@@ -336,7 +342,7 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
   const source = whole < bytes ? incoming(`${b.take}.whole`) : from;
   if (whole < bytes) await joined(t.dir, [from], source, whole, false);
   let sound;
-  try { sound = await soundOf(path.join(t.dir, source), LIMITS); } catch (e) {
+  try { sound = await soundOf(path.join(t.dir, source), { ...LIMITS, file: b.file }); } catch (e) {
     if (source !== from) await remove(t.dir, source);
     if (!(e instanceof RecordRefused)) throw e;
     if (!e.sound) { probe.until = Date.now() + REST_MS; throw blind(e.message); }
@@ -397,7 +403,7 @@ function withKept(page: PageFile, id: string, made: Recording): PageFile {
  *  before it wrote it down. */
 async function freeName(t: Held, part: string, page: PageFile, source: string): Promise<{ id: string; there: boolean }> {
   const listed = new Set(page.parts.flatMap((p) => p.recordings.map((r) => r.id)));
-  const files = new Map((await namesIn(t.dir, RECORDINGS)).flatMap((f) => { const m = /^(P\d+-\d+)\.(?:m4a|webm)$/.exec(f); return m ? [[m[1], f] as const] : []; }));
+  const files = new Map((await namesIn(t.dir, RECORDINGS)).flatMap((f) => { const m = KEPT.exec(f); return m ? [[m[1], f] as const] : []; }));
   for (let n = 1; ; n++) {
     const id = `${part}-${n}`;
     if (listed.has(id)) continue;
@@ -410,15 +416,45 @@ async function freeName(t: Held, part: string, page: PageFile, source: string): 
 const lastPiece = async (t: Talk, b: Begun): Promise<number> => Math.max(Date.parse(b.at) || 0, (await statOf(t.dir, soundIn(b)))?.mtimeMs ?? 0);
 /** Closes one with what came; false when it can't be kept now: it stays, and is tried again at the next look. */
 async function close(t: Held, b: Begun): Promise<boolean> {
-  try { await keep(t, b, { cut: true, closed: true }); return true; }
-  catch (e) { if (e instanceof TalkRefused) return e.status === 422 && !(await begunOf(t, b.take)); throw e; }
+  try { await keep(t, b, b.whole ? {} : { cut: true, closed: true }); return true; }
+  catch (e) {
+    if (!(e instanceof TalkRefused)) throw e;
+    const over = e.status === 422 && !(await begunOf(t, b.take));
+    // there is no page to say it on: the director reads it
+    if (over && b.whole) await write(t.dir, path.join(INBOX, `${b.take}.txt`), `${e.message}\n`);
+    return over;
+  }
+}
+
+/** What talk.py add put into inbox/ is a recording on its way, whose end is there already. Any other name in there is none: half of a copy,
+ *  say. The same file once more has the same name, and is no other part. */
+async function takeIn(t: Held): Promise<void> {
+  for (const f of await namesIn(t.dir, INBOX)) {
+    const m = HANDED.exec(f);
+    if (!m) continue;
+    const [, take, ext] = m;
+    const from = path.join(INBOX, f);
+    const { page } = await readPage(t);
+    if (madeOf(page, take)) { await discard(t, from); continue; }
+    if (page.parts.length >= MAX_PARTS) { await write(t.dir, path.join(INBOX, `${take}.txt`), `This talk has ${MAX_PARTS} parts, and that is all it can take.\n`); continue; }
+    await folder(t.dir, INCOMING);
+    const b = (await begunOf(t, take)) ?? { take, part: await nextPart(t), ext: ext as SoundKind, language: page.language ?? t.language,
+      // the owner stays done: it isn't they who added it
+      at: page.done ?? new Date().toISOString(), file: true as const, whole: true as const };
+    // its .json first: without its sound it is one on its way, and the sound comes at the next look
+    await writeBegun(t, b);
+    await discard(t, soundIn(b));
+    await rename(t.dir, from, soundIn(b));
+    await remove(t.dir, path.join(INBOX, `${take}.txt`));
+  }
 }
 
 /** Closes what is on its way and has been quiet for `quietMs`: 0 for all of it, when the owner is done. */
 async function closeQuiet(t: Held, quietMs = QUIET_MS): Promise<void> {
+  await takeIn(t);
   if (!(await namesIn(t.dir, INCOMING)).length) return;
   await mend(t);
-  for (const b of await begunIn(t)) if (!quietMs || Date.now() - (await lastPiece(t, b)) >= quietMs) await close(t, b);
+  for (const b of await begunIn(t)) if (!quietMs || b.whole || Date.now() - (await lastPiece(t, b)) >= quietMs) await close(t, b);
 }
 
 /** A place for one more: the first begun that is silent is closed. If its page is still there, it goes on where it was. */
@@ -446,7 +482,7 @@ export async function lookAfterTalks(): Promise<void> {
 export async function soundFile(slug: string, id: string): Promise<string> {
   const t = await openTalk(slug);
   const r = (await readPage(t)).page.parts.flatMap((p) => p.recordings).find((x) => x.id === id);
-  const real = r && /^recordings\/P\d+-\d+\.(m4a|webm)$/.test(r.file) ? await realOf(t.dir, r.file) : undefined;
+  const real = r && (path.dirname(r.file) === RECORDINGS && KEPT.test(path.basename(r.file))) ? await realOf(t.dir, r.file) : undefined;
   if (!real) throw new TalkRefused('There is no such recording.', 404);
   return real;
 }

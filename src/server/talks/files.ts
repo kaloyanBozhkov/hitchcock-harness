@@ -170,7 +170,7 @@ export async function same(dir: string, a: string[], b: string): Promise<boolean
 
 /** Takes away what a kill left half written; nothing is written that long. */
 export async function tidy(dir: string): Promise<void> {
-  for (const f of ['.', '.incoming', '.incoming/aside', 'recordings']) {
+  for (const f of ['.', '.incoming', '.incoming/aside', 'recordings', 'inbox']) {
     for (const name of await namesIn(dir, f)) {
       if (!HALF.test(name)) continue;
       const st = await fs.lstat(path.join(/*turbopackIgnore: true*/ dir, f, name)).catch(() => undefined);

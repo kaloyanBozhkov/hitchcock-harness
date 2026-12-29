@@ -14,7 +14,11 @@
         One run a recording: exit 75 while another has it. It stops itself after 5 minutes and twice the recording's length. A language
         whose model is not on this Mac yet gets it first (Bulgarian: 1.6 GB, once, and only with 5 GB free).
 
-new, list and write need Python's own library only, so whoever goes on with a talk runs them anywhere; hear needs numpy, ffmpeg and uv.
+    .venv/bin/python tools/voices/talk.py add --talk <slug> memo.m4a
+        A recording made elsewhere (m4a, mp3, wav, webm; 200 MB and an hour at most) becomes the next part, as it is. The app takes it in
+        within a minute, without a page. One it can't use is refused in inbox/<name>.txt, which it prints.
+
+new, list, add and write need Python's own library only, so whoever goes on with a talk runs them anywhere; hear needs numpy, ffmpeg and uv.
 
 The rest of the folder is the app's: page.json (the parts and which recording counts), recordings/ (each as it came, never changed or
 deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how. No link in the
@@ -43,6 +47,7 @@ sys.path.insert(0, HERE)
 import film, record_page, stt
 
 LANGUAGES = ('en', 'bg')            # src/lib/talk.ts LANGUAGES
+KINDS, MOST_BYTES = ('m4a', 'webm', 'mp3', 'wav'), 200 << 20                      # src/lib/talk.ts SOUND_KINDS, PART_BYTES
 TITLE, ASK, ASKS = 120, 300, 8      # letters, letters a prompt, prompts
 
 
@@ -121,6 +126,27 @@ def new(title, asks, language, slug=None):
     return folder
 
 
+def add(slug, path):
+    """A recording made elsewhere, for the app to take in as a part: a copy in inbox/, whole or not there. Its name is what is in it, so the
+    same one twice is one part. What it is the app finds out (src/server/talks/pieces.ts takeIn)."""
+    folder, _, _ = open_talk(slug); kind = os.path.splitext(path)[1].lower().lstrip('.')
+    if kind == 'mp4': kind = 'm4a'
+    if kind not in KINDS: sys.exit(f"{os.path.basename(path)}: {', '.join(KINDS)} work")
+    if not os.path.isfile(path): sys.exit(f'there is no file {path}')
+    size = os.path.getsize(path)
+    if not 0 < size <= MOST_BYTES: sys.exit(f'{os.path.basename(path)} has {size / (1 << 20):.0f} MB, and a part {MOST_BYTES >> 20} at most: cut it in two, and add both' if size else 'there is nothing in it')
+    os.makedirs(own(folder, 'inbox'), exist_ok=True); half = own(folder, 'inbox/.half-' + secrets.token_hex(6)); sums = hashlib.sha256()
+    try:
+        with open(path, 'rb') as src, open(half, 'xb', opener=no_link) as fh:
+            while b := src.read(1 << 20): sums.update(b); fh.write(b)
+            fh.flush(); os.fsync(fh.fileno())
+        name = f'added-{sums.hexdigest()[:12]}'; os.replace(half, own(folder, f'inbox/{name}.{kind}'))
+    finally:
+        if os.path.lexists(half): os.remove(half)
+    if os.path.lexists(own(folder, f'inbox/{name}.txt')): os.remove(own(folder, f'inbox/{name}.txt'))
+    return f'inbox/{name}.txt'
+
+
 def link(slug):
     """(the page's address, whether a phone can open it)"""
     phone = record_page.phone_address()
@@ -158,7 +184,7 @@ def sound_page(P):
     """Whether every recording is named and kept as the app does it (store.ts readPage): what stands here becomes a file's name."""
     try:
         return all(re.fullmatch(r'P\d{2,3}', p['part']) and any(r['id'] == p['counts'] for r in p['recordings']) and
-                   all(re.fullmatch(r'P\d{2,3}-\d+', r['id']) and r['file'] in (f"recordings/{r['id']}.m4a", f"recordings/{r['id']}.webm") for r in p['recordings']) for p in P['parts'])
+                   all(re.fullmatch(r'P\d{2,3}-\d+', r['id']) and r['file'] in [f"recordings/{r['id']}.{k}" for k in KINDS] for r in p['recordings']) for p in P['parts'])
     except (LookupError, TypeError): return False
 
 
@@ -280,10 +306,14 @@ def as_text(T):
 
 def on_its_way(folder):
     """Whether a recording is on its way, by the app's own rule (pieces.ts begunOf): any other file in there is none."""
+    try:
+        there = set(os.listdir(own(folder, 'inbox')))
+        if any(re.fullmatch(rf"added-[0-9a-f]{{12}}\.({'|'.join(KINDS)})", f) and f.split('.')[0] + '.txt' not in there for f in there): return True
+    except OSError: pass
     try: takes = [f[:-5] for f in os.listdir(own(folder, '.incoming')) if re.fullmatch(r'[A-Za-z0-9-]{8,64}\.json', f)]
     except OSError: return False
     begun = [(t, read_json(folder, f'.incoming/{t}.json', {})) for t in takes]
-    return any(b.get('take') == t and re.fullmatch(r'P\d{2,3}', str(b.get('part'))) and b.get('ext') in ('m4a', 'webm') and b.get('language') in LANGUAGES and isinstance(b.get('at'), str) for t, b in begun)
+    return any(b.get('take') == t and re.fullmatch(r'P\d{2,3}', str(b.get('part'))) and b.get('ext') in KINDS and b.get('language') in LANGUAGES and isinstance(b.get('at'), str) for t, b in begun)
 
 
 def write(slug, stopped=()):
@@ -573,12 +603,14 @@ def main():
     sub.add_parser('list', help='the talks there are')
     wr = sub.add_parser('write', help='transcript.md and transcript.json from the words there are')
     he = sub.add_parser('hear', help='Whisper writes one recording down (the app runs it)')
-    for x in (wr, he): x.add_argument('--talk', required=True, metavar='SLUG')
+    ad = sub.add_parser('add', help='a recording made elsewhere becomes a part'); ad.add_argument('file')
+    for x in (wr, he, ad): x.add_argument('--talk', required=True, metavar='SLUG')
     wr.add_argument('--stopped', nargs=2, action='append', default=[], metavar=('P02-1', 'WHY'), help='a recording that did not work, and why (the app says it)')
     he.add_argument('--take', required=True, metavar='P02-1'); he.add_argument('--again', action='store_true')
     A = ap.parse_args()
     try:
         if A.do == 'write': write(A.talk, A.stopped); return
+        if A.do == 'add': print(f'The app takes it in within a minute, and writes it down. If it can\'t use it, {add(A.talk, A.file)} says why.'); return
         if A.do == 'hear': sys.exit(hear(A.talk, A.take, A.again))
     except Refused as e: sys.exit(str(e))
     if A.do == 'list': print('\n'.join(the_list()) or 'no talk yet'); return
