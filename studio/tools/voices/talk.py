@@ -199,8 +199,8 @@ def joined(texts):
 
 
 def is_word(w):
-    """Whisper writes a lone "." over silence now and then."""
-    return w.get('type', 'word') == 'word' and any(c.isalnum() for c in w['text'])
+    """Whisper writes a lone "." over silence now and then. Nothing but such marks is no word: a "%" or a "$" by itself was said."""
+    return w.get('type', 'word') == 'word' and bool(w['text'].strip(' .,;:!?…-–—"“”\'‘’'))
 
 
 def part_of(folder, part):

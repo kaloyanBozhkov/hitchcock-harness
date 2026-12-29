@@ -257,6 +257,8 @@ class Hear(Transcript):
         # "Thank you for watching", said softly: Whisper is unsure of it, and not all but sure of nothing
         real = (('Thank', 7.0, 7.3, 0.21), ('you', 7.3, 7.5, 0.94), ('for', 7.5, 7.7, 0.99), ('watching.', 7.7, 8.1, 0.99)); self.record('P03-1', W(*hello, *real), voice=[(1, 6)], room=0.001); self.hear('P03-1')
         self.assertEqual([w['text'] for w in said('P03-1')['words']][-4:], ['Thank', 'you', 'for', 'watching.']); self.assertIn('Thank (?) you for watching.', self.read('transcript.md'))
+        # a sign that stands by itself was said; a mark was not
+        self.record('P03-1', W(*hello, ('50', 6.0, 6.2), ('%', 6.2, 6.5), ('&', 6.5, 6.6), ('...', 6.6, 6.7)), voice=[(1, 7)], room=0.001); self.hear('P03-1', '--again'); self.assertEqual([w['text'] for w in said('P03-1')['words']][-3:], ['50', '%', '&'])
         # the "you" of a sentence, however unsure
         self.record('P03-1', W(*hello, ('you', 6.0, 6.3, 0.03), ('know', 6.3, 6.6)), voice=[(1, 6)], room=0.001); self.hear('P03-1', '--again'); self.assertEqual(len(said('P03-1')['words']), 12)
 
