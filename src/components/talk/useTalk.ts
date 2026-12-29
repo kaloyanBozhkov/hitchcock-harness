@@ -132,6 +132,7 @@ export function useTalk(slug: string) {
       /** What came of a recording that nobody records any more. */
       keepWhatCame: (c: Coming) => press('end', { take: c.take, bytes: c.bytes, how: 'cut' }),
       tryAgain: sender.again,
+      remove: sender.remove,
     };
   }, [view, error, notice, sending, others, last, again, recorder, mic, record, press, sender]);
 }

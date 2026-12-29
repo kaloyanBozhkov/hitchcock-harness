@@ -24,23 +24,40 @@ export function troubleWords(sending: readonly Sending[], runs: boolean): string
   return s && `${go}${s.why ?? 'Your Mac can’t take it now.'} Keep this page open.`;
 }
 
-/** What came of the last recording. `bad`: it isn't what the owner asked for. */
-export function lastWords(last: Last | undefined, mic: RecorderState, view: TalkView): { text: string; bad?: true } | undefined {
+/** Whether all that was recorded on this page is on the Mac, or all of one recording. Whatever says safe, saved, kept or done asks this. */
+export const onMac = (sending: readonly Sending[], take?: string): boolean => !sending.some((s) => take === undefined || s.take === take);
+/** A recording's own length is this near to the time it took, when nothing of it is missing. */
+const NEAR = 1;
+
+/** What came of the last recording. `bad`: it isn't what the owner asked for. Kept is said when the Mac has it, and only up to where it has it. */
+export function lastWords(last: Last | undefined, mic: RecorderState, view: TalkView, sending: readonly Sending[]): { text: string; bad?: true } | undefined {
   if (!last) {
     if (mic.problem === 'silent') return { text: 'That was too short to keep.', bad: true };
-    return mic.problem === 'cut' ? { text: 'It stopped before anything was recorded. Try again.', bad: true } : undefined;
+    return mic.problem === 'cut' ? { text: 'It stopped before anything could be kept. Say it again.', bad: true } : undefined;
   }
-  const counts = view.parts.find((p) => p.take === last.take);
-  const beside = view.parts.find((p) => p.others?.some((o) => o.take === last.take));
-  if (last.how === 'cut') return { text: `Your phone stopped the recording at ${clock(last.seconds)}. ${beside ? `It is kept under ${partWords(beside.part)}, where the longer one still counts.` : 'Everything up to there is kept.'}`, bad: true };
-  if (last.how === 'full') return { text: 'This part is full, and kept.' };
-  // the Mac may have a part that it closed early, while the rest is still on its way
-  return counts && counts.seconds > last.seconds - 2 ? { text: `${big(partWords(counts.part))} is saved, ${clock(last.seconds)}.` } : undefined;
+  const { take, seconds, how } = last;
+  const part = onMac(sending, take) ? view.parts.find((p) => p.take === take || p.others?.some((o) => o.take === take)) : undefined;
+  const beside = part?.others?.find((o) => o.take === take);
+  const has = part && (beside ?? part).seconds;
+  const whole = has !== undefined && has > seconds - NEAR;
+  const where = part && beside && `It is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
+  if (part && !whole) return { text: where ?? `${big(partWords(part.part))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
+  if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
+  return part && { text: where ?? `${big(partWords(part.part))} is saved, ${clock(seconds)}.` };
 }
 
-/** After "I'm done". A text is promised only where somebody writes it. */
-export function doneWords(view: TalkView): string {
+/** Under "I'm done", before it is pressed. */
+export function beforeDone(sending: readonly Sending[]): string {
+  if (onMac(sending)) return 'You can still add a part afterwards.';
+  return sending.every((s) => s.trouble === 'refused') ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
+}
+
+/** After "I'm done". A text is promised only where somebody writes it, and nothing is safe that is only in this page. */
+export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   const back = 'Go back to the chat and say you’re done.';
+  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every((s) => s.trouble === 'refused') ? 'Try the recording above again, or remove it.' : 'Keep this page open.'}`;
+  if (view.coming.length) return 'A part is still on its way to your Mac.';
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);
   const is = (...states: TalkPart['state'][]) => mine.filter((p) => states.includes(p.state)).length;

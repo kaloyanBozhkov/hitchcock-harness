@@ -4,7 +4,7 @@
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
-import { countWords, doneWords, lastWords, troubleWords } from '../src/components/talk/say';
+import { beforeDone, countWords, doneWords, lastWords, onMac, troubleWords } from '../src/components/talk/say';
 import { createSending, SLICE, type Reply, type Sending } from '../src/components/talk/sending';
 
 let checks = 0;
@@ -55,7 +55,7 @@ function mac() {
       const h = here.get(b.take);
       if (!h) return was ? { status: 200, view: talk({ parts: [part(1, { take: b.take })] }) } : { status: 410 };
       if (h.bytes.length !== b.bytes) return { status: 409, have: h.bytes.length };
-      if (on.refuse) return { status: 422, error: on.refuse };
+      if (on.refuse) { here.delete(b.take); return { status: 422, error: on.refuse }; }              // set aside: it is to come whole again
       here.delete(b.take);
       landed.push({ take: b.take, bytes: h.bytes, how: b.how });
       return { status: 200, view: talk({ parts: [part(1, { take: b.take })] }) };
@@ -122,9 +122,10 @@ async function main(): Promise<void> {
   m.T('t1', { part: 'P02' }); m.say('t1', 'one ', 5); await settle();
   m.here.delete('t1'); m.on.calls.length = 0; m.say('t1', 'two', 9); await settle();
   check('410: begun again under its own id, and all of it from the first byte', m.on.calls.join() === 'piece t1 4,begin t1 P02,piece t1 0' && m.here.get('t1')!.bytes === 'one two', m.on.calls);
-  m.on.asleep = true; m.say('t1', '!', 12); await settle(); await pass(3); m.here.delete('t1'); m.on.asleep = false;
-  check('…what was saved stays saved: the Mac kept what it closed', m.s.get()[0].saved === 9);
-  await pass(9); m.over('t1'); await settle();
+  m.here.delete('t1'); m.on.full = true; m.say('t1', '!', 12); await settle();
+  check('…a recording the Mac does not know is not called saved', m.s.get()[0].saved === 0);
+  m.on.full = false;
+  await pass(11); m.over('t1'); await settle();
   check('…and it lands whole', m.landed[0].bytes === 'one two!');
   m = mac(); m.T('t1'); await settle(); m.say('t1', 'one', 5); m.over('t1'); m.here.delete('t1'); await settle(); m.here.delete('t1');
   await pass(3);
@@ -171,6 +172,25 @@ async function main(): Promise<void> {
   m.s.again('t1'); await settle();
   check('…and a press tries it again', m.landed.map((x) => x.take).join() === 't2,t1' && !m.s.get().length);
 
+  m = mac(); m.on.refuse = 'There is no sound in it.';
+  m.T('t1'); m.say('t1', 'head ', 0); m.over('t1', 'cut'); await settle();
+  check('locked in the first seconds: only the head of the file is there, and refused', m.s.get()[0].trouble === 'refused');
+  m.on.refuse = undefined; m.say('t1', 'sound', 8); m.over('t1', 'cut'); await settle();
+  check('…the last piece comes late: tried again by itself, and all of it lands', m.landed[0]?.bytes === 'head sound' && !m.s.get().length, m.on.calls);
+  m = mac(); m.on.refuse = 'There is no sound in it.'; const ends = m.road.end;
+  m.road.end = async (b) => { m.road.end = ends; const r = await ends(b); m.on.refuse = undefined; m.say('t1', 'sound', 8); return r; };
+  m.T('t1'); m.say('t1', 'head ', 0); m.over('t1', 'cut'); await settle(); await pass(11);
+  check('…also when it comes while the Mac still looks at the head', m.landed[0]?.bytes === 'head sound' && !m.s.get().length, m.on.calls);
+  for (const at of ['begin', 'piece'] as const) {
+    m = mac(); const was = m.road[at]; m.road[at] = async () => ({ status: 400, error: 'That is not a recording of this page.' });
+    m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); m.T('t2'); await settle(); await pass(3);
+    check(`turned away at ${at}, before the Mac had it all: not final`, m.s.get()[0].trouble === 'busy' && !!m.s.get()[0].why);
+    (m.road as Record<string, unknown>)[at] = was; await pass(12);
+    check('…it goes on trying by itself', m.landed.map((x) => x.bytes).join() === 'one', m.on.calls);
+  }
+  m = mac(); m.on.refuse = 'There is no sound in it.'; m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle(); m.s.remove('t1');
+  check('the owner removes one that was refused: gone, with its address', !m.s.get().length && m.freed.join() === 'blob:t1');
+
   // ---- several
   m = mac(); m.on.asleep = true;
   m.T('t1'); m.say('t1', 'a', 5); m.over('t1'); m.T('t2'); m.say('t2', 'b', 5); m.over('t2', 'cut'); m.T('t3'); m.say('t3', 'c', 5);
@@ -187,12 +207,26 @@ async function main(): Promise<void> {
   check('…and with nothing', countWords(talk(), [s({})]) === 'Nothing recorded yet');
   check('trouble while it records, and after', /^Recording goes on\. Your Mac doesn’t answer: keep this page open\.$/.test(troubleWords([s({ trouble: 'away' })], true)!) && /goes up by itself/.test(troubleWords([s({ trouble: 'away' })], false)!) && troubleWords([s({ trouble: 'refused' }), s({})], true) === undefined);
   const idle = { phase: 'idle' as const };
-  check('cut off: when, and that it is kept', lastWords({ take: 'x', seconds: 252.4, how: 'cut' }, { ...idle, problem: 'cut' }, talk())!.text === 'Your phone stopped the recording at 4:12. Everything up to there is kept.');
-  check('…recorded again and cut off sooner: where it is', /kept under part 2, where the longer one still counts/.test(lastWords({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, idle, talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x' })] })] }))!.text));
-  check('full, saved, too short, never begun', lastWords({ take: 'x', seconds: 1800, how: 'full' }, idle, talk())!.text === 'This part is full, and kept.' && lastWords({ take: 'P01-1', seconds: 60, how: 'stop' }, idle, talk({ parts: [part(1)] }))!.text === 'Part 1 is saved, 1:00.' && lastWords({ take: 'x', seconds: 60, how: 'stop' }, idle, talk()) === undefined && /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk())!.text) && /before anything/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk())!.text));
-  check('a part with less of it is not called saved', lastWords({ take: 'P01-1', seconds: 90, how: 'stop' }, idle, talk({ parts: [part(1)] })) === undefined);
-  check('done: no text is promised while nobody writes one', !/writ/.test(doneWords(talk({ done: true, parts: [part(1), part(2)] }))));
-  check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }))) && /^All written down/.test(doneWords(talk({ done: true, complete: true }))));
+  const none: Sending[] = [];
+  const says = (last: Parameters<typeof lastWords>[0], view = talk(), sending = none) => lastWords(last, idle, view, sending)?.text;
+  const cut = { take: 'P01-1', seconds: 252.4, how: 'cut' as const };
+  check('cut off, and not on the Mac yet: when, and nothing about kept', says(cut, talk(), [s({ take: 'P01-1', ended })]) === 'Your phone stopped the recording at 4:12.' && says(cut) === 'Your phone stopped the recording at 4:12.');
+  check('…the Mac has an earlier end of it, and the rest is still here: the same', says(cut, talk({ parts: [part(1, { seconds: 252 })] }), [s({ take: 'P01-1', ended })]) === 'Your phone stopped the recording at 4:12.');
+  check('…on the Mac: kept', says(cut, talk({ parts: [part(1, { seconds: 252.2 })] })) === 'Your phone stopped the recording at 4:12. Everything up to there is kept.');
+  check('…the last piece never came: up to where it is kept', says({ ...cut, seconds: 14.2 }, talk({ parts: [part(1, { seconds: 10.05 })] })) === 'Your phone stopped the recording at 0:14. It is kept up to 0:10.');
+  const beside = (seconds: number) => talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x', seconds })] })] });
+  check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
+  const [full, stop] = [{ ...cut, how: 'full' as const, seconds: 1800 }, { ...cut, how: 'stop' as const, seconds: 60 }];
+  check('full: kept only when it is', says(full) === 'This part is full.' && says(full, talk({ parts: [part(1, { seconds: 1800 })] })) === 'This part is full, and kept.');
+  check('saved: only when all of it is', says(stop) === undefined && says(stop, talk({ parts: [part(1)] }), [s({ take: 'P01-1', ended })]) === undefined && says(stop, talk({ parts: [part(1)] })) === 'Part 1 is saved, 1:00.' && says({ ...stop, seconds: 90 }, talk({ parts: [part(1)] })) === 'Part 1 is kept up to 1:00. The rest did not come.');
+  check('too short, and nothing came', /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk(), none)!.text) && /before anything could be kept/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk(), none)!.text));
+  const done = talk({ done: true, parts: [part(1), part(2)] });
+  check('done: no text is promised while nobody writes one', doneWords(done, none) === 'It’s all safe on your Mac. Go back to the chat and say you’re done.');
+  for (const [what, held] of [['on its way', s({ ended })], ['the Mac away', s({ ended, trouble: 'away' })], ['refused', s({ ended, trouble: 'refused' })]] as const) {
+    check(`…something is only in the page (${what}): not safe, not written down, and nobody is sent to the chat`, [done, { ...done, complete: true }].every((v) => /^Not everything is on your Mac yet/.test(doneWords(v, [held])) && !/safe|chat|written/.test(doneWords(v, [held]))) && !onMac([held]) && !/afterwards/.test(beforeDone([held])));
+  }
+  check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', at: '', bytes: 5 }] }, none)));
+  check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }), none)) && /^All written down/.test(doneWords(talk({ done: true, complete: true }), none)));
   console.log(`\n${checks} checks passed`);
 }
 

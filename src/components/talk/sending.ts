@@ -18,7 +18,8 @@ export interface Road {
   piece: (take: string, offset: number, bytes: Blob) => Promise<Reply>;
   end: (b: EndBody) => Promise<Reply>;
 }
-/** away: the Mac does not answer · room: its disk is full · busy: not now, `why` says it · refused: it does not take this one, and only a press tries again. */
+/** away: the Mac does not answer · room: its disk is full · busy: not now, `why` says it · refused: it had all of this one and can't use it,
+ *  so only more of it, or a press, tries again. With any other, it is tried again by itself for as long as the page has it. */
 export type Trouble = 'away' | 'room' | 'busy' | 'refused';
 /** A recording that is not with the Mac yet. */
 export interface Sending extends BeginBody {
@@ -35,7 +36,7 @@ export const SLICE = 256 * 1024;
 const AWAY_MS = [1000, 2000, 4000, 8000];
 const LATER_MS = 10_000;
 
-interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** What it had of it when it closed it, up to this second: that stays there. */ closed: number; /** How many bytes it had when it said so the last time. */ closedAt?: number }
+interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true }
 
 export function createSending(road: Road, letGo: (url: string) => void = () => undefined) {
   const held = new Map<string, Held>();
@@ -60,11 +61,17 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     skip = over;
   });
 
-  /** Says what stands in the way, and waits. */
-  async function trouble(h: Held, r: Reply): Promise<void> {
+  /** Says what stands in the way, and waits. `all`: the Mac had the whole recording. */
+  async function trouble(h: Held, r: Reply, all = false): Promise<void> {
     if (r.status === 507) { change(h, { trouble: 'room', why: r.error }); await pause(LATER_MS); return; }
     if (r.status === 409) { change(h, { trouble: 'busy', why: r.error }); await pause(LATER_MS); return; }
-    if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) { change(h, { trouble: 'refused', why: r.error }); return; }
+    if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
+      if (all && r.status === 422) { change(h, { trouble: 'refused', why: r.error }); return; }
+      change(h, { trouble: 'busy', why: r.error });
+      h.rests = true;
+      setTimeout(() => { h.rests = undefined; void go(); }, LATER_MS);
+      return;
+    }
     // the first miss may be one lost answer: it is said from the second on
     if (misses > 0) change(h, { trouble: 'away', why: undefined });
     await pause(AWAY_MS[Math.min(misses++, AWAY_MS.length - 1)]);
@@ -80,7 +87,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
   }
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
-    const { begun, have: had, bytes } = h;
+    const { begun, have: had, bytes, is: { ended } } = h;
     const r = await say().catch((): Reply => ({ status: 0 }));
     const ok = r.status >= 200 && r.status < 300;
     if (ok && r.view) {
@@ -95,9 +102,10 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
       return;
     }
     if (r.status === 410 && begun) {
-      const still = h.closedAt === had;
-      Object.assign(h, { begun: false, have: 0, closed: h.is.saved, closedAt: had });
-      if (still) await trouble(h, { status: 0 });           // begun again, and closed all the same: not at once for ever
+      const still = h.lostAt === had;
+      Object.assign(h, { begun: false, have: 0, lostAt: had });
+      change(h, { saved: 0 });
+      if (still) await trouble(h, { status: 0 });           // begun again, and unknown all the same: not at once for ever
       return;
     }
     if ((ok || r.status === 409) && r.have !== undefined) {
@@ -106,10 +114,11 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
       // an answer that brings nothing on is as good as none: it would be asked for ever, at once
       if (begun && h.have === had) { await trouble(h, { status: 0 }); return; }
       misses = 0;
-      change(h, { trouble: undefined, why: undefined, saved: h.marks.reduce((s, m) => (m.bytes <= h.have ? Math.max(s, m.upTo) : s), h.closed) });
+      change(h, { trouble: undefined, why: undefined, saved: h.marks.reduce((s, m) => (m.bytes <= h.have ? Math.max(s, m.upTo) : s), 0) });
       return;
     }
-    await trouble(h, ok ? { status: 0 } : r);
+    // what came while the Mac looked at it is not refused with it
+    await trouble(h, ok ? { status: 0 } : r, !!ended && begun && had >= bytes && h.bytes === bytes);
   }
 
   async function go(): Promise<void> {
@@ -118,7 +127,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     try {
       for (;;) {
         // one that runs and has nothing new lets a late piece of an earlier one by
-        const h = [...held.values()].find((x) => x.is.trouble !== 'refused' && next(x));
+        const h = [...held.values()].find((x) => x.is.trouble !== 'refused' && !x.rests && next(x));
         if (!h) return;
         await step(h, next(h)!);
       }
@@ -127,7 +136,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
 
   return {
     /** A recording runs. */
-    begin: (b: BeginBody) => { held.set(b.take, { is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0, closed: 0 }); show(); void go(); },
+    begin: (b: BeginBody) => { held.set(b.take, { is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0 }); show(); void go(); },
     /** More of it. `upTo`: with this it is there up to this second. */
     piece: (take: string, blob: Blob, upTo: number) => {
       if (landed?.is.take === take) { held.set(take, landed); landed = undefined; }
@@ -136,10 +145,13 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
       h.blobs.push(blob);
       h.bytes += blob.size;
       h.marks.push({ bytes: h.bytes, upTo });
+      if (h.is.trouble === 'refused') change(h, { trouble: undefined, why: undefined });
       void go();
     },
     /** It is over, and there was nothing in it so far. */
     drop: (take: string) => { const h = held.get(take); if (h) { held.delete(take); landed = h; show(); } },
+    /** The owner wants nothing more of it. */
+    remove: (take: string) => { const h = held.get(take); if (h) { held.delete(take); show(); if (h.is.ended) letGo(h.is.ended.url); } },
     /** That was all of it; said once more when a late piece came. */
     end: (take: string, ended: NonNullable<Sending['ended']>) => {
       const h = held.get(take);
@@ -152,7 +164,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     /** Another go at one that was refused. */
     again: (take: string) => { const h = held.get(take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
     /** The connection may be back: no more waiting. */
-    nudge: () => { skip?.(); },
+    nudge: () => { for (const h of held.values()) h.rests = undefined; if (skip) skip(); else void go(); },
     get: () => shown,
     subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
     /** The talk as it is with a recording that has just landed. */
