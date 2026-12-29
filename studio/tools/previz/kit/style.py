@@ -32,6 +32,7 @@ The rules (levels(), balance(), unused(), refusals()) are plain Python: tools/pr
 import itertools, math, re, shlex, zlib
 
 __all__ = []
+LINED = 'hh_lined'      # on an object of the scene's own that gets the look's line too; its number: how high it is, in m
 LIT = 0.92              # a face turned to the lens shows its texture's colour times this, at key_power 1
 DIM = 0.26              # before a bright background a character with no ink line is this much darker, or its lit side melts into it
 GLOSS = 0.74            # the same with the model's own materials, which shine on top of it
@@ -943,6 +944,9 @@ def apply(B):
         if mt['shader'] != 'principled':
             if base(m): shade(m, style, L)
             else: left.append(m.name)
+    drawn = [o for o in S.sc.objects if o.get(LINED) and o.type == 'MESH']
+    if mt['outline']['on']:
+        for high in sorted({o[LINED] for o in drawn}): outline(style, [o for o in drawn if o[LINED] == high], high)
     clear_probes()
     if left: print('previz kit: WARN not in the style\'s %s shader, as the look can read no base colour in them: %s' % (mt['shader'], ', '.join(left)))
     if L['far']: print('previz kit: NOTE one light cannot be within %d degrees of every face in this scene: %s. It comes from the cameras\' side, so they are lit alike, each with a shadow side' % (MOST, ', '.join('shot %(shot)s, %(who)s (%(degrees)d)' % f for f in L['far'])))

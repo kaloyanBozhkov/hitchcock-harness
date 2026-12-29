@@ -1,0 +1,287 @@
+"""A thought bubble over a character's head (kit/nametag.py's sibling): it pops up, follows the head, and two dots lead down to it. In a scene
+script, after figure() and before its shots:
+
+    bubble(anna, apple, t=1.2)                 pops up at 1.2 s and holds the scene's own thing: an object, or the empty its parts hang on, its
+                                               front to -Y and its foot down, of any size. It turns a little by itself
+    bubble(anna, 'pictures/beach.png', t=3)    holds something else from then on: a picture of the film's
+    bubble(anna, 'empty', t=4)                 is there and holds nothing
+    bubble(anna, None, t=5)                    pops away
+        blur      how far out of focus what it holds is: 0 sharp, 0.5 one can guess, 1 hardly
+        size      'small', 'normal' (left out), 'large', or a number: that many times the normal one
+        lean      which side of the head it goes to: 'left' or 'right' in the picture; left out, to the picture's middle
+
+It is as large in every picture (WIDE of its short side), turned to the lens, and gives off its own paper white, so it reads on a phone before any wall. What it
+holds is the film's own look: lit, shaded and with a line round it as the characters are. In each cut fits() finds one place for it: clear
+over the head (and its name tag), over nobody's face and no other bubble, inside the safe part of the picture (SAFE); it gets smaller for that,
+down to LEAST. Where nothing fits it is left out of the whole shot, and run() says so. The take JSON has it as `bubbles`.
+
+fits(), cloud() and the timing are plain Python: tools/previz/test_bubble.py."""
+import json, math, os, sys
+
+from .nametag import soft, spans
+
+__all__ = ['bubble']
+KEY = 'hh_bubbles'
+WIDE = 0.46                     # its width, of the picture's short side
+HIGH = 0.80                     # its height, of its width
+SIZES = {'small': 0.75, 'normal': 1.0, 'large': 1.25}
+LEAST = 0.55                    # with little room it gets this small at most, of WIDE
+SAFE = 0.08, 0.05, 0.15         # what the apps lay over a picture: of its height at the top, of its width at the sides, of its height at the foot
+GAP = 0.21                      # from the head up to the bubble, of its width: the dots' way
+LEANS = 0.30, 0.42, 0.18, 0.55, 0.05     # how far beside the head's middle it stands, of its width: the first that has room
+DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
+HELD = 0.64, 0.58               # what it holds is at most so wide and so high, of its width
+PHOTO = 1.1                     # how much of it the picture of a blurry one covers, of its width
+RIM = 1.5                       # its line, times the look's round the characters
+PAPER, SHADE = '#fffaf0', '#ddd3ea'
+POP = 5                         # frames in which a part of it springs up
+LATER = 0, 2, 4, 6              # when: the small dot, the large one, the bubble, what it holds
+GOES = 3                        # frames in which it bursts
+BUMPS = (-0.335, 0.045, 0.150), (-0.175, 0.205, 0.165), (0.045, 0.235, 0.165), (0.250, 0.150, 0.165), (0.345, -0.035, 0.150), (0.200, -0.200, 0.160), (-0.030, -0.235, 0.165), (-0.245, -0.170, 0.160)
+
+
+# ---------------------------------------------------------------- where and when (plain Python)
+def fits(head, others, taken, wide, high, gap, lean=None, least=LEAST):
+    """(how much of its full size it can have in a cut, how far beside the head's middle, of its width), or (None, why not). head: its figure's on every
+    frame, (left, right, top); others: the same of everyone else in the picture, whose faces go on below it; taken: every frame's (left, right, top,
+    foot) of the bubbles there already; wide, high, gap: its own at full size and the way up to it, as shares of the picture; lean: -1 or 1, its side"""
+    top, x = way(head); mean = sum(x) / len(x); side = lean or (1 if mean <= 0.52 else -1); up, edge, _ = SAFE; n = range(len(top))
+    if any(not 0 < v < 1 for v in x): return None, 'its head is not in the picture all the time'
+    if max(top) > 1 - SAFE[2]: return None, 'its head is under the safe part of the picture'
+    cross = lambda a, b, c, d: a < d and c < b
+    for k in [1 - i / 20 for i in range(20)]:
+        if k < least - 1e-9: break
+        w, h, g = k * wide, k * high, k * gap
+        for off in [s * q for q in LEANS for s in ((side,) if lean else (side, -side))]:
+            box = [(x[i] + off * w - w / 2, x[i] + off * w + w / 2, top[i] - g - h, top[i] - g) for i in n]
+            if min(b[0] for b in box) < edge or max(b[1] for b in box) > 1 - edge or min(b[2] for b in box) < up: continue
+            if any(cross(box[i][0], box[i][1], o[i][0], o[i][1]) and box[i][3] > o[i][2] for o in others for i in n): continue
+            if any(cross(box[i][0], box[i][1], o[i][0], o[i][1]) and cross(box[i][2], box[i][3], o[i][2], o[i][3]) for o in taken for i in n): continue
+            return k, off
+    return None, 'no room over its head'
+
+
+def way(head):
+    """(the head's top on every frame, evened out and never under the head's own; its middle)"""
+    n = 8; return soft([min(h[2] for h in head[max(0, i - n):i + n + 1]) for i in range(len(head))]), soft([(l + r) / 2 for l, r, _ in head])
+
+
+def lay(head, wide, high, gap, k, off):
+    """[(its middle's x and y, the head's x and top)] of the bubble on every frame of a cut (fits()'s words)"""
+    return [(x + off * k * wide, t - k * gap - k * high / 2, x, t) for t, x in zip(*way(head))]
+
+
+def sprung(f, first):
+    """how large a part is on frame f that springs up from first on: nothing, a little too much, itself"""
+    u = (f - first + 1) / POP; return 0.0 if u <= 0 else 1.0 if u >= 1.6 else math.sin(min(u, 1.6) * math.pi / 1.6 * 0.5) * (1 + 0.32 * math.sin(math.pi * u / 1.6))
+
+
+def burst(f, last):
+    """how large it is on frame f when it is gone after last: it swells, then it isn't there"""
+    k = GOES - (last - f); return 1.0 if k <= 0 else 1 + 0.07 * k
+
+
+def cloud(grow=0.0, n=240):
+    """the bubble's outline, [(x, y)] round its middle, 1 wide: as far as its bumps go, each grown by so much"""
+    out = []
+    for i in range(n):
+        a = math.tau * i / n; c, s = math.cos(a), math.sin(a); far = 0.0
+        for x, y, r in BUMPS:
+            along, r = x * c + y * s, r + grow; q = r * r - (x * x + y * y - along * along)
+            if q > 0: far = max(far, along + math.sqrt(q))
+        out.append((far * c, far * s))
+    return out
+
+
+# ---------------------------------------------------------------- in the scene
+def _reset(): pass
+def _all():
+    from .core import S
+    return json.loads(S.sc.get(KEY) or '[]')
+
+
+def bubble(fig, holds='empty', t=0.0, blur=0.0, size='normal', lean=None):
+    """what fig thinks from t on (the module's doc)"""
+    from .core import S, empty
+    from .figures import FIGS
+    arm = fig[0] if isinstance(fig, (tuple, list)) else fig; who = getattr(arm, 'name', None) or str(arm).strip().upper().replace(' ', '_'); stop = lambda why: sys.exit('previz kit: bubble(%s): %s' % (who, why))
+    if who not in FIGS: sys.exit('previz kit: bubble(): no figure %s here (%s)' % (who, ', '.join(FIGS) or 'none yet'))
+    number = lambda v, a, b: not isinstance(v, bool) and isinstance(v, (int, float)) and a <= v <= b
+    if not number(t, 0, S.dur - 1e-9): stop('t is a second of the scene, 0 to %.2f (got %r)' % (S.dur, t))
+    if not number(blur, 0, 1): stop('blur is a number from 0 to 1 (got %r)' % (blur,))
+    big = SIZES.get(size, size)
+    if not number(big, 0.5, 2): stop('size is %s, or a number from 0.5 to 2 (got %r)' % (', '.join(map(repr, SIZES)), size))
+    if lean not in (None, 'left', 'right'): stop('lean is left or right (got %r)' % (lean,))
+    rec = dict(who=who, t=float(t), size=float(big), blur=float(blur), lean={'left': -1, 'right': 1}.get(lean), kind=None, thing=None)
+    if holds == 'empty': rec['kind'] = 'empty'
+    elif isinstance(holds, str):
+        path = os.path.realpath(os.path.join(S.film_dir, holds))
+        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): stop('no picture %s in the film folder' % holds)
+        rec.update(kind='picture', thing=holds)
+    elif holds is not None:
+        if not hasattr(holds, 'matrix_world'): stop('it holds an object of the scene, a picture\'s path, \'empty\' or None (got %r)' % (holds,))
+        rec.update(kind='thing', thing=_ready(holds, empty('bubble-held-%s-%d' % (who, len(_all())))).name)
+    S.sc[KEY] = json.dumps([q for q in _all() if (q['who'], q['t']) != (who, rec['t'])] + [rec])
+
+
+def _parts(o): return [q for q in [o, *o.children_recursive] if q.type in ('MESH', 'CURVE')]
+
+
+def _ready(o, held):
+    """a thing of any size hung on an empty, its middle there and 1 wide or high at most (HELD), marked for the look's line (kit/style.py)"""
+    import bpy
+    from mathutils import Matrix, Vector
+    from .style import LINED
+    bpy.context.view_layer.update(); ps = _parts(o); c = [q.matrix_world @ Vector(v) for q in ps for v in q.bound_box]; lo, hi = ([f(p[i] for p in c) for i in range(3)] for f in (min, max))
+    if not ps: sys.exit('previz kit: bubble(): %s has nothing to see on it' % o.name)
+    k = min(HELD[0] / max(1e-6, hi[0] - lo[0]), HELD[1] / max(1e-6, hi[2] - lo[2])); o.parent = held; o.matrix_parent_inverse = Matrix.Scale(k, 4) @ Matrix.Translation([-(a + b) / 2 for a, b in zip(lo, hi)])
+    for q in ps: q[LINED] = 1.0; q.visible_shadow = False
+    return held
+
+
+def _colour():
+    """(the line's colour, linear; how wide the look's line is, of the picture's height): the film's own, else a dark one"""
+    from .beauty import Refused, film_style
+    from .core import S
+    from .nametag import _ink
+    try: return list(film_style(S.film_dir)['materials']['outline']['color']), _ink() or 0.0026
+    except (Refused, KeyError): return [0.05, 0.02, 0.015], 0.0026
+
+
+def _deep(px, wide=1.0):
+    """a function of (dx, dy): how far inside the bubble, moved by so much, each pixel of a picture `wide` of its widths across is"""
+    import numpy as np
+    a = ((np.arange(px) + 0.5) / px - 0.5) * wide; X, Y = np.meshgrid(a, a); return lambda dx, dy: np.max([r - np.hypot(X - dx - x, Y - dy - y) for x, y, r in BUMPS] + [0.30 - np.hypot((X - dx) * 0.9, (Y - dy) * 1.35)], axis=0)
+
+
+def _painting(px=512):
+    """the bubble's paper: white, a soft fold of shade along its lower right side"""
+    import numpy as np
+    from .picture import rgb
+    deep = _deep(px); k = np.clip((deep(-0.022, 0.036) + 0.008) / 0.022, 0, 1); k = (k * k * (3 - 2 * k))[..., None]; return np.array(rgb(PAPER)) * k + np.array(rgb(SHADE)) * (1 - k)
+
+
+def _flat(name, ring, line, material, ink):
+    """a flat shape of a ring of points, painted by where they are (-0.5 to 0.5), and the line behind it, a wider ring"""
+    import bpy
+    n = len(ring); me = bpy.data.meshes.new(name); me.from_pydata([(x, y, 0) for x, y in ring] + [(x, y, -0.004) for x, y in line], [], [tuple(range(n)), tuple(range(n, 2 * n))])
+    me.materials.append(material); me.materials.append(ink); me.polygons[1].material_index = 1; uv = me.uv_layers.new(name='uv')
+    for l in me.loops: x, y, _ = me.vertices[l.vertex_index].co; uv.data[l.index].uv = (x + 0.5, y + 0.5)
+    me.update(); return me
+
+
+def _card(path, view):
+    """a picture on a card, its middle at 0, as large as what a bubble holds"""
+    import bpy
+    from .backdrop import _painted, _read
+    from .core import S
+    img = _read(os.path.join(S.film_dir, path), 512); a = img.shape[1] / img.shape[0]; w = min(HELD[0], HELD[1] * a) / 2; h = w / a
+    me = bpy.data.meshes.new('bubble-picture'); me.from_pydata([(-w, -h, 0), (w, -h, 0), (w, h, 0), (-w, h, 0)], [], [(0, 1, 2, 3)]); uv = me.uv_layers.new(name='uv')
+    for i, c in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): uv.data[i].uv = c
+    me.materials.append(_painted(img, view)); return me
+
+
+def _photo(objects, held, size, blur, d):
+    """what hangs on `held` as the lens d metres before it sees it, out of focus: a mesh with that picture on it, cut along the bubble"""
+    import bpy
+    import numpy as np
+    from mathutils import Matrix
+    from .beauty import out_dir
+    from .core import S
+    px = 320; sc = bpy.data.scenes.new('bubble-photo'); cd = bpy.data.cameras.new('bubble-photo'); cd.type = 'ORTHO'; cd.ortho_scale = PHOTO * size; c = bpy.data.objects.new('bubble-photo', cd); path = os.path.join(out_dir(), 'bubble-photo.png'); r = sc.render
+    for o in [c, *objects, *held, *(o for o in S.sc.objects if o.type == 'LIGHT' and not o.hide_render and not o.get('hh_place'))]: sc.collection.objects.link(o)
+    c.location = (0, 0, d); sc.camera = c; sc.world = S.sc.world; r.engine = S.sc.render.engine; r.resolution_x = r.resolution_y = px; r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.filepath = path
+    sc.view_settings.view_transform = S.sc.view_settings.view_transform; sc.eevee.taa_render_samples = 16; sc.frame_set(1); bpy.ops.render.render(write_still=True, scene=sc.name)
+    im = bpy.data.images.load(path); a = np.empty(px * px * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(px, px, 4); bpy.data.images.remove(im); os.remove(path); bpy.data.scenes.remove(sc); bpy.data.objects.remove(c)
+    from .picture import lin
+    a = np.dstack([lin(a[..., :3]) * a[..., 3:], a[..., 3]]); s = px / PHOTO * (0.008 + 0.06 * blur); n = int(3 * s); g = np.exp(-0.5 * (np.arange(-n, n + 1) / s) ** 2); g /= g.sum()
+    for axis in (0, 1): a = np.apply_along_axis(np.convolve, axis, a, g, 'same')
+    deep = _deep(px, PHOTO); a = np.dstack([a[..., :3] / np.maximum(a[..., 3:], 1e-4), a[..., 3] * np.clip(deep(0, 0) / 0.02, 0, 1)]).astype(np.float32); im = bpy.data.images.new('bubble-photo', px, px, alpha=True, float_buffer=True); im.alpha_mode = 'STRAIGHT'; im.pixels.foreach_set(a.ravel()); im.update(); im.pack()
+    m = bpy.data.materials.new('bubble-photo'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); t, em, no, mx, out = (nt.nodes.new('ShaderNode' + k) for k in ('TexImage', 'Emission', 'BsdfTransparent', 'MixShader', 'OutputMaterial')); t.image = im
+    for p, q in ((t.outputs['Color'], em.inputs['Color']), (t.outputs['Alpha'], mx.inputs[0]), (no.outputs[0], mx.inputs[1]), (em.outputs[0], mx.inputs[2]), (mx.outputs[0], out.inputs['Surface'])): nt.links.new(p, q)
+    m.surface_render_method = 'BLENDED'; me = bpy.data.meshes.new('bubble-photo'); me.from_pydata([(x * PHOTO / 2, y * PHOTO / 2, 0) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [], [(0, 1, 2, 3)]); uv = me.uv_layers.new(name='uv')
+    for i, q in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): uv.data[i].uv = q
+    me.materials.append(m); return me
+
+
+def _lens(s_, f):
+    """the shot's camera on frame f, as its keys have it (its hand's shake too): (place, turn)"""
+    from mathutils import Euler, Vector
+    from .core import fcurve
+    c = s_['obj']; at = lambda p: [fc.evaluate(f) if (fc := fcurve(c, p, i)) else getattr(c, p)[i] for i in range(3)]; return Vector(at('location')), Euler(at('rotation_euler')).to_quaternion()
+
+
+def build():
+    """run()'s, after the name tags: every bubble in every cut it fits in, keyed on each frame. Returns the take JSON's `bubbles`"""
+    import bpy
+    from mathutils import Quaternion
+    from . import nametag as N
+    from .cameras import PLAN, SHOTS, cam_state, hfov, vfov
+    from .core import S, F, sec, set_interp
+    from .figures import FIGS, clear_probes
+    N = sys.modules['kit.nametag']; recs = sorted((r for r in _all() if r['who'] in FIGS), key=lambda r: r['t']); out = []
+    if not recs: return out
+    ink, line = _colour(); ratio = S.aspect[0] / S.aspect[1]; short = min(1.0, ratio); view = S.sc.view_settings.view_transform; rim = RIM * line / (WIDE * short); from .backdrop import _painted
+    paper, dark = _painted(_painting(), view), N._paint('bubble-line', ink); paper.name = 'bubble-paper'; shape = _flat('bubble', cloud(), cloud(rim), paper, dark); done = {}
+    ball = lambda r: [(r * math.cos(math.tau * i / 40), 0.86 * r * math.sin(math.tau * i / 40)) for i in range(40)]; dots = [_flat('bubble-dot', ball(r), ball(r + rim), paper, dark) for r, _ in DOTS]
+    def new(name, me=None, parent=None):
+        o = bpy.data.objects.new(name, me); S.sc.collection.objects.link(o); o.parent = parent; o.visible_shadow = False; o['hh_bubble'] = True; return o
+    def key(o, f, at, k, turn=None):
+        o.location = at; o.scale = (k,) * 3 if not hasattr(k, '__len__') else k; o.keyframe_insert('location', frame=f); o.keyframe_insert('scale', frame=f)
+        if turn is not None: o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = turn; o.keyframe_insert('rotation_quaternion', frame=f)
+    def seen(objs, frames):
+        for o in objs:
+            for f, hidden in ((0, True), (frames[0], False), (frames[-1] + 1, True)): o.hide_render = hidden; o.keyframe_insert('hide_render', frame=f)
+            set_interp(o, 'CONSTANT', 'hide_render')
+    for lab, i, t0, t1 in PLAN:
+        s_ = SHOTS[i]; a, b = F(t0), max(F(t0) + 1, F(t1)); frames = range(a, b); taken = []; heads = {}
+        for n in s_['in_frame']:
+            if n not in FIGS: continue
+            tag = N.tag_of(n); lift = N.tall(tag) + N.clear(tag) if tag else 0.0; heads[n] = [(l, r, top - lift) for l, r, top, z in N._heads(s_, n, frames)]
+        for who in dict.fromkeys(r['who'] for r in recs):
+            mine = [(r, max(a, F(since)), min(b, F(till) if till < math.inf else b)) for r, since, till in spans([r for r in recs if r['who'] == who])]; mine = [m for m in mine if m[1] < m[2] and m[0]['kind']]
+            if not mine or who not in heads: continue
+            size = max(m[0]['size'] for m in mine); wide, high, gap = size * WIDE * short / ratio, size * WIDE * HIGH * short, size * WIDE * GAP * short; first, last = mine[0][1], mine[-1][2]; part = slice(first - a, last - a)
+            k, off = fits(heads[who][part], [h[part] for n, h in heads.items() if n != who], [q[part] for q in taken], wide, high, gap, mine[0][0]['lean'], LEAST / size)
+            if k is None: out.append(dict(who=who, shot=lab, why=off)); print('previz kit: bubble of %s: left out of shot %s (%s)' % (who, lab, off)); continue
+            spot = lay(heads[who][part], wide, high, gap, k, off); taken.append([(x - k * wide / 2, x + k * wide / 2, y - k * high / 2, y + k * high / 2) for x, y, _, _ in ([spot[0]] * (first - a) + spot + [spot[-1]] * (b - last))])
+            root = new('bubble-%s-%s' % (who, lab)); body = new(root.name + '-paper', shape, root); two = [new(root.name + '-dot', me, root) for me in dots]; comes, goes = first > a, last < b; geo = {}
+            for f, (x, y, hx, hy) in zip(range(first, last), spot):
+                diag = cam_state(s_, sec(f))[4]; d = N._sharp(s_, sec(f)); h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); W = k * size * WIDE * min(w_, h_); at, turn = _lens(s_, f); key(root, f, at, 1.0, turn)
+                lx = lambda u, v, z=0.0: ((u - 0.5) * w_, (0.5 - v) * h_, -d + z); up = lambda j: (sprung(f, first + LATER[j]) if comes else 1.0) * (burst(f, last - 1) if goes else 1.0); breath = 1 + 0.012 * math.sin(math.tau * 0.45 * sec(f)); near = x + (hx - x) * 0.45, y + k * high * 0.42
+                key(body, f, lx(x, y), max(1e-4, W * up(2) * breath))
+                for j, (o, (_, u)) in enumerate(zip(two, DOTS)): key(o, f, lx(hx + (near[0] - hx) * u, hy + (near[1] - hy) * u + 0.004 * math.sin(2.2 * sec(f) + j), 0.01), max(1e-4, W * up(j)))
+                geo[f] = lx, x, y, W, d
+            seen([body, *two], range(first, last))
+            for r, c, e in mine:
+                if r['kind'] == 'empty': continue
+                fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3], geo[c][4]
+                if r['kind'] == 'thing' and len({*done.setdefault(held.name, []), lab}) > 1:              # (a second cut: its own copy, or one root would have two shots' keys)
+                    held, parts = _again(held, parts, new)
+                done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + 14)) if r['kind'] == 'thing' else Quaternion()
+                if r['blur']:
+                    held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W,) * 3; me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
+                held.parent = root
+                for f in fs:
+                    lx, x, y, W, d = geo[f]; q = (sprung(f, c + (LATER[3] if c == first else 0)) if c > a else 1.0) * (burst(f, last - 1) if goes and e == last else 1.0); z = 0.36 * W; turn = Quaternion((0, 1, 0), math.radians(16) * math.sin(math.tau * 0.22 * (sec(f) - sec(c)) + 0.6)) if r['kind'] == 'thing' and not r['blur'] else Quaternion()
+                    key(held, f, lx(0.5 + (x - 0.5) * (d - z) / d, 0.5 + (y - 0.5) * (d - z) / d, z), max(1e-4, W * q * (d - z) / d), turn @ lean_)
+                seen(parts, fs)
+            out.append(dict(who=who, shot=lab, first=first, last=last - 1, size=round(k * size, 2), holds=[r['thing'] or r['kind'] for r, _, _ in mine])); print('previz kit: bubble of %s in shot %s, %.2f of its size' % (who, lab, k * size))
+    for o in S.sc.objects:
+        if o.get('hh_bubble') and not o.animation_data: o.hide_render = True
+    clear_probes(); return out
+
+
+def _again(held, parts, new):
+    """a second one of what a bubble holds, its line too"""
+    twin = {held: new(held.name)}
+    for o in [q for q in held.children_recursive if q in parts or q.type == 'EMPTY'] + [q for q in parts if q.get('hh_ink')]:
+        c = o.copy(); from .core import S
+        S.sc.collection.objects.link(c); c.animation_data_clear(); twin[o] = c
+    for o, c in twin.items():
+        if o.parent in twin: c.parent = twin[o.parent]; c.matrix_parent_inverse = o.matrix_parent_inverse.copy()
+        for md in c.modifiers:
+            if md.type == 'NODES':
+                for k in md.properties.inputs.bl_rna.properties.keys():
+                    if getattr(md.properties.inputs, k, None) in twin: setattr(md.properties.inputs, k, twin[getattr(md.properties.inputs, k)])
+    return twin[held], [twin[o] for o in parts]

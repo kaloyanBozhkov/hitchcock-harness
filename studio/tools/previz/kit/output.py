@@ -207,6 +207,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if has('--grey'): grey_world()
     from .nametag import build as _nametags       # (kit.nametag is the script's function)
     tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametags()      # (last: it takes the colours the view shows then)
+    from .bubble import build as _bubbles
+    thoughts = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _bubbles()
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
         from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -335,6 +337,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     played = json.loads(sc.get(_NOTED) or '[]')
     if played: data['movements'] = played    # who played which movement, from where, when (kit/movements.py record())
     if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
+    if thoughts: data['bubbles'] = thoughts      # which cuts show what a character thinks
     data.update(extra or {})
     if B:
         data['beauty'] = _beauty.record(B, render_s, os.path.relpath(blend, S.film_dir))
