@@ -226,6 +226,8 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     /** When the page ran last, and the last time it stood still. */
     let wallTicked = began;
     let stood = { from: -Infinity, to: -Infinity };
+    /** When the microphone came back last: the time before that is counted. */
+    let backAt = -Infinity;
     let visible = true;
     const seen: Omit<Seen, 'by' | 'seconds' | 'end' | 'lock'> = { hidden: [], muted: [], still: [], dark: { pieces: 0, bytes: 0 }, bytes: 0 };
     /** By the clock on the wall, to the tenth. */
@@ -296,6 +298,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       const at = off.at;
       away += seconds;
       off = undefined;
+      backAt = clock();
       closes(seen.muted);
       heardAt = sofar();
       if (missing && seconds >= HOLE_SECONDS) holes = [...holes, { at, seconds }];
@@ -356,8 +359,9 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     // told only when the phone woke up: it is so since the page stood still
     const silenced = () => {
       if (off || ending) return;
-      const [t, asleep] = [clock(), clock() - wallTicked >= STILL_MS ? wallTicked : clock() - stood.to < STILL_MS ? stood.from : undefined];
-      const since = asleep ?? t;
+      const t = clock();
+      const [ran, from] = [Math.max(wallTicked, backAt), Math.max(stood.from, backAt)];
+      const since = t - ran >= STILL_MS ? ran : t - stood.to < STILL_MS && stood.to - from >= STILL_MS ? from : t;
       off = { at: sofar() - (t - since) / 1000, since, ran: 0 };
       opens(seen.muted, Math.max(0, Math.round((since - began) / 100) / 10));
       set({ off: true });
