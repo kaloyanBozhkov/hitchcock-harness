@@ -554,6 +554,16 @@ for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('op
         self.B.models = {'ANNA': dict(self.figure(CUTE), cid='C09')}; self.assertEqual(self.play(), {'mode': 'none', 'cues': []})
         self.assertIn('BAKER speaks off screen', self.said.getvalue())
 
+    def test_a_narrator_and_a_speaker(self):
+        """a narrator with no figure tells it, BAKER answers and ANNA only acts: only BAKER's mouth moves, and only in his own line"""
+        told = {'who': 'NARRATOR', 'text': 'Nobody saw it.', 't': [1.4, 1.9]}; self.B.lines = [*self.LINES, told]
+        self.write('S1-dialogue.json', dict(self.track, lines=[*self.track['lines'], self.line(told, 'V02', 'C03')]))
+        self.B.models = {'BAKER': self.figure(CUTE), 'ANNA': dict(self.figure(CUTE), cid='C02')}
+        self.assertEqual(self.play(), {'mode': 'visemes', 'cues': ['blender/S1-mouth-C01.json']})       # no cues are asked for the narrator
+        self.assertIn('NARRATOR speaks off screen', self.said.getvalue()); self.assertNotIn('BAKER speaks', self.said.getvalue())
+        baker, anna = (self.shown(m['meshes'][2], '["hh_mouth"]') for m in self.B.models.values())
+        self.assertEqual((baker, anna), ([0] * 12 + [2] * 18 + [0] * 18, [0] * 48))
+
 
 if __name__ == '__main__':
     unittest.main()
