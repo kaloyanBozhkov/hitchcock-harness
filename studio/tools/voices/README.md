@@ -221,13 +221,14 @@ The owner tells something on their phone, in parts, before there is a film (the 
 
 ```bash
 python3 tools/voices/talk.py new --title "How we met" --ask "Where did it begin?" "What do most people get wrong?"     # any python3
+python3 tools/voices/talk.py add --talk <slug> memo.m4a     # a recording made elsewhere (m4a, mp3, wav, webm) becomes the next part
 python3 tools/voices/talk.py list     # title, day, how much there is, state and link of each talk
 ```
 
 It makes `assets/talks/<slug>/` with `talk.json` (`title`, `ask`, the prompts shown while they record, `language`) and prints the link. The
 rest of the folder is the app's, and only to be read:
 
-- `recordings/P02-1.m4a` (`.webm` from Chrome): part 2 as it came. Recorded again it is `P02-2`. None is ever changed or deleted. When a
+- `recordings/P02-1.m4a` (`.webm` from Chrome, `.mp3` or `.wav` when it was made elsewhere): part 2 as it came. Recorded again it is `P02-2`. None is ever changed or deleted. When a
   recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
 - `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
   `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page), `mends[]` (words the owner put right on the page: Whisper's words `from` to `to`, which
@@ -241,9 +242,10 @@ rest of the folder is the app's, and only to be read:
   transcript, which says how many were left out and where), `without_words`, the stretches of 3 s and
   more where somebody clearly speaks and that gave nothing either (both transcripts name them at their place), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
+- `inbox/`: where `talk.py add` puts a file until the app takes it in; `<name>.txt` there says why one can't be used.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
-  `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
-  m4a or webm whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any
+  `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: a
+  sound file whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any
   other name is left alone.
 
 The app has each part written down by itself (`talk.py hear`, on this Mac, free). By hand: `.venv/bin/python tools/voices/talk.py hear --talk <slug>

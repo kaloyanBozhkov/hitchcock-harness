@@ -44,6 +44,14 @@ python3 tools/voices/talk.py list
 
 It is done when the owner says so, or when `transcript.json` has both `done` (they pressed "I'm done") and `complete` (every part is written down). Done and not complete: their Mac is still writing. Say so and wait, and don't start on half a talk. When a part did not work, `transcript.md` says at that part what stopped it, and the owner presses **Try again** on the talk's page.
 
+A voice memo they have already can be a part, too: **Add a recording** on the talk's page takes it (in Voice Memos: Share, then Save to Files). When a sound file (m4a, mp3, wav) comes with the chat, put it in yourself:
+
+```sh
+python3 tools/voices/talk.py add --talk 2026-12-29-k7qd /path/to/memo.m4a
+```
+
+The app takes it in within a minute. When it can't use it, the `inbox/….txt` that the command prints says why: tell the owner what to do.
+
 - `transcript.md` is for reading: a heading for each part, the time at each paragraph (`[3:12]`, counted from the start of that part), and `(?)` after a word that was hard to hear. A part with no words in it says so, and the parts the owner left out are only named at the end: don't use them. Where a line says "a voice, and no words were written down", something was said that nobody wrote: ask the owner what it was before you plan round it. Where one says "the owner put … right here", they mended a word that is written otherwise now: go by what they put.
 - `transcript.json` has the time of every word. Take a passage's first and last second from there: `start` of its first word, `end` of its last one, in `words` of its part.
 
@@ -185,6 +193,5 @@ These come one after the other. A tool's `--help` lists what it can do: when it 
 
 | Command | Until it is there |
 |---|---|
-| `talk.py add <slug> <file>` puts a recording from the chat into a talk | The owner tells it on the page |
 | `record_page.py make --talk <slug>` | Leave `--talk` out. The passages are recorded again on the record page: say so when you send the link, and name the part and the time of each. **Listen** on the talk's page (`/talk/<slug>`) lets them hear how they said it |
 | `tools/previz/examples/talking/g_narrator.py` | Step 8, point 3, is all it needs |
