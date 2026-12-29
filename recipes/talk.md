@@ -36,7 +36,13 @@ Good prompts ask for a story: where it comes from, why it matters, one example, 
 
 ## 2. Is it done?
 
-It is when the owner says so, or when `transcript.json` has both `done` (they pressed "I'm done") and `complete` (every part is written down). Done and not complete: their Mac is still writing. Say so and wait, and don't start on half a talk.
+They speak of a talk by its title. Its folder has only the day and a few letters (`assets/talks/2026-12-29-k7qd/`), because a title can be private. This lists every talk with its title, date, length, state and link:
+
+```sh
+python3 tools/voices/talk.py list
+```
+
+It is done when the owner says so, or when `transcript.json` has both `done` (they pressed "I'm done") and `complete` (every part is written down). Done and not complete: their Mac is still writing. Say so and wait, and don't start on half a talk.
 
 - `transcript.md` is for reading: a heading for each part, the time at each paragraph (`[3:12]`, counted from the start of that part), and `(?)` after a word that was hard to hear.
 - `transcript.json` has the time of every word. Take a passage's first and last second from there.
@@ -57,10 +63,10 @@ Ask about a word marked `(?)` only when it is in a passage you want. When there 
 
 ## 4. Two or three ways to show it
 
-First read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give the thing a face, or let them talk about it. (Its first part is older than its rooms: they can sit and stand in one, see "A real room" there.) Then look at what is there already:
+First read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give the thing a face, or let them talk about it. Then look at what is there already:
 
 - **characters:** `assets/library/models/<id>/meta.json` has each one's `name` and `style`; one with an entry in `approvals` can be used. Its version's folder (`v1/`…) has a picture, `turntable.png`, and its `height` in `model.json`: two in one frame should be near each other in it. A film has one style, so everyone in it comes from the same one;
-- **places:** in the folders of earlier films (`assets/films/`), a room in `places/<name>/` that has its `built/`, or a picture in `locations/`. Without either, the place has to be made.
+- **places:** in the folders of earlier films (`assets/films/`), a room in `places/<name>/` that has its `built/`, or a picture in `locations/`. Without either, the place has to be made: say so.
 
 Offer what exists first, and something new where it earns its work. **The ways have to differ in who tells it or in what we see,** not in colour or mood. The three to start from:
 
@@ -72,7 +78,7 @@ For each: a name, the idea in one sentence, the first three seconds, who tells i
 
 The message has the hook, the thread, what you leave out, and the ways. A fact of theirs that turned out wrong gets one sentence with its source, as something you have settled. The only question is the last one: which way?
 
-> I read all of it, 8:40. The strongest moment is in part 2: *"There is a dead moth in a museum because it flew into a computer."* I'd open with that. The reel is about how a real moth became a joke that every programmer knows. I'd leave out your first job and the printer story; the printer could be a reel of its own.
+> I read all of it, 8:40. The strongest moment is in part 2: *"There is a dead moth in a log book because it flew into a computer."* I'd open with that. The reel is about how a real moth became a joke that every programmer knows. I'd leave out your first job and the printer story; the printer could be a reel of its own.
 >
 > **A. The moth answers back.** You tell it, unseen, and the moth protests. *First 3 seconds:* the moth's face, into the lens, while you say the line. *Who and where:* Agnes, whom we have, and the moth, in a computer room at night. *To make:* the moth, in the Workshop, and the room. *Why:* it is a joke between two people, so nobody has to sit through a lecture.
 >
@@ -103,7 +109,7 @@ Everything in a chosen passage or a new line that can be wrong is looked up befo
 - **Wrong, or you can't tell:** tell the owner now, before the plan, with the source and one way out. A recording can't be corrected in writing: the sentence goes, or it becomes a new line in words they agree to.
 - **Their own life and opinions** need no source. A claim about a living person or a company does.
 
-> One thing before the plan: you say Grace Hopper found the moth. The museum that has it says the machine's engineers did, and that she made the story famous. In part 1 you also say "the engineers opened it up", so I'd use that and leave her out. All right?
+> One thing before the plan: you say Grace Hopper found the moth. The Computer History Museum says that a team at the machine did, and that she was there and made the story famous. In part 1 you also say "the engineers opened it up", so I'd use that and leave her out. All right?
 
 ## 7. The plan
 
@@ -118,7 +124,7 @@ After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape
 - 2026-12-29, in the chat: "yes, the moth. go"
 
 ## The idea
-- **Hook:** "There is a dead moth in a museum because it flew into a computer."
+- **Hook:** "There is a dead moth in a log book because it flew into a computer."
 - **Thread:** how a real moth became a joke that every programmer knows
 - **Left out:** the first job (P01 0:00-0:50), the printer (P02 0:10-3:40; a reel of its own), Grace Hopper (P01 1:30-1:44, a fact)
 
@@ -135,7 +141,7 @@ The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Ag
 ## The shots
 | Shot | Seconds | Picture | Who speaks | Words |
 |---|---|---|---|---|
-| S1 · 1 | 0.0-2.7 | cut: the moth's face, into the lens | Narrator | V01, `P02 4:31-4:36`: "There is a dead moth in a museum |
+| S1 · 1 | 0.0-2.7 | cut: the moth's face, into the lens | Narrator | V01, `P02 4:31-4:36`: "There is a dead moth in a log book |
 | S1 · 2 | 2.7-5.3 | zoom: closer, its eyes go wide | Narrator | because it flew into a computer." |
 | S1 · 3 | 5.3-8.1 | cut: both, the moth turns to Agnes | Moth | V02, new line: "I was only looking for a lamp." |
 | S1 · 4 | 8.1-10.6 | cut: Agnes, medium, one hand up | Narrator | V03, `P01 1:12-1:17`: "The engineers opened it up, |
@@ -148,9 +154,9 @@ The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Ag
 ## Facts
 | Claim | Where | Answer | Source | Looked up |
 |---|---|---|---|---|
-| the moth is in a museum, taped into the log book | V01, V04 | right | Smithsonian, the log book's own record: https://americanhistory.si.edu/collections/object/nmah_334663 | 2026-12-29 |
+| a dead moth, found in a computer, was taped into its log book | V01, V03, V04 | right | Computer History Museum, 9 September 1947: https://www.computerhistory.org/tdih/september/9/ | 2026-12-29 |
 | the note says "first actual case of bug being found" | V05 | right | the same | 2026-12-29 |
-| Grace Hopper found it | P01 1:30 | wrong: the machine's engineers did. Left out | the same | 2026-12-29 |
+| Grace Hopper found it | P01 1:30 | wrong: a team at the machine did. Left out | the same | 2026-12-29 |
 
 ## The film
 - assets/films/the-first-bug (from 2026-12-29)
@@ -167,7 +173,7 @@ The plan takes the place of a story, so there is no other round of drafts.
 3. **An unseen narrator** is a character with an ID and no model: `C01 Narrator, heard only` in the ID table, and `**NARRATOR** *(off)*: "…"` for each of their lines. Write `*(off)*` and nothing else there: with "over the picture" the app takes the line for one that is in no take. In the scene script their lines are in `LINES` like any other, with `who='NARRATOR'` and no `figure()`. `tools/previz/examples/talking/g_narrator.py` shows it.
 4. **The lines:** `$FILM/voices/spec.py` from `tools/voices/spec_template.py`: the same lines, the same words, the same order. `SPEC` is for the AI voices alone.
 5. **The owner's voice,** once for each character they speak: `python3 tools/voices/pick.py C01 --own --name Narrator --note '<their words>'`. The name is the one in the ID table.
-6. **The record page:** `python3 tools/voices/record_page.py make --own C01 --goes-on director --talk why-we-say-bug`, and send the link it prints. When it prints only a path, the app isn't open to the phone: ask the owner to start it with `npm run dev:remote` (the README, Your phone), and run it again. With `--talk`, the lines it finds in the talk are there already ("From your talk"), and it prints which. The owner records the others and presses Send.
+6. **The record page:** `python3 tools/voices/record_page.py make --own C01 --goes-on director --talk 2026-12-29-k7qd`, and send the link it prints. When it prints only a path, the app isn't open to the phone: ask the owner to start it with `npm run dev:remote` (the README, Your phone), and run it again. With `--talk`, the lines it finds in the talk are there already ("From your talk"), and it prints which. The owner records the others and presses Send.
 7. **A new character** can be made while they record. The owner starts it in the Workshop (`/workshop`, **New model**): give them the words to put there, from the plan.
 8. When they say it is sent, `$FILM/voices/record/filed-<n>.json` has each line's file and length. From here it is `recipes/blender-film.md`, from "3. The characters" on. The shots are in `plan.md` and nowhere else: each scene's file and script take them from there, timed to the real recordings. The plan's seconds were a guess; 3 seconds a shot still holds.
 
@@ -179,7 +185,7 @@ These come one after the other. A tool's `--help` lists what it can do: when it 
 
 | Command | Until it is there |
 |---|---|
-| `talk.py new` | There is no page to talk on. Say so. When you have the talk as text some other way, start at step 3 with that |
+| `talk.py new`, `talk.py list` | There is no page to talk on. Say so. When you have the talk as text some other way, start at step 3 with that |
 | `talk.py add <slug> <file>` puts a recording from the chat into a talk | The owner tells it on the page |
 | `record_page.py make --talk <slug>` | Leave `--talk` out. The passages are recorded again on the record page: say so when you send the link, and name the part and the time of each. **Listen** on the talk's page (`/talk/<slug>`) lets them hear how they said it |
 | `tools/previz/examples/talking/g_narrator.py` | Step 8, point 3, is all it needs |
