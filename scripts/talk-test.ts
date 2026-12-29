@@ -435,6 +435,8 @@ async function main(): Promise<void> {
   e = await post('off-2', 'use', { part: 'P01', id: 'P01-4', rev: (await look('off-2')).rev });
   await start('off-2', 'off-10004', { ...again, spare: true });
   check('…chosen by the owner: an old note that comes once more takes nothing back', counts(await look('off-2')) === 'P01-4 of 4');
+  await record('off-2', 'off-10005', ten, again); await start('off-2', 'off-10005', { ...again, spare: true });
+  check('…and one called off after that gives back the one they chose', counts(await look('off-2')) === 'P01-4 of 5', (await look('off-2')).parts);
   await record('off', 'off-00005', six); await start('off', 'off-00005', { ext: 'm4a', language: 'en', spare: true });
   check('the only recording of a part counts, whatever is said', (await look('off')).parts[1].id === 'P02-1');
   check('…and it is yes or nothing', (await start('off', 'off-00006', { spare: 'no' })).status === 400);
