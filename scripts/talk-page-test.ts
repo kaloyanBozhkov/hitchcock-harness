@@ -337,7 +337,7 @@ async function main(): Promise<void> {
   // ---- a recording made elsewhere, picked on the page
   const kind = (name: string, type = '', size = 9) => { const k = kindOf({ name, type, size }); return 'ext' in k ? k.ext : k.error; };
   check('a file is what its name says, or else its type', ['New Recording 7.m4a', 'A.MP3', 'b.wav', 'c.m4a.mp4'].map((n) => kind(n)).join() === 'm4a,mp3,wav,m4a' && kind('memo', 'audio/x-m4a') === 'm4a' && kind('memo', 'audio/mpeg') === 'mp3');
-  check('…refused before it is sent, with what to do: a video, another kind, an empty one, one that is too large', /^That is a video/.test(kind('IMG_1.MOV', 'video/quicktime')) && /m4a, mp3 and wav work/.test(kind('a.ogg', 'audio/ogg')) && /nothing in that file/.test(kind('a.m4a', '', 0)) && /has 201 MB.*200 at most.*Cut it in two/.test(kind('a.wav', '', 200 * 1024 * 1024 + 1)));
+  check('…refused before it is sent, with what to do: a video, another kind, an empty one, one that is too large', /^That is a video/.test(kind('IMG_1.MOV', 'video/quicktime')) && /m4a, mp3 and wav work/.test(kind('a.ogg', 'audio/ogg')) && /nothing in that file\. Save it/.test(kind('a.m4a', '', 0)) && /no ending.*Give it its own/.test(kind('memo 1.5 of July')) && /has 201 MB.*200 at most.*Cut it in two/.test(kind('a.wav', '', 200 * 1024 * 1024 + 1)));
   const memo = 'x'.repeat(1024 * 1024) + 'the end';
   const cuts = await piecesOf(new Blob([memo], { type: 'audio/mpeg' }), 80);
   check('…read in pieces, all of it, each with how far it goes', cuts.length === 2 && (await new Blob(cuts.map((p) => p.blob)).text()) === memo && cuts[0].upTo < 80 && cuts[1].upTo === 80 && cuts[1].blob.type === 'audio/mpeg', cuts.map((p) => p.upTo));
@@ -346,7 +346,7 @@ async function main(): Promise<void> {
   two = mac(ph.tab().kept()); await settle(); await pass(1);
   check('…its page was closed before the Mac had it: the next one sends all of it, and says that it is a file', two.landed[0]?.bytes === memo && two.landed[0].how === 'stop' && two.on.calls[0] === 'begin f1 file mp3', two.on.calls);
   const half: Sending = { take: 'f', ext: 'mp3', language: 'en', saved: 40, file: true, ended: { how: 'stop', seconds: 80, url: '' } };
-  check('…how far it is: said of a file, where it is known', farOf(half) === ' 50%' && farOf({ ...half, file: undefined }) === '' && farOf({ ...half, ended: { ...half.ended!, seconds: 0 } }) === '' && lastWords({ take: 'P01-1', seconds: 0, how: 'stop' }, { phase: 'idle' } as never, talk({ parts: [part(1)] }), [])?.text === 'Part 1 is saved, 1:00.');
+  check('…how far it is: said of a file, where it is known', farOf(half) === ' 50%' && farOf({ ...half, file: undefined }) === '' && farOf({ ...half, ended: { ...half.ended!, seconds: 0 } }) === '' && [0, 91].every((seconds) => lastWords({ take: 'P01-1', seconds, how: 'stop', file: true }, { phase: 'idle' } as never, talk({ parts: [part(1)] }), [])?.text === 'Part 1 is saved, 1:00.'));
 
   // ---- the answer to "which one counts"
   ph = phone(); const chooses = ph.tab().kept(); await chooses.wish({ part: 'P01', id: 'P01-4' }); await chooses.wish({ part: 'P01', id: 'P01-5' });

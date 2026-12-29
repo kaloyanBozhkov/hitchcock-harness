@@ -98,7 +98,7 @@ const lengthOf = (file: Blob): Promise<number> => new Promise((done) => {
 interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
-export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true }
+export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
 /** A new recording under this share of the old one's length does not take its place unasked. */
 const SHORT = 1 / 3;
 
@@ -230,7 +230,7 @@ export function useTalk(slug: string) {
       const seconds = await lengthOf(file);
       const pieces = await piecesOf(file, seconds);
       const take = newPendingId();
-      setLast({ take, seconds, how: 'stop' });
+      setLast({ take, seconds, how: 'stop', file: true });
       setNotice(undefined);
       void sender.bring({ take, ext: kind.ext, language: seen.current?.language ?? 'en', file: true, ended: { how: 'stop', seconds }, pieces });
     } catch { setAddError('That file could not be read. If it lies in iCloud, open it in Files first, then try again.'); } finally { setAdding(false); }

@@ -13,8 +13,9 @@ const MB = 1024 * 1024;
 export function kindOf({ name, type, size }: Pick<File, 'name' | 'type' | 'size'>): { ext: SoundKind } | { error: string } {
   if (type.startsWith('video/')) return { error: 'That is a video. Add a sound recording: in Voice Memos, tap Share, then Save to Files.' };
   const ext = KINDS[/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? ''] ?? TYPES.find(([t]) => t.test(type))?.[1];
+  if (!ext && !/\.[^.\s]+$/.test(name)) return { error: 'That file has no ending, so nobody can tell what it is. Give it its own in Files: .m4a, .mp3 or .wav.' };
   if (!ext) return { error: 'That file can’t be a part. m4a, mp3 and wav work: in Voice Memos, tap Share, then Save to Files.' };
-  if (!size) return { error: 'There is nothing in that file.' };
+  if (!size) return { error: 'There is nothing in that file. Save it from Voice Memos again.' };
   if (size > PART_BYTES) return { error: `That file has ${Math.ceil(size / MB)} MB, and a part can have ${PART_BYTES / MB} at most. Cut it in two, and add both.` };
   return { ext };
 }
