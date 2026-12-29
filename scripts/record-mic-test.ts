@@ -5,9 +5,10 @@
 // ends), 3 minutes, the page left, before and after the microphone came. After each one the microphone, the wake lock and the
 // meter are given back, and nothing is kept but a good recording. And a scene played through (#222, heard.ts): in order, with its
 // pauses, each file looked up at its turn, one thing at a time on the page; paused from outside, broken off, refused. The real microphone is tried by hand.
+// And a talk (#247): the same recorder, handing the sound out in pieces and keeping what a cut-off recording has.
 import { mock } from 'node:test';
 import { createRow, turnAfter } from '../src/components/record/heard';
-import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Take } from '../src/components/record/recorder';
+import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Piece, type Take } from '../src/components/record/recorder';
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -21,15 +22,22 @@ const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(
 const pass = (s: number) => { for (let i = 0; i < Math.round(s * 20); i++) { clock += 50; mock.timers.tick(50); } };
 
 class Track extends EventTarget { live = true; stop() { this.live = false; } }
-type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean }>;
+type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean; dark: boolean }>;
+/** A talk's recorder: it stops by itself after so many seconds. */
+const TALK = 1800;
+/** Calls that must never be made (recorder.ts `Keeping`). */
+let forbidden = 0;
 /** One recorder on a browser made for the case. */
-function stage(odd: Odd = {}) {
+function stage(odd: Odd = {}, talk = false) {
   const track = new Track();
   const got: Take[] = [];
-  const on = { lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
+  const pieces: Piece[] = [], begun: string[] = [], nothing: string[] = [], last: string[] = [];
+  const on = { every: undefined as number | undefined, lost: undefined as (() => void) | undefined, lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
   class Fake {
     state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void; onerror?: () => void;
-    start() { if (odd.noStart) throw new Error('no'); this.state = 'recording'; }
+    requestData() { forbidden++; }
+    pause() { forbidden++; }
+    start(every?: number) { on.every = every; if (odd.noStart) throw new Error('no'); this.state = 'recording'; }
     stop() { if (this.state === 'inactive') throw new Error('inactive'); this.state = 'inactive'; if (!odd.silentEnd) void Promise.resolve().then(() => { if (!odd.empty) this.ondataavailable?.({ data: new Blob(['sound']) }); this.onstop?.(); }); }
   }
   const mic: Mic = {
@@ -43,14 +51,16 @@ function stage(odd: Odd = {}) {
     },
     record: () => (on.recorder = new Fake()) as unknown as MediaRecorder,
     meter: () => { on.meter++; return { watch: () => { if (odd.noMeter) throw new Error('sample rates differ'); }, level: () => ('loud' in odd ? odd.loud : 0.1), close: () => { on.meter--; } }; },
-    awake: async () => { on.lock++; return { release: async () => { on.lock--; } }; },
+    awake: async () => { if (odd.dark) return undefined; on.lock++; return { release: async () => { on.lock--; }, addEventListener: (_: 'release', f: () => void) => { on.lost = f; } }; },
     hidden: (cb) => { on.hide = cb; if (odd.hidden) cb(); return () => { on.hide = undefined; }; },
     now: () => clock,
   };
   let wait = false;
-  const r = createRecorder(mic, (t) => got.push(t));
+  const r = createRecorder(mic, (t) => got.push(t), talk ? { longest: TALK, every: 5000, onBegin: (line, ext) => begun.push(`${line}.${ext}`), onPiece: (p) => pieces.push(p), onNothing: (line) => nothing.push(line), onLast: (line) => last.push(line) } : undefined);
+  /** The browser hands out what it has. */
+  const gives = (text: string) => on.recorder!.ondataavailable!({ data: new Blob([text]) });
   const clean = () => (on.opened === 0 || !track.live) && on.lock === 0 && on.meter === 0 && !on.hide;
-  return { r, got, on, track, clean, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
+  return { r, got, on, track, clean, pieces, begun, nothing, last, gives, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
 }
 
 async function main(): Promise<void> {
@@ -139,6 +149,114 @@ async function main(): Promise<void> {
   s = stage(); s.hold();
   await s.start(); s.r.leave(); s.on.letIn!(); await settle();
   check('left while the browser asks: a microphone that comes late is given back', s.on.opened === 1 && !s.on.recorder && s.r.get().phase === 'idle' && s.clean());
+
+  // ---- a talk: handed out in pieces, and kept however it ends
+  s = stage();
+  await s.start();
+  check('a line of the record page is asked for in one piece', s.on.every === undefined && s.r.get().phase === 'recording');
+  s.r.leave();
+  const words = async (x: typeof s) => (await Promise.all(x.pieces.map((p) => p.blob.text()))).join('|');
+  s = stage({}, true);
+  await s.start('T1');
+  check('a talk is asked for in pieces, and nobody hears of it at once', s.on.every === 5000 && !s.begun.length && s.r.get().phase === 'recording');
+  pass(0.6);
+  check('…from half a second on it is a recording', s.begun.join() === 'T1.m4a');
+  pass(9.4); s.gives('one '); pass(5); s.gives(''); pass(5); s.gives('two ');
+  check('…its pieces come while it runs, each up to where it surely has everything, and no empty one', await words(s) === 'one |two ' && s.pieces.map((p) => Math.round(p.upTo)).join() === '0,15' && !s.got.length, s.pieces);
+  s.r.stop(); await settle();
+  check('…and the last with the stop, up to the end', await words(s) === 'one |two |sound' && Math.round(s.pieces[2].upTo) === 20, s.pieces);
+  check('…the browser said that this was the last', s.last.join() === 'T1');
+  check('…then all of it, byte for byte the pieces', s.got.length === 1 && s.got[0].how === 'stop' && await s.got[0].blob.text() === 'one two sound' && !s.r.get().problem && s.clean(), s.got);
+
+  for (const [what, cut] of CUTS) {
+    s = stage({}, true);
+    await s.start('T1'); pass(10); s.gives('one ');
+    if (what.includes('by itself')) s.gives('sound');
+    cut(s);
+    const waited = what.includes('by itself') || s.r.get().phase === 'stopping';
+    await settle();
+    check(`a talk, ${what}: it waits for the last piece and keeps all of it`, waited && s.got.length === 1 && s.got[0].how === 'cut' && await s.got[0].blob.text() === 'one sound' && await words(s) === 'one |sound' && s.r.get().problem === 'cut' && s.clean(), [s.r.get(), s.got]);
+    await s.start('T2'); pass(2); s.r.stop(); await settle();
+    check('…and it goes on with the next', s.got.length === 2 && s.got[1].line === 'T2' && s.got[1].how === 'stop' && !s.r.get().problem && s.clean());
+  }
+  s = stage({}, true);
+  await s.start('T1'); pass(2); s.on.hide!(); s.r.stop(); s.track.dispatchEvent(new Event('ended')); s.r.leave(); await settle();
+  check('one thing after the other ends it: once', s.got.length === 1 && s.got[0].how === 'cut' && s.clean());
+  s = stage({}, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.on.recorder!.state = 'inactive'; s.track.dispatchEvent(new Event('ended'));
+  check('the browser had ended it already: its last piece is still waited for', s.r.get().phase === 'stopping' && !s.got.length);
+  s.gives('two'); s.on.recorder!.onstop!();
+  check('…and is there', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean());
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.on.hide!();
+  s.gives('two');
+  pass(5); await settle();
+  check('…that is not the end of it yet', !s.last.length);
+  check('…a recorder that never says it ended: what came is kept after a while', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean() && Math.round(s.got[0].seconds) === 10, s.got);
+  s.gives('late');
+  check('…and a piece that comes even later is handed on, and all of it once more', s.pieces.length === 3 && s.got.length === 2 && s.got[1].line === 'T1' && await s.got[1].blob.text() === 'one twolate' && Math.round(s.got[1].seconds) === 10 && s.r.get().phase === 'idle', s.got);
+  pass(30); check('…one may still come', !s.last.length); s.on.recorder!.onstop!();
+  check('…until the browser says that it ended', s.last.join() === 'T1'); pass(90); check('…once', s.last.length === 1);
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); s.gives('one'); s.on.hide!(); pass(70);
+  check('a browser that never says so: after a minute nothing is waited for', s.last.join() === 'T1');
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); s.on.hide!(); pass(5); await settle();
+  check('locked before its first piece, and none came: begun, and nothing in it', s.nothing.join() === 'T1' && !s.got.length && s.r.get().problem === 'cut' && s.clean());
+  await s.start('T2'); pass(2); s.on.recorder!.state = 'inactive'; const first = s.pieces.length; s.r.leave(); pass(5); await settle();
+  check('…the page left the same way says nothing', first === 0 && s.nothing.join() === 'T1,T2' && !s.r.get().problem);
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); const old = s.on.recorder!; s.on.hide!(); pass(5); await settle(); await s.start('T2'); pass(3);
+  old.ondataavailable!({ data: new Blob(['late']) });
+  check('…its piece comes while the next one records: it is kept, and the next goes on', s.got.length === 1 && s.got[0].line === 'T1' && s.got[0].how === 'cut' && s.pieces[0].line === 'T1' && s.r.get().phase === 'recording' && s.r.get().line === 'T2');
+  s.r.leave();
+  // a phone that sleeps: its clocks stand still, and each that is overdue runs once when it wakes, before anything else
+  const clocks = new Map<object, () => void>(); const [every, clear] = [globalThis.setInterval, globalThis.clearInterval];
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(10); s.gives('one ');
+  globalThis.setInterval = ((f: () => void) => { const id = {}; clocks.set(id, f); return id; }) as unknown as typeof setInterval;
+  globalThis.clearInterval = ((id: object) => { if (!clocks.delete(id)) clear(id as unknown as number); }) as unknown as typeof clearInterval;
+  s.on.hide!(); clock += 600_000; [...clocks.values()].forEach((f) => f());
+  check('the phone slept while it stopped: the clocks that are late end nothing', clocks.size > 0 && s.r.get().phase === 'stopping' && !s.got.length);
+  s.gives('two'); s.on.recorder!.onstop!();
+  [globalThis.setInterval, globalThis.clearInterval] = [every, clear];
+  check('…and the last piece is in it', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean());
+  s = stage({}, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.r.leave(); await settle();
+  check('the page is left: kept too, and nothing said', s.got.length === 1 && s.got[0].how === 'cut' && await s.got[0].blob.text() === 'one sound' && !s.r.get().problem && s.clean());
+  s = stage({}, true);
+  await s.start('T1'); pass(MAX_SECONDS + 5);
+  check('3 minutes are not the end of a talk', s.r.get().phase === 'recording' && s.r.running().seconds === MAX_SECONDS + 5);
+  pass(TALK - MAX_SECONDS - 4); await settle();
+  check('…its own limit is, and it is kept', s.got.length === 1 && s.got[0].how === 'full' && s.r.get().full === true && s.clean(), [s.r.get(), s.got[0]?.how, s.r.running()]);
+  s = stage({}, true);
+  await s.start('T1'); pass(0.3); s.r.stop(); await settle();
+  check('a slip of the finger: thrown away, and nobody heard of it', s.r.get().problem === 'silent' && !s.got.length && !s.begun.length && !s.pieces.length && s.clean());
+  s = stage({ loud: 0 }, true);
+  await s.start('T1'); pass(19);
+  check('no sound yet: it counts how long', s.r.running().quiet === 18 || s.r.running().quiet === 19, s.r.running());
+  pass(2); check('…20 seconds of it', s.r.running().quiet! >= 20);
+  s.r.stop(); await settle();
+  check('…and it is kept all the same', s.got.length === 1 && !s.r.get().problem);
+  s = stage({ loud: undefined }, true);
+  await s.start('T1'); pass(30);
+  check('a meter that does not run says nothing about quiet', s.r.running().quiet === 0 && !s.r.get().dims); s.r.leave();
+  s = stage({ dark: true }, true);
+  await s.start('T1');
+  check('the screen can\'t be kept on: said, and it records', s.r.get().dims === true && s.r.get().phase === 'recording'); s.r.leave(); await settle();
+  s = stage({}, true);
+  await s.start('T1'); s.on.lost!();
+  check('…also when the browser takes that back in the middle', s.r.get().dims === true && s.r.get().phase === 'recording');
+  s.r.stop(); await settle(); await s.start('T2');
+  check('…and forgotten with the next', !s.r.get().dims); s.r.stop(); s.on.lost!(); await settle();
+  check('…given back by us at the end, it says nothing', !s.r.get().dims);
+  for (const odd of [{ hidden: true }, { noStart: true }] as Odd[]) {
+    s = stage(odd, true);
+    await s.start('T1'); await settle();
+    check('it never began: cut off, nothing kept, all given back', s.r.get().problem === 'cut' && s.r.get().phase === 'idle' && !s.got.length && !s.begun.length && s.clean(), s.r.get());
+  }
+
+  check('no piece was ever asked for out of turn, and nothing paused (requestData, pause)', forbidden === 0);
 
   // ---- a scene played through (heard.ts), with a player stood in
   type Line = Parameters<typeof turnAfter>[0]['lines'][number];
