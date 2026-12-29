@@ -195,6 +195,14 @@ def rest_between(W, i, rests):
     return [(x, y) for x, y in there if y - x >= least - 1e-6] if loud <= UNHEARD else []
 
 
+def rests_beside(part, i, j):
+    """(the rest before the words i to j of a part of part_of()'s, the one after): the nearest to them, each (from, to) in s; None for the part's own
+    beginning or end. None alone when they run on into another word, or into the moment the part was cut off."""
+    W, rests = part['words'], part.get('rests', []); before, after = (rest_between(W, k, rests) if 0 < k < len(W) else None for k in (i, j + 1))
+    if before == [] or after == [] or (after is None and part.get('cut')): return None
+    return before and before[-1], after and after[0]
+
+
 # ---- the transcript
 
 NAMES = {'en': 'English', 'bg': 'Bulgarian'}

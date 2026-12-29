@@ -2,7 +2,7 @@
 (src/server/record/fromTalk.ts); record_page.py make --talk <slug> has found where each such line is, and that it can be cut out there.
     FILM=<film> .venv/bin/python tools/voices/talk_lines.py cut --line V05
 Reads the list (voices/record/sheet.json, never spec.py) and that stretch of the talk's recording, looks once more whether its words
-are the line's and the voice rests at both ends (talk.py rest_between()), and writes audio/own/V05-talk-<n>.wav, with its words beside it
+are the line's and the voice rests at both ends (talk.py rests_beside()), and writes audio/own/V05-talk-<n>.wav, with its words beside it
 (.stt.json), so that own_voice.py files it as any other recording and nobody hears it again. The talk is only read.
 Prints one line of JSON:
     {line, state: "cut", file, seconds, fold}   the new recording, and the words it is for, as they are compared
@@ -31,10 +31,11 @@ def stretch(path, start, end):
 
 def ends(part, i, j):
     """(from, to) in s of the words i to j of a part, with the rest at either end; None when they run on into others."""
-    W, rests = part['words'], part.get('rests', []); before, after = (talk.rest_between(W, k, rests) if 0 < k < len(W) else None for k in (i, j + 1))
-    if before == [] or after == []: return None
-    a = max(0.0, W[i]['start'] - KEEP) if before is None else max(sum(before[-1]) / 2, before[-1][1] - KEEP)      # the rest nearest to the line: an "um" before it stays out
-    b = min(part['seconds'], W[j]['end'] + KEEP) if after is None else min(sum(after[0]) / 2, after[0][0] + KEEP)
+    beside = talk.rests_beside(part, i, j)
+    if not beside: return None
+    (before, after), W = beside, part['words']
+    a = max(sum(before) / 2, before[1] - KEEP) if before else max(0.0, W[i]['start'] - KEEP)
+    b = min(sum(after) / 2, after[0] + KEEP) if after else min(part['seconds'], W[j]['end'] + KEEP)
     return a, b
 
 

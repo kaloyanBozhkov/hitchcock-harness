@@ -189,6 +189,7 @@ class TheCut(Spoon):
         import talk_lines
         W = [dict(text=t, start=a, end=b) for t, a, b in (('So.', 0.3, 0.6), ('Who', 5.0, 5.4), ('cares.', 5.4, 6.0), ('Me.', 8.0, 8.4))]; at = lambda i, j, *rests: talk_lines.ends(dict(words=W, rests=[list(r) for r in rests], seconds=9), i, j)
         for got, want in ((at(1, 2, (0.6, 5.0), (6.0, 8.0)), (4.0, 7.0)), (at(0, 0, (0.6, 5.0)), (0.0, 1.6)), (at(3, 3, (6.0, 8.0)), (7.0, 9)), (at(1, 2, (0.6, 3.0), (3.4, 5.0), (6.0, 6.3), (6.7, 8.0)), (4.2, 6.15))): self.assertEqual([round(v, 3) for v in got], [round(v, 3) for v in want])
+        self.assertIsNone(talk_lines.ends(dict(words=W, rests=[[6.0, 8.0]], seconds=9, cut=True), 3, 3))      # the call came in the middle of its last word, perhaps
         self.assertIsNone(at(1, 1, (0.6, 5.0))); self.assertIsNone(at(1, 2, (0.6, 5.0)))
 
     def test_filed_as_any_recording_without_hearing_it_again(self):

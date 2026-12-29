@@ -262,8 +262,8 @@ python3 tools/voices/record_page.py make --film $FILM --own C01 --talk 2026-12-2
 - **Which lines:** those the person speaks that the talk has word for word, as `own_voice.py` compares words, in a part that counts and in the
   character's language. One word changed, and the line is to be recorded. An "um" that Whisper wrote down makes it another line; one that it left
   out is heard, so listen.
-- **Only where the voice rests at both ends:** a full stop and 0.15 s of quiet, or a comma and 0.25 s (`talk.py` `rest_between()`). The cut is in the middle of that
-  rest. A line that runs on into the next word is to be recorded: `make` names it with its place, and the page says "You said this in your talk, and
+- **Only where the voice rests at both ends:** a full stop and 0.15 s of quiet, or a comma and 0.25 s (`talk.py` `rests_beside()`). The cut is in the middle of that
+  rest. The last words of a part that was cut off by a call or the lock screen count as running on. A line that runs on into the next word is to be recorded: `make` names it with its place, and the page says "You said this in your talk, and
   ran on there without a pause", with Listen. Another passage may do: whole sentences mostly can be taken. Said twice, the last one that can be cut out counts.
 - Why so strict: Whisper's own times are more than 60 ms off at a third of the words that run on, and without a stop or a comma every second pause was
   the wrong one, since it likes to put a "to" or a "by" before the pause that is said after it. Measured on twelve readers of LibriSpeech (LibriVox readings with

@@ -159,7 +159,7 @@ def fold_of(W, texts, eq):
 
 def in_the_talk(slug, lines, eq):
     """Where the talk has each line [{id, words, fold, language}] word for word, in the parts that count: {recording, part, first, last, start,
-    end}, and runs_on when an end of it runs on into the next word (talk.py rest_between()): it is to be recorded then. Of several times the last
+    end}, and runs_on when an end of it runs on into the next word (talk.py rests_beside()): it is to be recorded then. Of several times the last
     that can be cut out, as own_voice.py takes the last. No word is in two lines: the longest line first, and of two with the same words the
     later one has the later place."""
     import talk                                                               # (it needs this module)
@@ -177,8 +177,7 @@ def in_the_talk(slug, lines, eq):
             H = heard[k:k + n]
             if ([h['fold'] for h in H] == want and H[0]['whole'] and H[-1]['ends'] and H[0]['part'] is H[-1]['part'] and H[0]['part']['language'] == l['language']
                     and not used & set(range(k, k + n))):
-                p = H[0]['part']; W = p['words']; i, j = (next(m for m, w in enumerate(W) if w['n'] == v) for v in (H[0]['n'], H[-1]['last'])); rests = p.get('rests', [])
-                cuts = (i == 0 or talk.rest_between(W, i, rests)) and (j + 1 == len(W) or talk.rest_between(W, j + 1, rests))
+                p = H[0]['part']; W = p['words']; i, j = (next(m for m, w in enumerate(W) if w['n'] == v) for v in (H[0]['n'], H[-1]['last'])); cuts = talk.rests_beside(p, i, j)
                 place = dict(recording=p['recording'], part=p['n'], first=W[i]['n'], last=W[j]['n'], start=W[i]['start'], end=W[j]['end'], **({} if cuts else {'runs_on': True}))
                 if cuts or not found: found = k, place
                 if cuts: break
