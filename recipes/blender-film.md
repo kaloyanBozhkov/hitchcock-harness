@@ -134,6 +134,13 @@ run(lines=LINES)
 
 - **A real room,** when they sit, or are seen from several sides: a place in `$FILM/places/<name>/` in place of `backdrop()`: `R = room('living-room', time='evening')` after `setup()`, then `R.seat()`, `R.mark()`, `R.view()`. How to make and build one: `studio/tools/previz/README.md`, Places.
 
+**A narrator nobody sees.** Only when the user wants to tell the story themselves, over characters who act: the flow has none otherwise.
+
+- **The script:** a character with an ID and no model, `C03 Narrator, heard only` in the ID table, and each line as `**NARRATOR** *(off)*: "…"`. Always `*(off)*`. "Over the picture" means laid in later, in the edit, and here the voice is in the take.
+- **The voice:** `pick.py C03 --own --name Narrator --note '<their words>'`. Their lines are on the record page like anyone's (4). Nobody is cast for them: the Characters page goes on showing the narrator without a model, and nothing waits for one.
+- **The scene script** (`tools/previz/examples/talking/g_narrator.py`): their lines are in `LINES` with `who='NARRATOR'`, and there is no `figure()`. `talk()` is for those who say a line, or hear one from somebody in the scene. Anybody else gets `idle()`, `look_at()` or a movement: with `talk()` the run stops.
+- **The cuts** are yours, at the narrator's words, on whoever they are about: `camera_style()` goes by who speaks in the shot. The take's run says `NARRATOR speaks off screen`: that is as it should be.
+
 Then, in this order. A render of the scene is one command, its flag at the end:
 
 ```sh
