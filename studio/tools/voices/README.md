@@ -239,6 +239,10 @@ rest of the folder is the app's, and only to be read:
   transcript), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording.
+- `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
+  `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
+  m4a or webm whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any
+  other name is left alone.
 
 The app has each part written down by itself (`talk.py hear`, on this Mac, free). By hand: `.venv/bin/python tools/voices/talk.py hear --talk <slug>
 --take P02-1 --again`. In another language than English the first run fetches a model of 1.6 GB, and only with 5 GB free.

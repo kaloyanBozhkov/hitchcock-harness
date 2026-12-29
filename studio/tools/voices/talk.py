@@ -5,7 +5,7 @@
         two to four, shown while they record. The folder is named after the day and four letters (2026-12-29-k7qd) and not after the
         title, which can be private: a folder's name stands in logs. --slug: a name of your own.
     python3 tools/voices/talk.py list
-        the talks there are, the newest first: title, day, how much of it counts, state, link.
+        the talks there are, the newest first: title, day, how much of it counts, state, link; and which can't be read.
     python3 tools/voices/talk.py write --talk <slug>
         transcript.md (to read) and transcript.json (for tools) from the words that are there (below). The app runs it after every
         change; it can be run at any time.
@@ -121,26 +121,28 @@ def link(slug):
 def clock(s): return f'{int(s) // 60}:{int(s) % 60:02d}'
 
 
-def talks():
-    """[(slug, talk.json, page.json)], the newest first; one that does not read is left out."""
-    try: slugs = [s for s in os.listdir(talks_dir()) if re.fullmatch('[a-z0-9][a-z0-9-]{0,80}', s)]
-    except OSError: return []
-    out = []
+def the_list():
+    """A line a talk, the newest first; and one for those that can't be read, whatever is wrong with them: none may hide the others."""
+    try: slugs = sorted(s for s in os.listdir(talks_dir()) if re.fullmatch('[a-z0-9][a-z0-9-]{0,80}', s))
+    except OSError: slugs = []
+    good, bad = [], []
     for slug in slugs:
         folder = os.path.join(talks_dir(), slug)
         if os.path.islink(folder) or not os.path.isdir(folder): continue
-        try: talk, page = read_json(folder, 'talk.json'), read_json(folder, 'page.json', {})
-        except Linked: continue
-        if talk and talk.get('title'): out.append((slug, talk, page))
-    return sorted(out, key=lambda t: t[1].get('made', ''), reverse=True)
+        try:
+            talk = read_json(folder, 'talk.json'); page = read_json(folder, 'page.json', None if os.path.lexists(os.path.join(folder, 'page.json')) else {})
+            good.append((str(talk['made']), in_one_line(slug, talk, page)))
+        except (Linked, OSError, LookupError, TypeError, ValueError, AttributeError): bad.append(slug)
+    return [line for _, line in sorted(good, reverse=True)] + ([f"can't be read, their recordings are safe in the folder: {', '.join(bad)}"] if bad else [])
 
 
 def in_one_line(slug, talk, page):
+    if not isinstance(talk['title'], str) or not isinstance(talk['made'], str): raise TypeError
     parts = [p for p in page.get('parts', []) if not p.get('out')]; seconds = sum(r['seconds'] for p in parts for r in p['recordings'] if r['id'] == p['counts'])
     much = f"{len(parts)} part{'' if len(parts) == 1 else 's'}, {clock(seconds)}" if parts else 'nothing recorded yet'
     try: complete = page.get('done') and (read_json(os.path.join(talks_dir(), slug), 'transcript.json') or {}).get('complete')
     except Linked: complete = False
-    return f"{talk['title']} · {talk.get('made', '')[:10]} · {much} · {'complete, all written down' if complete else 'done' if page.get('done') else 'open'} · {link(slug)[0]}"
+    return f"{talk['title']} · {talk['made'][:10]} · {much} · {'complete, all written down' if complete else 'done' if page.get('done') else 'open'} · {link(slug)[0]}"
 
 
 def open_talk(slug):
@@ -375,7 +377,7 @@ def main():
         if A.do == 'write': write(A.talk); return
         if A.do == 'hear': sys.exit(hear(A.talk, A.take, A.again))
     except Refused as e: sys.exit(str(e))
-    if A.do == 'list': print('\n'.join(in_one_line(*t) for t in talks()) or 'no talk yet'); return
+    if A.do == 'list': print('\n'.join(the_list()) or 'no talk yet'); return
     folder = new(A.title, A.ask, A.language, A.slug); address, phone = link(os.path.basename(folder))
     print(f'{folder}\n{address}')
     if not phone: print('This is no address a phone can open: start the app with "npm run dev:remote" (the app\'s README, Your phone), or put the app\'s own address before it.')

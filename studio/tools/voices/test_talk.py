@@ -58,7 +58,13 @@ class New(Talks):
         for slug, title, made in (('a', 'Мой пекар', '2026-12-01T10:00:00.000Z'), ('b', 'The spoon', '2026-12-03T10:00:00.000Z')): put(slug, 'talk.json', dict(version=1, title=title, made=made))
         put('b', 'page.json', dict(done='x', parts=[dict(part='P01', counts='P01-2', recordings=[rec('P01-1', 500), rec('P01-2', 60.5)]), dict(part='P02', counts='P02-1', out=True, recordings=[rec('P02-1', 70)]), dict(part='P03', counts='P03-1', recordings=[rec('P03-1', 10)])]))
         put('half', 'talk.json', '{"title": "Ha'); os.symlink(os.path.join(T, 'b'), os.path.join(T, 'linked')); os.makedirs(os.path.join(T, 'c')); os.symlink(os.path.join(T, 'b', 'talk.json'), os.path.join(T, 'c', 'talk.json'))
-        self.assertEqual(self.run_('list', HARNESS_URL='http://mac').splitlines(), ['The spoon · 2026-12-03 · 2 parts, 1:10 · done · http://mac/talk/b', 'Мой пекар · 2026-12-01 · nothing recorded yet · open · http://mac/talk/a'])
+        good = ['The spoon · 2026-12-03 · 2 parts, 1:10 · done · http://mac/talk/b', 'Мой пекар · 2026-12-01 · nothing recorded yet · open · http://mac/talk/a']
+        lines = self.run_('list', HARNESS_URL='http://mac').splitlines(); self.assertEqual(lines[:-1], good); self.assertEqual(lines[-1], "can't be read, their recordings are safe in the folder: c, half")
+        for k in ('c', 'half'): shutil.rmtree(os.path.join(T, k))
+        t, p = dict(version=1, title='Odd', made='2026-12-02'), dict(parts=[dict(part='P01', counts='P01-1', recordings=[rec('P01-1', 5)])]); part = p['parts'][0]
+        for i, (talk, page) in enumerate([(dict(t, made=7), p), (dict(t, made=None), p), ({k: t[k] for k in ('title',)}, p), (dict(t, title=None), p), (dict(t, title=['x']), p), ([], p), ('', p), (t, dict(parts='x')), (t, dict(parts=None)), (t, dict(parts=[7])),
+                                          (t, dict(parts=[dict(part='P01', counts='P01-1')])), (t, dict(parts=[dict(part, recordings=[dict(id='P01-1')])])), (t, dict(parts=[dict(part, recordings=None)])), (t, dict(parts=[dict(part, recordings=[rec('P01-1', 'x')])])), (t, '{"parts": ['), (t, [])]):
+            put('odd', 'talk.json', talk); put('odd', 'page.json', page); lines = self.run_('list', HARNESS_URL='http://mac').splitlines(); self.assertEqual((lines[:-1], lines[-1][-5:]), (good, ': odd'), i)
 
 
 class Files(Talks):

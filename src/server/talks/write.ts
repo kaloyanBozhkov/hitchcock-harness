@@ -5,7 +5,7 @@
 import { harnessConfig } from '../config';
 import { inQueue, RANK, voiceTool } from '../record/queue';
 import { TalkRefused } from './files';
-import { counting, isComplete, openTalk, partsOf, readPage, talkSlugs, type Recording, type Talk } from './store';
+import { counting, isComplete, openTalk, partsOf, readPage, talkSlugs, type Held, type Recording, type Talk } from './store';
 import { canWrite, keyOf, now, pageOf, readTranscript, wordsOf, writes } from './words';
 
 const studio = () => ({ repo: harnessConfig().filmRepo });
@@ -15,9 +15,9 @@ const limitMs = (r: Recording): number => (3600 + 360 + 2 * r.seconds) * 1000;
 /** talk.py: another run has this recording. */
 const TAKEN = 75;
 
-/** Has whatever is missing of a talk written down. `coming`: how many recordings are on their way. `behind`: an answer waits, so the
- *  transcript, which nobody on the page needs, is made after it. */
-export async function lookAtWords(t: Talk, coming: number, behind = false): Promise<void> {
+/** Has whatever is missing of a talk written down, behind the talk's turn, which is only had to read what there is: a piece never waits for
+ *  Whisper, nor for the transcript. `coming`: how many recordings are on their way. */
+export async function lookAtWords(t: Held, coming: number): Promise<void> {
   if (!(await canWrite())) return;
   const { page } = await readPage(t);
   if (!page.parts.length) return;
@@ -33,10 +33,7 @@ export async function lookAtWords(t: Talk, coming: number, behind = false): Prom
   const made = await readTranscript(t);
   // while a part is being written its run makes the transcript in the end
   const settled = !parts.some((p) => p.state === 'waits' || p.state === 'writing');
-  if (made?.of !== pageOf(page) || (settled && made.complete !== isComplete(!!page.done, parts, coming))) {
-    const run = write(t);
-    if (behind) void run.catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e)); else await run;
-  }
+  if (made?.of !== pageOf(page) || (settled && made.complete !== isComplete(!!page.done, parts, coming))) void write(t).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
 }
 
 /** The transcript, once more. Two asked for at once are one: talk.py reads the files as they are when it runs. */
@@ -75,7 +72,7 @@ async function anyRuns(): Promise<boolean> {
 }
 
 /** Try again, or once more though it is there. */
-export async function writeAgain(t: Talk, part: string): Promise<void> {
+export async function writeAgain(t: Held, part: string): Promise<void> {
   const p = (await readPage(t)).page.parts.find((x) => x.part === part);
   if (!p) return;
   const key = keyOf(t, counting(p));

@@ -24,8 +24,18 @@ export interface PageFile { version: 1; rev: number; language?: Language; /** Wh
 export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }
 
 const now = shared('__hhTalks', 1, { turns: new Map<string, Promise<unknown>>() });
-/** One change of a talk at a time. */
-export const inTurn = inTurnOf(now.turns);
+const inTurn = inTurnOf(now.turns);
+declare const held: unique symbol;
+/** A talk whose turn we have. Whatever changes a file of a talk, or decides something by .incoming/, asks for one of these. */
+export type Held = Talk & { readonly [held]: true };
+/** THE turn: there is one for all of a talk's files, page.json and every recording on its way alike. So nobody sees the halves of what
+ *  somebody else is doing (the sound of a recording that is taken up again, and not its .json yet), and there is no order of turns to
+ *  get wrong. Never ask for it with one in hand: that waits for itself. A piece waits for a part that is being kept, which takes well
+ *  under a second; the studio's talk.py writes other files (transcript, words), never these. */
+export async function withTurn<T>(slug: string, run: (t: Held) => Promise<T>): Promise<T> {
+  const t = await openTalk(slug);
+  return inTurn(slug, () => run(t as Held));
+}
 
 const talksDir = (): string => path.join(harnessConfig().filmRepo, 'assets', 'talks');
 
@@ -68,8 +78,8 @@ export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string
   throw new TalkRefused('What you recorded can’t be shown: the page’s own file is broken. Every recording is safe on your Mac.', 422);
 }
 
-export async function savePage(t: Talk, text: string | undefined, page: PageFile, note: string): Promise<void> {
-  // whoever changed it in the talk's turn read it in the same turn; this is for a hand from outside
+export async function savePage(t: Held, text: string | undefined, page: PageFile, note: string): Promise<void> {
+  // it was read in this very turn; this is for a hand from outside
   if ((await readText(t.dir, PAGE)) !== text) throw new TalkRefused('This talk changed meanwhile. Look again.', 409, { stale: true });
   await write(t.dir, PAGE, `${JSON.stringify(page, null, 1)}\n`, text === undefined);
   await wrote(t, PAGE, note);
@@ -185,13 +195,9 @@ export const ACTS: Act = {
 };
 
 /** One press, on the state the page saw. */
-export async function press(slug: string, act: keyof typeof ACTS, input: Record<string, unknown>): Promise<Talk> {
-  const t = await openTalk(slug);
-  return inTurn(slug, async () => {
-    const { page, text } = await readPage(t);
-    if (input.rev !== page.rev) throw new TalkRefused('This page changed in another tab. Look again.', 409, { stale: true });
-    const next = ACTS[act](page, input);
-    await savePage(t, text, { ...next.page, rev: page.rev + 1 }, next.note);
-    return t;
-  });
+export async function press(t: Held, act: keyof typeof ACTS, input: Record<string, unknown>): Promise<void> {
+  const { page, text } = await readPage(t);
+  if (input.rev !== page.rev) throw new TalkRefused('This page changed in another tab. Look again.', 409, { stale: true });
+  const next = ACTS[act](page, input);
+  await savePage(t, text, { ...next.page, rev: page.rev + 1 }, next.note);
 }
