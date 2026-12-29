@@ -447,6 +447,15 @@ async function main(): Promise<void> {
   hangs(true);
   const [stuck, took] = await timed(() => post('blind', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' }));
   check('it is stopped at its limit, though it does not listen; the recording stays as it is', stuck.status === 409 && stuck.body.have === undefined && took < 1500 && statSync(dir('blind', '.incoming/take-0001.m4a')).size === six.length, [stuck, took]);
+  const asked = () => readFileSync(path.join(root, 'asked'), 'utf8').length / 2;
+  for (const n of [2, 3, 4]) { const take = `take-000${n}`; await start('blind', take); await piece('blind', take, 0, six); quiet('blind', take); }
+  await start('spoon', 'take-0013');
+  const G_ = globalThis as unknown as { __hhTalkProbe: { until: number } };
+  G_.__hhTalkProbe.until = 0;
+  const before_ = asked();
+  const [, looked] = await timed(async () => { await look('blind'); await look('blind'); await lookAfterTalks(); await post('blind', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' }); });
+  const [p1, quick] = await timed(() => piece('blind', 'take-0002', six.length, Buffer.alloc(10)));
+  check('three quiet ones, four looks: one try, and then a minute without; a piece is taken at once', asked() === before_ + 1 && looked < 2000 && p1.status === 200 && quick < 300 && (await look('blind')).coming.length === 4, [asked() - before_, looked, p1, quick]);
   const cp = (await import('node:child_process')).default;
   const { execFile } = cp;
   cp.execFile = (() => ({})) as never; syncBuiltinESMExports();
@@ -455,6 +464,9 @@ async function main(): Promise<void> {
   check('one that cannot be ended at all: nobody waits for it longer', never.includes('ffprobe did not run') && waited < 2500, [never, waited]);
   hangs(false);
   delete process.env.HARNESS_RECORD_PROBE_MS;
+  G_.__hhTalkProbe.until = 0;
+  v = await look('blind');
+  check('…and once it runs again all of them are kept', v.parts.length === 2 && v.coming.length === 2 && (await post('blind', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' })).status === 200, [v.parts.map((p) => p.take), v.coming]);
 
   // ---- broken files, and other folders
   const before = readFileSync(dir('spoon', 'page.json'), 'utf8');

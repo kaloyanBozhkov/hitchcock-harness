@@ -15,6 +15,7 @@ import path from 'node:path';
 import { isLanguage, PIECE_BYTES, type Coming, type Have, type Language, type TalkView } from '@/lib/talk';
 import { asRecord } from '../films/util';
 import { RecordRefused } from '../record/sheet';
+import { shared } from '../record/shared';
 import { soundOf } from '../record/sound';
 import { append, folder, joined, named, namesIn, read, readText, realOf, remove, rename, same, statOf, TalkRefused, tidy, write } from './files';
 import { counting, hasRoom, NO_ROOM, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
@@ -267,6 +268,11 @@ function wholeUpTo(b: Buffer): number {
   return at === b.length && good === at ? at : good || b.length;
 }
 
+/** Until when no recording is looked at, in any talk: ffprobe did not run, and each try can hold a talk's turn, and the pieces that wait for
+ *  it, for 20 seconds. */
+const probe = shared('__hhTalkProbe', 1, { until: 0 });
+const REST_MS = 60 * 1000;
+
 /** What came becomes a part's recording. */
 async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Promise<void> {
   const from = soundIn(b);
@@ -282,6 +288,9 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
   const was = madeOf(page, b.take)?.made;
   // the app was stopped when all but the last step was done, or it was taken up again and nothing more came
   if (was && (await sameAs(t, was, from))) { await over(); return; }
+  // nothing is known about the recording then, and it stays as it is
+  const blind = (why: string) => new TalkRefused(`Not kept yet: ${why}`, 409);
+  if (Date.now() < probe.until) throw blind('your Mac could not look at the last one either. It tries again in a minute.');
   const all = b.ext === 'm4a' ? (await read(t.dir, from))! : undefined;
   const whole = all ? wholeUpTo(all) : bytes;
   const source = whole < bytes ? incoming(`${b.take}.whole`) : from;
@@ -290,8 +299,7 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
   try { sound = await soundOf(path.join(t.dir, source), LIMITS); } catch (e) {
     if (source !== from) await remove(t.dir, source);
     if (!(e instanceof RecordRefused)) throw e;
-    // ffprobe did not run: nothing is known about the recording, and it stays as it is
-    if (!e.sound) throw new TalkRefused(`Not kept yet: ${e.message}`, 409);
+    if (!e.sound) { probe.until = Date.now() + REST_MS; throw blind(e.message); }
     const name = `${b.take}.refused${((n) => (n ? `-${n + 1}` : ''))((await setAside(t, b.take)).at(-1)?.n ?? 0)}`;
     await write(t.dir, incoming(`${name}.json`), `${JSON.stringify(b)}\n`);
     await rename(t.dir, from, incoming(`${name}.${b.ext}`));
