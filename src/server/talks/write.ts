@@ -34,12 +34,12 @@ export async function lookAtWords(t: Held, coming: number): Promise<void> {
   const made = await readTranscript(t);
   // while a part is being written its run makes the transcript in the end
   const settled = !parts.some((p) => p.state === 'waits' || p.state === 'writing');
-  const stopped = stoppedIn(parts);
-  const unsaid = stopped.some(([id, why]) => made?.parts.get(id)?.why !== why);
+  const unsaid = stoppedIn(parts).some(([id, why]) => made?.parts.get(id)?.why !== why);
   if (made?.of !== pageOf(page) || unsaid || (settled && made.complete !== isComplete(!!page.done, parts, coming))) {
-    // one is being made, and the next look sees whether it is the right one; or it did not work, and a page looks every second or two
-    if (now.writing.has(t.slug) || now.next.has(t.slug) || Date.now() - (now.tried.get(t.slug) ?? 0) < 60_000) return;
-    void write(t, stopped).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
+    // it did not work just now, and a page looks every second or two. While one is made, one more comes after it: that one may have read the
+    // files before this change, and there may be no other look for a while
+    if (Date.now() - (now.tried.get(t.slug) ?? 0) < 60_000) return;
+    void write(t).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
   }
 }
 
@@ -50,26 +50,27 @@ const stoppedIn = (parts: TalkPart[]): [string, string][] => parts.flatMap((p) =
  *  waits, too. False when it could not be made: what was put right is safe in page.json, and a later look makes it. */
 export async function writeNow(t: Talk): Promise<boolean> {
   const { page } = await readPage(t);
-  if (await canWrite()) await write(t, stoppedIn(await partsOf(t, page)));
+  if (await canWrite()) await write(t);
   return ((await readTranscript(t))?.rev ?? -1) >= page.rev;
 }
 
-/** The transcript, once more. One at a time; whoever asks while one is made gets the next, which has what they changed. Resolves when that
+/** The transcript, once more, from what is there when its turn comes. One at a time; whoever asks while one is made gets the next, which has
+ *  what they changed. Resolves when that
  *  is there, or could not be made (the log says why). */
-function write(t: Talk, stopped: [string, string][]): Promise<void> {
+function write(t: Talk): Promise<void> {
   const waits = now.next.get(t.slug);
   if (waits) return waits;
   const before = now.writing.get(t.slug);
   const mine = (async () => {
-    await before;
+    await before?.catch(() => undefined);
     now.next.delete(t.slug);
     const run = (async () => {
+      const stopped = stoppedIn(await partsOf(t, (await readPage(t)).page));
       const got = await voiceTool(studio(), 'talk.py', ['write', '--talk', t.slug, ...stopped.flatMap(([id, why]) => ['--stopped', id, why])], 60_000);
       if ('why' in got) { console.error(`[talk] ${t.slug}: no transcript: ${got.why}`); now.tried.set(t.slug, Date.now()); } else now.tried.delete(t.slug);
     })();
     now.writing.set(t.slug, run);
-    await run;
-    if (now.writing.get(t.slug) === run) now.writing.delete(t.slug);
+    try { await run; } finally { if (now.writing.get(t.slug) === run) now.writing.delete(t.slug); }
   })();
   now.next.set(t.slug, mine);
   return mine;
