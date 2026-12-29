@@ -82,6 +82,8 @@ export function useTalk(slug: string) {
   const [last, setLast] = useState<Last>();
   /** The part that is recorded again now. */
   const [again, setAgain] = useState<string>();
+  /** The new recording that is to count, until the Mac has heard of it. */
+  const [wish, setWish] = useState<{ part: string; id: string }>();
   const seen = useRef<TalkView>(undefined);
   /** Answers that changed something so far: one that was asked for before the last of them may be older, and is let go. */
   const changes = useRef(0);
@@ -119,14 +121,14 @@ export function useTalk(slug: string) {
     return () => clearInterval(t);
   }, [away, waits, writing, read]);
 
-  /** One change, after those before it; false when it was not made. */
-  const change = useCallback((act: string, body: object): Promise<boolean> => {
+  /** One change, after those before it. */
+  const change = useCallback((act: string, body: object): Promise<Said> => {
     const mine = queue.current.then(async () => {
       const at = changes.current;
       const a = await said(post(`${base}/${act}`, { ...body, rev: seen.current?.rev }));
       if (a.ok) changed(a.view, at);
-      else { setNotice(a.error); if (a.stale || a.away) await read(); }
-      return a.ok;
+      else if (a.stale || a.away) await read();
+      return a;
     });
     queue.current = mine;
     return mine;
@@ -137,15 +139,16 @@ export function useTalk(slug: string) {
     if (pressing.current) return;
     pressing.current = true;
     setNotice(undefined);
-    await change(act, body);
+    const a = await change(act, body);
     pressing.current = false;
+    if (!a.ok) setNotice(a.error);
   }, [change]);
 
   /** What each recording is for, from the tap on. */
-  const asked = useRef(new Map<string, { language: Language; old?: Old; /** Called off: the old one is to count, however long the new one is. */ never?: true; /** That is so. */ settled?: true }>());
+  const asked = useRef(new Map<string, { language: Language; old?: Old; /** Called off: the old one is to count, however long the new one is. */ never?: true }>());
   const keeping = useMemo((): Keeping => ({
     longest: PART_SECONDS, every: PIECE_MS,
-    onBegin: (take, ext) => { const { language = 'en', old } = asked.current.get(take) ?? {}; sender.begin({ take, ext, language, ...(old ? { part: old.part } : {}) }); },
+    onBegin: (take, ext) => { const { language = 'en', old, never } = asked.current.get(take) ?? {}; sender.begin({ take, ext, language, ...(old ? { part: old.part } : {}), ...(never ? { spare: true as const } : {}) }); },
     onPiece: (p) => sender.piece(p.line, p.blob, p.upTo, p.at),
     onNothing: sender.drop,
     onLast: sender.last,
@@ -153,23 +156,12 @@ export function useTalk(slug: string) {
   const onTake = useCallback(({ line: take, blob, seconds, how = 'stop' }: Take) => {
     const { old, never } = asked.current.get(take) ?? {};
     const ask = !never && how === 'stop' && !!old && seconds < old.seconds * SHORT;
-    // `cut` leaves the old one counting on the Mac, also when this page is gone before the owner has answered
-    sender.end(take, { how: never || ask ? 'cut' : how, seconds, blob });
+    // the old one goes on counting until the owner has answered, also when this page is gone before that
+    if (ask) sender.spare(take);
+    sender.end(take, { how, seconds, blob });
     setLast({ take, seconds, how, old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
   }, [sender]);
   const { recorder, state: mic } = useRecorder(onTake, keeping);
-
-  // one that was called off and is longer than the old one took its place on the Mac: it is given back
-  useEffect(() => {
-    for (const p of view?.parts ?? []) {
-      // once: the owner may still want the new one
-      for (const o of p.others ?? []) { const b = asked.current.get(o.take); if (b?.never) b.settled = true; }
-      const a = asked.current.get(p.take);
-      if (!a?.never || a.settled || !a.old) continue;
-      a.settled = true;
-      void change('use', { part: p.part, id: a.old.id }).then((ok) => { if (!ok) a.settled = undefined; });
-    }
-  }, [view, change]);
 
   const record = useCallback((part?: string) => {
     const take = newPendingId();
@@ -189,23 +181,35 @@ export function useTalk(slug: string) {
     if (phase === 'asking') { recorder.leave(); return; }
     if (phase !== 'recording' || !a) return;
     a.never = true;
+    sender.spare(line!);
     recorder.stop();
-  }, [recorder]);
+  }, [recorder, sender]);
   /** The answer to `ask`: the new one counts (its id), or the old one goes on. */
   const choose = useCallback((id?: string) => {
     setLast((l) => l && { ...l, ask: undefined });
-    if (id && last?.old) void press('use', { part: last.old.part, id });
-  }, [last, press]);
+    if (id && last?.old) setWish({ part: last.old.part, id });
+  }, [last]);
+  // sent when the Mac is there, and again when it was not
+  const wished = useRef<typeof wish>(undefined);
+  useEffect(() => {
+    if (!wish || away || wished.current === wish) return;
+    wished.current = wish;
+    void change('use', wish).then((a) => {
+      const again = !a.ok && (a.away || a.stale);
+      setWish((w) => (w !== wish ? w : again ? { ...w } : undefined));
+      if (!a.ok && !again) setNotice(a.error);
+    });
+  }, [wish, away, change]);
 
   return useMemo(() => {
     const act = <A extends keyof TalkActs>(name: A, body: Omit<TalkActs[A], 'rev'>) => press(name, body);
     return {
-      view, error, notice, sending, others, last, again, recorder, mic, record, neverMind, choose, act,
+      view, error, notice, wish, sending, others, last, again, recorder, mic, record, neverMind, choose, act,
       /** What came of a recording that nobody records any more. */
       keepWhatCame: (c: Coming) => press('end', { take: c.take, bytes: c.bytes, how: 'cut' }),
       tryAgain: sender.again,
       remove: sender.remove,
     };
-  }, [view, error, notice, sending, others, last, again, recorder, mic, record, neverMind, choose, press, sender]);
+  }, [view, error, notice, wish, sending, others, last, again, recorder, mic, record, neverMind, choose, press, sender]);
 }
 export type TalkStore = ReturnType<typeof useTalk>;

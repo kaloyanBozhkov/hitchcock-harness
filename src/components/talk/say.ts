@@ -65,6 +65,7 @@ export function askWhich(last: Last | undefined, view: TalkView, sending: readon
 export function unsentWords(sending: readonly Sending[]): string | undefined {
   if (!sending.length) return undefined;
   const long = sending.reduce((s, x) => s + (x.ended?.seconds ?? 0), 0);
+  if (sending.every(givenUp)) return 'A recording of it is not on your Mac. Open the talk to try it again.';
   return `${long >= 1 ? clock(long) : 'Something'} of it is not on your Mac yet. ${sending.some((s) => s.loose) ? STAY : 'It’s kept on this phone, and goes up from here.'}`;
 }
 

@@ -52,7 +52,7 @@ function WhileItRuns({ store }: { store: TalkStore }) {
 
 /** The foot of the page, always there. */
 function Foot({ view, store, button }: { view: TalkView; store: TalkStore; button: React.RefObject<HTMLButtonElement | null> }) {
-  const { mic, recorder, sending, last, notice, record, again, choose: chosen } = store;
+  const { mic, recorder, sending, last, notice, record, again, wish, choose: chosen } = store;
   const before = useMicBefore();
   // its buttons go with the answer: the focus goes to the one that is always there
   const choose = (id?: string) => { button.current?.focus({ preventScroll: true }); chosen(id); };
@@ -60,7 +60,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   const idle = mic.phase === 'idle';
   const trouble = before === 'none' ? before : isMic(mic.problem) ? mic.problem : undefined;
   const which = idle ? askWhich(last, view, sending) : undefined;
-  const at = idle ? which ?? lastWords(last, mic, view, sending) : undefined;
+  const at = idle ? wish ? { text: 'The new one counts as soon as your Mac has heard of it.' } : which ?? lastWords(last, mic, view, sending) : undefined;
   const stuck = idle ? troubleWords(sending, false) : undefined;
   const off = idle ? !view.room || trouble === 'none' : !runs;
   const some = view.parts.length > 0 || sending.length > 0;

@@ -64,7 +64,9 @@ export function createKept(slug: string, shelf: Shelf, lock: Lock, now: () => nu
       await shelf.write(`${bitsOf(take)}${String(m.count).padStart(6, '0')}`, bit);
       m.count++;
     }),
-    end: (take: string, ended: NonNullable<Note['ended']>): Promise<void> => then(take, (m) => shelf.write(noteKey(slug, take), { ...m.note, ended })),
+    /** What it is changed: the note says so from now on. */
+    note: (body: BeginBody): Promise<void> => then(body.take, (m) => { m.note = { ...m.note, body }; return shelf.write(noteKey(slug, body.take), m.note); }),
+    end: (take: string, ended: NonNullable<Note['ended']>): Promise<void> => then(take, (m) => { m.note = { ...m.note, ended }; return shelf.write(noteKey(slug, take), m.note); }),
     /** The Mac has it, or the owner wants nothing more of it: nothing of it stays here. */
     out: async (take: string): Promise<void> => {
       const m = mine.get(take);

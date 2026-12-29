@@ -22,11 +22,12 @@ function Refused({ take, name, store, onGone }: { take: string; /** Of what, for
   return (
     <div className="flex flex-col gap-2">
       {sure && <p role="status" className={cn(SMALL, 'text-ink-2')}>Remove this recording? You can’t get it back here.</p>}
+      {/* where a finger just was, a second tap keeps it */}
       <div className="flex flex-wrap justify-between gap-2">
-        {/* a second tap in the same place keeps it */}
-        <Tap className={cn('px-4', sure && 'text-bad')} aria-label={`${sure ? 'Yes, remove it' : 'Try again'}: ${name}`} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
-        <Tap ghost={!sure} className="px-4" aria-label={`${sure ? 'Keep it' : 'Remove it'}: ${name}`} onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
+        {!sure && <Tap className="px-4" aria-label={`Try again: ${name}`} onClick={() => store.tryAgain(take)}>Try again</Tap>}
+        <Tap key="ask" ghost={!sure} className={cn('px-4', sure && 'w-full justify-center')} aria-label={`${sure ? 'Keep it' : 'Remove it'}: ${name}`} onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
       </div>
+      {sure && <Tap className="w-full justify-center px-4 text-bad" aria-label={`Yes, remove it: ${name}`} onClick={() => { store.remove(take); onGone?.(); }}>Yes, remove it</Tap>}
     </div>
   );
 }

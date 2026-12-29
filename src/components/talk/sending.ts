@@ -45,9 +45,9 @@ const LATER_MS = 10_000;
 /** A write to the browser's storage that takes longer counts as none, until it is done. */
 const WRITE_MS = 5000;
 
-interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number; at: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true; /** Writes to the browser's storage that take too long. */ slow: number; /** One failed. */ torn?: true }
+interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number; at: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true; /** Writes to the browser's storage that take too long. */ slow: number; /** One failed. */ torn?: true; /** The Mac knows that it is `spare`. */ told?: true }
 
-const bodyOf = ({ is: { take, ext, language, part } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}) });
+const bodyOf = ({ is: { take, ext, language, part, spare } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}), ...(spare ? { spare } : {}) });
 
 /** The page's addresses for its sound. */
 export interface Addresses { make: (b: Blob) => string; letGo: (url: string) => void }
@@ -113,10 +113,12 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     await pause(AWAY_MS[Math.min(misses++, AWAY_MS.length - 1)]);
   }
 
+  /** It was called off, and the Mac is to hear of it before anything else of it. */
+  const untold = (h: Held): boolean => !!h.is.spare && !h.told;
   /** The next thing to say to the Mac about this one; undefined while there is nothing. */
   function next(h: Held): (() => Promise<Reply>) | undefined {
     const { take, ended } = h.is;
-    if (!h.begun) return () => road.begin(bodyOf(h));
+    if (!h.begun || untold(h)) return () => road.begin(bodyOf(h));
     const at = h.have;
     if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + slice));
     return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
@@ -124,7 +126,9 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
     const { begun, have: had, bytes, is: { ended } } = h;
-    const sound = begun && had < bytes;
+    const tells = !begun || untold(h);
+    const sound = !tells && had < bytes;
+    const { spare } = h.is;
     const r = await say().catch((): Reply => ({ status: 0 }));
     if (sound && !r.status) slice = Math.max(SMALLEST, slice / 2);
     else if (sound && r.status === 200 && r.have === had + slice) slice = Math.min(SLICE, slice * 2);
@@ -149,9 +153,10 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     }
     if ((ok || r.status === 409) && r.have !== undefined) {
       h.begun = true;
+      if (tells && spare) h.told = true;
       h.have = Math.max(0, Math.min(r.have, h.bytes));
       // an answer that brings nothing on is as good as none: it would be asked for ever, at once
-      if (begun && h.have === had) { await trouble(h, { status: 0 }); return; }
+      if (!tells && h.have === had) { await trouble(h, { status: 0 }); return; }
       misses = 0;
       change(h, { trouble: undefined, why: undefined, saved: h.marks.reduce((s, m) => (m.bytes <= h.have ? Math.max(s, m.upTo) : s), 0) });
       return;
@@ -222,6 +227,14 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
       putBy(h);
       show();
       if (h.is.ended) letGo(h.is.ended.url);
+    },
+    /** It is not to take the old one's place, however long it is. */
+    spare: (take: string) => {
+      const h = held.get(take);
+      if (!h || h.is.spare) return;
+      change(h, { spare: true });
+      guard(h, kept?.note(bodyOf(h)));
+      void go();
     },
     /** That was all of it; said once more when a late piece came. */
     end: (take: string, { blob, ...how }: { how: EndBody['how']; seconds: number; blob: Blob }) => {
