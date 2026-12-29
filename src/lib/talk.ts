@@ -32,7 +32,7 @@ export interface TalkRecording {
 
 /** `id` to `sound` are the recording that counts. */
 export interface TalkPart extends TalkRecording {
-  /** "P02": part 2. A number is never given twice, so one can be missing. */
+  /** "P02". Given once, when the recording begins, and never to another, so one can be missing: the page counts what it shows. */
   part: string;
   language: Language;
   /** Left out by the owner. */

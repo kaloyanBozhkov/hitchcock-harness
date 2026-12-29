@@ -181,7 +181,7 @@ async function main(): Promise<void> {
   check('begun, and nothing ever came: no part', v.parts.length === 4 && v.coming.length === 0);
   await start('spoon', 'take-0006'); await piece('spoon', 'take-0006', 0, six); quiet('spoon', 'take-0006'); await look('spoon');
   e = await post('spoon', 'end', { take: 'take-0006', bytes: six.length, how: 'stop' });
-  check('closed with all of it before its end came: whole after all', e.status === 200 && e.body.parts[4].id === 'P05-1' && !e.body.parts[4].cut && e.body.parts[4].others === undefined, e.body.parts[4]);
+  check('closed with all of it before its end came: whole after all', e.status === 200 && e.body.parts[4].id === 'P06-1' && !e.body.parts[4].cut && e.body.parts[4].others === undefined, e.body.parts[4]);
 
   // ---- a last piece after the end, as from a phone that was locked
   mkdirSync(dir('late')); copyFileSync(dir('spoon', 'talk.json'), dir('late', 'talk.json'));
@@ -217,6 +217,31 @@ async function main(): Promise<void> {
   }
   check('a last piece while the talk is looked at, 40 times: every byte that was answered for is there', wrong.length === 0, wrong);
   check('…and nothing had to be moved aside', !existsSync(dir('looks', '.incoming/aside')));
+
+  // ---- locked in the first seconds, and Go on before the late piece: only the file's head is here, or nothing
+  mkdirSync(dir('locked')); copyFileSync(dir('spoon', 'talk.json'), dir('locked', 'talk.json'));
+  const lock = async (take: string, head: number, more: object = {}) => { await start('locked', take, more); if (head) await piece('locked', take, 0, ten.subarray(0, head)); const z = await post('locked', 'end', { take, bytes: head, how: 'cut' }); await new Promise((done) => setTimeout(done, 5)); return z.status; };
+  /** What a page does with the rest: 410 → begin, go on from `have`, then the end. */
+  const later = async (take: string, more: object = {}) => {
+    let z = await piece('locked', take, 641, ten.subarray(641));
+    if (z.status === 410) { const { have } = (await start('locked', take, more)).body; z = await piece('locked', take, have, ten.subarray(have)); }
+    return (await post('locked', 'end', { take, bytes: ten.length, how: 'cut' })).body;
+  };
+  const stand = (x: TalkView) => x.parts.map((p) => `${p.part} ${p.take}${p.others ? ` and ${p.others.length}` : ''}`).join(', ');
+  await record('locked', 'talk-0001', six);
+  check('locked twice in a row, with the head alone and with nothing: 422, and set aside', (await lock('lock-0001', 641)) === 422 && (await lock('lock-0002', 0)) === 422);
+  e = await record('locked', 'talk-0002', six);
+  check('…Go on: a part with a number that nobody had', stand(e.body) === 'P01 talk-0001, P04 talk-0002', stand(e.body));
+  v = await later('lock-0002'); v = await later('lock-0001');
+  check('…then the rest of both, in the other order: each a part of its own, where it was begun', stand(v) === 'P01 talk-0001, P02 lock-0001, P03 lock-0002, P04 talk-0002' && v.parts.every((p) => Math.abs(p.seconds - (p.take.startsWith('lock') ? 10 : 6)) <= 0.1) && v.coming.length === 0, stand(v));
+  check('…byte for byte', ['P02', 'P03'].every((p) => readFileSync(dir('locked', `recordings/${p}-1.m4a`)).equals(ten)) && (await play('locked', 'P03-1', { range: 'bytes=0-9' })).status === 206);
+  await lock('lock-0003', 641, { part: 'P01' }); v = await later('lock-0003', { part: 'P01' });
+  check('recorded again, and locked: it is still that part', stand(v) === 'P01 lock-0003 and 1, P02 lock-0001, P03 lock-0002, P04 talk-0002', stand(v));
+  await lock('lock-0004', 641);
+  // one that was set aside before numbers were kept: its number is another's by now
+  const oldOne = dir('locked', '.incoming/lock-0004.refused.json'); writeFileSync(oldOne, JSON.stringify({ ...(JSON.parse(readFileSync(oldOne, 'utf8')) as object), part: 'P04' }));
+  v = await later('lock-0004');
+  check('…and one whose number was given away already is a part beside that', stand(v).endsWith('P04 talk-0002, P05 lock-0004'), stand(v));
 
   // ---- set aside, and more of it comes
   await start('late', 'late-0002'); await piece('late', 'late-0002', 0, six.subarray(0, 1100)); quiet('late', 'late-0002');
@@ -343,12 +368,12 @@ async function main(): Promise<void> {
 
   // ---- the app stopped while it kept one
   await start('spoon', 'take-0007'); await piece('spoon', 'take-0007', 0, six);
-  copyFileSync(dir('spoon', '.incoming/take-0007.m4a'), dir('spoon', 'recordings/P06-1.m4a'));
+  copyFileSync(dir('spoon', '.incoming/take-0007.m4a'), dir('spoon', 'recordings/P07-1.m4a'));
   e = await post('spoon', 'end', { take: 'take-0007', bytes: six.length, how: 'stop' });
-  check('its file was there, and not in the list: that one, not a second', e.body.parts[5].id === 'P06-1' && !existsSync(dir('spoon', 'recordings/P06-2.m4a')), e.body.parts[5]);
-  writeFileSync(dir('spoon', '.incoming/take-0007.m4a'), six); writeFileSync(dir('spoon', '.incoming/take-0007.json'), JSON.stringify({ take: 'take-0007', part: 'P06', ext: 'm4a', language: 'en', at: '2026-12-01T10:00:00.000Z' })); quiet('spoon', 'take-0007');
+  check('its file was there, and not in the list: that one, not a second', e.body.parts[5].id === 'P07-1' && !existsSync(dir('spoon', 'recordings/P07-2.m4a')), e.body.parts[5]);
+  writeFileSync(dir('spoon', '.incoming/take-0007.m4a'), six); writeFileSync(dir('spoon', '.incoming/take-0007.json'), JSON.stringify({ take: 'take-0007', part: 'P07', ext: 'm4a', language: 'en', at: '2026-12-01T10:00:00.000Z' })); quiet('spoon', 'take-0007');
   v = await look('spoon');
-  check('in the list, and still on its way: only tidied up', v.parts[5].id === 'P06-1' && v.parts[5].others === undefined && v.coming.length === 0 && readdirSync(dir('spoon', '.incoming')).length === 0, v);
+  check('in the list, and still on its way: only tidied up', v.parts[5].id === 'P07-1' && v.parts[5].others === undefined && v.coming.length === 0 && readdirSync(dir('spoon', '.incoming')).join() === 'take-0005.refused.json', v);
 
   // ---- recorded again
   e = await record('spoon', 'again-001', six, { part: 'P01' });
@@ -392,7 +417,7 @@ async function main(): Promise<void> {
   check('done: what was on its way is in, with what came', e.status === 200 && e.body.done && !e.body.complete && e.body.coming.length === 0 && e.body.parts[6].cut === true, e.body.parts[6]);
   await start('spoon', 'take-0008'); await piece('spoon', 'take-0008', cut, ten.subarray(cut));
   e = await post('spoon', 'end', { take: 'take-0008', bytes: ten.length, how: 'stop' });
-  check('…its rest comes later: in, and still done', e.body.done && e.body.parts[6].id === 'P07-2' && !e.body.parts[6].cut, e.body.parts[6]);
+  check('…its rest comes later: in, and still done', e.body.done && e.body.parts[6].id === 'P08-2' && !e.body.parts[6].cut, e.body.parts[6]);
   e = await record('spoon', 'take-0009', six);
   check('another part opens the talk again', !e.body.done && e.body.parts.length === 8);
   l = await got<TalkList>(scoped(() => list.GET()));
@@ -409,7 +434,7 @@ async function main(): Promise<void> {
   check('…no part, and all of them set aside as they came', (await look('bad')).parts.length === 0 && !existsSync(dir('bad', 'recordings')) && readFileSync(dir('bad', '.incoming/bad-00001.refused.m4a'), 'utf8').startsWith('hello'));
   check('nothing in it: refused, begin again', (await start('bad', 'bad-00006')).status === 200 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 422 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 410);
   e = await record('bad', 'bad-00007', webm);
-  check('its name is wrong and the sound is good: kept as what it is', e.status === 200 && existsSync(dir('bad', 'recordings/P01-1.webm')), e);
+  check('its name is wrong and the sound is good: kept as what it is', e.status === 200 && existsSync(dir('bad', 'recordings/P07-1.webm')), e);
 
   // ---- limits
   for (const take of ['', 'short', '../../../x', 'take/0001', 'x'.repeat(65), 'take.0001', 7]) check(`no recording of the page's: "${String(take).slice(0, 12)}"`, (await start('bad', take as string)).status === 400 && (await post('bad', 'end', { take, bytes: 1, how: 'stop' })).status === 400);
