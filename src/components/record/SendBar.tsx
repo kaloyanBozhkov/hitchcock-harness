@@ -31,7 +31,7 @@ export function SendBar({ sheet, own, store, busy }: { sheet: RecordSheet; own: 
     : sheet.changed ? 'The script changed: wait for the new list, then send.'
       : [...store.pending.values()].some((p) => p.state === 'failed') ? 'A recording is not saved yet. Try it again first, then send.'
         : asked.length ? `Answer first what you said differently: ${asked.join('; ')}.`
-          : listening ? 'Your Mac is listening to what you recorded.'
+          : listening ? (sheet.talk ? 'Your Mac is writing down a talk first. Then it listens to what you recorded.' : 'Your Mac is listening to what you recorded.')
             : ready || ai.length ? [ready && missing.length && `Missing: ${missing.join('; ')}.`, also].filter(Boolean).join(' ')
               : left ? 'Record your lines, then send them.'
                 : kept ? 'Everything is with your Mac.' : 'All your lines are in the film.';

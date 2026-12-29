@@ -391,7 +391,10 @@ talk(baker, LINES)                                              # the list run(l
     asked for by name are made.
   - A cut closer is no new shot. The take JSON has it on its shot, as `follow` (`cuts`, `views`, `moves`, in frames); `shot_plan`, a take's
     `cuts.json` and the app's edit stay the scene's own shots. The style and the moves are the same in the previz and in the take.
-- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`) `g_two.py` (two; `--camera lively`) and `g_camera.py` (one shot of 10 s, `--camera`); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
+- **A voice nobody is seen with** (a narrator): a line whose `who` has no `figure()` in the scene. It needs nothing else: `dialogue.py` places it by its
+  recording, no mouth moves for it, and a beauty run says `NARRATOR speaks off screen`. No figure looks at it or listens to it, so one that neither speaks nor hears
+  anybody else in the scene can't `talk()` (it stops and says so): give it `idle()`, `look_at()` or `play()`. `camera_style()` doesn't follow it either: cut by hand, at its words.
+- The examples are `examples/talking/`: `g_talk.py` (one character, 9:16, 15 s, four shots; `--height <m>`), `g_two.py` (two; `--camera lively`), `g_camera.py` (one shot of 10 s, `--camera`) and `g_narrator.py` (a narrator, one who answers and one who only acts, seven shots of 3 s at most); `--behind` stands a colour or a place's picture behind them. `tools/blender/talk_check.py` measures every
   gesture, the hands at rest, the shots and, for two, who is seen and who looks where, on the real mesh of a pinned model.
 
 **A movement by name (#175: `kit/movements.py`).** A movement is a small file in the film, `$FILM/previz/movements/<name>.json`. Copy one in with

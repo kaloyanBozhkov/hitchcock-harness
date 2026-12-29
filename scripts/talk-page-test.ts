@@ -19,7 +19,7 @@ const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) 
 const pass = async (s: number) => { for (let i = 0; i < s; i++) { mock.timers.tick(1000); await settle(); } };
 
 const recording = (id: string, p: Partial<TalkRecording> = {}): TalkRecording => ({ id, take: id, seconds: 60, at: '2026-12-29T10:00:00Z', sound: `/api/talks/a/sound/${id}`, ...p });
-const part = (n: number, p: Partial<TalkPart> = {}): TalkPart => ({ ...recording(`P0${n}-1`), part: `P0${n}`, language: 'en', state: 'kept', ...p });
+const part = (n: number, p: Partial<TalkPart> = {}): TalkPart => ({ ...recording(`P0${n}-1`), part: `P0${n}`, n, language: 'en', state: 'kept', ...p });
 const talk = (p: Partial<TalkView> = {}): TalkView => ({ slug: 'a', title: 'The jam jar', prompts: [], language: 'en', rev: 1, parts: [], coming: [], done: false, complete: false, room: true, ...p });
 
 /** A Mac: it keeps bytes in order and says how many it has. */
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
   check('…the last piece never came: up to where it is kept', says({ ...cut, seconds: 14.2 }, talk({ parts: [part(1, { seconds: 10.05 })] })) === 'Your phone stopped the recording at 0:14. It is kept up to 0:10.');
   const beside = (seconds: number) => talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x', seconds })] })] });
   check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
-  const old = { part: 'P02', id: 'P02-1', seconds: 60 };
+  const old = { part: 'P02', n: 2, id: 'P02-1', seconds: 60 };
   const never = { take: 'x', seconds: 2, how: 'stop' as const, old, never: true as const };
   check('called off: the old one stays, and where the new one is', says(never) === 'Part 2 stays as it was.' && says(never, beside(2)) === 'Part 2 stays as it was. The new one, 0:02, is kept under it.');
   const ask = { take: 'x', seconds: 2, how: 'stop' as const, old, ask: true as const };
@@ -242,13 +242,15 @@ async function main(): Promise<void> {
   const [full, stop] = [{ ...cut, how: 'full' as const, seconds: 1800 }, { ...cut, how: 'stop' as const, seconds: 60 }];
   check('full: kept only when it is', says(full) === 'This part is full.' && says(full, talk({ parts: [part(1, { seconds: 1800 })] })) === 'This part is full, and kept.');
   check('saved: only when all of it is', says(stop) === undefined && says(stop, talk({ parts: [part(1)] }), [s({ take: 'P01-1', ended })]) === undefined && says(stop, talk({ parts: [part(1)] })) === 'Part 1 is saved, 1:00.' && says({ ...stop, seconds: 90 }, talk({ parts: [part(1)] })) === 'Part 1 is kept up to 1:00. The rest did not come.');
+  check('a part is called by its number and not by its id', says(stop, talk({ parts: [part(1, { part: 'P04', n: 3 })] })) === 'Part 3 is saved, 1:00.' && says(never, talk({ parts: [part(2, { part: 'P02', n: 1, others: [recording('P02-2', { take: 'x', seconds: 2 })] })] }))!.startsWith('Part 1 stays'));
   check('too short, and nothing came', /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk(), none)!.text) && /before anything could be kept/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk(), none)!.text));
   const done = talk({ done: true, parts: [part(1), part(2)] });
   check('done: no text is promised while nobody writes one', doneWords(done, none) === 'It’s all safe on your Mac. Go back to the chat and say you’re done.');
   for (const [what, held] of [['on its way', s({ ended })], ['the Mac away', s({ ended, trouble: 'away' })], ['refused', s({ ended, trouble: 'refused', last: true })]] as const) {
     check(`…something is only in the page (${what}): not safe, not written down, and nobody is sent to the chat`, [done, { ...done, complete: true }].every((v) => /^Not everything is on your Mac yet/.test(doneWords(v, [held])) && !/safe|chat|written/.test(doneWords(v, [held]))) && !onMac([held]) && !/afterwards/.test(beforeDone([held])));
   }
-  check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', at: '', bytes: 5 }] }, none)));
+  check('…one could not be written down: safe, and what to press', /safe on your Mac\. Not all of it is written down: press Try again/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'failed' })] }), none)));
+  check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', n: 3, at: '', bytes: 5 }] }, none)));
   check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }), none)) && /^All written down/.test(doneWords(talk({ done: true, complete: true }), none)));
   console.log(`\n${checks} checks passed`);
 }

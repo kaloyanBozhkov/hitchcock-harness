@@ -55,7 +55,7 @@ async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true }>>
 }
 
 /** What counted when a part was to be recorded again. */
-interface Old { part: string; id: string; seconds: number }
+interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
 export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true }
@@ -72,7 +72,7 @@ export function useTalk(slug: string) {
   const [notice, setNotice] = useState<string>();
   const [last, setLast] = useState<Last>();
   /** The part that is recorded again now. */
-  const [again, setAgain] = useState<string>();
+  const [againId, setAgain] = useState<string>();
   const seen = useRef<TalkView>(undefined);
   /** Answers that changed something so far: one that was asked for before the last of them may be older, and is let go. */
   const changes = useRef(0);
@@ -165,7 +165,7 @@ export function useTalk(slug: string) {
   const record = useCallback((part?: string) => {
     const take = newPendingId();
     const was = seen.current?.parts.find((p) => p.part === part);
-    asked.current.set(take, { language: was?.language ?? seen.current?.language ?? 'en', ...(was ? { old: { part: was.part, id: was.id, seconds: was.seconds } } : {}) });
+    asked.current.set(take, { language: was?.language ?? seen.current?.language ?? 'en', ...(was ? { old: { part: was.part, n: was.n, id: was.id, seconds: was.seconds } } : {}) });
     setLast(undefined);
     setNotice(undefined);
     setAgain(part);
@@ -188,6 +188,7 @@ export function useTalk(slug: string) {
     if (id && last?.old) void press('use', { part: last.old.part, id });
   }, [last, press]);
 
+  const again = view?.parts.find((p) => p.part === againId);
   return useMemo(() => {
     const act = <A extends keyof TalkActs>(name: A, body: Omit<TalkActs[A], 'rev'>) => press(name, body);
     return {

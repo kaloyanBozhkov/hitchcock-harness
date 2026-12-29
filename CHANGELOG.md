@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **A narrator nobody sees.** On a Blender film you can tell the story yourself while the characters act it out, and some of them answer. Your lines are on the record page like anyone's, and no mouth moves for them.
 - **A name over a head can turn over** to another one, in the middle of a scene: "???" becomes the name when it is said.
 - **Real rooms.** A scene of a Blender film can play in a 3D room, not only before a picture: characters sit on the sofa or hide behind it, the camera can stand anywhere, and the same room comes back by day, in the evening or at night, with or without a party. What would hide a face is left out of that shot.
 - **Ears and tails move by themselves.** An animal character with a rig of its own swings its ears and tail along with what it does, on a Blender film: ears down when it is sad, laid back when it is angry, a wagging tail when it is happy. A character made before gets it with a new version of its rig.
@@ -16,7 +17,7 @@ What changed in each version of Hitchcock Harness, newest first.
 - **Characters wave, laugh, cry and get angry when the script says so.** On a Blender film, Alma plays a movement by name, over a character who stands, sits, walks or talks, with either hand, small or large: wave, facepalm, laugh, anger, cry and happy. The face goes along with the body.
 - **Your own voice for a character.** On a Blender film, record a character's lines yourself, one at a time or all in one go, attach the file to a message and Alma files it: m4a, mp3, wav or a chat's voice note. The words are checked against the script, and a line said differently is shown to you, never used on its own. Your timing is kept, the shots and the mouth follow it, and nothing is paid or sent anywhere. Another character in the scene can keep an AI voice.
 - **The app on your phone with one command.** `npm run dev:remote` starts the app and opens it to your own Tailscale login only, on an https address it prints. Ctrl-C stops the app and closes the address.
-- **Talk first.** Tell your Mac what a film is about before there is one, in parts, on your phone: open `/talk`, press Record, and pause whenever you like. Everything you say reaches the Mac while you talk, so a call or a locked phone keeps what came before it.
+- **Talk first.** Tell your Mac what a film is about before there is one, in parts, on your phone: open `/talk`, press Record, and pause whenever you like. Everything you say reaches the Mac while you talk, so a call or a locked phone keeps what came before it. Your Mac then writes it down by itself, free and sent nowhere, in English or Bulgarian.
 - **Your lines on your phone.** On a Blender film, a link opens a clean page with every scene: its picture, who is in it, and each line with its feeling, yours large. Record a line, listen, record it again, and send them all with one button: they go straight into the film, on your Mac, free and sent nowhere else. The page listens to each recording and asks when you said it differently: change the script to your words, record it again, or tell it that it only heard you wrong. Hear the line before yours when it has a voice, play a whole scene with its pauses, and see its rough clip on top once it is made. For each character you choose your own voice or an AI one. It needs Tailscale, set up once (README, Your phone).
 - **A film can have a project.** The New film form has a Project field, with the names you used before as suggestions, so films that belong together carry one name. It may stay empty.
 - **Your recordings get the standard edit.** On a Blender film, a line you record yourself is cleaned up the way a sound editor would do it: noise, hum, rumble and clicks go, by what is heard in that recording. On the record page you hear it before and after, and switch while it plays. Choose As recorded, Clean or Studio (fuller, with even loudness) for a character or for one line, also after you sent it: the line in the film changes by itself. The page says right away when a recording is too loud, too quiet or too noisy. In the chat, ask Alma.
@@ -51,6 +52,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### Fixed
 
+- **A recording that ends in silence is written down, too.** The program that writes down what is said (Whisper) stopped when only an instant of a recording was left at its end and it took that for a word. It could happen with any recording: a line on the record page, a take, a voice.
 - **The record page keeps looking until it knows.** A line whose check began or ended just as the page looked could stay at "Recorded." and never ask what to do about other words, most of all in a second tab. The same went for a line whose sound was being changed in the film.
 
 ## 0.6.0 (20 December 2026)

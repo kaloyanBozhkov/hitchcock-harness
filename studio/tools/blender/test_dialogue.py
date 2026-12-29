@@ -7,6 +7,7 @@ Needs ffmpeg (HARNESS_FFMPEG or on PATH). Each case makes a tiny film under the 
 known silence before and after as the line files (44.1 kHz, as record.py writes them), a hand-written audio/lines.json,
 voices/cast.json and previz take JSON. The folder is removed after."""
 import array, json, os, shutil, subprocess, sys, tempfile, unittest, wave
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.dirname(os.path.dirname(HERE))
@@ -161,6 +162,19 @@ class Track(unittest.TestCase):
         self.assertEqual([l['id'] for l in lines], ['V01', 'V02', 'V03', 'V04'])
         self.assertEqual([l['spoken'] for l in lines], ['Again.', 'What did you say?', 'Again.', 'Twenty-three steps.'])
         self.assertEqual(lines[1]['text'], 'Say what?')
+
+    def test_a_narrator_with_no_figure(self):
+        """a voice no figure has is placed as any other, with spans of its own; ANNA alone is in the scene"""
+        with mock.patch.dict(CAST, C03={'name': 'Narrator', 'voice_type': 'own'}):
+            self.json('voices/cast.json', CAST); os.makedirs(os.path.join(self.film, 'blender'))
+            self.json('blender/cast.json', {'cast': {'ANNA': {'cid': 'C01', 'version': 1}}}); self.json('previz/film.json', {'cast': {'ANNA': {}}})
+            self.line('V01', 'C03', 'Nobody saw it.'); self.line('V02', 'C01', 'I did.', freq=330)
+        self.take([dict(who='NARRATOR', text='Nobody saw it.', t=[0.5, 1.0]), dict(who='ANNA', text='I did.', t=[1.5, 2.0])])
+        code, out, err = run('--film', self.film, '--id', 'S3')
+        self.assertEqual((code, out.split(' → ')[0]), (0, 'S3: 2 lines, 2 characters, 5.000 s'), err)
+        _, a, data = self.made()
+        self.assertEqual([(l['id'], l['character'], l['who']) for l in data['lines']], [('V01', 'C03', 'NARRATOR'), ('V02', 'C01', 'ANNA')])
+        self.assertEqual(data['spans'], {'C03': [[0.5, 1.0]], 'C01': [[1.5, 2.0]]}); self.assertLess(onset(a, 0) / RATE, 0.55)
 
     def test_ids_claimed_first(self):
         self.line('V01', 'C01', 'Again.')

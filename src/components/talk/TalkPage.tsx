@@ -67,7 +67,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   return (
     <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
       {notice && <p role="alert" className={cn(SMALL, 'text-bad')}>{notice}</p>}
-      {idle && trouble && <MicNote problem={trouble} waits={!onMac(sending)} onTry={() => record(again)} />}
+      {idle && trouble && <MicNote problem={trouble} waits={!onMac(sending)} onTry={() => record(again?.part)} />}
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
       <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', (at && 'bad' in at && at.bad) || stuck ? 'text-warn' : 'text-sub')}>
@@ -99,7 +99,7 @@ function Parts({ view, store, onRecord, onGone }: { view: TalkView; store: TalkS
       <ol role="list" className="m-0 list-none p-0">
         {view.parts.map((p) => <Part key={p.part} part={p} sending={sending.find((s) => s.take === p.take)} store={store} onRecord={onRecord} />)}
         {left.map((c) => <ComingPart key={c.take} coming={c} onKeep={(x) => void store.keepWhatCame(x)} />)}
-        {fresh.map((s) => <NewPart key={s.take} sending={s} store={store} onGone={onGone} />)}
+        {fresh.map((s) => <NewPart key={s.take} sending={s} again={view.parts.find((p) => p.part === s.part)?.n} store={store} onGone={onGone} />)}
       </ol>
     </Card>
   );
@@ -138,8 +138,8 @@ export function TalkPage() {
       <div className="flex flex-1 flex-col gap-5 px-4 pb-8 pt-4">
         {!idle && again && (
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <p className="m-0 min-w-0 flex-[1_1_180px] text-[15px] leading-normal text-sub">{big(partWords(again))} again. The old one counts until the new one is there.</p>
-            <Tap className="px-4" aria-label={`Never mind: ${partWords(again)} stays as it was`} aria-disabled={mic.phase === 'stopping' || undefined} onClick={() => { button.current?.focus({ preventScroll: true }); neverMind(); }}>Never mind</Tap>
+            <p className="m-0 min-w-0 flex-[1_1_180px] text-[15px] leading-normal text-sub">{big(partWords(again.n))} again. The old one counts until the new one is there.</p>
+            <Tap className="px-4" aria-label={`Never mind: ${partWords(again.n)} stays as it was`} aria-disabled={mic.phase === 'stopping' || undefined} onClick={() => { button.current?.focus({ preventScroll: true }); neverMind(); }}>Never mind</Tap>
           </div>
         )}
         {view.prompts.length > 0 ? <Prompts prompts={view.prompts} large={!idle} /> : !idle && <p className="m-0 text-[20px] leading-snug text-sub">{HINT}</p>}
