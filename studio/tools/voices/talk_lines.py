@@ -8,8 +8,8 @@ other recording and nobody hears it again. The talk itself is only read. Prints 
     {line, state: "gone"}                       the talk does not have it (any more), or not in these words
 Exit 0 for both; anything else: it could not be done, and stderr says why.
 
-Where it is cut. own_voice.py cuts in pauses. In a talk the words may run on, so the cut goes to the quietest moment between the two
-words, with a fade of FADE. Beyond it there is no room to hear, and a line needs some: a pause to end in, and for the clean-up to
+Where it is cut. own_voice.py cuts in pauses. In a talk the words may run on, so the cut goes to where the one word ends and the
+other begins (word_border.py), with a fade of FADE. Beyond it there is no room to hear, and a line needs some: a pause to end in, and for the clean-up to
 measure the noise in (polish.py). That is the recording's own, from its quietest moment near the line (room()). With a pause there,
 up to its middle is kept as it is.
 Needs numpy and ffmpeg. Tested by tools/voices/test_talk_lines.py; how clean the cuts are: fixtures/talk/measure_cuts.py."""
@@ -17,7 +17,7 @@ import argparse, json, os, re, subprocess, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import numpy as np
-import film, record_page, speech, talk
+import film, record_page, speech, talk, word_border
 
 RATE = speech.RATE
 AROUND = 15.0                       # s of the talk read on either side of the line: for its words' neighbours, and for the room
@@ -49,13 +49,12 @@ def pauses(x, W):
     return [(a / 1000, b / 1000) for a, b in speech.silences(e - np.percentile(e[said] if said.any() else e, 95))]
 
 
-def border(x, still, before, after):
+def between(x, still, before, after):
     """Where to cut between two words (s), and how much of the pause there is on either side of the cut: (at, quiet before, quiet after)."""
     a, b = (before['start'] + before['end']) / 2, (after['start'] + after['end']) / 2
     p, q = max(((max(p, a), min(q, b)) for p, q in still if q > a and p < b), key=lambda s: s[1] - s[0], default=(0, 0))
-    if q > p: at = (p + q) / 2; return at, at - p, q - at
-    a, b = max(a, before['end'] - 0.12), min(b, after['start'] + 0.12); e = loudness(x); k = np.arange(int(1000 * a / FINE), max(int(1000 * a / FINE) + 1, int(1000 * b / FINE)))
-    k = k[k < len(e)]; return (float(k[np.argmin(e[k])] + 0.5) * FINE / 1000 if len(k) else before['end']), 0.0, 0.0
+    if q - p >= speech.PAUSE / 1000: at = (p + q) / 2; return at, at - p, q - at       # a shorter one is a shut p, t or k
+    return word_border.border(x, (before['end'] + after['start']) / 2, before['text'], after['text']), 0.0, 0.0
 
 
 def room(x, still):
@@ -84,8 +83,8 @@ def cut(x, W, first, last):
     """The words first to last of W, cut out of x: (the samples, where they start in x in s, what was laid before them in s). W is in the
     times of x and has the words beside them too."""
     still = pauses(x, W); end = len(x) / RATE
-    a, _, before = border(x, still, W[first - 1], W[first]) if first else (0.0, 0.0, W[first]['start'])
-    b, after, _ = border(x, still, W[last], W[last + 1]) if last + 1 < len(W) else (end, end - W[last]['end'], 0.0)
+    a, _, before = between(x, still, W[first - 1], W[first]) if first else (0.0, 0.0, W[first]['start'])
+    b, after, _ = between(x, still, W[last], W[last + 1]) if last + 1 < len(W) else (end, end - W[last]['end'], 0.0)
     if before > KEEP: a += before - KEEP; before = KEEP
     if after > KEEP: b -= after - KEEP; after = KEEP
     y = x[int(a * RATE):int(b * RATE)]; quiet = room(x, still); lead = 0.0
