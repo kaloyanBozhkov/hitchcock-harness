@@ -577,8 +577,8 @@ A chapter's title in a picture frame of a place, and a word as large as the wall
 R.picture('poster', 'pictures/beach.png'); R.fade('poster', 3.2)      # the picture bleaches to its bare paper, in patches; the frame stays
 title_in(R, 'poster', 'THE LOST KEYS', number=2, t0=3.7, t1=4.5, font='fonts/hand.ttf')     # its number small, the words as large as they fit; '\n' breaks a line
 shot('T2', 3.7, 4.5, in_frame=[], **frame_view(R, 'poster', 3.7, 4.5))                       # a camera that is moving from the first frame
-R.fade('poster', 4.5, to='picture')                                   # the paper turns into the picture again; or to='#000000'
-word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick letters before the back wall: their middle, how wide
+R.fade('poster', 4.5, to='picture')                                   # the paper turns into the picture again; or to='#000000', or another picture's path
+word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick letters before the back wall: their middle, how wide; spring=0.6: one by one
 ```
 `font` is a file in the film's folder or a font of this Mac by name, as a name tag's; no font file is in this repo, so check the licence of the one you take.
 

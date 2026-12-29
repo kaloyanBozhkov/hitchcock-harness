@@ -80,12 +80,13 @@ def frame_view(R, name, t0, t1, share=SHARE, side=7, diag=50):
     return dict(pos=at(d * (1 + NEARER), side), pt=tuple(c), diag=diag, fstop=5.6, move=dict(pos=at(d, side * 0.3), t0=t0, t1=t1, ease='out'))
 
 
-def word_on(word, at, width, t0=0.0, t1=None, font=None, colour='#fff0cf', side='#d9603f', thick=0.07, tall=1.0, glow=0.0):
+def word_on(word, at, width, t0=0.0, t1=None, font=None, colour='#fff0cf', side='#d9603f', thick=0.07, tall=1.0, glow=0.0, spring=0.0):
     """a word as thick letters before a wall that faces the front (-Y): at, its middle; width, in metres; tall: its height, times the font's own;
-    side: the colour of its edges; glow: how much it shines by itself. Returns its empty: key its scale, or a letter of it (its children, from the left)"""
+    side: the colour of its edges; glow: how much it shines by itself; spring: its letters spring up one by one from the left, the last one this many seconds after t0. Returns its empty"""
     import bpy
     import numpy as np
-    from .core import S, empty, mat, show
+    from .bubble import POP, sprung
+    from .core import F, S, empty, mat, set_interp, show
     from .picture import rgb
     from .places import here
     from .style import LINED
@@ -102,7 +103,11 @@ def word_on(word, at, width, t0=0.0, t1=None, font=None, colour='#fff0cf', side=
         me.polygons.foreach_set('material_index', [0 if p.normal.y < -0.9 else 1 for p in me.polygons]); o = bpy.data.objects.new('word-%s-%s' % (word, ch), me); S.sc.collection.objects.link(o); o.parent = root; o.location = ((mid - (x - gap) / 2) * k, 0, -high * k * tall / 2)
         o[LINED] = width / 4
         if place: o['hh_place'] = place.name
-    if t0 > 0: show(root, 0, False)
-    if t0 > 0: show(root, t0, True)
+    letters = list(root.children)
+    for i, o in enumerate(sorted(letters, key=lambda o: o.location.x)):
+        t = t0 + spring * i / max(1, len(letters) - 1)
+        if t > 0: show(o, 0, False); show(o, t, True)
+        for f in range(F(t), F(t) + 2 * POP) if spring else (): q = max(0.05, sprung(f, F(t))); o.scale = (0.7 + 0.3 * q, 1, q); o.keyframe_insert('scale', frame=f)
+        if spring: set_interp(o, 'LINEAR', 'scale')
     if t1 is not None and t1 < S.dur: show(root, t1, False)
     return root

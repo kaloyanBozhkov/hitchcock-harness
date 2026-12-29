@@ -80,12 +80,17 @@ class Place(dict):
         """the room's own light in these shots, as a share of what it is (0.2 to 1.5): lower, the characters stand out more. Left out, QUIET"""
         if not 0.2 <= share <= 1.5: raise ValueError('light(): 0.2 to 1.5 (got %r)' % (share,))
         self.levels.update({str(s): float(share) for s in shots})
+    def _file(self, file):
+        """a file of the film's, whole path; an error for one that is not there or not the film's"""
+        from .core import S
+        path = os.path.realpath(os.path.join(S.film_dir, file))
+        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): raise ValueError('no picture %s in the film folder' % file)
+        return path
     def picture(self, name, file):
         """a picture of the film's (a path in its folder) on the place's print `name`, the whole surface filled, cut where it is too wide or too high"""
         import bpy
         from .core import S
-        p = self._named('prints', name); path = os.path.realpath(os.path.join(S.film_dir, file))
-        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): raise ValueError('no picture %s in the film folder' % file)
+        p = self._named('prints', name); path = self._file(file)
         o = bpy.data.objects[p['object']]; im = bpy.data.images.load(path, check_existing=True); a, b = im.size[0] / im.size[1], p['size'][0] / p['size'][1]; u, v = min(1, b / a), min(1, a / b)
         for i, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): o.data.uv_layers[0].data[i].uv = (0.5 + (x - 0.5) * u, 0.5 + (y - 0.5) * v)
         m = bpy.data.materials.new('print ' + name); m.use_nodes = True; nt = m.node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = im; q = nt.nodes['Principled BSDF']; q.inputs['Roughness'].default_value = 0.75
@@ -93,7 +98,7 @@ class Place(dict):
 
     def fade(self, name, t, to='paper', over=0.5):
         """from t on what is on the print `name` turns into something else, in patches, as a photo that bleaches: 'paper', bare and warm (PAPER), a colour,
-        or 'picture', the one picture() gave it. One that turns into its picture first has none till then"""
+        'picture', the one picture() gave it, or another picture's path (of the same shape). One that turns into its picture first has none till then"""
         import bpy
         from .core import F, S, set_interp
         from .picture import rgb
@@ -101,12 +106,13 @@ class Place(dict):
         if name not in self.given: raise ValueError('fade(): print %r has no picture yet: R.picture(%r, <file>) first' % (name, name))
         if not 0 <= t < S.dur: raise ValueError('fade(): t is a second of the scene, 0 to %.2f (got %r)' % (S.dur, t))
         m = o.data.materials[0]; nt = m.node_tree; new, link = nt.nodes.new, nt.links.new; paper = nt.nodes['Principled BSDF']; paper.inputs['Specular IOR Level'].default_value = 0.0; base = paper.inputs['Base Color']; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); was = base.links[0].from_socket
-        bare = tuple(float(c) for c in rgb(PAPER)); goal = None if to == 'picture' else bare if to == 'paper' else tuple(float(c) for c in rgb(to))
+        bare = tuple(float(c) for c in rgb(PAPER)); other = '.' in to; goal = None if to == 'picture' or other else bare if to == 'paper' else tuple(float(c) for c in rgb(to))
         if to == 'picture' and was.node == tex: first = new('ShaderNodeRGB'); first.outputs[0].default_value = (*bare, 1); was = first.outputs[0]
         gone, patch, sub_, mul, mix = new('ShaderNodeValue'), new('ShaderNodeTexNoise'), new('ShaderNodeMath'), new('ShaderNodeMath'), new('ShaderNodeMix')
         patch.inputs['Scale'].default_value = 2.6; patch.inputs['Detail'].default_value = 3.0; link(new('ShaderNodeTexCoord').outputs['UV'], patch.inputs['Vector']); sub_.operation = 'SUBTRACT'; mul.operation = 'MULTIPLY'; mul.use_clamp = True; mul.inputs[1].default_value = 1 / SOFT_EDGE
         link(gone.outputs[0], sub_.inputs[0]); link(patch.outputs[0], sub_.inputs[1]); link(sub_.outputs[0], mul.inputs[0]); mix.data_type = 'RGBA'; link(mul.outputs[0], mix.inputs['Factor']); a, b = (s for s in mix.inputs if s.type == 'RGBA'); link(was, a)
-        if goal is None: link(tex.outputs['Color'], b)
+        if other: t_ = new('ShaderNodeTexImage'); t_.image = bpy.data.images.load(self._file(to), check_existing=True); self.files.append(self._file(to)); link(t_.outputs['Color'], b)
+        elif goal is None: link(tex.outputs['Color'], b)
         else: b.default_value = (*goal, 1)
         link(next(s for s in mix.outputs if s.type == 'RGBA'), base)
         for f, v in ((F(t), 0.0), (max(F(t) + 1, F(t + over)), 1 + SOFT_EDGE)): gone.outputs[0].default_value = v; gone.outputs[0].keyframe_insert('default_value', frame=f)
