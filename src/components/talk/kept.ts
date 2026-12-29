@@ -7,7 +7,7 @@
 //   when another tab, perhaps asleep, still has something (`look`).
 // - The answer to "which one counts" is kept in the same way until the Mac has heard it (`wish/…`).
 // - What can't be written is said to the caller, and nothing more of that recording is written: what is there is its beginning, without a hole.
-import type { BeginBody, EndBody } from '@/lib/talk';
+import type { BeginBody, EndBody, Seen } from '@/lib/talk';
 
 /** What it needs of the browser's storage. */
 export interface Shelf {
@@ -21,7 +21,7 @@ export interface Shelf {
 /** Waits for the lock of that name, then has it until what `run` gives back is over. */
 export type Lock = (name: string, run: () => Promise<void>) => Promise<void>;
 
-interface Note { slug: string; body: BeginBody; at: number; ended?: { how: EndBody['how']; seconds: number } }
+interface Note { slug: string; body: BeginBody; at: number; ended?: { how: EndBody['how']; seconds: number; seen?: Seen } }
 interface Bit { bytes: ArrayBuffer; upTo: number; at: number }
 /** A piece, as it is handed on. `upTo`: with it the recording is there up to this second. `at`: the second it came. */
 export interface KeptPiece { blob: Blob; upTo: number; at: number }

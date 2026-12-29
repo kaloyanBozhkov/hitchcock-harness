@@ -224,6 +224,7 @@ The owner tells something on their phone, in parts, before there is a film (the 
 ```bash
 python3 tools/voices/talk.py new --title "How we met" --ask "Where did it begin?" "What do most people get wrong?"     # any python3
 python3 tools/voices/talk.py add --talk <slug> memo.m4a     # a recording made elsewhere (m4a, mp3, wav, webm) becomes the next part
+python3 tools/voices/talk.py seen --talk <slug>     # when sound is missing: what the phone did with the screen and the microphone, and why each recording ended
 python3 tools/voices/talk.py list     # title, day, how much there is, state and link of each talk
 ```
 

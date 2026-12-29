@@ -13,12 +13,16 @@ import type { Recorder } from '@/components/record/recorder';
 import { useMicBefore } from '@/components/record/useRecorder';
 import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
-import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, lastWords, partWords, troubleWords, wishWords } from './say';
+import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, gapWords, holeWords, lastWords, partWords, screenWords, troubleWords, wishWords } from './say';
+import { learnt, nothingLearnt, watchLearnt } from './dark';
 import { Stray } from './Stray';
 import { ACCEPT } from './picked';
 import { useAsksBeforeClosing, useTalk, type TalkStore } from './useTalk';
 
 const QUIET_SECONDS = 20;
+const useLearnt = () => useSyncExternalStore(watchLearnt, learnt, nothingLearnt);
+/** Whether this browser knows of keeping a screen on at all. */
+const useCanLock = () => useSyncExternalStore(() => () => undefined, () => 'wakeLock' in navigator, () => true);
 const useQuiet = (recorder: Recorder): boolean => useSyncExternalStore(recorder.subscribe, () => (recorder.running().quiet ?? 0) >= QUIET_SECONDS, () => false);
 
 const HINT = 'Long pauses are fine, and so is saying it twice.';
@@ -34,7 +38,8 @@ function Prompts({ prompts, large }: { prompts: string[]; large: boolean }) {
 
 /** What is to be known while it records: each line is there only when it is so. */
 function WhileItRuns({ store }: { store: TalkStore }) {
-  const { recorder, mic, sending } = store;
+  const { recorder, mic, sending, gap } = store;
+  const screen = screenWords(useLearnt(), !!mic.dims);
   // one at a time records, and the others have ended
   const mine = sending.find((s) => !s.ended);
   const quiet = useQuiet(recorder);
@@ -43,19 +48,26 @@ function WhileItRuns({ store }: { store: TalkStore }) {
     <>
       <Meter recorder={recorder} className="text-[28px]" />
       <p className={cn(SMALL, 'text-sub')}>{mine?.saved ? `Saved up to ${clock(mine.saved)}` : 'Recording'}</p>
+      {screen && !screen.bad && <p className={cn(SMALL, 'text-sub')}>{screen.text}</p>}
       <div role="status" className={cn(SMALL, 'flex flex-col gap-1 text-warn empty:sr-only')}>
         {quiet && <span>I hear nothing. Is the microphone covered?</span>}
         {trouble && <span>{trouble}</span>}
-        {mic.dims && <span>Your phone may lock while you talk. Touch the screen now and then.</span>}
+        {mic.off && <span>Your phone keeps the microphone from this page just now.</span>}
+        {!mic.off && mic.holes && <span>{holeWords(mic.holes)}</span>}
+        {gap && <span>{gapWords(gap)}</span>}
+        {screen?.bad && <span>{screen.text}</span>}
       </div>
     </>
   );
 }
 
+const lengthOf = (view: TalkView, take: string | undefined): number | undefined => view.parts.flatMap((p) => [p, ...(p.others ?? [])]).find((r) => r.take === take)?.seconds;
+
 /** The foot of the page, always there. */
 function Foot({ view, store, button }: { view: TalkView; store: TalkStore; button: React.RefObject<HTMLButtonElement | null> }) {
   const { mic, recorder, sending, last, notice, record, again, wish, choose: chosen } = store;
   const before = useMicBefore();
+  const [known, canLock] = [useLearnt(), useCanLock()];
   // its buttons go with the answer: the focus goes to the one that is always there
   const choose = (id?: string) => { button.current?.focus({ preventScroll: true }); chosen(id); };
   const runs = mic.phase === 'recording';
@@ -74,7 +86,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
       <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', (at && 'bad' in at && at.bad) || stuck ? 'text-warn' : 'text-sub')}>
-        {[at?.text, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
+        {[at?.text, idle && !which && !wish ? holeWords(last?.holes, last?.seconds, lengthOf(view, last?.take)) : undefined, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
       </p>
       {which?.id && (
         <div className="flex flex-wrap gap-2">
@@ -82,6 +94,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
           <Tap className="flex-1 justify-center" onClick={() => choose()}>Keep the old one</Tap>
         </div>
       )}
+      {idle && screenWords(known, undefined, canLock) && <p className={cn(SMALL, 'text-warn')}>{screenWords(known, undefined, canLock)!.text}</p>}
       {/* one button from Record to Pause and back, never `disabled` while it has the focus: a screen reader stays on it */}
       <button ref={button} type="button" aria-disabled={off || undefined} onClick={off ? undefined : runs ? recorder.stop : () => record()}
         className={cn('inline-flex min-h-16 w-full cursor-pointer items-center justify-center gap-3 rounded-full border-0 px-6 py-2 text-[20px] font-semibold text-bg aria-disabled:cursor-not-allowed aria-disabled:opacity-50', runs ? 'bg-bad' : 'bg-ink')}>

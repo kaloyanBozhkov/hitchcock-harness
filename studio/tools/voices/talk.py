@@ -659,6 +659,23 @@ def hear(slug, rid, again=False):
     H.put(**base, percent=100, written=now()); write(slug); return 0
 
 
+def seen(slug):
+    """What the phone did while each recording ran, as its page told it at the end. For us, when sound is missing."""
+    folder = open_talk(slug)[0]
+    def spans(L): return ', '.join(f'{clock(p[0])} to {clock(p[1])}' if len(p) > 1 else f'{clock(p[0])} on' for p in L) or 'never'
+    out = []
+    for r in (r for p in read_json(folder, 'page.json', {}).get('parts', []) for r in p['recordings']):
+        s = r.get('seen')
+        out.append(f"{r['id']}: {clock(r['seconds'])} of sound" + (', cut off' if r.get('cut') else ''))
+        if not s: out.append('  the page did not say what the phone did'); continue
+        dark = s['dark']
+        out += [f"  {s['by'] or 'a browser that says no name'}; ran {clock(s['seconds'])}; ended: {s['end']}",
+                f"  page out of sight: {spans(s['hidden'])}" + (f"; the recorder gave {dark['pieces']} pieces, {dark['bytes'] // 1000} kB of {s['bytes'] // 1000}, meanwhile" if s['hidden'] else ''),
+                f"  microphone silenced: {spans(s['muted'])}; page stood still: {spans(s['still'])}",
+                '  screen lock: ' + (', '.join(f'{what} at {clock(at)}' for at, what in s['lock']) or 'not asked for')]
+    return out or ['nothing recorded yet']
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='do', required=True)
@@ -669,12 +686,14 @@ def main():
     wr = sub.add_parser('write', help='transcript.md and transcript.json from the words there are')
     he = sub.add_parser('hear', help='Whisper writes one recording down (the app runs it)')
     ad = sub.add_parser('add', help='a recording made elsewhere becomes a part'); ad.add_argument('file')
-    for x in (wr, he, ad): x.add_argument('--talk', required=True, metavar='SLUG')
+    se = sub.add_parser('seen', help='what the phone did while each part was recorded: the screen, the microphone, why it ended')
+    for x in (wr, he, ad, se): x.add_argument('--talk', required=True, metavar='SLUG')
     wr.add_argument('--stopped', nargs=2, action='append', default=[], metavar=('P02-1', 'WHY'), help='a recording that did not work, and why (the app says it)')
     he.add_argument('--take', required=True, metavar='P02-1'); he.add_argument('--again', action='store_true')
     A = ap.parse_args()
     try:
         if A.do == 'write': write(A.talk, A.stopped); return
+        if A.do == 'seen': print('\n'.join(seen(A.talk))); return
         if A.do == 'add': print(f'The app takes it in within a minute, and writes it down. If it can\'t use it, {add(A.talk, A.file)} says why.'); return
         if A.do == 'hear': sys.exit(hear(A.talk, A.take, A.again))
     except Refused as e: sys.exit(str(e))

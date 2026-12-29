@@ -109,7 +109,12 @@ export const TAKE_HEADER = 'x-take';
 export const OFFSET_HEADER = 'x-offset';
 /** `POST …/end`. `bytes`: all of them. `how`: the owner paused it · the part was full · something cut it off (a call, the lock screen).
  *  One recorded again and cut off counts only when it is longer than what it was to replace. */
-export interface EndBody { take: string; bytes: number; how: 'stop' | 'full' | 'cut' }
+export interface EndBody { take: string; bytes: number; how: 'stop' | 'full' | 'cut'; seen?: Seen }
+/** What the phone did while it recorded, for whoever has to find out why sound is missing: times in seconds since it began, by the clock on
+ *  the wall. No words and nothing personal. `hidden`: the page was out of sight (the screen locked, another app) · `muted`: the phone took
+ *  the microphone away · `still`: nothing of the page ran · `lock`: what became of keeping the screen on · `dark`: what the recorder handed
+ *  out while the page was hidden · `bytes`: all it handed out · `end`: why it ended. `talk.py seen` shows it. */
+export interface Seen { by: string; seconds: number; hidden: [number, number?][]; muted: [number, number?][]; still: [number, number?][]; lock: [number, string][]; dark: { pieces: number; bytes: number }; bytes: number; end: string }
 
 /** The presses, `POST …/<act>`. */
 export interface TalkActs {
