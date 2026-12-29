@@ -111,7 +111,7 @@ class Transcript(Talks):
         self.words('P02-1', [])
         T = self.write()
         self.assertEqual([(p['part'], p['state']) for p in T['parts']], [('P01', 'written'), ('P02', 'nothing'), ('P03', 'waiting')])
-        self.assertEqual(T['parts'][0]['text'], [dict(at=3.2, text='It went.'), dict(at=5.4, text='Then Neve came'), dict(at=62.0, text='back')])
+        self.assertEqual(T['parts'][0]['text'], [dict(at=3.2, text='It went.', first=0), dict(at=5.4, text='Then Neve came', first=2), dict(at=62.0, text='back', first=5)])
         self.assertEqual([(w['n'], w['text'], w.get('unsure')) for w in T['parts'][0]['words']], [(0, 'It', None), (1, 'went.', None), (2, 'Then', None), (3, 'Neve', True), (4, 'came', None), (7, 'back', None)])
         self.assertEqual((T['done'], T['complete'], T['rev'], T['asked']), (False, False, 1, ['Where did it go?']))
         md = self.read('transcript.md')
@@ -144,6 +144,19 @@ class Transcript(Talks):
         self.parts = [self.part('P01', 5.0, out=True), self.part('P03', 185.0), self.part('P04', 7.0)]; self.page(); T = self.write()
         self.assertEqual([(p['n'], p['part']) for p in T['left_out'] + T['parts']], [(1, 'P01'), (2, 'P03'), (3, 'P04')]); md = self.read('transcript.md')
         for has in ('## Part 2 (P03) · 3:05 · English', '## Part 3 (P04) · 0:07', 'Left out by the owner: part 1 (P01, 0:05).'): self.assertIn(has, md)
+
+    def test_a_word_put_right(self):
+        raw = W(('Save', 0, 0.4), ('it', 0.4, 0.6), ('to', 0.6, 0.8), ('spoon', 1.0, 1.4, 0.2), ('bocks,', 1.4, 2.0), ('said', 2.2, 2.5), ('jimmyjamjam', 2.6, 3.7, 0.1), ('twice.', 4.0, 4.4)); self.words('P01-1', raw); rec = self.parts[0]['recordings'][0]
+        mend = lambda a, b, text, was=None: dict({'from': a, 'to': b}, text=text, was=was or ' '.join(w['text'] for w in raw[a:b + 1]))
+        rec['mends'] = [mend(3, 4, 'SpoonBox,'), mend(6, 6, 'jimmy jim-jam')]; self.page(rev=2); p = self.write()['parts'][0]
+        self.assertEqual(p['text'], [dict(at=0.0, text='Save it to SpoonBox, said jimmy jim-jam twice.', first=0)]); self.assertIn('Save it to SpoonBox, said jimmy jim-jam twice.', self.read('transcript.md'))
+        self.assertEqual(p['words'][3], dict(n=3, to=4, text='SpoonBox,', start=1.0, end=2.0, heard='spoon bocks,'))                    # two to one: the time of both
+        self.assertEqual(p['words'][5:], [dict(n=6, to=6, text='jimmy', start=2.6, end=3.058, heard='jimmyjamjam'), dict(n=6, to=6, text='jim-jam', start=3.058, end=p['words'][6]['end'], heard='jimmyjamjam'), dict(n=7, text='twice.', start=4.0, end=4.4)])
+        self.assertAlmostEqual(p['words'][6]['end'], 3.7); self.assertEqual(self.read('recordings/P01-1.stt.json')['words'], raw)       # Whisper's own stay
+        rec['mends'] = []; self.page(rev=3); self.assertIn('Save it to spoon (?) bocks, said jimmyjamjam (?) twice.', (self.write(), self.read('transcript.md'))[1])
+        # not for these words, or no mend at all: nothing is changed
+        for bad in (mend(3, 4, 'SpoonBox', was='spoon box'), mend(7, 9, 'x'), mend(4, 3, 'x'), mend(-1, 0, 'x'), mend(3, 3, '  '), dict(mend(3, 3, 'x'), text=7), {'from': 3}, 'x', None, dict(mend(3, 3, 'x'), **{'from': True})):
+            rec['mends'] = [bad]; self.page(rev=4); self.assertEqual([w['text'] for w in self.write()['parts'][0]['words']], [w['text'] for w in raw], bad)
 
     def test_a_part_done_again_and_another_language(self):
         self.words('P01-1', W(('Old.', 0, 1))); again = self.part('P01', 4.0, n=2); self.parts[0]['recordings'] += again['recordings']; self.parts[0]['counts'] = 'P01-2'; self.page()
@@ -194,7 +207,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_a_word_put_right = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')
@@ -238,7 +251,7 @@ class Hear(Transcript):
         self.assertEqual((s['pid'], s['language'], s['tries']), (run.pid, 'en', 1)); self.assertLess(s['since'], s['until'])
         self.assertEqual(self.hear('P02-1', code=75).strip(), 'another run is writing it down')                      # two at once
         out = run.communicate()[0]; self.assertEqual((run.returncode, out), (0, '')); self.assertNotIn('pid', self.state('P02-1'))      # nothing said is printed
-        self.assertEqual((self.read('recordings/P02-1.stt.json')['words'], self.read()['parts'][1]['text']), (said, [dict(at=1.0, text='Who has it?')]))
+        self.assertEqual((self.read('recordings/P02-1.stt.json')['words'], self.read()['parts'][1]['text']), (said, [dict(at=1.0, text='Who has it?', first=0)]))
         self.hear('P02-1'); self.assertEqual(len(self.ran('P02-1')), 1); self.hear('P02-1', '--again'); self.assertEqual(len(self.ran('P02-1')), 2)
 
     def test_words_nobody_said(self):

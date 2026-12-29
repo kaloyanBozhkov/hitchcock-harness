@@ -24,7 +24,9 @@ folder is followed, by the app or here, and a file is written whole or not at al
     P02-1.hearing.json  {language, tries, and pid, on (which computer), since, until, percent, fetching (a model's GB) while it runs, or failed: why}
 
 transcript.json: {title, asked, rev, done: the owner said so, complete: and every part is written, parts: [{part, n, recording, file, seconds,
-language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text}], words: [{n, text, start, end, unsure}],
+language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text, first: the
+place in words of its first one}], words: [{n, text, start, end, unsure; and to, heard when the owner put it right: it stands for Whisper's
+words n to to, which were heard}],
 nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence}],
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; a word's n is its place in Whisper's. A part's n
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
@@ -204,6 +206,21 @@ def is_word(w):
     return w.get('type', 'word') == 'word' and bool(w['text'].strip(' .,;:!?…-–—"“”\'‘’'))
 
 
+def mends_of(rec, raw):
+    """What the owner put right in a recording (page.json, by the app): [{from, to: places in Whisper's words, was: what stood there, text}].
+    One whose words are not there any more, as when it was written down anew, says nothing about the ones that are."""
+    ok = lambda m: isinstance(m, dict) and all(type(m.get(k)) is int for k in ('from', 'to')) and 0 <= m['from'] <= m['to'] < len(raw) and isinstance(m.get('text'), str) and m['text'].split() \
+        and m.get('was') == ' '.join(w['text'] for w in raw[m['from']:m['to'] + 1])
+    return [m for m in rec.get('mends') or [] if ok(m)]
+
+
+def mended(W, m, times):
+    """The words with one mend in them. Its words share the time of those they stand for, by their letters, and have the number of the first."""
+    a, b = m['from'], m['to']; said = m['text'].split(); start, end = times[a][0], times[b][1]; letters = sum(map(len, said)); at, new_ = 0, []
+    for s in said: new_.append(dict(n=a, to=b, text=s, start=round(start + (end - start) * at / letters, 3), end=round(start + (end - start) * (at + len(s)) / letters, 3), heard=m['was'])); at += len(s)
+    return [w for w in W if w['n'] < a] + new_ + [w for w in W if w['n'] > b]
+
+
 def part_of(folder, part, place):
     rec = counting(part); d = words_of(folder, rec); seconds = rec['seconds']
     out = dict(part=part['part'], n=place, recording=rec['id'], file=rec['file'], seconds=seconds, language=rec['language'], **({'cut': True} if rec.get('cut') else {}))
@@ -212,7 +229,9 @@ def part_of(folder, part, place):
         return dict(out, state='waiting', **({'why': h['failed']} if h.get('failed') and h.get('language') == rec['language'] else {}), text=[], words=[])
     skip = set(d.get('invented', [])); times = d.get('times') or [[w['start'], w['end']] for w in d['words']]
     W = [dict(n=n, text=w['text'], start=times[n][0], end=times[n][1], **({'unsure': True} if w.get('probability', 1) < UNSURE else {})) for n, w in enumerate(d['words']) if n not in skip and is_word(w)]
-    text = [dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p)) for p in paragraphs(W)]
+    for m in mends_of(rec, d['words']): W = mended(W, m, times)
+    text, first = [], 0
+    for p in paragraphs(W): text.append(dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p), first=first)); first += len(p)
     # nothing is left out without a trace
     gone, runs = sorted(skip), []
     for n in gone:
@@ -254,7 +273,7 @@ def write(slug, stopped=()):
         fcntl.flock(lock, fcntl.LOCK_EX)
         folder, talk, P = open_talk(slug)
         stopped = dict(stopped); all_ = [(p, part_of(folder, p, k)) for k, p in enumerate(P['parts'], 1)]; parts = [x for p, x in all_ if not p.get('out')]; done = bool(P.get('done'))
-        T = dict(version=1, title=talk['title'], asked=talk.get('ask', []), rev=P['rev'], done=done,
+        T = dict(version=2, title=talk['title'], asked=talk.get('ask', []), rev=P['rev'], done=done,
                  complete=done and bool(parts) and all(p['state'] != 'waiting' for p in parts) and not on_its_way(folder),
                  parts=parts, left_out=[x for p, x in all_ if p.get('out')])
         for p in parts:
