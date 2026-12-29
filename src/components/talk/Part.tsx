@@ -5,7 +5,7 @@ import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
-import { big, givenUp, partWords } from './say';
+import { big, givenUp, partWords, STAY } from './say';
 import type { Sending } from './sending';
 import { TalkText } from './TalkText';
 import type { TalkStore } from './useTalk';
@@ -18,29 +18,30 @@ function Head({ name, seconds, more, dim }: { name: string; seconds: number; mor
 }
 
 /** Try again, or let it go: that is asked once more, since nothing brings it back to this page. */
-function Refused({ take, name, store, onGone }: { take: string; /** Of what, for a screen reader. */ name: string; store: TalkStore; onGone?: () => void }) {
+export function Refused({ name, onAgain, onRemove }: { /** Of what, for a screen reader. */ name: string; onAgain?: () => void; onRemove: () => void }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="flex flex-col gap-2">
       {sure && <p role="status" className={cn(SMALL, 'text-ink-2')}>Remove this recording? You can’t get it back here.</p>}
+      {/* where a finger just was, a second tap keeps it */}
       <div className="flex flex-wrap justify-between gap-2">
-        {/* a second tap in the same place keeps it */}
-        <Tap className={cn('px-4', sure && 'text-bad')} aria-label={`${sure ? 'Yes, remove it' : 'Try again'}: ${name}`} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
-        <Tap ghost={!sure} className="px-4" aria-label={`${sure ? 'Keep it' : 'Remove it'}: ${name}`} onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
+        {!sure && onAgain && <Tap className="px-4" aria-label={`Try again: ${name}`} onClick={onAgain}>Try again</Tap>}
+        <Tap key="ask" ghost={!sure} className={cn('px-4', sure && 'w-full justify-center')} aria-label={`${sure ? 'Keep it' : 'Remove it'}: ${name}`} onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
       </div>
+      {sure && <Tap className="w-full justify-center px-4 text-bad" aria-label={`Yes, remove it: ${name}`} onClick={onRemove}>Yes, remove it</Tap>}
     </div>
   );
 }
 
 /** Where a recording of this page stands on its way to the Mac. */
 function Way({ sending: s, name, store, onGone }: { sending: Sending; name: string; store: TalkStore; onGone?: () => void }) {
-  if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{s.trouble ? 'Not on your Mac yet. Keep this page open.' : 'Saving…'}</p>;
+  if (s.trouble !== 'refused' && s.trouble !== 'gone') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? 'Saving…' : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
   // removed now, it would be gone with the piece that has all the words
   if (!givenUp(s)) return <p role="status" className={cn(SMALL, 'text-warn')}>Your Mac can’t use it yet. The rest of it may still come: keep this page open.</p>;
   return (
     <>
-      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} It stays here until you close the page.</p>
-      <Refused take={s.take} name={name} store={store} onGone={onGone} />
+      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} {s.loose ? 'It stays here until you close the page.' : 'It stays on this phone.'}</p>
+      <Refused name={name} onAgain={() => store.tryAgain(s.take)} onRemove={() => { store.remove(s.take); onGone?.(); }} />
     </>
   );
 }
@@ -87,13 +88,14 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
           : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
       {sending && <Way sending={sending} name={name} store={store} />}
-      <TalkText part={p} name={name} onAgain={() => void store.act('again', { part: p.part })} />
+      <TalkText part={p} name={name} onAgain={() => void store.act('again', { part: p.part })}
+        onMend={(body) => store.act('mend', body)} all={store.view?.parts} />
       {p.others?.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
           <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}</p>
           <div className="flex flex-wrap gap-2">
             <ListenButton path={o.sound} seconds={o.seconds} label={`the other recording of ${name}, ${clock(o.seconds)}`} />
-            <Tap aria-label={`Use the other recording of ${name}, ${clock(o.seconds)}`} onClick={() => void store.act('use', { part: p.part, id: o.id })}>Use this one</Tap>
+            <Tap aria-label={`Use the other recording of ${name}, ${clock(o.seconds)}`} onClick={() => store.use(p.part, o.id)}>Use this one</Tap>
           </div>
         </div>
       ))}

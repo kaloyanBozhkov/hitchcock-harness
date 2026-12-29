@@ -13,7 +13,8 @@ import type { Recorder } from '@/components/record/recorder';
 import { useMicBefore } from '@/components/record/useRecorder';
 import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
-import { askWhich, beforeDone, big, countWords, doneWords, lastWords, onMac, partWords, troubleWords } from './say';
+import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, lastWords, partWords, troubleWords, wishWords } from './say';
+import { Stray } from './Stray';
 import { useAsksBeforeClosing, useTalk, type TalkStore } from './useTalk';
 
 const QUIET_SECONDS = 20;
@@ -52,7 +53,7 @@ function WhileItRuns({ store }: { store: TalkStore }) {
 
 /** The foot of the page, always there. */
 function Foot({ view, store, button }: { view: TalkView; store: TalkStore; button: React.RefObject<HTMLButtonElement | null> }) {
-  const { mic, recorder, sending, last, notice, record, again, choose: chosen } = store;
+  const { mic, recorder, sending, last, notice, record, again, wish, choose: chosen } = store;
   const before = useMicBefore();
   // its buttons go with the answer: the focus goes to the one that is always there
   const choose = (id?: string) => { button.current?.focus({ preventScroll: true }); chosen(id); };
@@ -60,14 +61,15 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   const idle = mic.phase === 'idle';
   const trouble = before === 'none' ? before : isMic(mic.problem) ? mic.problem : undefined;
   const which = idle ? askWhich(last, view, sending) : undefined;
-  const at = idle ? which ?? lastWords(last, mic, view, sending) : undefined;
+  const at = idle ? wish ? { text: wishWords(wish.loose) } : which ?? lastWords(last, mic, view, sending) : undefined;
   const stuck = idle ? troubleWords(sending, false) : undefined;
   const off = idle ? !view.room || trouble === 'none' : !runs;
   const some = view.parts.length > 0 || sending.length > 0;
+  // on a page this low it would lie over the buttons of a word that is put right (Mend.tsx)
   return (
-    <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+    <footer className="sticky bottom-0 z-10 flex [@media(max-height:500px)]:group-has-[[data-mending]]/talk:static flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
       {notice && <p role="alert" className={cn(SMALL, 'text-bad')}>{notice}</p>}
-      {idle && trouble && <MicNote problem={trouble} waits={!onMac(sending)} onTry={() => record(again?.part)} />}
+      {idle && trouble && <MicNote problem={trouble} waits={sending.some((s) => s.loose)} onTry={() => record(again?.part)} />}
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
       <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', (at && 'bad' in at && at.bad) || stuck ? 'text-warn' : 'text-sub')}>
@@ -91,7 +93,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
 function Parts({ view, store, onRecord, onGone }: { view: TalkView; store: TalkStore; onRecord: (part: string) => void; onGone: () => void }) {
   const { sending, others } = store;
   const known = new Set(view.parts.map((p) => p.take));
-  const fresh = sending.filter((s) => s.ended && !known.has(s.take));
+  const fresh = sending.filter((s) => s.ended && s.trouble !== 'gone' && !known.has(s.take));
   const left = others.filter((c) => c.bytes > 0 && !known.has(c.take));
   if (!view.parts.length && !fresh.length && !left.length) return null;
   return (
@@ -107,29 +109,30 @@ function Parts({ view, store, onRecord, onGone }: { view: TalkView; store: TalkS
 
 function Done({ view, store }: { view: TalkView; store: TalkStore }) {
   if (!view.parts.length) return null;
-  if (view.done) return <Note>{doneWords(view, store.sending)}</Note>;
+  if (view.done) return <Note>{doneWords(view, store.sending, store.elsewhere)}</Note>;
   return (
     <div className="flex flex-col gap-2">
-      <Tap disabled={!onMac(store.sending)} className="h-12 w-full justify-center text-[16px]" onClick={() => void store.act('done', {})}>I’m done</Tap>
-      <p role="status" className={cn(SMALL, 'text-center text-sub')}>{beforeDone(store.sending)}</p>
+      <Tap disabled={!allOnMac(store.sending, store.elsewhere)} className="h-12 w-full justify-center text-[16px]" onClick={() => void store.act('done', {})}>I’m done</Tap>
+      <p role="status" className={cn(SMALL, 'text-center text-sub')}>{beforeDone(store.sending, store.elsewhere)}</p>
     </div>
   );
 }
 
 export function TalkPage() {
-  const store = useTalk(useParams<{ slug: string }>().slug);
-  const { view, error, mic, sending, again, record, neverMind } = store;
+  const { slug } = useParams<{ slug: string }>();
+  const store = useTalk(slug);
+  const { view, error, mic, sending, wish, again, record, neverMind } = store;
   const button = useRef<HTMLButtonElement>(null);
-  // sound that is not with the Mac yet is lost with the page
-  useAsksBeforeClosing(mic.phase !== 'idle' || !onMac(sending));
+  // a recording that runs, or that the browser did not store, is lost with the page
+  useAsksBeforeClosing(mic.phase !== 'idle' || !!wish?.loose || sending.some((s) => s.loose));
   const idle = mic.phase === 'idle';
   // the questions are at the top, and in sight from the first second
   useEffect(() => { if (!idle) window.scrollTo(0, 0); }, [idle]);
-  if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Opening your talk…" />}</main>;
+  if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center gap-4 p-4">{error ? <><Note alert>{error}</Note><Stray slug={slug} sending={sending} /></> : <Loading error="Opening your talk…" />}</main>;
   // its own button goes while it records: the one that ends it takes the focus
   const recordAgain = (part: string) => { button.current?.focus({ preventScroll: true }); record(part); };
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
+    <main className="group/talk mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
       <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
         <h1 className="m-0 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{view.title}</h1>
         <p className="m-0 text-[13px] text-sub">{countWords(view, sending)}</p>
@@ -145,6 +148,7 @@ export function TalkPage() {
         {view.prompts.length > 0 ? <Prompts prompts={view.prompts} large={!idle} /> : !idle && <p className="m-0 text-[20px] leading-snug text-sub">{HINT}</p>}
         {idle && (
           <>
+            <Stray slug={slug} sending={sending} />
             <Parts view={view} store={store} onRecord={recordAgain} onGone={() => button.current?.focus({ preventScroll: true })} />
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

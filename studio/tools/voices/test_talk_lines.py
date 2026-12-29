@@ -3,7 +3,7 @@
 The list needs the standard library only, as the tool does; the cuts need numpy and ffmpeg (skipped without numpy). Whisper never runs: a
 stand-in for uv stops whoever asks for it. The talk is made of tones, one a word, over a room that hisses: so it can be told to the
 millisecond what is in a cut."""
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 try: import numpy as np
@@ -50,6 +50,11 @@ class Spoon(unittest.TestCase):
     def hear(self, part, W, **more):
         self.words[part] = W; rests = [[round(a, 3), round(b, 3)] for a, b in zip([0, *(w['end'] for w in W)], [*(w['start'] for w in W), 20]) if b - a > 0.15]
         self.put(self.talk, f'recordings/{part}-1.stt.json', dict(dict(language='en', words=W, rests=rests), **more))
+
+    def mend(self, part, was, text):
+        """The owner puts words right on the talk's page, as the app writes it down"""
+        W = self.words[part]; n = len(was.split()); a = next(k for k in range(len(W)) if ' '.join(w['text'] for w in W[k:k + n]) == was)
+        rec = next(p for p in self.page['parts'] if p['part'] == part)['recordings'][0]; rec.setdefault('mends', []).append({'from': a, 'to': a + n - 1, 'was': was, 'at': W[a]['start'], 'text': text}); self.put(self.talk, 'page.json', self.page)
 
     def lines(self, *rows, **tables):
         """The film's lines: (id, who, words)."""
@@ -117,13 +122,12 @@ class TheList(Spoon):
         near(span(W(('Yes.', 0.1, 0.5)), 0, 0, (0.5, 0.9), seconds=0.9), 0, 0.9); near(span(W(('Yes.', 0.1, 0.5)), 0, 0, seconds=0.6), 0, 0.6); self.assertEqual(span(W(('Yes.', 0.1, 0.5)), 0, 0, seconds=0.6, cut=True), 'runs on')      # the call came in the middle of it, perhaps
 
     def test_a_name_that_the_owner_put_right(self):
-        """one word mended to two: a line can end with both, and not between them"""
-        import record_page, talk
-        W = [dict(n=n, text=t, start=a, end=b, **more) for n, t, a, b, more in ((0, 'I', 1.0, 1.2, {}), (1, 'saw', 1.2, 1.5, {}), (2, 'Niamh', 1.5, 1.8, dict(to=2, heard='Neave.')), (2, 'Neve', 1.8, 2.1, dict(to=2, heard='Neave.')), (3, 'Who?', 2.5, 2.9, {}))]
-        part = dict(words=W, rests=[[0, 1], [2.1, 2.5], [2.9, 20]], seconds=20, recording='P01-1', n=1, language='en'); lines = lambda text: [dict(id='V01', words=text, fold=' '.join(record_page.folded(text, {})), language='en')]
-        with unittest.mock.patch.object(talk, 'open_talk', return_value=('', {}, dict(parts=[{}]))), unittest.mock.patch.object(talk, 'part_of', return_value=part):
-            got = record_page.in_the_talk(SLUG, lines('I saw Niamh Neve.'), {})['V01']; self.assertEqual((got['first'], got['last'], got['end'], 'why' in got), (0, 3, 2.1, False))
-            self.assertEqual(record_page.in_the_talk(SLUG, lines('I saw Niamh'), {})['V01']['why'], 'runs on')
+        """one word mended to two at a line's end, and two to one: in the line, whose stop is still Whisper's, and never cut between the two"""
+        self.mend('P02', 'spoon,', 'Niamh Neve'); self.mend('P02', "in Niamh's", 'at'); rows = [('V01', 'C01', 'Somebody took my Niamh Neve.'), ('V02', 'C01', 'Twenty five years ago at kitchen.'), ('V03', 'C01', 'and yes it was')]
+        self.lines(*rows); self.make('--own', 'C01', '--talk', SLUG); P = [l.get('talk') for s in self.list()['scenes'] for l in s['lines']]
+        self.assertEqual([(p['first'], p['last'], p.get('why')) for p in P], [(0, 4, None), (5, 10, None), (12, 15, 'runs on')]); self.assertEqual((P[0]['end'], P[1]['start']), (self.words['P02'][3]['end'], self.words['P02'][4]['start']))
+        self.lines(('V01', 'C01', 'Somebody took my Niamh'), ('V02', 'C01', 'Neve.')); self.make(); self.assertEqual([l['talk']['why'] for s in self.list()['scenes'] for l in s['lines']], ['runs on', 'runs on'])
+        self.lines(('V01', 'C01', 'Somebody took my spoon.')); self.make(); self.assertEqual(self.places()[1], {'V01': ('P01-1', 'Somebody took my spoon,')})      # what Whisper wrote there is not in the talk any more
 
     def test_no_word_is_in_two_lines(self):
         """two lines of the same words take the last two times, in order; a line inside a longer one finds none"""
@@ -234,6 +238,15 @@ class TheCut(Spoon):
         self.put(box, 'installed.json', dict(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts())); self.put(box, 'hears', 'And nobody saw it.'); env = dict(HARNESS_VOICE_BOX=box, HARNESS_UV=os.path.join(self.root, 'listens'))
         self.run_('polish.py', 'voice', 'C01', 'warm-girl', **env); self.run_('record.py', '--redo', 'V01', **env); l = built()['V01']
         self.assertEqual((l['verified'], l['takes'][0]['polish']['said_as'], l['seconds'], 'plain' in l), (True, 'warm-girl', L['V01']['seconds'], True))
+
+    def test_a_mended_name_is_cut_and_filed(self):
+        self.mend('P02', 'spoon,', 'Niamh Neve'); self.lines(('V01', 'C01', 'Somebody took my Niamh Neve.')); self.put(self.film, 'voices/cast.json', {'C01': {'name': 'Narrator', 'voice_type': 'own'}}); self.make('--own', 'C01', '--talk', SLUG); before = self.folder()
+        got = self.cut('V01'); self.assertEqual((got['state'], got['fold']), ('cut', 'somebody took my niamh neve')); y = self.read(got['file']); self.assertEqual(sorted(self.heard(y, 'P02')), [0, 1, 2, 3])      # all four that were said, and no more
+        with open(os.path.join(self.film, got['file'][:-4] + '.stt.json'), encoding='utf-8') as fh: self.assertEqual([w['text'] for w in json.load(fh)['words']], ['Somebody', 'took', 'my', 'Niamh', 'Neve'])
+        self.run_('own_voice.py', got['file'], '--lines', 'V01'); self.assertEqual(self.folder(), before)
+        with open(os.path.join(self.film, 'audio', 'lines.json'), encoding='utf-8') as fh: l = json.load(fh)[0]
+        self.assertEqual((l['verified'], l['takes'][0]['recording']), (True, got['file'])); self.assertAlmostEqual(l['speech_end'] - l['speech_start'], self.words['P02'][3]['end'] - self.words['P02'][0]['start'], delta=0.06)
+        self.mend('P02', 'took', 'broke'); self.assertEqual(self.cut('V01'), dict(line='V01', state='gone'))                    # another mend since the list was made
 
     def test_what_the_talk_does_not_have_any_more(self):
         """other words now, a part that is left out or recorded again, no talk at all: said, and nothing is written"""

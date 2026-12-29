@@ -183,6 +183,7 @@ export default [
   { file: 'scripts/take-tool-test.ts', tier: 'quick', covers: ['scripts/take-tool.ts', 'src/components/edit/takeIn.ts', 'src/components/edit/shots.ts'], secs: 2 },
   { file: 'scripts/takecols-test.ts', tier: 'quick', covers: ['src/components/edit/shotCols.ts', 'src/components/edit/shots.ts', 'src/server/edit/shots.ts', 'src/components/edit/ShotViews.tsx', 'src/fixtures/shots.ts'], secs: 1 },
   { file: 'scripts/takesinbox-test.ts', tier: 'quick', covers: ['src/components/takes/**', 'src/server/edit/takeDecisions.ts', 'src/server/films/read/landed.ts', 'src/fixtures/takesinbox*.ts', 'src/fixtures/blender.ts'], secs: 1 },
+  { file: 'scripts/talk-mend-test.ts', tier: 'quick', covers: ['src/components/talk/mending.ts', 'src/components/record/differ.ts', 'src/lib/talk.ts'], secs: 1 },
   { file: 'scripts/talk-page-test.ts', tier: 'quick', covers: ['src/components/talk/**', 'src/lib/talk.ts'], secs: 2 },
   { file: 'scripts/talk-test.ts', tier: 'quick', covers: ['src/server/talks/**', 'src/app/api/talks/**', 'src/lib/talk.ts', 'src/components/talk/words.ts', 'src/server/record/queue.ts', 'src/server/record/alive.ts', 'studio/tools/voices/talk.py', 'src/server/record/sound.ts', 'src/server/record/shared.ts', 'src/server/workshop/click.ts', 'src/server/sendMedia.ts'], secs: 12 },
   { file: 'scripts/taste-row-test.ts', tier: 'quick', covers: ['src/server/actions/taste.ts', 'src/server/actions/writes.ts'], secs: 2 },

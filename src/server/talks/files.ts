@@ -9,9 +9,9 @@ import { constants, promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 
-/** A refusal, in words for the page; `have` and `stale` as src/lib/talk.ts TalkError has them. */
+/** A refusal, in words for the page; `have`, `stale` and `saved` as src/lib/talk.ts TalkError has them. */
 export class TalkRefused extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409 | 410 | 413 | 422 | 507, readonly more: { have?: number; stale?: true } = {}) { super(message); }
+  constructor(message: string, readonly status: 400 | 404 | 409 | 410 | 413 | 422 | 507, readonly more: { have?: number; stale?: true; saved?: true } = {}) { super(message); }
 }
 
 /** What a kill leaves of a file that was being written: this module's, and Writer.copyNew's. */

@@ -232,13 +232,16 @@ rest of the folder is the app's, and only to be read:
 - `recordings/P02-1.m4a` (`.webm` from Chrome): part 2 as it came. Recorded again it is `P02-2`. None is ever changed or deleted. When a
   recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
 - `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
-  `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page); and `done`, once the owner said so.
+  `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page), `mends[]` (words the owner put right on the page: Whisper's words `from` to `to`, which
+  `was`, said `at` that second, are `text`; written down anew, a mend goes with its word, by the time, and `transcript.md` names one whose word is gone); and `done`, once the owner said so.
 - `transcript.md`: to read. A heading a part ("Part 2 (P03)": the number on the page, which counts all parts, and the id, which can have gaps), the time at each paragraph (`[3:12]`, from the start of its part), `(?)` after a word Whisper was unsure
   of (under 0.35: 1 word in 100 of a clear reading), and at the top whether the owner is `done` and all of it is there (`complete`).
-- `transcript.json`: the same for tools, each word with its number, start and end, and the parts the owner left out apart (`left_out`). `talk.py`'s
+- `transcript.json`: the same for tools, each word with its number, start and end, what Whisper `heard` where the owner put it right, and the parts the owner left out apart (`left_out`). `talk.py`'s
   docstring has the fields.
-- `recordings/P02-1.stt.json`: what Whisper wrote, untouched. Beside it `invented`, the words nobody said ("Thank you." over silence; not in the
-  transcript, which says how many were left out and where), `times`, each word without the silence next to it, over which Whisper stretches it, and `rests`, where the voice rests. `P02-1.hearing.json`: how far a run
+- `recordings/P02-1.stt.json`: what Whisper wrote, untouched. A word with `second` came from the second try: where somebody clearly speaks and
+  Whisper wrote nothing for 3 s and more, it hears that stretch again in pieces of 7 s at most, and a piece it is sure of counts. Beside it `invented`, the words nobody said ("Thank you." over silence or a beep; not in the
+  transcript, which says how many were left out and where), `without_words`, the stretches of 3 s and
+  more where somebody clearly speaks and that gave nothing either (both transcripts name them at their place), `times`, each word without the silence next to it, over which Whisper stretches it, and `rests`, where the voice rests. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
   `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
