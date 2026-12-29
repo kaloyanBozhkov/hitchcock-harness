@@ -1,0 +1,185 @@
+// A talk (src/lib/talk.ts): studio/assets/talks/<slug>/, no film's. talk.json is what it is about, written once, by the studio's
+// talk.py or here for one that begins on the page. page.json is this module's alone: the parts, their recordings, which one counts.
+// Every press carries the `rev` it saw; a recording that arrives (pieces.ts) raises none, so a pause in one tab spoils no press in
+// another. A recording is never changed and never deleted: what is left out, or was recorded again, stays where it is.
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { isLanguage, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
+import { latin } from '@/lib/latin';
+import { slugOf } from '@/lib/newFilm';
+import { showPathFor } from '../actions/film';
+import { Writer, type ShowPath } from '../actions/writes';
+import { harnessConfig } from '../config';
+import { asRecord, asString, readText } from '../films/util';
+import { inTurnOf, shared } from '../record/shared';
+
+/** A refusal, in words for the page; `have` and `stale` as src/lib/talk.ts TalkError has them. */
+export class TalkRefused extends Error {
+  constructor(message: string, readonly status: 400 | 404 | 409 | 410 | 413 | 422 | 507, readonly more: { have?: number; stale?: true } = {}) { super(message); }
+}
+
+const MAX_TITLE = 120;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
+/** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
+ *  stands beside it (`tail`). */
+export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string }
+export interface Part { part: string; counts: string; out?: true; recordings: Recording[] }
+export interface PageFile { version: 1; rev: number; language?: Language; /** When the owner said so. */ done?: string; parts: Part[] }
+export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }
+
+const now = shared('__hhTalks', 1, { turns: new Map<string, Promise<unknown>>() });
+/** One change of a talk at a time. */
+export const inTurn = inTurnOf(now.turns);
+
+const talksDir = (): string => path.join(harnessConfig().filmRepo, 'assets', 'talks');
+
+/** What a disk keeps free, whatever is recorded: 1 GB, and what one recording can take (pieces.ts). */
+const KEEP_FREE = 1.2e9;
+export async function hasRoom(): Promise<boolean> {
+  for (const dir of [talksDir(), harnessConfig().driveRoot]) {
+    const s = await fs.statfs(dir).catch(() => undefined);
+    if (s) return s.bavail * s.bsize >= KEEP_FREE;
+  }
+  return true;
+}
+
+export async function openTalk(slug: string): Promise<Talk> {
+  const none = new TalkRefused('There is no talk at this link. Ask for the link again.', 404);
+  if (!SLUG.test(slug)) throw none;
+  const dir = path.join(talksDir(), slug);
+  // a link to another folder is no talk: everything a page writes stays in here
+  if (!(await fs.lstat(dir).catch(() => undefined))?.isDirectory()) throw none;
+  const text = await readText(path.join(dir, 'talk.json'));
+  if (text === undefined) throw none;
+  let t: Record<string, unknown> | undefined;
+  try { t = asRecord(JSON.parse(text)); } catch { /* said below */ }
+  const title = asString(t?.title);
+  if (!t || !title) throw new TalkRefused('This talk can’t be read: its own file is broken. What you recorded is safe on your Mac.', 422);
+  return { slug, dir, title, prompts: (Array.isArray(t.ask) ? t.ask : []).filter((x): x is string => typeof x === 'string'), language: isLanguage(t.language) ? t.language : 'en', at: asString(t.made) ?? '', show: showPathFor(harnessConfig().filmRepo, dir) };
+}
+
+export const PART = /^P(\d{2,3})$/;
+const pageFile = (t: Talk): string => path.join(t.dir, 'page.json');
+
+export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string }> {
+  const text = await readText(pageFile(t));
+  if (text === undefined) return { page: { version: 1, rev: 0, parts: [] } };
+  try {
+    const p = JSON.parse(text) as PageFile;
+    if (p.version === 1 && Number.isInteger(p.rev) && Array.isArray(p.parts) && p.parts.every((x) => PART.test(x.part) && x.recordings.some((r) => r.id === x.counts))) return { page: p, text };
+  } catch { /* said below */ }
+  throw new TalkRefused('What you recorded can’t be shown: the page’s own file is broken. Every recording is safe on your Mac.', 422);
+}
+
+export async function savePage(t: Talk, text: string | undefined, page: PageFile, note: string): Promise<void> {
+  const w = new Writer('talk', t.show);
+  const next = `${JSON.stringify(page, null, 1)}\n`;
+  if (text === undefined) await w.writeNew(pageFile(t), next, note);
+  else await w.replaceWhole(pageFile(t), text, next, note);
+}
+
+export const counting = (p: Part): Recording => p.recordings.find((r) => r.id === p.counts)!;
+
+const shown = (t: Talk, { id, take, seconds, at, cut }: Recording): TalkRecording =>
+  ({ id, take, seconds, at, ...(cut ? { cut } : {}), sound: `/api/talks/${t.slug}/sound/${id}` });
+
+function partOf(t: Talk, p: Part): TalkPart {
+  const c = counting(p);
+  // what was closed early and then came whole is in the whole one
+  const others = p.recordings.filter((r) => r.take !== c.take);
+  return { ...shown(t, c), part: p.part, language: c.language, ...(p.out ? { out: true as const } : {}), state: 'kept', ...(others.length ? { others: others.map((r) => shown(t, r)) } : {}) };
+}
+
+/** A talk as the page shows it. `coming`: pieces.ts knows. */
+export async function talkView(t: Talk, coming: TalkView['coming']): Promise<TalkView> {
+  const [{ page }, room] = await Promise.all([readPage(t), hasRoom()]);
+  const parts = page.parts.map((p) => partOf(t, p));
+  const done = !!page.done;
+  return {
+    slug: t.slug, title: t.title, prompts: t.prompts, language: page.language ?? t.language, rev: page.rev, parts, coming, done,
+    complete: isComplete(done, parts, coming.length), room,
+  };
+}
+const isComplete = (done: boolean, parts: TalkPart[], coming: number): boolean => done && !coming && parts.some((p) => !p.out) && parts.every((p) => p.out || p.state === 'written' || p.state === 'nothing');
+
+export async function talkSlugs(): Promise<string[]> {
+  const names = await fs.readdir(talksDir(), { withFileTypes: true }).catch(() => []);
+  return names.filter((d) => d.isDirectory() && SLUG.test(d.name)).map((d) => d.name);
+}
+
+/** The talks there are, the newest first. One that can't be read is left out: its own page says why. */
+export async function listTalks(): Promise<TalkList> {
+  const cards = await Promise.all((await talkSlugs()).map(async (slug): Promise<TalkCard[]> => {
+    try {
+      const t = await openTalk(slug);
+      const { page } = await readPage(t);
+      const parts = page.parts.filter((p) => !p.out);
+      const complete = isComplete(!!page.done, page.parts.map((p) => partOf(t, p)), 0);
+      return [{ slug, title: t.title, at: t.at, seconds: Math.round(parts.reduce((s, p) => s + counting(p).seconds, 0) * 10) / 10, parts: parts.length, state: complete ? 'complete' : page.done ? 'done' : 'open' }];
+    } catch (e) {
+      if (e instanceof TalkRefused) return [];
+      throw e;
+    }
+  }));
+  return { talks: cards.flat().sort((a, b) => b.at.localeCompare(a.at)), room: await hasRoom() };
+}
+
+/** A new talk, for one that begins on the page. The studio's talk.py new makes the same. */
+export async function newTalk(input: { title?: unknown; language?: unknown }): Promise<string> {
+  const said = input.title === undefined ? '' : asString(input.title)?.replace(/\s+/g, ' ').trim();
+  if (said === undefined || said.length > MAX_TITLE) throw new TalkRefused(`The title is too long (${MAX_TITLE} letters at most).`, 400);
+  if (input.language !== undefined && !isLanguage(input.language)) throw new TalkRefused('That language is not one of the page’s.', 400);
+  const made = new Date();
+  const title = said || `Talk of ${made.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  const base = (slugOf(latin(title)) || 'talk').slice(0, 60).replace(/-+$/, '');
+  await fs.mkdir(talksDir(), { recursive: true });
+  for (let n = 1; n < 1000; n++) {
+    const slug = n > 1 ? `${base}-${n}` : base;
+    const dir = path.join(talksDir(), slug);
+    // whoever makes the folder has the name
+    try { await fs.mkdir(dir); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue; throw e; }
+    await new Writer('talk', showPathFor(harnessConfig().filmRepo, dir)).writeNew(path.join(dir, 'talk.json'), `${JSON.stringify({ version: 1, title, ask: [], language: input.language ?? 'en', made: made.toISOString() }, null, 1)}\n`, 'a new talk');
+    return slug;
+  }
+  throw new Error('no free name for the talk');
+}
+
+// ---- the presses
+
+type Act = { [K in keyof TalkActs]: (page: PageFile, input: Record<string, unknown>) => { page: PageFile; note: string } };
+const wrong = () => new TalkRefused('That does not fit this talk. Look again.', 400);
+const partIn = (page: PageFile, id: unknown): Part => { const p = page.parts.find((x) => x.part === id); if (!p) throw new TalkRefused('There is no such part.', 404); return p; };
+const withPart = (page: PageFile, p: Part): PageFile => ({ ...page, parts: page.parts.map((x) => (x.part === p.part ? p : x)) });
+
+export const ACTS: Omit<Act, 'again'> = {
+  out: (page, { part, out }) => {
+    const p = partIn(page, part);
+    if (typeof out !== 'boolean') throw wrong();
+    return { page: withPart(page, { ...p, out: out ? true : undefined }), note: `${p.part}: ${out ? 'left out' : 'back in'}` };
+  },
+  language: (page, { part, language }) => {
+    if (!isLanguage(language)) throw wrong();
+    if (part === undefined) return { page: { ...page, language }, note: `the next part is in ${language}` };
+    const p = partIn(page, part);
+    return { page: withPart(page, { ...p, recordings: p.recordings.map((r) => (r.id === p.counts ? { ...r, language } : r)) }), note: `${p.part}: in ${language}` };
+  },
+  use: (page, { part, id }) => {
+    const p = partIn(page, part);
+    const r = p.recordings.find((x) => x.id === id);
+    if (!r) throw wrong();
+    return { page: withPart(page, { ...p, counts: r.id }), note: `${p.part}: ${r.id} counts` };
+  },
+  done: (page) => ({ page: { ...page, done: new Date().toISOString() }, note: 'the owner is done' }),
+};
+
+/** One press, on the state the page saw. */
+export async function press(slug: string, act: keyof typeof ACTS, input: Record<string, unknown>): Promise<Talk> {
+  const t = await openTalk(slug);
+  return inTurn(slug, async () => {
+    const { page, text } = await readPage(t);
+    if (input.rev !== page.rev) throw new TalkRefused('This page changed in another tab. Look again.', 409, { stale: true });
+    const next = ACTS[act](page, input);
+    await savePage(t, text, { ...next.page, rev: page.rev + 1 }, next.note);
+    return t;
+  });
+}

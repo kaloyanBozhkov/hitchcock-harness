@@ -8,4 +8,8 @@ export async function register(): Promise<void> {
   const { startAlmaLayer } = await import('./server/claude/almas');
   // then lines filed on a record page while the app was away: whoever goes on with the film hears of them
   void startAlmaLayer().catch(() => undefined).then(async () => (await import('./server/record/send')).tellAll()).catch(() => undefined);
+  // a talk's recording that nobody ended becomes a part, also with no page open
+  const { lookAfterTalks } = await import('./server/talks/pieces');
+  void lookAfterTalks().catch(() => undefined);
+  setInterval(() => { void lookAfterTalks().catch(() => undefined); }, 60_000).unref();
 }
