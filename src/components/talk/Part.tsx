@@ -87,7 +87,8 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
           : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
       {sending && <Way sending={sending} name={name} store={store} />}
-      <TalkText part={p} name={name} onAgain={() => void store.act('again', { part: p.part })} />
+      <TalkText part={p} name={name} onAgain={() => void store.act('again', { part: p.part })}
+        onMend={(body) => store.act('mend', body)} all={store.view?.parts} />
       {p.others?.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
           <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}</p>

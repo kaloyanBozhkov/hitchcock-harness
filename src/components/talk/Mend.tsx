@@ -4,11 +4,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { MEND_LETTERS, type TalkPart } from '@/lib/talk';
 import { Tap } from '@/components/record/parts';
+import { cn } from '@/lib/utils';
 import { bare, heardAt, snippet, textAt, wordsIn, type Change, type Place } from './mending';
 
 const BOX = 'flex flex-col gap-3 rounded-[9px] border border-edge-strong bg-panel p-3';
 const SMALL = 'm-0 text-[13px] leading-normal text-sub [overflow-wrap:anywhere]';
-const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
 
 export interface MendFieldProps { part: TalkPart; at: Place; busy: boolean; /** The words it is about are more, or fewer. */ onPlace: (at: Place) => void; onSave: (typed: string) => void; /** As it was heard. */ onBack: () => void; onClose: () => void }
 
@@ -61,10 +61,13 @@ export interface MendNote { said: string; others: Change[]; back: Change[] }
 
 export function MendDone({ note, parts, busy, onOthers, onUndo, onClose }: { note: MendNote; parts: TalkPart[]; busy: boolean; onOthers: () => void; onUndo: () => void; onClose: () => void }) {
   const { said, others, back } = note;
+  const box = useRef<HTMLDivElement>(null);
+  // the button that was pressed is gone: whoever goes by the keyboard, or has it read out, goes on from here
+  useLayoutEffect(() => { box.current?.focus({ preventScroll: true }); }, [said]);
   return (
-    <div className={BOX}>
+    <div ref={box} tabIndex={-1} className={cn(BOX, 'outline-none')}>
       <p role="status" className="m-0 text-[15px] leading-normal text-ink [overflow-wrap:anywhere]">
-        {said}{others.length > 0 && ` Your Mac heard the same ${times(others.length)} more. Change ${others.length === 1 ? 'that' : 'them'}, too?`}
+        {said}{others.length > 0 && ` Your Mac heard the same ${others.length === 1 ? 'once more' : `${others.length} more times`}. Change ${others.length === 1 ? 'it' : 'them'}, too?`}
       </p>
       {others.length > 0 && (
         <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0">
@@ -77,7 +80,7 @@ export function MendDone({ note, parts, busy, onOthers, onUndo, onClose }: { not
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        {others.length > 0 && <Tap primary autoFocus disabled={busy} onClick={onOthers} className="px-4">{busy ? 'Saving…' : others.length === 1 ? 'Change it, too' : `Change ${others.length} more`}</Tap>}
+        {others.length > 0 && <Tap primary disabled={busy} onClick={onOthers} className="px-4">{busy ? 'Saving…' : others.length === 1 ? 'Change it, too' : `Change ${others.length} more`}</Tap>}
         {back.length > 0 && <Tap disabled={busy} onClick={onUndo}>Undo</Tap>}
         <Tap ghost disabled={busy} onClick={onClose}>{others.length > 0 ? 'Only this one' : 'Close'}</Tap>
       </div>
