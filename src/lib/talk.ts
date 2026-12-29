@@ -77,8 +77,10 @@ export interface TalkCard { slug: string; title: string; at: string; seconds: nu
 export interface TalkList { talks: TalkCard[]; room: boolean }
 
 /** `POST …/begin`. The same `take` again changes nothing and says how much of it is here, whatever became of it: one that
- *  ended, or was closed meanwhile, goes on with the next piece, with all that came before. It is the same part, and the longer one counts. `part`: this is that part, recorded again. */
-export interface BeginBody { take: string; ext: 'm4a' | 'webm'; language: Language; part?: string }
+ *  ended, or was closed meanwhile, goes on with the next piece, with all that came before. It is the same part, and the longer one counts. `part`: this is that part, recorded again.
+ *  `spare`: only beside the one that counts, however long it is and however it ends, until the owner says otherwise (`use`). It can be said
+ *  at any time, in another `begin` of the same `take`, also when that one counts already: then the one before counts again. */
+export interface BeginBody { take: string; ext: 'm4a' | 'webm'; language: Language; part?: string; spare?: true }
 /** The answer to `begin` and `piece`: how many bytes of this recording the Mac has. The page goes on from there, whatever it thought. */
 export interface Have { have: number }
 /** `POST …/piece` is the bytes, with these headers: whose they are, and the place of the first. */

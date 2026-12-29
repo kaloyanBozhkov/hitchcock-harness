@@ -16,8 +16,8 @@ import { readText, TalkRefused, write } from './files';
 const MAX_TITLE = 120;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 /** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
- *  stands beside it (`tail`). */
-export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string }
+ *  stands beside it (`tail`). `spare`: it takes no other's place by itself. `over`: the one it took the place of. */
+export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; spare?: true; over?: string }
 export interface Part { part: string; counts: string; out?: true; recordings: Recording[] }
 export interface PageFile { version: 1; rev: number; language?: Language; /** When the owner said so. */ done?: string; parts: Part[] }
 export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }

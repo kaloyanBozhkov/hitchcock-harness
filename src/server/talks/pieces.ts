@@ -31,7 +31,7 @@ const TAKE = /^[A-Za-z0-9-]{8,64}$/;
 const SOUND = /^([A-Za-z0-9-]{8,64})\.(m4a|webm)$/;
 type Ext = 'm4a' | 'webm';
 /** `mended`: its part and its language are a guess, until its page says them. */
-interface Begun { take: string; part: string; ext: Ext; language: Language; at: string; mended?: true }
+interface Begun { take: string; part: string; ext: Ext; language: Language; at: string; spare?: true; mended?: true }
 
 const INCOMING = '.incoming';
 const RECORDINGS = 'recordings';
@@ -118,14 +118,14 @@ async function reopen(t: Held, take: string, was?: { part: Part; made: Recording
     const aside = (await setAside(t, take)).at(-1)!;
     const b = await begunOf(t, take, aside.name);
     const { page } = await readPage(t);
-    const back: Begun = { take, ext: aside.ext, part: b?.part ?? nextPart(page, await begunIn(t)), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b && !b.mended ? {} : { mended: true as const }) };
+    const back: Begun = { take, ext: aside.ext, part: b?.part ?? nextPart(page, await begunIn(t)), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b?.spare ? { spare: true as const } : {}), ...(b && !b.mended ? {} : { mended: true as const }) };
     await rename(t.dir, incoming(`${aside.name}.${aside.ext}`), soundIn(back));
     await writeBegun(t, back);
     await remove(t.dir, incoming(`${aside.name}.json`));
     return back;
   }
   const { made } = was;
-  const b: Begun = { take, ext: made.file.endsWith('.webm') ? 'webm' : 'm4a', part: was.part.part, language: made.language, at: made.at };
+  const b: Begun = { take, ext: made.file.endsWith('.webm') ? 'webm' : 'm4a', part: was.part.part, language: made.language, at: made.at, ...(made.spare ? { spare: true as const } : {}) };
   await folder(t.dir, INCOMING);
   // one that the app was stopped at while it took it up is the same; anything else in its place is moved aside
   await discard(t, soundIn(b));
@@ -158,16 +158,18 @@ export const pressed = (slug: string, act: Parameters<typeof press>[1], input: R
 export async function begin(slug: string, input: Record<string, unknown>): Promise<Have> {
   const take = takeOf(input.take);
   const { ext, language, part } = input;
-  if ((ext !== 'm4a' && ext !== 'webm') || !isLanguage(language) || (part !== undefined && !(typeof part === 'string' && PART.test(part)))) throw new TalkRefused('That is not a recording of this page.', 400);
+  const spare = input.spare === true ? { spare: true as const } : {};
+  if ((ext !== 'm4a' && ext !== 'webm') || !isLanguage(language) || (part !== undefined && !(typeof part === 'string' && PART.test(part))) || (input.spare !== undefined && input.spare !== true)) throw new TalkRefused('That is not a recording of this page.', 400);
   return withTurn(slug, async (t) => {
-    const { page } = await readPage(t);
+    const { page, text } = await readPage(t);
     if (part !== undefined && !page.parts.some((p) => p.part === part)) throw new TalkRefused('There is no such part.', 404);
     await mend(t);
     const before = madeOf(page, take);
     const there = (await begunOf(t, take)) ?? (!before && (await setAside(t, take)).length ? await reopen(t, take) : undefined);
+    if (before && spare.spare && !before.made.spare) await savePage(t, text, withSpare(page, before.part, take), `${before.made.id}: it is not to count`);
     if (there) {
       // what a repair had to guess, its page knows
-      if (there.mended) await writeBegun(t, { ...there, language, part: (part as string | undefined) ?? there.part, mended: undefined });
+      if (there.mended || (spare.spare && !there.spare)) await writeBegun(t, { ...there, ...spare, ...(there.mended ? { language, part: (part as string | undefined) ?? there.part, mended: undefined } : {}) });
       return { have: await sizeOf(t, soundIn(there)) };
     }
     // it is taken up again when more of it comes (piece): a page that only asks once more, as its answer was lost, begins nothing
@@ -180,7 +182,7 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     if (!(await hasRoom())) throw new TalkRefused(NO_ROOM, 507);
     await folder(t.dir, INCOMING);
     // on the disk before the page hears of it. The sound's file comes with its first byte
-    await writeBegun(t, { take, part: (part as string | undefined) ?? nextPart((await readPage(t)).page, await begunIn(t)), ext, language, at: new Date().toISOString() });
+    await writeBegun(t, { take, part: (part as string | undefined) ?? nextPart((await readPage(t)).page, await begunIn(t)), ext, language, at: new Date().toISOString(), ...spare });
     return { have: 0 };
   });
 }
@@ -244,7 +246,7 @@ export async function end(slug: string, input: Record<string, unknown>): Promise
 
 const ended = (r: Recording, cut: boolean): Recording => ({ ...r, closed: undefined, cut: cut ? true : undefined });
 const withRecording = (page: PageFile, p: Part, r: Recording): PageFile =>
-  ({ ...page, parts: page.parts.map((x) => (x.part === p.part ? { ...x, counts: takesOver(counting(p), r) ? r.id : p.counts, recordings: x.recordings.map((y) => (y.id === r.id ? r : y)) } : x)) });
+  ({ ...page, parts: page.parts.map((x) => (x.part === p.part ? { ...x, counts: takesOver(counting(p), r) ? r.id : p.counts, recordings: x.recordings.map((y) => (y.id === r.id ? over(counting(p), r) : y)) } : x)) });
 
 /** Where the last whole block of an mp4 ends that is made of blocks, each a moof (what comes) and an mdat (the sound). A file cut inside a moof
  *  can't be opened by anybody; cut after it, nobody knows how a phone takes it. The file's size when it is whole, or no mp4. */
@@ -301,15 +303,23 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
   if (!there) { await named(t.dir, source, file); await wrote(t, file, seconds); }
   const tail = whole < bytes ? path.join(RECORDINGS, `${id}.tail`) : undefined;
   if (tail) await write(t.dir, tail, all!.subarray(whole));
-  const made: Recording = { id, file, take: b.take, seconds: sound.seconds, bytes, at: b.at, language: b.language, ...how, ...(tail ? { tail } : {}) };
+  const made: Recording = { id, file, take: b.take, seconds: sound.seconds, bytes, at: b.at, language: b.language, ...how, ...(tail ? { tail } : {}), ...(b.spare ? { spare: true as const } : {}) };
   await savePage(t, text, withKept(page, b.part, made), `${id}: ${seconds}`);
   if (source !== from) await remove(t.dir, source);
   await over();
 }
 
 /** Whether a recording counts in the place of the one that did: the same one with more of it; or a later one that came whole or is
- *  longer, so that a call in the middle does not put ten seconds in the place of ten minutes. */
-const takesOver = (had: Recording, made: Recording): boolean => had.take === made.take || (made.at >= had.at && (!made.cut || made.seconds > had.seconds));
+ *  longer, so that a call in the middle does not put ten seconds in the place of ten minutes; and never one the owner called off (`spare`). */
+const takesOver = (had: Recording, made: Recording): boolean => had.take === made.take || (!made.spare && made.at >= had.at && (!made.cut || made.seconds > had.seconds));
+
+/** The recording, with the one it takes the place of, so that it can give it back. */
+const over = (had: Recording, made: Recording): Recording => { const id = had.take === made.take ? had.over : takesOver(had, made) ? had.id : undefined; return id ? { ...made, over: id } : made; };
+/** The page with a take that is not to count: when it does, the one before it counts again. */
+const withSpare = (page: PageFile, p: Part, take: string): PageFile => {
+  const back = counting(p).take === take ? p.recordings.find((r) => r.id === counting(p).over)?.id : undefined;
+  return { ...page, parts: page.parts.map((x) => (x === p ? { ...x, counts: back ?? x.counts, recordings: x.recordings.map((r) => (r.take === take ? { ...r, spare: true as const } : r)) } : x)) };
+};
 
 /** The page with one recording more. */
 function withKept(page: PageFile, id: string, made: Recording): PageFile {
@@ -323,7 +333,7 @@ function withKept(page: PageFile, id: string, made: Recording): PageFile {
   const counts = takesOver(had, made);
   const { out, ...kept } = p;
   // recorded again, a part that was left out is wanted after all
-  return { ...next, parts: next.parts.map((x) => (x === p ? { ...kept, ...(out && !(again && counts) ? { out } : {}), counts: counts ? made.id : p.counts, recordings: [...p.recordings, made] } : x)) };
+  return { ...next, parts: next.parts.map((x) => (x === p ? { ...kept, ...(out && !(again && counts) ? { out } : {}), counts: counts ? made.id : p.counts, recordings: [...p.recordings, over(had, made)] } : x)) };
 }
 
 /** The part's next free name; or that of a file that is there and in no list, when it is this very one (`there`): the app was stopped

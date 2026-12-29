@@ -346,6 +346,33 @@ async function main(): Promise<void> {
   check('…cut off, and longer: it counts', e.body.parts[0].id === 'P01-4' && e.body.parts[0].cut === true, e.body.parts[0]);
   check('no such part to record again', (await start('spoon', 'again-004', { part: 'P77' })).status === 404 && (await start('spoon', 'again-004', { part: '../P1' })).status === 400);
 
+  // ---- recorded again, and called off: never in the old one's place, however long it is
+  mkdirSync(dir('off')); writeFileSync(dir('off', 'talk.json'), JSON.stringify({ version: 1, title: 'The lid', ask: [], language: 'en', made: '2026-12-29T09:00:00.000Z' }));
+  await record('off', 'off-00001', six);
+  const again = { ext: 'm4a', language: 'en', part: 'P01' };
+  const counts = (x: TalkView) => `${x.parts[0].id} of ${1 + (x.parts[0].others?.length ?? 0)}`;
+  await start('off', 'off-00002', again); await piece('off', 'off-00002', 0, ten.subarray(0, 30_000));
+  h = await start('off', 'off-00002', { ...again, spare: true });
+  check('called off while it runs: the Mac takes note, and it goes on from what is here', h.status === 200 && h.body.have === 30_000 && (JSON.parse(readFileSync(dir('off', '.incoming/off-00002.json'), 'utf8')) as { spare?: boolean }).spare === true, h);
+  await piece('off', 'off-00002', 30_000, ten.subarray(30_000));
+  e = await post('off', 'end', { take: 'off-00002', bytes: ten.length, how: 'stop' });
+  check('…it came whole, and is longer: kept beside, and the old one counts', counts(e.body) === 'P01-1 of 2' && e.body.parts[0].others?.[0].cut === undefined, e.body.parts);
+  await start('off', 'off-00003', { ...again, spare: true }); await piece('off', 'off-00003', 0, ten); quiet('off', 'off-00003');
+  check('…its page is gone, and it is closed after 10 minutes: the same', counts(await look('off')) === 'P01-1 of 3', (await look('off')).parts);
+  await start('off', 'off-00004', again); await piece('off', 'off-00004', 0, ten); e = await post('off', 'end', { take: 'off-00004', bytes: ten.length, how: 'cut' });
+  check('…kept before the Mac heard of it: it counts', counts(e.body) === 'P01-4 of 4', e.body.parts);
+  h = await start('off', 'off-00004', { ...again, spare: true });
+  check('…and then it hears of it: the one before counts again', h.body.have === ten.length && counts(await look('off')) === 'P01-1 of 4', (await look('off')).parts);
+  const more = Buffer.concat([ten, blocks('more.m4a', 4)]);
+  await piece('off', 'off-00004', ten.length, more.subarray(ten.length)); e = await post('off', 'end', { take: 'off-00004', bytes: more.length, how: 'stop' });
+  check('…more of it comes: still beside', e.body.parts[0].id === 'P01-1', e.body.parts);
+  e = await post('off', 'use', { part: 'P01', id: 'P01-2', rev: e.body.rev });
+  await start('off', 'off-00002', { ...again, spare: true });
+  check('the owner wants it after all: it counts, and the note said twice changes nothing', (await look('off')).parts[0].id === 'P01-2');
+  await record('off', 'off-00005', six); await start('off', 'off-00005', { ext: 'm4a', language: 'en', spare: true });
+  check('the only recording of a part counts, whatever is said', (await look('off')).parts[1].id === 'P02-1');
+  check('…and it is yes or nothing', (await start('off', 'off-00006', { spare: 'no' })).status === 400);
+
   // ---- the presses
   v = await look('spoon');
   const rev = v.rev;
