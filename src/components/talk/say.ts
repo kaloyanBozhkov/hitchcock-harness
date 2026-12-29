@@ -42,7 +42,7 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
   const whole = has !== undefined && has > seconds - NEAR;
-  const where = part && beside && `It is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
   if (never) return { text: `${old ? big(partWords(old.part)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
   if (part && !whole) return { text: where ?? `${big(partWords(part.part))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
