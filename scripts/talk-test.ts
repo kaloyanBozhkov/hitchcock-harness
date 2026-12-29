@@ -1,0 +1,455 @@
+// npx tsx scripts/talk-test.ts
+// A talk's recordings on their way from the phone (#246, src/server/talks/, /api/talks), through the routes as the page calls them, on
+// talks in a temp folder: whatever order, repeats, gaps, lost answers and halves they come in, a recording is byte for byte what was
+// recorded, also when the talk is looked at meanwhile; the app stopped at any step loses nothing and doubles nothing; what stops coming is closed with what came, up to its last
+// whole block, and goes on if the page has more; one recorded again takes the old one's place, unless a call cut it short. What is no
+// sound recording is refused by ffprobe and set aside. A full disk in the middle of any small file, sound without its .json, and links in the
+// folder that lead out of it. Limits, bad ids, other files, no room, two at once, an older page, and no press.
+// Needs ffmpeg and ffprobe. The temp folder is deleted after.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { TalkError, TalkList, TalkView } from '../src/lib/talk';
+
+// Next's server sets this before any of its modules load; the routes below run in a stand-in request scope
+(globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
+
+const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'talk-test-')));
+const talks = path.join(root, 'assets', 'talks');
+mkdirSync(path.join(root, 'assets'));
+Object.assign(process.env, { HARNESS_FILM_REPO: root, HARNESS_DRIVE_ROOT: path.join(root, 'assets'), HARNESS_LIBRARY: path.join(root, 'assets', 'library'), HARNESS_DIR: path.join(root, 'harness'), HARNESS_ALMA_DRYRUN: '1' });
+delete process.env.MOCK;
+
+let checks = 0;
+function check(what: string, ok: boolean, got?: unknown): void {
+  checks++;
+  if (!ok) { console.log(`FAIL · ${what}${got === undefined ? '' : ` · ${JSON.stringify(got).slice(0, 900)}`}`); throw new Error(`failed: ${what}`); }
+  console.log(`ok · ${what}`);
+}
+const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+/** Every file under a folder with its sum. */
+const all = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath, e.name); return [path.relative(dir, f), sha(readFileSync(f))]; }));
+
+async function main(): Promise<void> {
+  const { ffmpegBin } = await import('../src/server/config');
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
+  const list = await import('../src/app/api/talks/route');
+  const one = await import('../src/app/api/talks/[slug]/route');
+  const act = await import('../src/app/api/talks/[slug]/[act]/route');
+  const sound = await import('../src/app/api/talks/[slug]/sound/[id]/route');
+  const { lookAfterTalks, LIMITS } = await import('../src/server/talks/pieces');
+  const { PIECE_BYTES } = await import('../src/lib/talk');
+
+  // ---- the page, stood in
+  const HOST = 'https://my-mac.example';
+  const PAGE = { host: 'my-mac.example', origin: HOST, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' };
+  type Got<T> = { status: number; body: T & TalkError };
+  const scoped = <T>(fn: () => T): T => workAsyncStorage.run({ route: '/api/talks', forceStatic: true } as never, fn) as T;
+  const got = async <T>(r: Promise<Response>): Promise<Got<T>> => { const x = await r; return { status: x.status, body: (await x.json()) as T & TalkError }; };
+  const post = <T = TalkView>(slug: string, what: string, body: object, headers: Record<string, string> = PAGE) =>
+    got<T>(scoped(() => act.POST(new Request(`${HOST}/api/talks/${slug}/${what}`, { method: 'POST', body: JSON.stringify(body), headers }), { params: Promise.resolve({ slug, act: what }) } as never)));
+  const piece = (slug: string, take: string, offset: number | string, bytes: Uint8Array, headers: Record<string, string> = PAGE) =>
+    got<{ have: number }>(scoped(() => act.POST(new Request(`${HOST}/api/talks/${slug}/piece`, { method: 'POST', body: bytes as never, headers: { ...headers, 'x-take': take, 'x-offset': String(offset) } }), { params: Promise.resolve({ slug, act: 'piece' }) } as never)));
+  const look = async (slug: string): Promise<TalkView> => (await got<TalkView>(scoped(() => one.GET(new Request(HOST), { params: Promise.resolve({ slug }) } as never)))).body;
+  const play = (slug: string, id: string, headers: Record<string, string> = {}) => scoped(() => sound.GET(new Request(`${HOST}/api/talks/${slug}/sound/${id}`, { headers }), { params: Promise.resolve({ slug, id }) } as never));
+  const make = async (body: object = {}, headers: Record<string, string> = PAGE) => got<TalkView>(scoped(() => list.POST(new Request(`${HOST}/api/talks`, { method: 'POST', body: JSON.stringify(body), headers }))));
+  const start = (slug: string, take: string, more: object = {}) => post<{ have: number }>(slug, 'begin', { take, ext: 'm4a', language: 'en', ...more });
+  const dir = (slug: string, ...rel: string[]) => path.join(talks, slug, ...rel);
+  /** A whole recording as the page sends it. */
+  const record = async (slug: string, take: string, file: Buffer, { how = 'stop', step = 20_000, ...more }: { how?: string; step?: number; ext?: string; language?: string; part?: string } = {}) => {
+    await start(slug, take, more);
+    for (let at = 0; at < file.length; at += step) await piece(slug, take, at, file.subarray(at, at + step));
+    return post(slug, 'end', { take, bytes: file.length, how });
+  };
+  /** As if the last piece had come 11 minutes ago. */
+  const quiet = (slug: string, take: string, ext = 'm4a') => { const f = dir(slug, '.incoming', `${take}.json`); const b = JSON.parse(readFileSync(f, 'utf8')) as object; const then = new Date(Date.now() - 11 * 60_000); writeFileSync(f, JSON.stringify({ ...b, at: then.toISOString() })); const sound_ = dir(slug, '.incoming', `${take}.${ext}`); if (existsSync(sound_)) utimesSync(sound_, then, then); };
+
+  // as Safari makes it: a header, then blocks of a moof and an mdat (here of 2 s)
+  const made = (name: string, ...args: string[]): Buffer => { const f = path.join(root, name); execFileSync(ffmpegBin(), ['-y', '-v', 'error', '-f', 'lavfi', ...args, f]); return readFileSync(f); };
+  const blocks = (name: string, s: number, hz = 300) => made(name, '-i', `sine=${hz}:d=${s}`, '-c:a', 'aac', '-b:a', '64k', '-movflags', '+empty_moov+default_base_moof', '-frag_duration', '2000000');
+  const ten = blocks('ten.m4a', 10);
+  const six = blocks('six.m4a', 6, 500);
+  const webm = made('a.webm', '-i', 'sine=300:d=5', '-c:a', 'libopus', '-live', '1');
+
+  // ---- a talk
+  let l = await got<TalkList>(scoped(() => list.GET()));
+  check('no talk yet: an empty list, and room', l.status === 200 && l.body.talks.length === 0 && l.body.room === true, l);
+  let a = await make({ title: 'Where lil jimmy jim-jam comes from', language: 'en' });
+  const first = a.body.slug;
+  check('a new one: a folder named after the day, and nothing in it', a.status === 201 && /^\d{4}-\d\d-\d\d-[a-z2-9]{4}$/.test(first) && a.body.title === 'Where lil jimmy jim-jam comes from' && a.body.parts.length === 0 && a.body.rev === 0 && !a.body.done && !a.body.complete && a.body.room, a);
+  check('…the same title again: another folder; and the app\'s log has no title', (await make({ title: 'Where lil jimmy jim-jam comes from' })).body.slug !== first && !/jimmy/i.test(readFileSync(path.join(root, 'harness/writes.log'), 'utf8')));
+  a = await make();
+  check('…no title: the day', /^Talk of \d+ \w+ \d{4}$/.test(a.body.title), a);
+  check('…refused: too long, no such language, no JSON, not from the page', (await make({ title: 'x'.repeat(121) })).status === 400 && (await make({ language: 'xx' })).status === 400 && (await make([])).status === 400 && (await make({}, { host: PAGE.host })).status === 403);
+  mkdirSync(dir('spoon'), { recursive: true });
+  writeFileSync(dir('spoon', 'talk.json'), JSON.stringify({ version: 1, title: 'The spoon', ask: ['Where did it go?', 'Who had it last?'], language: 'bg', made: '2026-12-01T10:00:00.000Z' }));
+  let v = await look('spoon');
+  check('one the studio made: its prompts and its language', v.title === 'The spoon' && v.prompts.length === 2 && v.language === 'bg', v);
+  for (const slug of ['nobody', '..', '../films', 'Spoon', '', 'a'.repeat(90)]) check(`no such talk: "${slug.slice(0, 12)}"`, (await post(slug, 'begin', { take: 'take-0001', ext: 'm4a', language: 'en' })).status === 404 && 'error' in (await look(slug)));
+
+  // ---- in pieces
+  const odd = [0, 1, 700, 701, 20_000, 33_333, ten.length];
+  let h = await start('spoon', 'take-0001');
+  check('begun: nothing here yet, and on its way as part 1', h.status === 200 && h.body.have === 0 && (await look('spoon')).coming[0].part === 'P01', h);
+  for (let i = 1; i < odd.length; i++) h = await piece('spoon', 'take-0001', odd[i - 1], ten.subarray(odd[i - 1], odd[i]));
+  check('pieces of any size, a single byte too: all here', h.status === 200 && h.body.have === ten.length, h);
+  h = await piece('spoon', 'take-0001', odd[2], ten.subarray(odd[2], odd[4]));
+  check('the same piece again changes nothing', h.status === 200 && h.body.have === ten.length, h);
+  check('…nor does beginning again', (await start('spoon', 'take-0001')).body.have === ten.length);
+  check('no address serves it before it ends', (await play('spoon', 'P01-1')).status === 404);
+  let e = await post('spoon', 'end', { take: 'take-0001', bytes: ten.length, how: 'stop' });
+  check('ended: part 1, its length, known by the page\'s own id', e.status === 200 && e.body.parts.length === 1 && e.body.parts[0].part === 'P01' && e.body.parts[0].id === 'P01-1' && e.body.parts[0].take === 'take-0001' && Math.abs(e.body.parts[0].seconds - 10) <= 0.1 && e.body.parts[0].state === 'kept' && !e.body.parts[0].cut && e.body.coming.length === 0, e);
+  check('…byte for byte what was recorded', sha(readFileSync(dir('spoon', 'recordings/P01-1.m4a'))) === sha(ten) && readdirSync(dir('spoon', '.incoming')).length === 0);
+  check('…its end again (the answer was lost): the same, and once', (await post('spoon', 'end', { take: 'take-0001', bytes: ten.length, how: 'stop' })).body.parts.length === 1);
+  check('…a late piece of it, and its beginning: here already', (await piece('spoon', 'take-0001', 700, ten.subarray(700, 900))).body.have === ten.length && (await start('spoon', 'take-0001')).body.have === ten.length && (await look('spoon')).coming.length === 0);
+  const r = await play('spoon', 'P01-1', { range: 'bytes=100-199' });
+  check('it plays, in ranges', r.status === 206 && r.headers.get('content-type') === 'audio/mp4' && Buffer.from(await r.arrayBuffer()).equals(ten.subarray(100, 200)));
+  for (const id of ['P01-2', '..', '../page.json', 'P01-1.m4a', 'take-0001']) check(`no sound at ${id}`, (await play('spoon', id)).status === 404);
+
+  // ---- a bad connection
+  await start('spoon', 'take-0002');
+  await piece('spoon', 'take-0002', 0, six.subarray(0, 5000));
+  h = await piece('spoon', 'take-0002', 9000, six.subarray(9000, 12_000));
+  check('a missing piece: asked for, by how much is here', h.status === 409 && h.body.have === 5000, h);
+  h = await piece('spoon', 'take-0002', 3000, six.subarray(3000, 8000));
+  check('one that begins in what is here: only the rest of it', h.status === 200 && h.body.have === 8000, h);
+  h = await post<{ have: number }>('spoon', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' });
+  check('ended too early: what is missing is asked for', h.status === 409 && h.body.have === 8000, h);
+  appendFileSync(dir('spoon', '.incoming/take-0002.m4a'), six.subarray(8000, 8500));
+  (globalThis as Record<string, unknown>).__hhTalks = undefined;
+  h = await start('spoon', 'take-0002');
+  check('the app stopped in the middle of a write: the page goes on from there', h.body.have === 8500, h);
+  const rest = six.subarray(8500);
+  const many = await Promise.all([rest.subarray(0, 4000), rest.subarray(0, 4000), rest.subarray(0, 4000), rest.subarray(0, 4000)].map((b) => piece('spoon', 'take-0002', 8500, b)));
+  check('the same piece four times at once: in once', many.every((x) => x.status === 200 && x.body.have === 12_500), many);
+  await piece('spoon', 'take-0002', 12_500, six.subarray(12_500));
+  const twice = await Promise.all([1, 2, 3].map(() => post('spoon', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' })));
+  check('its end three times at once: one part', twice.every((x) => x.status === 200 && x.body.parts.length === 2), twice.map((x) => x.status));
+  check('…byte for byte', sha(readFileSync(dir('spoon', 'recordings/P02-1.m4a'))) === sha(six));
+
+  // ---- pieces that stop coming
+  const cut = ten.length - 3000;                     // in the last block's sound
+  await start('spoon', 'take-0003', { language: 'bg' });
+  await piece('spoon', 'take-0003', 0, ten.subarray(0, cut));
+  v = await look('spoon');
+  check('quiet for a while: still on its way', v.coming.length === 1 && v.coming[0].bytes === cut && v.parts.length === 2, v.coming);
+  quiet('spoon', 'take-0003');
+  v = await look('spoon');
+  check('…for 10 minutes: a part, marked as cut off, up to its last whole block', v.coming.length === 0 && v.parts[2]?.cut === true && v.parts[2].seconds > 7.5 && v.parts[2].seconds < 9 && v.parts[2].language === 'bg', v.parts[2]);
+  const kept = ['m4a', 'tail'].map((x) => readFileSync(dir('spoon', `recordings/P03-1.${x}`)));
+  check('…and what came after that block stands beside it: nothing is lost', sha(Buffer.concat(kept)) === sha(ten.subarray(0, cut)) && kept[1].length > 0);
+  h = await start('spoon', 'take-0003', { language: 'bg' });
+  check('more of it after all: it goes on from what is here', h.status === 200 && h.body.have === cut && (await look('spoon')).coming.length === 0, h);
+  h = await piece('spoon', 'take-0003', cut + 100, ten.subarray(cut + 100));
+  check('…a gap in it is a gap', h.status === 409 && h.body.have === cut, h);
+  h = await piece('spoon', 'take-0003', cut - 50, ten.subarray(cut - 50));
+  check('…also without beginning once more', h.status === 200 && h.body.have === ten.length, h);
+  e = await post('spoon', 'end', { take: 'take-0003', bytes: ten.length, how: 'stop' });
+  check('…the same part, whole, and the longer one counts', e.body.parts.length === 3 && e.body.parts[2].id === 'P03-2' && !e.body.parts[2].cut && Math.abs(e.body.parts[2].seconds - 10) <= 0.1 && e.body.parts[2].others === undefined, e.body.parts[2]);
+  check('…byte for byte', sha(readFileSync(dir('spoon', 'recordings/P03-2.m4a'))) === sha(ten));
+  // a cut in every place of a file: in the header, in a moof, in the sound
+  const { soundOf } = await import('../src/server/record/sound');
+  const places: Record<string, string> = {};
+  for (const [i, at] of [30, 900, Math.round(ten.length * 0.33), ten.indexOf('moof', 40_000) + 60, ten.length - 40].entries()) {
+    const take = `cut-${i}-aaaa`;
+    await start('spoon-cut', take).catch(() => undefined);
+    if (!i) { mkdirSync(dir('spoon-cut')); copyFileSync(dir('spoon', 'talk.json'), dir('spoon-cut', 'talk.json')); await start('spoon-cut', take); }
+    await piece('spoon-cut', take, 0, ten.subarray(0, at)); quiet('spoon-cut', take);
+    const x = (await look('spoon-cut')).parts.find((p) => p.take === take);
+    places[at] = x ? `${x.seconds}` : 'none';
+    if (x) await soundOf(dir('spoon-cut', `recordings/${x.id}.m4a`));
+  }
+  check('cut anywhere: a part whenever there is a whole block, one ffprobe opens', Object.values(places).filter((x) => x === 'none').length === 2 && Object.values(places).slice(2).every((x) => Number(x) >= 1.9), places);
+  check('…and what had none is set aside, not thrown away', readdirSync(dir('spoon-cut', '.incoming')).filter((f) => f.endsWith('.refused.m4a')).length === 2, readdirSync(dir('spoon-cut', '.incoming')));
+  await start('spoon', 'take-0004', { ext: 'webm' }); await piece('spoon', 'take-0004', 0, webm.subarray(0, Math.round(webm.length * 0.6))); quiet('spoon', 'take-0004', 'webm');
+  await lookAfterTalks();
+  v = await look('spoon');
+  check('with no page open the app closes it itself; Chrome\'s kind, too', v.parts[3]?.cut === true && v.parts[3].seconds > 2 && v.parts[3].seconds < 4 && existsSync(dir('spoon', 'recordings/P04-1.webm')), v.parts[3]);
+  await start('spoon', 'take-0005'); quiet('spoon', 'take-0005');
+  v = await look('spoon');
+  check('begun, and nothing ever came: no part', v.parts.length === 4 && v.coming.length === 0);
+  await start('spoon', 'take-0006'); await piece('spoon', 'take-0006', 0, six); quiet('spoon', 'take-0006'); await look('spoon');
+  e = await post('spoon', 'end', { take: 'take-0006', bytes: six.length, how: 'stop' });
+  check('closed with all of it before its end came: whole after all', e.status === 200 && e.body.parts[4].id === 'P05-1' && !e.body.parts[4].cut && e.body.parts[4].others === undefined, e.body.parts[4]);
+
+  // ---- a last piece after the end, as from a phone that was locked
+  mkdirSync(dir('late')); copyFileSync(dir('spoon', 'talk.json'), dir('late', 'talk.json'));
+  e = await record('late', 'late-0001', ten.subarray(0, cut), { how: 'cut' });
+  const kept1 = readFileSync(dir('late', 'recordings/P01-1.m4a'));
+  h = await piece('late', 'late-0001', cut, ten.subarray(cut));
+  check('more after its end: it goes on, and does not go in circles', h.status === 200 && h.body.have === ten.length && (await look('late')).coming[0].part === 'P01', h);
+  e = await post('late', 'end', { take: 'late-0001', bytes: ten.length, how: 'stop' });
+  check('…one part, whole, and what was kept before is as it was', e.body.parts.length === 1 && e.body.parts[0].id === 'P01-2' && !e.body.parts[0].cut && sha(readFileSync(dir('late', 'recordings/P01-2.m4a'))) === sha(ten) && readFileSync(dir('late', 'recordings/P01-1.m4a')).equals(kept1), e.body.parts);
+  // taken up again, and stopped at each step on the way
+  copyFileSync(dir('late', 'recordings/P01-2.m4a'), dir('late', '.incoming/late-0001.m4a'));
+  check('stopped while it was taken up again: there, and once', (await look('late')).parts[0].id === 'P01-2' && (await start('late', 'late-0001')).body.have === ten.length);
+  v = await look('late');
+  check('…and nothing more came: no second one is made, and none seems to be on its way', v.coming.length === 0 && readdirSync(dir('late', '.incoming')).length === 0 && v.parts[0].id === 'P01-2' && readdirSync(dir('late', 'recordings')).filter((f) => f.startsWith('P01')).length === 3, readdirSync(dir('late', 'recordings')));
+
+  // the same while somebody looks, as when a phone is unlocked: its page looks and sends at once, and so does the app each minute
+  const wrong: string[] = [];
+  mkdirSync(dir('looks')); copyFileSync(dir('spoon', 'talk.json'), dir('looks', 'talk.json'));
+  await start('looks', 'stays-0001'); await piece('looks', 'stays-0001', 0, ten.subarray(0, 100));
+  const blocks_ = ten.indexOf('moof', 40_000) - 4;          // ended at a whole block it is kept as it is, else with a tail
+  for (let i = 0; i < 40; i++) {
+    const [take, at] = [`late-${1000 + i}`, i % 2 ? blocks_ : 60_000];
+    await start('looks', take); await piece('looks', take, 0, ten.subarray(0, at)); await post('looks', 'end', { take, bytes: at, how: 'cut' });
+    let over = false;
+    const looking = [async () => { while (!over) await look('looks'); }, async () => { while (!over) await lookAfterTalks(); }, async () => { while (!over) await start('looks', take); }].map((f) => f());
+    const [x, y] = await Promise.all([piece('looks', take, at, ten.subarray(at, at + 9000)), piece('looks', take, at, ten.subarray(at, at + 9000))]);
+    const z = await piece('looks', take, at + 9000, ten.subarray(at + 9000));
+    over = true; await Promise.all(looking);
+    const f = dir('looks', `.incoming/${take}.m4a`);
+    if ([x.body.have, y.body.have, z.body.have].join() !== [at + 9000, at + 9000, ten.length].join() || !existsSync(f) || !readFileSync(f).equals(ten)) wrong.push(`${take}: ${JSON.stringify([x, y, z])}, ${existsSync(f) ? statSync(f).size : 'no file'}`);
+    const p = (await post('looks', 'end', { take, bytes: ten.length, how: 'stop' })).body.parts?.find((q) => q.take === take);
+    if (!p || p.cut || !readFileSync(dir('looks', `recordings/${p.id}.m4a`)).equals(ten)) wrong.push(`${take}: ${JSON.stringify(p)}`);
+  }
+  check('a last piece while the talk is looked at, 40 times: every byte that was answered for is there', wrong.length === 0, wrong);
+  check('…and nothing had to be moved aside', !existsSync(dir('looks', '.incoming/aside')));
+
+  // ---- set aside, and more of it comes
+  await start('late', 'late-0002'); await piece('late', 'late-0002', 0, six.subarray(0, 1100)); quiet('late', 'late-0002');
+  v = await look('late');
+  check('10 minutes, and no whole block yet: set aside', v.parts.length === 1 && v.coming.length === 0 && existsSync(dir('late', '.incoming/late-0002.refused.m4a')));
+  h = await start('late', 'late-0002');
+  check('…the page comes back: it goes on from there', h.body.have === 1100, h);
+  quiet('late', 'late-0002'); await look('late');
+  writeFileSync(dir('late', '.incoming/late-0002.m4a'), 'something else'); writeFileSync(dir('late', '.incoming/late-0002.json'), JSON.stringify({ take: 'late-0002', part: 'P02', ext: 'm4a', language: 'en', at: '2026-12-01T10:00:00.000Z' })); quiet('late', 'late-0002'); await look('late');
+  check('…set aside twice: beside the first one, never over it', readFileSync(dir('late', '.incoming/late-0002.refused.m4a')).equals(six.subarray(0, 1100)) && readFileSync(dir('late', '.incoming/late-0002.refused-2.m4a'), 'utf8') === 'something else', readdirSync(dir('late', '.incoming')));
+  rmSync(dir('late', '.incoming/late-0002.refused-2.m4a'));
+  h = await start('late', 'late-0002'); await piece('late', 'late-0002', h.body.have, six.subarray(h.body.have));
+  e = await post('late', 'end', { take: 'late-0002', bytes: six.length, how: 'stop' });
+  check('…and whole in the end', e.body.parts[1].part === 'P02' && sha(readFileSync(dir('late', 'recordings/P02-1.m4a'))) === sha(six), e.body.parts);
+
+  // ---- what a power cut or a hand leaves: sound that does not say what it is
+  for (const [take, left] of [['lost-0001', ''], ['lost-0002', '{"take": "lost-00'], ['lost-0003', undefined]] as const) {
+    await start('late', take, { language: 'bg' }); await piece('late', take, 0, six.subarray(0, 60_000 < six.length ? 60_000 : 30_000));
+    const n = statSync(dir('late', `.incoming/${take}.m4a`)).size;
+    if (left === undefined) rmSync(dir('late', `.incoming/${take}.json`)); else writeFileSync(dir('late', `.incoming/${take}.json`), left);
+    h = await start('late', take, { language: 'bg' });
+    check(`its .json is ${left === undefined ? 'gone' : left ? 'half written' : 'empty'}: nothing is emptied, and it goes on`, h.status === 200 && h.body.have === n && statSync(dir('late', `.incoming/${take}.m4a`)).size === n, h);
+    if (left) rmSync(dir('late', `.incoming/${take}.json`)); else await piece('late', take, n, six.subarray(n));
+    if (left) { const then = new Date(Date.now() - 11 * 60_000); utimesSync(dir('late', `.incoming/${take}.m4a`), then, then); await lookAfterTalks(); }
+    v = left ? await look('late') : (await post('late', 'end', { take, bytes: six.length, how: 'stop' })).body;
+    check('…and is a part, also when its page never comes back', v.parts.at(-1)?.take === take && v.parts.at(-1)?.language === 'bg' && v.coming.length === 0, v.parts.at(-1));
+  }
+
+  // its part and its language are a guess until its page says them
+  await start('late', 'lost-0004', { part: 'P01', language: 'bg' }); await piece('late', 'lost-0004', 0, six); rmSync(dir('late', '.incoming/lost-0004.json'));
+  const guess = (await look('late')).coming[0];
+  h = await start('late', 'lost-0004', { part: 'P77', language: 'bg' });
+  check('looked at first, it seems a new part; its page can not make it a part that is not there', guess.part !== 'P01' && h.status === 404, [guess, h]);
+  h = await start('late', 'lost-0004', { part: 'P01', language: 'bg' });
+  e = await post('late', 'end', { take: 'lost-0004', bytes: six.length, how: 'stop' });
+  check('…but puts right what it is', h.body.have === six.length && e.body.parts[0].take === 'lost-0004' && e.body.parts[0].language === 'bg' && !e.body.parts.some((p) => p.part === guess.part), e.body.parts);
+  // sound that nobody can explain, in the place of a recording that is taken up again
+  writeFileSync(dir('late', '.incoming/late-0001.m4a'), 'not its sound at all'); writeFileSync(dir('late', '.incoming/late-0001.json'), JSON.stringify({ take: 'late-0001', part: 'P01', ext: 'webm', language: 'en', at: '2026-12-01T10:00:00.000Z' }));
+  rmSync(dir('late', '.incoming/late-0001.json'));
+  h = await piece('late', 'late-0001', ten.length, Buffer.from([0, 0, 0, 8, 102, 114, 101, 101]));
+  const aside = () => (existsSync(dir('late', '.incoming/aside')) ? readdirSync(dir('late', '.incoming/aside')) : []);
+  check('…it is moved aside, not taken for the recording and not deleted', h.status === 200 && h.body.have === ten.length + 8 && aside().join() === 'late-0001-1.m4a' && readFileSync(dir('late', '.incoming/aside/late-0001-1.m4a'), 'utf8') === 'not its sound at all', [h, aside()]);
+  e = await post('late', 'end', { take: 'late-0001', bytes: ten.length + 8, how: 'stop' });
+  copyFileSync(dir('late', 'recordings/P02-1.m4a'), dir('late', '.incoming/aside/known-1.m4a'));
+  await lookAfterTalks();
+  check('…and taken away only when a kept recording holds the same', aside().join() === 'late-0001-1.m4a' && e.status === 200, aside());
+
+  // ---- a disk that is full, or a Mac that stops, in the middle of a small file
+  const { open } = fsp;
+  const stops = (at: RegExp, how: string) => { fsp.open = (async (p: string, ...rest: []) => { const fh = await open(p, ...rest); if (at.test(p) && (await fh.stat()).size === 0) { const put = fh.writeFile.bind(fh); fh.writeFile = async (b) => { await put(Buffer.from(b as string).subarray(0, 20)); throw Object.assign(new Error('no space left'), { code: how }); }; } return fh; }) as never; };
+  mkdirSync(dir('full')); copyFileSync(dir('spoon', 'talk.json'), dir('full', 'talk.json'));
+  const small = /\/(?:\.half-\w+|page\.json|talk\.json|take-\d+\.json)$/;
+  stops(small, 'ENOSPC');
+  h = await start('full', 'take-0001');
+  const none = await make({ title: 'x' });
+  check('full while it begins: said, and nothing is half there', h.status === 507 && h.body.error?.startsWith('Your Mac has no room') === true && none.status === 507 && readdirSync(dir('full', '.incoming')).length === 0, [h, none, existsSync(dir('full', '.incoming')) && readdirSync(dir('full', '.incoming'))]);
+  fsp.open = open;
+  h = await start('full', 'take-0001'); await piece('full', 'take-0001', 0, six);
+  stops(small, 'ENOSPC');
+  h = await post('full', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' });
+  check('…while the first page.json is written: the same', h.status === 507 && !existsSync(dir('full', 'page.json')) && statSync(dir('full', '.incoming/take-0001.m4a')).size === six.length, h);
+  fsp.open = open;
+  e = await post('full', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' });
+  check('…then there is room: all goes on, and nothing is there twice', e.status === 200 && e.body.parts[0].id === 'P01-1' && readdirSync(dir('full', 'recordings')).join() === 'P01-1.m4a', e);
+  const was_ = readFileSync(dir('full', 'page.json'), 'utf8');
+  stops(small, 'EIO');
+  h = await post('full', 'out', { part: 'P01', out: true, rev: 0 });
+  check('…while a later one is: the one before stays', h.status === 500 && readFileSync(dir('full', 'page.json'), 'utf8') === was_, h);
+  fsp.open = open;
+  // the original goes last: by then its recording is there and in the list
+  const { rm } = fsp;
+  const at: boolean[] = [];
+  fsp.rm = (async (p: string, ...rest: []) => { if (p.endsWith('take-0002.m4a')) at.push(readFileSync(dir('full', 'page.json'), 'utf8').includes('P02-1') && readFileSync(dir('full', 'recordings/P02-1.m4a')).equals(ten)); return rm(p, ...rest); }) as never;
+  await record('full', 'take-0002', ten);
+  fsp.rm = rm;
+  check('the original goes last, once its recording is there and in the list', at.length === 1 && at[0], at);
+  writeFileSync(dir('full', 'recordings/.P01-1.m4a.harness-partial-77'), 'x'); writeFileSync(dir('full', '.half-abc'), 'x'); writeFileSync(dir('full', '.half-new'), 'x');
+  for (const f of ['recordings/.P01-1.m4a.harness-partial-77', '.half-abc']) utimesSync(dir('full', f), new Date(0), new Date(0));
+  await lookAfterTalks();
+  check('what a kill left half written is cleared away, not what is being written', readdirSync(dir('full', 'recordings')).join() === 'P01-1.m4a,P02-1.m4a' && readdirSync(dir('full')).filter((f) => f.startsWith('.half')).join() === '.half-new', readdirSync(dir('full')));
+
+  // ---- links in the folder
+  const out = path.join(root, 'elsewhere'); mkdirSync(out);
+  const talk = (slug: string) => { mkdirSync(dir(slug), { recursive: true }); copyFileSync(dir('spoon', 'talk.json'), dir(slug, 'talk.json')); };
+  const outside = () => JSON.stringify(all(out));
+  writeFileSync(path.join(out, 'secret.txt'), 'a secret of the owner\'s'); copyFileSync(dir('spoon', 'talk.json'), path.join(out, 'talk.json')); writeFileSync(path.join(out, 'page.json'), JSON.stringify({ version: 1, rev: 0, parts: [] }));
+  const there = outside();
+  talk('link-1'); await record('link-1', 'take-0001', six); rmSync(dir('link-1', 'recordings/P01-1.m4a')); symlinkSync(path.join(out, 'secret.txt'), dir('link-1', 'recordings/P01-1.m4a'));
+  const served = await play('link-1', 'P01-1');
+  check('a recording that is a link: not served', served.status === 422 && !(await served.text()).includes('a secret'), served.status);
+  talk('link-2'); await start('link-2', 'take-0001'); rmSync(dir('link-2', '.incoming/take-0001.m4a'), { force: true }); symlinkSync(path.join(out, 'secret.txt'), dir('link-2', '.incoming/take-0001.m4a'));
+  check('sound on its way that is a link: nothing emptied, nothing added', (await piece('link-2', 'take-0001', 0, six)).status === 422 && (rmSync(dir('link-2', '.incoming/take-0001.json')), (await start('link-2', 'take-0001')).status) === 422 && outside() === there);
+  for (const [slug, folder] of [['link-3', '.incoming'], ['link-4', 'recordings']] as const) {
+    talk(slug); symlinkSync(out, dir(slug, folder));
+    const s = [(await start(slug, 'take-0001')).status, (await piece(slug, 'take-0001', 0, six)).status, (await post(slug, 'end', { take: 'take-0001', bytes: six.length, how: 'stop' })).status];
+    check(`${folder} that is a link: nothing is written through it`, s.at(-1) === 422 && outside() === there, s);
+  }
+  for (const [slug, file] of [['link-5', 'page.json'], ['link-6', 'talk.json']] as const) {
+    if (file === 'talk.json') mkdirSync(dir(slug)); else talk(slug);
+    symlinkSync(path.join(out, file), dir(slug, file));
+    check(`${file} that is a link: not read, not written`, (await got(scoped(() => one.GET(new Request(HOST), { params: Promise.resolve({ slug }) } as never)))).status === 422 && (await start(slug, 'take-0001')).status === 422 && outside() === there);
+  }
+
+  // a folder that becomes a link after it was looked at, and before the file in it is opened
+  talk('link-7'); await start('link-7', 'take-0001'); await piece('link-7', 'take-0001', 0, six.subarray(0, 1000)); await start('link-7', 'take-0002'); await piece('link-7', 'take-0002', 0, six); await post('link-7', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' });
+  writeFileSync(path.join(out, 'take-0001.m4a'), 'x'.repeat(1000)); writeFileSync(path.join(out, 'P02-1.m4a'), 'a secret of the owner\'s');
+  const then_ = outside();
+  const swapped = (folder: string, file: RegExp) => { fsp.open = (async (p: string, ...rest: []) => { if (!file.test(p) || !p.includes('link-7')) return open(p, ...rest); const [a, b] = [dir('link-7', folder), dir('link-7', `${folder}-real`)]; renameSync(a, b); symlinkSync(out, a); try { return await open(p, ...rest); } finally { rmSync(a); renameSync(b, a); } }) as never; };
+  swapped('.incoming', /take-0001\.m4a$/);
+  h = await piece('link-7', 'take-0001', 1000, six.subarray(1000));
+  check('a folder swapped for a link in between: nothing is written outside', h.status === 422 && outside() === then_, h);
+  fsp.open = open;
+  h = await piece('link-7', 'take-0001', 1000, six.subarray(1000));
+  check('…and all goes on after it', h.status === 200 && h.body.have === six.length, h);
+  for (const f of ['take-0001.m4a', 'P02-1.m4a']) rmSync(path.join(out, f));
+
+  // ---- the app stopped while it kept one
+  await start('spoon', 'take-0007'); await piece('spoon', 'take-0007', 0, six);
+  copyFileSync(dir('spoon', '.incoming/take-0007.m4a'), dir('spoon', 'recordings/P06-1.m4a'));
+  e = await post('spoon', 'end', { take: 'take-0007', bytes: six.length, how: 'stop' });
+  check('its file was there, and not in the list: that one, not a second', e.body.parts[5].id === 'P06-1' && !existsSync(dir('spoon', 'recordings/P06-2.m4a')), e.body.parts[5]);
+  writeFileSync(dir('spoon', '.incoming/take-0007.m4a'), six); writeFileSync(dir('spoon', '.incoming/take-0007.json'), JSON.stringify({ take: 'take-0007', part: 'P06', ext: 'm4a', language: 'en', at: '2026-12-01T10:00:00.000Z' })); quiet('spoon', 'take-0007');
+  v = await look('spoon');
+  check('in the list, and still on its way: only tidied up', v.parts[5].id === 'P06-1' && v.parts[5].others === undefined && v.coming.length === 0 && readdirSync(dir('spoon', '.incoming')).length === 0, v);
+
+  // ---- recorded again
+  e = await record('spoon', 'again-001', six, { part: 'P01' });
+  check('recorded again: the new one counts, though it is shorter; the old one stays', e.body.parts.length === 6 && e.body.parts[0].id === 'P01-2' && Math.abs(e.body.parts[0].seconds - 6) <= 0.1 && e.body.parts[0].others?.[0].id === 'P01-1' && Buffer.from(await (await play('spoon', 'P01-1')).arrayBuffer()).equals(ten), e.body.parts[0]);
+  await start('spoon', 'again-002', { part: 'P01' });
+  check('…while another is on its way the old one counts', (await look('spoon')).parts[0].id === 'P01-2');
+  await piece('spoon', 'again-002', 0, ten.subarray(0, 30_000));
+  e = await post('spoon', 'end', { take: 'again-002', bytes: 30_000, how: 'cut' });
+  check('…cut off by a call, and shorter: here, and the old one still counts', e.body.parts[0].id === 'P01-2' && e.body.parts[0].others?.length === 2 && e.body.parts[0].others[1].cut === true, e.body.parts[0]);
+  e = await record('spoon', 'again-003', ten, { part: 'P01', how: 'cut' });
+  check('…cut off, and longer: it counts', e.body.parts[0].id === 'P01-4' && e.body.parts[0].cut === true, e.body.parts[0]);
+  check('no such part to record again', (await start('spoon', 'again-004', { part: 'P77' })).status === 404 && (await start('spoon', 'again-004', { part: '../P1' })).status === 400);
+
+  // ---- the presses
+  v = await look('spoon');
+  const rev = v.rev;
+  check('recordings raise no rev: a page that saw none of them can press', rev === 0);
+  e = await post('spoon', 'out', { part: 'P02', out: true, rev });
+  check('left out', e.status === 200 && e.body.parts[1].out === true && e.body.rev === rev + 1, e);
+  const old = await post('spoon', 'out', { part: 'P03', out: true, rev });
+  check('an older page: refused, look again', old.status === 409 && old.body.stale === true && !(await look('spoon')).parts[2].out, old);
+  e = await post('spoon', 'out', { part: 'P02', out: false, rev: rev + 1 });
+  check('…and back in', e.body.parts[1].out === undefined);
+  e = await post('spoon', 'use', { part: 'P01', id: 'P01-1', rev: rev + 2 });
+  check('an earlier recording counts again', e.body.parts[0].id === 'P01-1' && e.body.parts[0].others?.length === 3, e.body.parts[0]);
+  e = await post('spoon', 'language', { language: 'en', rev: rev + 3 });
+  e = await post('spoon', 'language', { part: 'P03', language: 'en', rev: rev + 4 });
+  check('the language of the next part, and of one that is there', e.body.language === 'en' && e.body.parts[2].language === 'en', e.body);
+  await post('spoon', 'out', { part: 'P01', out: true, rev: rev + 5 });
+  e = await record('spoon', 'again-005', six, { part: 'P01' });
+  check('left out, then recorded again: it is wanted after all', e.body.parts[0].out === undefined && e.body.parts[0].id === 'P01-5', e.body.parts[0]);
+  const now = (await look('spoon')).rev;
+  for (const [what, body, status] of [['out', { part: 'P99', out: true }, 404], ['out', { part: 'P01' }, 400], ['use', { part: 'P01', id: 'P02-1' }, 400], ['language', { language: 'xx' }, 400], ['nothing', {}, 404], ['constructor', {}, 404]] as [string, object, number][])
+    check(`refused: ${what} ${JSON.stringify(body)}`, (await post('spoon', what, { ...body, rev: now })).status === status);
+  for (const what of ['begin', 'end', 'out', 'done']) check(`not from the page: ${what}`, (await post('spoon', what, { take: 'take-9999', rev: now }, { host: PAGE.host })).status === 403);
+  check('…nor a piece', (await piece('spoon', 'take-0001', 0, ten.subarray(0, 10), { ...PAGE, 'sec-fetch-site': 'cross-site' })).status === 403);
+
+  // ---- done
+  await start('spoon', 'take-0008'); await piece('spoon', 'take-0008', 0, ten.subarray(0, cut));
+  e = await post('spoon', 'done', { rev: now });
+  check('done: what was on its way is in, with what came', e.status === 200 && e.body.done && !e.body.complete && e.body.coming.length === 0 && e.body.parts[6].cut === true, e.body.parts[6]);
+  await start('spoon', 'take-0008'); await piece('spoon', 'take-0008', cut, ten.subarray(cut));
+  e = await post('spoon', 'end', { take: 'take-0008', bytes: ten.length, how: 'stop' });
+  check('…its rest comes later: in, and still done', e.body.done && e.body.parts[6].id === 'P07-2' && !e.body.parts[6].cut, e.body.parts[6]);
+  e = await record('spoon', 'take-0009', six);
+  check('another part opens the talk again', !e.body.done && e.body.parts.length === 8);
+  l = await got<TalkList>(scoped(() => list.GET()));
+  const card = l.body.talks.find((t) => t.slug === 'spoon')!;
+  check('the list: parts and seconds of what counts, the newest first', card.parts === 8 && card.state === 'open' && Math.abs(card.seconds - e.body.parts.reduce((s, p) => s + p.seconds, 0)) < 0.2 && l.body.talks.at(-1)!.slug.startsWith('spoon'), l.body);
+
+  // ---- what is no sound recording
+  const no = async (take: string, file: Buffer, ext = 'm4a') => (await record('bad', take, file, { ext })).status;
+  mkdirSync(dir('bad')); copyFileSync(dir('spoon', 'talk.json'), dir('bad', 'talk.json'));
+  check('refused by what it is, not by its name: text, a playlist, a film, two tracks, a plain wav', (await Promise.all([
+    no('bad-00001', Buffer.from('hello, this is no sound at all')), no('bad-00002', Buffer.from(`#EXTM3U\n#EXTINF:1,\nfile://${path.join(root, 'ten.m4a')}\n`)),
+    no('bad-00003', made('film.mp4', '-i', 'testsrc=d=1', '-pix_fmt', 'yuv420p')), no('bad-00004', made('two.m4a', '-i', 'sine=300:d=1', '-f', 'lavfi', '-i', 'sine=400:d=1', '-map', '0', '-map', '1')),
+  ])).every((x) => x === 422) && (await no('bad-00005', made('a.wav', '-i', 'sine=300:d=1'))) === 422);
+  check('…no part, and all of them set aside as they came', (await look('bad')).parts.length === 0 && !existsSync(dir('bad', 'recordings')) && readFileSync(dir('bad', '.incoming/bad-00001.refused.m4a'), 'utf8').startsWith('hello'));
+  check('nothing in it: refused, begin again', (await start('bad', 'bad-00006')).status === 200 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 422 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 410);
+  e = await record('bad', 'bad-00007', webm);
+  check('its name is wrong and the sound is good: kept as what it is', e.status === 200 && existsSync(dir('bad', 'recordings/P01-1.webm')), e);
+
+  // ---- limits
+  for (const take of ['', 'short', '../../../x', 'take/0001', 'x'.repeat(65), 'take.0001', 7]) check(`no recording of the page's: "${String(take).slice(0, 12)}"`, (await start('bad', take as string)).status === 400 && (await post('bad', 'end', { take, bytes: 1, how: 'stop' })).status === 400);
+  check('…another kind, no language, no way to end', (await start('bad', 'bad-00008', { ext: 'mp3' })).status === 400 && (await start('bad', 'bad-00008', { language: 'xx' })).status === 400 && (await post('bad', 'end', { take: 'bad-00008', bytes: 1, how: 'x' })).status === 400);
+  check('…a piece of one that was never begun', (await piece('bad', 'bad-00008', 0, six)).status === 410);
+  await start('bad', 'bad-00009');
+  for (const offset of ['', '-1', 'x', '1e3', '1.5']) check(`…a piece that begins at "${offset}"`, (await piece('bad', 'bad-00009', offset, six.subarray(0, 10))).status === 400);
+  check('…a piece over 4 MB, said by its header or by its size', (await piece('bad', 'bad-00009', 0, new Uint8Array(PIECE_BYTES + 1))).status === 413 && (await piece('bad', 'bad-00009', 0, six.subarray(0, 10), { ...PAGE, 'content-length': String(PIECE_BYTES + 1) })).status === 413 && (await look('bad')).coming[0].bytes === 0);
+  check('…one of exactly 4 MB is in', (await piece('bad', 'bad-00009', 0, new Uint8Array(PIECE_BYTES))).body.have === PIECE_BYTES);
+  truncateSync(dir('bad', '.incoming/bad-00009.m4a'), LIMITS.bytes - 5);
+  h = await piece('bad', 'bad-00009', LIMITS.bytes - 5, new Uint8Array(6));
+  check('…a recording over 200 MB: said, with what is here', h.status === 413 && h.body.have === LIMITS.bytes - 5, h);
+  rmSync(dir('bad', '.incoming'), { recursive: true });
+  for (let i = 0; i < 4; i++) await start('bad', `four-000${i}`);
+  h = await start('bad', 'four-0004');
+  check('four on their way, each a part of its own; a fifth waits', h.status === 409 && h.body.have === undefined && new Set((await look('bad')).coming.map((c) => c.part)).size === 4, h);
+  quiet('bad', 'four-0002');
+  check('…unless one of them is silent: that one is closed', (await start('bad', 'four-0004')).status === 200 && !(await look('bad')).coming.some((c) => c.take === 'four-0002'));
+  const soon = (take: string) => { const f = dir('bad', '.incoming', `${take}.json`); writeFileSync(f, JSON.stringify({ ...(JSON.parse(readFileSync(f, 'utf8')) as object), at: new Date(Date.now() - 90_000).toISOString() })); };
+  soon('four-0003');
+  check('…after a minute already, when another wants to begin', (await start('bad', 'four-0005')).status === 200 && (await look('bad')).coming.length === 4 && !(await look('bad')).coming.some((c) => c.take === 'four-0003'));
+  rmSync(dir('bad', '.incoming'), { recursive: true });
+  const page = JSON.parse(readFileSync(dir('bad', 'page.json'), 'utf8')) as { parts: { part: string; counts: string; recordings: object[] }[] };
+  writeFileSync(dir('bad', 'page.json'), JSON.stringify({ ...page, parts: Array.from({ length: 50 }, (_, i) => ({ ...page.parts[0], part: `P${String(i + 1).padStart(2, '0')}` })) }));
+  check('50 parts: no more, but one of them can be recorded again', (await start('bad', 'fifty-001')).status === 409 && (await start('bad', 'fifty-001', { part: 'P50' })).status === 200);
+
+  // ---- the disk
+  const { statfs } = fsp;
+  const free = (bytes: number) => { fsp.statfs = (async () => ({ bavail: bytes / 4096, bsize: 4096 })) as never; };
+  await start('spoon', 'take-0010');
+  const bytes1 = (await look('spoon')).parts[1];
+  free(0.9e9);
+  h = await piece('spoon', bytes1.take, statSync(dir('spoon', `recordings/${bytes1.id}.m4a`)).size, Buffer.alloc(100));
+  check('no room: one that ended is not taken up again, which can take all of it once more; the page hears what is here', h.status === 507 && h.body.have === statSync(dir('spoon', `recordings/${bytes1.id}.m4a`)).size, h);
+  h = await start('spoon', 'take-0011');
+  check('under 1 GB free: none begins, the page says why, and can say it before', h.status === 507 && h.body.error === 'Your Mac has no room for a recording. Free some space first.' && (await look('spoon')).room === false, h);
+  check('…one that was begun goes on', (await piece('spoon', 'take-0010', 0, six)).status === 200 && (await post('spoon', 'end', { take: 'take-0010', bytes: six.length, how: 'stop' })).status === 200);
+  fsp.statfs = statfs;
+
+  // ---- broken files, and other folders
+  const before = readFileSync(dir('spoon', 'page.json'), 'utf8');
+  await start('spoon', 'take-0012');
+  writeFileSync(dir('spoon', 'page.json'), before.slice(0, 40));
+  h = await piece('spoon', 'take-0012', 0, six);
+  check('a broken page.json: said in words, and a recording that runs still comes in', 'error' in (await look('spoon')) && h.status === 200 && h.body.have === six.length, h);
+  check('…it is not written over', (await post('spoon', 'end', { take: 'take-0012', bytes: six.length, how: 'stop' })).status === 422 && readFileSync(dir('spoon', 'page.json'), 'utf8') === before.slice(0, 40));
+  writeFileSync(dir('spoon', 'page.json'), before);
+  check('…mended: nothing was lost', (await post('spoon', 'end', { take: 'take-0012', bytes: six.length, how: 'stop' })).body.parts.at(-1)?.take === 'take-0012');
+  symlinkSync(path.join(root, 'elsewhere'), dir('linked'));
+  check('a link to another folder is no talk', (await start('linked', 'take-0001')).status === 404 && outside() === there);
+  const names = readdirSync(root).filter((f) => !/\.(m4a|webm|mp4|wav)$/.test(f)).sort();
+  check('nothing was written outside the talks but the app\'s own log', names.join() === 'assets,elsewhere,harness' && readdirSync(path.join(root, 'assets')).join() === 'talks' && readdirSync(path.join(root, 'harness')).join() === 'writes.log', names);
+  const was = all(dir('spoon', 'recordings'));
+  await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
+  check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
+  console.log(`\n${checks} checks passed`);
+}
+
+main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { rmSync(root, { recursive: true, force: true }); console.error(e); process.exit(1); });

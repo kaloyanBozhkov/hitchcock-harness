@@ -40,6 +40,7 @@ recording, so the spec matches the file.
 | `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
 | `voice_box.py` | `voice_box.py install` · `voices` · `say <in> <out.wav> --as <voice>` · `measure` · `check` · `remove` | a person's line in another voice, made on this Mac (In another voice, below) |
 | `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
+| `talk.py` | `talk.py new --title "…" [--ask "…" …] [--language en\|bg] [--slug …]` · `list` | a talk: what the owner tells their phone before there is a film; its folder and its link (A talk, below) → `assets/talks/<slug>/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -213,6 +214,32 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - **One run at a time writes `audio/lines.json`:** `record.py`, `takes.py`, `speed_up.py`, `pad_short.py` and `measure_speech.py` wait for each other and for a filing (`film.py`
   `lock_lines`), and say so.
 - Not for an episode of a series, nor for a film that is not on Blender (exit 1).
+
+## A talk
+
+The owner tells something on their phone, in parts, before there is a film (the app's `/talk/<slug>`).
+
+```bash
+python3 tools/voices/talk.py new --title "How we met" --ask "Where did it begin?" "What do most people get wrong?"     # any python3
+python3 tools/voices/talk.py list     # title, day, how much there is, state and link of each talk
+```
+
+It makes `assets/talks/<slug>/` with `talk.json` (`title`, `ask`, the prompts shown while they record, `language`) and prints the link. The
+rest of the folder is the app's, and only to be read:
+
+- `recordings/P02-1.m4a` (`.webm` from Chrome): part 2 as it came. Recorded again it is `P02-2`. None is ever changed or deleted. When a
+  recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
+- `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
+  `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page); and `done`, once the owner said so.
+- `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
+  `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
+  m4a or webm whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any
+  other name is left alone.
+
+The folder is named after the day and four letters, never the title: a folder's name stands in logs. The app reads and writes nothing
+through a link in it, so put files there, not links.
+
+What is said in a talk stays there: never into the repo, an issue or a log.
 
 ## Where a line's words start and end
 

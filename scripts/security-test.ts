@@ -80,6 +80,15 @@ async function main(): Promise<void> {
   check('a remote request with that cookie passes', passes(await proxy(req(`${TUN}/`, { headers: { ...tun, cookie: `hh_auth=${cookie}` } }))));
   r = await proxy(req(`${TUN}/`, { headers: { ...tun, cookie: `hh_auth=${KEY}` } }));
   check('a cookie holding the key itself is refused', r.status === 401, r.status);
+  // a talk (what the owner told their phone) has no door of its own
+  process.env.HARNESS_TAILNET_USERS = 'owner@example.com';
+  const tail = (login: string) => ({ host: 'my-mac.example.ts.net', 'x-forwarded-for': '100.101.102.103', 'tailscale-user-login': login });
+  for (const [url, method] of [['/talk', 'GET'], ['/talk/buns', 'GET'], ['/api/talks', 'GET'], ['/api/talks/buns', 'GET'], ['/api/talks/buns/sound/P01-1', 'GET'], ['/api/talks/buns/piece', 'POST'], ['/api/talks/buns/end', 'POST']] as const) {
+    const at = async (host: string, headers: Record<string, string>) => proxy(req(`${host}${url}`, { method, headers }));
+    check(`a talk, ${method} ${url}: the owner's login gets in, another one and none do not, nor does another site`, passes(await at('https://my-mac.example.ts.net', tail('owner@example.com')))
+      && (await at('https://my-mac.example.ts.net', tail('friend@example.com'))).status === 401 && (await at(TUN, tun)).status === 401 && (await at(LOCAL, { ...local, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).status === 403);
+  }
+  delete process.env.HARNESS_TAILNET_USERS;
   process.env.HARNESS_TUNNEL_TOKEN = 'short';
   r = await proxy(req(`${TUN}/unlock?t=short`, { headers: tun }));
   check('a key shorter than 16 characters leaves remote access off', r.status === 401, r.status);
