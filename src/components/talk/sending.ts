@@ -11,7 +11,7 @@
 // in that order. It is kept in the browser's storage as well (kept.ts), beside the sending and never in its way: a write that fails, or hangs,
 // makes it `loose`, and the page has to stay open.
 import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
-import type { Kept, Left } from './kept';
+import type { Kept, KeptPiece, Left } from './kept';
 
 /** What came back: `status` 0 when nothing did. */
 export interface Reply { status: number; have?: number; view?: TalkView; error?: string }
@@ -21,8 +21,10 @@ export interface Road {
   end: (b: EndBody) => Promise<Reply>;
 }
 /** away: the Mac does not answer · room: its disk is full · busy: not now, `why` says it · refused: it had all of this one and can't use it,
- *  so only more of it, or a press, tries again. With any other, it is tried again by itself for as long as the page has it. */
-export type Trouble = 'away' | 'room' | 'busy' | 'refused';
+ *  so only more of it, or a press, tries again · gone: the talk is not there any more; so does a new page. With any other, it is tried again by
+ *  itself for as long as the page has it. */
+export type Trouble = 'away' | 'room' | 'busy' | 'refused' | 'gone';
+const FINAL: ReadonlySet<Trouble | undefined> = new Set<Trouble>(['refused', 'gone']);
 /** A recording that is not with the Mac yet. */
 export interface Sending extends BeginBody {
   /** The Mac has it up to this second. */
@@ -46,6 +48,9 @@ const LATER_MS = 10_000;
 const WRITE_MS = 5000;
 
 interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number; at: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true; /** Writes to the browser's storage that take too long. */ slow: number; /** One failed. */ torn?: true; /** The Mac knows that it is `spare`. */ told?: true }
+
+/** A recording on its way from one talk to another. */
+export interface Moved { take: string; ext: BeginBody['ext']; language: BeginBody['language']; ended: Pick<NonNullable<Sending['ended']>, 'how' | 'seconds'>; pieces: KeptPiece[] }
 
 const bodyOf = ({ is: { take, ext, language, part, spare } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}), ...(spare ? { spare } : {}) });
 
@@ -78,8 +83,9 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
   };
 
   /** A write to the browser's storage; what does not get there is said. */
+  const tear = (h: Held) => { h.torn = true; change(h, { loose: true }); };
   const guard = (h: Held, write: Promise<void> | undefined) => {
-    const fail = () => { h.torn = true; change(h, { loose: true }); };
+    const fail = () => tear(h);
     if (!write) { fail(); return; }
     let slow = false;
     const late = setTimeout(() => { slow = true; h.slow++; change(h, { loose: true }); }, WRITE_MS);
@@ -103,6 +109,8 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     if (r.status === 409) { change(h, { trouble: 'busy', why: r.error }); await pause(LATER_MS); return; }
     if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
       if (all && r.status === 422) { change(h, { trouble: 'refused', why: r.error }); return; }
+      // the app's own words: an address that an app of another day doesn't know says nothing about the talk
+      if (r.status === 404 && r.error) { change(h, { trouble: 'gone', why: r.error }); return; }
       change(h, { trouble: 'busy', why: r.error });
       h.rests = true;
       setTimeout(() => { h.rests = undefined; void go(); }, LATER_MS);
@@ -171,7 +179,7 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     try {
       for (;;) {
         // one that runs and has nothing new lets a late piece of an earlier one by
-        const h = [...held.values()].find((x) => x.is.trouble !== 'refused' && !x.rests && next(x));
+        const h = [...held.values()].find((x) => !FINAL.has(x.is.trouble) && !x.rests && next(x));
         if (!h) return;
         await step(h, next(h)!);
       }
@@ -194,7 +202,19 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     show();
     void go();
   };
-  void kept?.left(takeOver).catch(() => undefined);
+  /** Recordings of this talk that another tab of this phone holds; undefined until the first look. */
+  let elsewhere: number | undefined = kept ? undefined : 0;
+  const sees = (n: number) => { if (n !== elsewhere) { elsewhere = n; show(); } };
+  let looking = false;
+  async function look(): Promise<void> {
+    if (!kept || looking) return;
+    looking = true;
+    // a storage that never answers has nothing to say
+    const late = setTimeout(() => sees(elsewhere ?? 0), WRITE_MS);
+    try { sees(await kept.look(takeOver, (take) => { const h = held.get(take); if (h) tear(h); })); } catch { sees(0); }
+    clearTimeout(late);
+    looking = false;
+  }
 
   return {
     /** A recording runs. */
@@ -228,6 +248,25 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
       show();
       if (h.is.ended) letGo(h.is.ended.url);
     },
+    /** One of another talk comes here, under a new id; over when it is stored, or can't be. */
+    bring: async ({ take, ext, language, ended, pieces }: Moved): Promise<void> => {
+      const h = fresh({ take, ext, language });
+      held.set(take, h);
+      pieces.forEach((p) => add(h, p.blob, p.upTo, p.at));
+      h.is = { ...h.is, last: true, ended: { how: ended.how, seconds: ended.seconds, url: make(new Blob(h.blobs, { type: h.blobs[0]?.type })) } };
+      const writes = [kept?.begin(bodyOf(h)), ...pieces.map((p) => kept?.piece(take, p)), kept?.end(take, { how: ended.how, seconds: ended.seconds })];
+      writes.forEach((w) => guard(h, w));
+      show();
+      void go();
+      await Promise.allSettled(writes);
+    },
+    /** All there is of one that has ended, for another talk. */
+    whole: (take: string): Omit<Moved, 'take'> | undefined => {
+      const h = held.get(take);
+      return h?.is.ended && { ext: h.is.ext, language: h.is.language, ended: h.is.ended, pieces: h.blobs.map((blob, i) => ({ blob, upTo: h.marks[i].upTo, at: h.marks[i].at })) };
+    },
+    look,
+    elsewhere: () => elsewhere,
     /** It is not to take the old one's place, however long it is. */
     spare: (take: string) => {
       const h = held.get(take);

@@ -17,8 +17,9 @@ import { canWrite, readTranscript, wordsOf, type Words } from './words';
 const MAX_TITLE = 120;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 /** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
- *  stands beside it (`tail`). `spare`: it takes no other's place by itself. `over`: the one it took the place of. */
-export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; spare?: true; over?: string }
+ *  stands beside it (`tail`). `spare`: it takes no other's place by itself; false once the owner chose it all
+ *  the same. `over`: the one it took the place of; `wasOut`: in a part that was left out. */
+export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; spare?: boolean; over?: string; wasOut?: true }
 export interface Part { part: string; counts: string; out?: true; recordings: Recording[] }
 export interface PageFile { version: 1; rev: number; language?: Language; /** When the owner said so. */ done?: string; parts: Part[] }
 export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }
@@ -191,7 +192,7 @@ export const ACTS: Act = {
     const p = partIn(page, part);
     const r = p.recordings.find((x) => x.id === id);
     if (!r) throw wrong();
-    return { page: withPart(page, { ...p, counts: r.id }), note: `${p.part}: ${r.id} counts` };
+    return { page: withPart(page, { ...p, counts: r.id, recordings: p.recordings.map((x) => (x === r ? { ...x, spare: false } : x)) }), note: `${p.part}: ${r.id} counts` };
   },
   // nothing of the page's changes: write.ts has it done
   again: (page, { part }) => ({ page, note: `${partIn(page, part).part}: to be written down again` }),

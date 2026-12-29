@@ -36,6 +36,7 @@ const from = (prefix: string): IDBKeyRange => IDBKeyRange.bound(prefix, `${prefi
 
 export const shelf: Shelf = {
   read: <T>(prefix: string) => ask<T[]>('readonly', (s) => s.getAll(from(prefix))),
+  keys: async (prefix) => (await ask('readonly', (s) => s.getAllKeys(from(prefix)))).map(String),
   write: async (key, value) => { await ask('readwrite', (s) => s.put(value, key)); },
   clear: async (prefix) => { await ask('readwrite', (s) => s.delete(from(prefix))); },
 };

@@ -420,6 +420,21 @@ async function main(): Promise<void> {
   e = await post('off', 'use', { part: 'P01', id: 'P01-2', rev: e.body.rev });
   await start('off', 'off-00002', { ...again, spare: true });
   check('the owner wants it after all: it counts, and the note said twice changes nothing', (await look('off')).parts[0].id === 'P01-2');
+  // back to the last one that was not called off itself, and left out again if it was
+  mkdirSync(dir('off-2')); writeFileSync(dir('off-2', 'talk.json'), readFileSync(dir('off', 'talk.json')));
+  await record('off-2', 'off-10001', six); await record('off-2', 'off-10002', ten, again); await record('off-2', 'off-10003', ten, again);
+  await start('off-2', 'off-10002', { ...again, spare: true });
+  check('one in between is called off late: nothing changes', counts(await look('off-2')) === 'P01-3 of 3');
+  await start('off-2', 'off-10003', { ...again, spare: true });
+  check('…then the one that counts: back to the last that was not called off', counts(await look('off-2')) === 'P01-1 of 3', (await look('off-2')).parts);
+  e = await post('off-2', 'out', { part: 'P01', out: true, rev: (await look('off-2')).rev });
+  e = await record('off-2', 'off-10004', ten, again);
+  check('left out, and recorded again: back in', e.body.parts[0].id === 'P01-4' && !e.body.parts[0].out);
+  await start('off-2', 'off-10004', { ...again, spare: true });
+  check('…and that was called off: the old one counts, and is left out as it was', counts(await look('off-2')) === 'P01-1 of 4' && (await look('off-2')).parts[0].out === true, (await look('off-2')).parts);
+  e = await post('off-2', 'use', { part: 'P01', id: 'P01-4', rev: (await look('off-2')).rev });
+  await start('off-2', 'off-10004', { ...again, spare: true });
+  check('…chosen by the owner: an old note that comes once more takes nothing back', counts(await look('off-2')) === 'P01-4 of 4');
   await record('off', 'off-00005', six); await start('off', 'off-00005', { ext: 'm4a', language: 'en', spare: true });
   check('the only recording of a part counts, whatever is said', (await look('off')).parts[1].id === 'P02-1');
   check('…and it is yes or nothing', (await start('off', 'off-00006', { spare: 'no' })).status === 400);

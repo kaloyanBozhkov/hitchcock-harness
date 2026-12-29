@@ -4,7 +4,7 @@
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
-import { askWhich, beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords, unsentWords } from '../src/components/talk/say';
+import { allOnMac, askWhich, beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords, unsentWords } from '../src/components/talk/say';
 import { createKept, leftTalks, type Kept, type Lock, type Shelf } from '../src/components/talk/kept';
 import { createSending, SLICE, SMALLEST, type Reply, type Sending } from '../src/components/talk/sending';
 
@@ -67,6 +67,7 @@ function mac(kept?: Kept) {
   let n = 0;
   const s = createSending(road, { make: () => `blob:${++n}`, letGo: (url) => freed.push(url) }, kept);
   s.onLanded((v) => seen.push(v));
+  void s.look();
   const T = (take: string, more: Partial<BeginBody> = {}) => s.begin({ take, ext: 'm4a', language: 'en', ...more });
   const say = (take: string, text: string, upTo: number) => s.piece(take, new Blob([text]), upTo);
   const over = (take: string, how: EndBody['how'] = 'stop') => s.end(take, { how, seconds: 60, blob: new Blob(['']) });
@@ -236,6 +237,7 @@ async function main(): Promise<void> {
     const on = { refuses: false, room: Infinity, hangs: false };
     const shelf: Shelf = {
       read: async <T>(p: string) => { if (on.refuses) throw new Error('no storage'); return [...rows].filter(([k]) => k.startsWith(p)).sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => structuredClone(v) as T); },
+      keys: async (p) => { if (on.refuses) throw new Error('no storage'); return [...rows.keys()].filter((k) => k.startsWith(p)).sort(); },
       write: async (k, v) => { if (on.hangs) await new Promise(() => undefined); if (on.refuses || rows.size >= on.room) throw new Error('full'); rows.set(k, structuredClone(v)); },
       clear: async (p) => { for (const k of [...rows.keys()]) if (k.startsWith(p)) rows.delete(k); },
     };
@@ -295,6 +297,47 @@ async function main(): Promise<void> {
   two.on.refuse = undefined; two.on.asleep = true; two.say('t1', 'late', 9); two.over('t1'); await settle();
   check('…and a piece that comes after that is in the phone with all before it', ph.rows.size === 3);
 
+  // ---- another tab of this phone
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.on.asleep = true; m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle();
+  two = mac(ph.tab().kept()); check('before the first look nothing is known', two.s.elsewhere() === undefined);
+  await settle(); await pass(1);
+  check('a tab that sleeps has a recording: the new one knows, and asks the Mac nothing', two.s.elsewhere() === 1 && !two.s.get().length && !two.on.calls.length, two.s.elsewhere());
+  one.close(); await settle(); await two.s.look();
+  check('…closed: the new one has it', two.landed[0]?.bytes === 'one' && two.s.elsewhere() === 0 && ph.rows.size === 0);
+  ph = phone(); two = mac(ph.tab().kept()); await settle(); one = ph.tab(); m = mac(one.kept()); await settle(); m.on.asleep = true; m.T('t1'); m.say('t1', 'later', 5); await settle();
+  void two.s.look(); await settle(); await pass(1);
+  check('recorded in another tab after this one was opened: seen at the next look', two.s.elsewhere() === 1);
+  one.close(); await settle();
+  check('…and taken over when that tab is closed', two.landed[0]?.bytes === 'later' && ph.rows.size === 0, two.on.calls);
+  ph = phone(); m = mac(ph.tab().kept()); await settle(); m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle(); await pass(1); void m.s.look(); await settle(); await pass(1);
+  check('nothing anywhere: nothing elsewhere', m.s.elsewhere() === 0);
+  ph = phone(); ph.on.refuses = true; m = mac(ph.tab().kept()); await settle();
+  check('a browser that stores nothing holds nothing elsewhere', m.s.elsewhere() === 0);
+
+  // ---- the browser's data is cleared
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.on.asleep = true; m.T('t1'); m.say('t1', 'one ', 5); await settle();
+  ph.rows.clear(); m.say('t1', 'two', 9); await settle(); void m.s.look(); await settle(); await pass(1);
+  check('in the middle: the page knows that it has the only one', m.s.get()[0].loose === true, m.s.get());
+  m.say('t1', '!', 12); await settle(); one.close(); two = mac(ph.tab().kept()); await settle(); await pass(1);
+  check('…pieces that lost their beginning are cleared away by the next page', ph.rows.size === 0 && !two.s.get().length, [...ph.rows.keys()]);
+
+  // ---- the talk is not on the Mac any more
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); await settle();
+  const none404 = async (): Promise<Reply> => { m.on.calls.push('404'); return { status: 404, error: 'There is no talk at this link.' }; };
+  m.road.begin = none404; m.T('t1', { part: 'P02', spare: true }); m.say('t1', 'one ', 5); m.say('t1', 'two', 9); m.over('t1'); await settle(); await pass(60);
+  check('asked once, and not for ever', m.on.calls.length === 1 && m.s.get()[0].trouble === 'gone' && givenUp(m.s.get()[0]) && ph.rows.size === 3, m.on.calls);
+  const fresh = mac(createKept('b', ph.shelf, async (_, run) => run())); await settle();
+  await fresh.s.bring({ take: 'n1', ...m.s.whole('t1')! }); m.s.remove('t1'); await settle();
+  check('put into a new talk: all of it, as a part of its own', fresh.landed[0]?.bytes === 'one two' && fresh.landed[0].how === 'stop' && fresh.on.calls[0] === 'begin n1', fresh.on.calls);
+  check('…and nothing of it stays on the phone', ph.rows.size === 0 && !m.s.get().length, [...ph.rows.keys()]);
+  m = mac(); m.road.begin = async () => { m.on.calls.push('html'); return { status: 404 }; }; m.T('t1'); await settle();
+  check('a 404 that is not the app’s own says nothing about the talk: tried again', m.s.get()[0].trouble === 'busy');
+
+  // ---- the answer to "which one counts"
+  ph = phone(); const chooses = ph.tab().kept(); await chooses.wish({ part: 'P01', id: 'P01-4' }); await chooses.wish({ part: 'P01', id: 'P01-5' });
+  check('kept on the phone until the Mac has heard it, the last one of a part', JSON.stringify(await ph.tab().kept().wishes()) === JSON.stringify([{ part: 'P01', id: 'P01-5' }]));
+  await ph.tab().kept().unwish('P01'); check('…and then gone', ph.rows.size === 0);
+
   // ---- what the page says
   const s = (p: Partial<Sending>): Sending => ({ take: 'x', ext: 'm4a', language: 'en', saved: 0, ...p });
   const ended = { how: 'stop' as const, seconds: 5, url: 'blob:x' };
@@ -327,13 +370,15 @@ const away = s({ trouble: 'away' });
   check('a part is called by its number and not by its id', says(stop, talk({ parts: [part(1, { part: 'P04', n: 3 })] })) === 'Part 3 is saved, 1:00.' && says(never, talk({ parts: [part(2, { part: 'P02', n: 1, others: [recording('P02-2', { take: 'x', seconds: 2 })] })] }))!.startsWith('Part 1 stays'));
   check('too short, and nothing came', /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk(), none)!.text) && /before anything could be kept/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk(), none)!.text));
   const done = talk({ done: true, parts: [part(1), part(2)] });
-  check('done: no text is promised while nobody writes one', doneWords(done, none) === 'It’s all safe on your Mac. Go back to the chat and say you’re done.');
+  check('done: no text is promised while nobody writes one', doneWords(done, none, 0) === 'It’s all safe on your Mac. Go back to the chat and say you’re done.');
   for (const [what, held] of [['on its way', s({ ended })], ['the Mac away', s({ ended, trouble: 'away' })], ['refused', s({ ended, trouble: 'refused', last: true })]] as const) {
-    check(`…something is only in the page (${what}): not safe, not written down, and nobody is sent to the chat`, [done, { ...done, complete: true }].every((v) => /^Not everything is on your Mac yet/.test(doneWords(v, [held])) && !/safe|chat|written/.test(doneWords(v, [held]))) && !onMac([held]) && !/afterwards/.test(beforeDone([held])));
+    check(`…something is only in the page (${what}): not safe, not written down, and nobody is sent to the chat`, [done, { ...done, complete: true }].every((v) => /^Not everything is on your Mac yet/.test(doneWords(v, [held], 0)) && !/safe|chat|written/.test(doneWords(v, [held], 0))) && !onMac([held]) && !/afterwards/.test(beforeDone([held], 0)));
   }
-  check('…one could not be written down: safe, and what to press', /safe on your Mac\. Not all of it is written down: press Try again/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'failed' })] }), none)));
-  check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', n: 3, at: '', bytes: 5 }] }, none)));
-  check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }), none)) && /^All written down/.test(doneWords(talk({ done: true, complete: true }), none)));
+  check('…one could not be written down: safe, and what to press', /safe on your Mac\. Not all of it is written down: press Try again/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'failed' })] }), none, 0)));
+  check('…another tab of this phone has something: not safe, not written down, and what to do', [done, { ...done, complete: true }].every((v) => doneWords(v, none, 1) === 'A recording is still in another tab of this page. Open that tab, or close it.') && beforeDone(none, 1) === doneWords(done, none, 1) && !allOnMac(none, 1));
+  check('…nobody has looked yet: not safe either', !/safe|chat/.test(doneWords(done, none, undefined)) && !allOnMac(none, undefined) && allOnMac(none, 0));
+  check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', n: 3, at: '', bytes: 5 }] }, none, 0)));
+  check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }), none, 0)) && /^All written down/.test(doneWords(talk({ done: true, complete: true }), none, 0)));
   console.log(`\n${checks} checks passed`);
 }
 

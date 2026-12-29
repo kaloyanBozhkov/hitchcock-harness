@@ -11,7 +11,7 @@ import { freeSound, hush } from '@/components/media/Sound';
 import type { Keeping, Take } from '@/components/record/recorder';
 import { useRecorder } from '@/components/record/useRecorder';
 import { AWAY, fetchJson, post, roadTo } from './road';
-import { createKept, leftTalks } from './kept';
+import { createKept, leftTalks, type Kept, type Wish } from './kept';
 import { createSending, type Sender, type Sending } from './sending';
 import { lock, shelf } from './shelf';
 
@@ -25,11 +25,12 @@ const baseOf = (slug: string): string => `/api/talks/${encodeURIComponent(slug)}
 let unsent: ReadonlyMap<string, readonly Sending[]> = new Map();
 const watching = new Set<() => void>();
 /** One for a talk, for as long as the app is open in this tab: what is on its way goes on when the owner looks at another page. */
-const senders = new Map<string, Sender>();
-function senderOf(slug: string): Sender {
+const senders = new Map<string, Sender & { kept: Kept }>();
+function senderOf(slug: string): Sender & { kept: Kept } {
   const had = senders.get(slug);
   if (had) return had;
-  const s = createSending(roadTo(baseOf(slug)), { make: (b) => URL.createObjectURL(b), letGo: freeSound }, createKept(slug, shelf, lock));
+  const kept = createKept(slug, shelf, lock);
+  const s = { ...createSending(roadTo(baseOf(slug)), { make: (b) => URL.createObjectURL(b), letGo: freeSound }, kept), kept };
   senders.set(slug, s);
   s.subscribe(() => { unsent = new Map([...senders].map(([k, x]) => [k, x.get()] as const).filter(([, x]) => x.length)); watching.forEach((f) => f()); });
   return s;
@@ -52,8 +53,24 @@ export function useAsksBeforeClosing(open: boolean): void {
 
 /** What closed pages left of any talk goes up, without that talk being opened. */
 export function sendLeft(): void {
-  void leftTalks(shelf).then((slugs) => slugs.forEach(senderOf)).catch(() => undefined);
+  void leftTalks(shelf).then((slugs) => slugs.forEach((slug) => void senderOf(slug).look())).catch(() => undefined);
 }
+
+/** The sound of a talk that is not there any more goes into a new one; its slug, or why not. */
+export async function intoNewTalk(slug: string): Promise<{ slug: string } | { error: string }> {
+  const { data } = await post<TalkView>('/api/talks', {});
+  if (!data?.slug) return { error: data?.error ?? AWAY };
+  const [from, to] = [senderOf(slug), senderOf(data.slug)];
+  for (const { take, trouble } of from.get()) {
+    const all = trouble === 'gone' ? from.whole(take) : undefined;
+    if (!all) continue;
+    // there first, and only then away from here
+    await to.bring({ take: newPendingId(), ...all });
+    from.remove(take);
+  }
+  return { slug: data.slug };
+}
+export const removeSound = (slug: string, take: string): void => senderOf(slug).remove(take);
 
 type Said = { ok: true; view: TalkView } | { ok: false; away?: true; stale?: true; error: string };
 async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true }>>): Promise<Said> {
@@ -75,6 +92,8 @@ export function useTalk(slug: string) {
   const base = baseOf(slug);
   const [sender] = useState(() => senderOf(slug));
   const sending = useSyncExternalStore(sender.subscribe, sender.get, () => NONE);
+  /** Recordings of this talk in other tabs of this phone; undefined until that is known. */
+  const elsewhere = useSyncExternalStore(sender.subscribe, sender.elsewhere, () => undefined);
   const [view, setView] = useState<TalkView>();
   const [error, setError] = useState<string>();
   const [away, setAway] = useState(false);
@@ -83,7 +102,7 @@ export function useTalk(slug: string) {
   /** The part that is recorded again now. */
   const [againId, setAgain] = useState<string>();
   /** The new recording that is to count, until the Mac has heard of it. */
-  const [wish, setWish] = useState<{ part: string; id: string }>();
+  const [wish, setWish] = useState<Wish & { loose?: true }>();
   const seen = useRef<TalkView>(undefined);
   /** Answers that changed something so far: one that was asked for before the last of them may be older, and is let go. */
   const changes = useRef(0);
@@ -101,13 +120,15 @@ export function useTalk(slug: string) {
   const changed = useCallback((v: TalkView, at: number) => { const alone = at === changes.current && v.rev >= (seen.current?.rev ?? 0); changes.current++; if (alone) show(v); else void read(); }, [read, show]);
 
   useEffect(() => {
-    const look = () => { if (document.visibilityState === 'visible') { sender.nudge(); void read(); } };
+    const look = () => { if (document.visibilityState === 'visible') { sender.nudge(); void sender.look(); void read(); } };
     look();
+    // another tab may have been closed with something in it, or have begun something
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void sender.look(); }, AWAY_MS);
     document.addEventListener('visibilitychange', look);
     window.addEventListener('online', look);
     // two that land one after the other come in their order; a press that crosses one is read again
     const off = sender.onLanded((v) => changed(v, changes.current));
-    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); off(); };
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); window.removeEventListener('online', look); off(); };
   }, [changed, read, sender]);
 
   /** On their way, and not from this page: another tab records, or this page was closed in the middle. */
@@ -185,33 +206,47 @@ export function useTalk(slug: string) {
     sender.spare(line!);
     recorder.stop();
   }, [recorder, sender]);
+  /** The next choice that a closed page, or this one, still has to tell the Mac. */
+  const nextWish = useCallback(() => { void sender.kept.wishes().then(([w]) => setWish((had) => had ?? w)).catch(() => undefined); }, [sender]);
+  useEffect(nextWish, [nextWish]);
   /** The answer to `ask`: the new one counts (its id), or the old one goes on. */
   const choose = useCallback((id?: string) => {
     setLast((l) => l && { ...l, ask: undefined });
-    if (id && last?.old) setWish({ part: last.old.part, id });
-  }, [last]);
+    if (!id || !last?.old) return;
+    const w = { part: last.old.part, id };
+    setWish(w);
+    sender.kept.wish(w).catch(() => setWish((x) => (x === w ? { ...w, loose: true } : x)));
+  }, [last, sender]);
   // sent when the Mac is there, and again when it was not
   const wished = useRef<typeof wish>(undefined);
   useEffect(() => {
     if (!wish || away || wished.current === wish) return;
     wished.current = wish;
-    void change('use', wish).then((a) => {
-      const again = !a.ok && (a.away || a.stale);
-      setWish((w) => (w !== wish ? w : again ? { ...w } : undefined));
-      if (!a.ok && !again) setNotice(a.error);
+    void change('use', { part: wish.part, id: wish.id }).then(async (a) => {
+      if (!a.ok && (a.away || a.stale)) { setWish((w) => w && { ...w }); return; }
+      if (!a.ok) setNotice(a.error);
+      await sender.kept.unwish(wish.part).catch(() => undefined);
+      setWish((w) => (w?.part === wish.part && w.id === wish.id ? undefined : w));
+      nextWish();
     });
-  }, [wish, away, change]);
+  }, [wish, away, change, nextWish, sender]);
+  /** Another choice for the same part, by its own button. */
+  const use = useCallback((part: string, id: string) => {
+    setWish((w) => (w?.part === part ? undefined : w));
+    void sender.kept.unwish(part).catch(() => undefined);
+    void press('use', { part, id });
+  }, [press, sender]);
 
   const again = view?.parts.find((p) => p.part === againId);
   return useMemo(() => {
     const act = <A extends keyof TalkActs>(name: A, body: Omit<TalkActs[A], 'rev'>) => press(name, body);
     return {
-      view, error, notice, wish, sending, others, last, again, recorder, mic, record, neverMind, choose, act,
+      view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, act,
       /** What came of a recording that nobody records any more. */
       keepWhatCame: (c: Coming) => press('end', { take: c.take, bytes: c.bytes, how: 'cut' }),
       tryAgain: sender.again,
       remove: sender.remove,
     };
-  }, [view, error, notice, wish, sending, others, last, again, recorder, mic, record, neverMind, choose, press, sender]);
+  }, [view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, press, sender]);
 }
 export type TalkStore = ReturnType<typeof useTalk>;
