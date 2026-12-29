@@ -31,6 +31,7 @@ SAFE = 0.08, 0.05, 0.15         # what the apps lay over a picture: of its heigh
 GAP = 0.21                      # from the head up to the bubble, of its width: the dots' way
 RISES = 1.0, 2.2, 3.4, 4.9, 6.0         # how far up it stands, times GAP: higher where a neighbour's bubble is in the way
 LEANS = 0.30, 0.42, 0.18, 0.55, 0.06, 0.0     # how far beside the head's middle it stands, of its width: the first that has room
+SOLID = 'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'      # what can be seen of a thing
 FOOT = 0.80                     # thinking_shot(): the chin is not lower than this
 DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
 HELD = 0.66, 0.60               # what it holds is at most so wide and so high, of its width
@@ -58,12 +59,12 @@ def places(want, heads, k):
     """[(how far beside the head's middle, of its width; how far up, times its gap; its boxes() on some frames)]: where one of k of its size has room, the
     best first. want: dict(who, wide, high, gap, lean): its size as shares of the picture, -1 or 1 for a side; heads: {who: (left, right, top) on every
     frame} of all in the picture, whose faces go on below that"""
-    top, x = way(heads[want['who']]); w, h, g = (k * want[q] for q in ('wide', 'high', 'gap')); side = want['lean'] or (1 if sum(x) / len(x) <= 0.52 else -1); n = sorted({*range(0, len(x), 4), len(x) - 1}); out = []
+    top, x = way(heads[want['who']]); w, h, g = (k * want[q] for q in ('wide', 'high', 'gap')); side = want['lean'] or (1 if sum(x) / len(x) <= 0.52 else -1); n = range(len(x)); out = []
     others = [[(*o[i][:2], o[i][2], 9.0) for i in n] for who, o in heads.items() if who != want['who']]
     for rise, off in [(r, s * q) for r in RISES for q in LEANS for s in ((side,) if want['lean'] else (side, -side))]:
         at = [boxes(x[i] + off * w, top[i] - rise * g - h / 2, x[i], top[i], w, h) for i in n]; b = [q[0] for q in at]
         if min(q[0] for q in b) < SAFE[1] or max(q[1] for q in b) > 1 - SAFE[1] or min(q[2] for q in b) < SAFE[0]: continue
-        if not any(crossed(m, o[i]) for o in others for i, q in enumerate(at) for m in q): out.append((off, rise, at))
+        if not any(crossed(m, o[i]) for o in others for i, q in enumerate(at) for m in q): out.append((off, rise, at[::4] + at[-1:]))
     return out
 
 
@@ -186,7 +187,7 @@ def thinking_shot(fig, t0=0.0, t1=None, id=None, side=0.0, push=0.05, up=0.0, le
     SHOTS[-1]['thinks'] = who; return sid
 
 
-def _parts(o): return [q for q in [o, *o.children_recursive] if q.type in ('MESH', 'CURVE')]
+def _parts(o, more=()): return [q for q in [o, *o.children_recursive] if q.type in SOLID or q.type in more]
 
 
 def _ready(o, held):
@@ -194,10 +195,12 @@ def _ready(o, held):
     import bpy
     from mathutils import Matrix
     from .style import LINED
+    if o.parent and o.parent.name.startswith('bubble-held-'): bpy.data.objects.remove(held); return o.parent          # (it is in a bubble already: the same one again, as large)
     bpy.context.view_layer.update(); ps = _parts(o); dg = bpy.context.evaluated_depsgraph_get(); c = [q.matrix_world @ v.co for q in ps for v in q.evaluated_get(dg).to_mesh().vertices]; lo, hi = ([f(p[i] for p in c) for i in range(3)] for f in (min, max))
     if not ps: sys.exit('previz kit: bubble(): %s has nothing to see on it' % o.name)
     k = min(HELD[0] / max(1e-6, hi[0] - lo[0]), HELD[1] / max(1e-6, (hi[2] - lo[2]) * math.cos(math.radians(TIP)) + (hi[1] - lo[1]) * FLAT * math.sin(math.radians(TIP)))); o.parent = held; o.matrix_parent_inverse = Matrix.Scale(k, 4) @ Matrix.Translation([-(a + b) / 2 for a, b in zip(lo, hi)])
-    for q in ps: q[LINED] = 1.0; q.visible_shadow = False; q.hide_render = True          # (till build() shows it: a plate, or a shot it has no room in, has none)
+    for q in ps: q[LINED] = 1.0; q.visible_shadow = False
+    for q in _parts(o, ('LIGHT',)): q.hide_render = True          # (till build() shows it: a plate, or a shot it has no room in, has none)
     return held
 
 
@@ -251,16 +254,16 @@ def _photo(objects, held, size, blur, d):
     from .beauty import out_dir
     from .core import S
     px = 320; sc = bpy.data.scenes.new('bubble-photo'); cd = bpy.data.cameras.new('bubble-photo'); cd.type = 'ORTHO'; cd.ortho_scale = PHOTO * size; c = bpy.data.objects.new('bubble-photo', cd); path = os.path.join(out_dir(), 'bubble-photo.png'); r = sc.render
-    lamps = [o.copy() for o in S.sc.objects if o.type == 'LIGHT' and not o.hide_render and not o.get('hh_place')]
+    lamps = [o.copy() for o in S.sc.objects if o.type == 'LIGHT' and not o.hide_render and not o.get('hh_place') and o not in objects]
     for o in lamps: o.light_linking.receiver_collection = o.light_linking.blocker_collection = None        # (they name every character, which would all be worked out a second time)
-    for o in [c, *objects, *held, *lamps]: sc.collection.objects.link(o)
+    for o in dict.fromkeys([c, *objects, *held, *lamps]): sc.collection.objects.link(o)          # (a picture's card is what hangs there, and it hangs on nothing)
     c.location = (0, 0, d); sc.camera = c; sc.world = S.sc.world; r.engine = S.sc.render.engine; r.resolution_x = r.resolution_y = px; r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.filepath = path
     sc.view_settings.view_transform = S.sc.view_settings.view_transform; sc.eevee.taa_render_samples = 16; sc.frame_set(1); bpy.ops.render.render(write_still=True, scene=sc.name)
     im = bpy.data.images.load(path); a = np.empty(px * px * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(px, px, 4); bpy.data.images.remove(im); os.remove(path); bpy.data.scenes.remove(sc); [bpy.data.objects.remove(o) for o in [c, *lamps]]
     from .picture import lin
     a = np.dstack([lin(a[..., :3]) * a[..., 3:], a[..., 3]]); s = px / PHOTO * (0.008 + 0.06 * blur); n = int(3 * s); g = np.exp(-0.5 * (np.arange(-n, n + 1) / s) ** 2); g /= g.sum()
     for axis in (0, 1): a = np.apply_along_axis(np.convolve, axis, a, g, 'same')
-    deep = _deep(px, PHOTO); a = np.dstack([a[..., :3] / np.maximum(a[..., 3:], 1e-4), a[..., 3] * np.clip(deep(0, 0) / 0.02, 0, 1)]).astype(np.float32); im = bpy.data.images.new('bubble-photo', px, px, alpha=True, float_buffer=True); im.alpha_mode = 'STRAIGHT'; im.pixels.foreach_set(a.ravel()); im.update(); im.pack()
+    a = (a * np.clip(_deep(px, PHOTO)(0, 0) / 0.02, 0, 1)[..., None]).astype(np.float32); im = bpy.data.images.new('bubble-photo', px, px, alpha=True, float_buffer=True); im.alpha_mode = 'PREMUL'; im.pixels.foreach_set(a.ravel()); im.update(); im.pack()
     m = bpy.data.materials.new('bubble-photo'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); t, em, no, mx, out = (nt.nodes.new('ShaderNode' + k) for k in ('TexImage', 'Emission', 'BsdfTransparent', 'MixShader', 'OutputMaterial')); t.image = im
     for p, q in ((t.outputs['Color'], em.inputs['Color']), (t.outputs['Alpha'], mx.inputs[0]), (no.outputs[0], mx.inputs[1]), (em.outputs[0], mx.inputs[2]), (mx.outputs[0], out.inputs['Surface'])): nt.links.new(p, q)
     m.surface_render_method = 'BLENDED'; me = bpy.data.meshes.new('bubble-photo'); me.from_pydata([(x * PHOTO / 2, y * PHOTO / 2, 0) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [], [(0, 1, 2, 3)]); uv = me.uv_layers.new(name='uv')
@@ -301,7 +304,7 @@ def build():
     N = sys.modules['kit.nametag']; recs = sorted((r for r in _all() if r['who'] in FIGS), key=lambda r: r['t']); out = []
     if not recs: return out
     ink, line = _colour(); ratio = S.aspect[0] / S.aspect[1]; short = min(1.0, ratio); view = S.sc.view_settings.view_transform; rim = RIM * line / (WIDE * short); from .backdrop import _painted
-    paper, dark = _painted(_painting(), view), N._paint('bubble-line', ink); paper.name = 'bubble-paper'; shape = _flat('bubble', cloud(), cloud(rim), paper, dark); done = {}
+    paper, dark = _painted(_painting(), view), N._paint('bubble-line', ink); paper.name = 'bubble-paper'; shape = _flat('bubble', cloud(), cloud(rim), paper, dark); done = set()
     ball = lambda r: [(r * math.cos(math.tau * i / 40), 0.86 * r * math.sin(math.tau * i / 40)) for i in range(40)]; rounds = [_flat('bubble-dot', ball(r), ball(r + rim), paper, dark) for r, _ in DOTS]
     def new(name, me=None, parent=None):
         o = bpy.data.objects.new(name, me); S.sc.collection.objects.link(o); o.parent = parent; o.visible_shadow = False; o['hh_bubble'] = True; return o
@@ -331,21 +334,21 @@ def build():
             far = min(_far(s_, sec(f), boxes(*p, k * wide, k * high)[0]) for f, p in zip(range(first, last), spot))
             for f, (x, y, hx, hy) in zip(range(first, last), spot):
                 diag = cam_state(s_, sec(f))[4]; d = min(far, N._sharp(s_, sec(f))); h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); W = k * size * WIDE * min(w_, h_); at, turn = _lens(s_, f); key(root, f, at, 1.0, turn)
-                lx = lambda u, v, z=0.0: ((u - 0.5) * w_, (0.5 - v) * h_, -d + z); up = lambda j: (sprung(f, first + LATER[j]) if comes else 1.0) * (burst(f, last - 1) if goes else 1.0); breath = 1 + 0.012 * math.sin(math.tau * 0.45 * sec(f))
+                lx = lambda u, v, z=0.0, w_=w_, h_=h_, d=d: ((u - 0.5) * w_, (0.5 - v) * h_, -d + z); up = lambda j: (sprung(f, first + LATER[j]) if comes else 1.0) * (burst(f, last - 1) if goes else 1.0); breath = 1 + 0.012 * math.sin(math.tau * 0.45 * sec(f))
                 key(body, f, lx(x, y), max(1e-4, W * up(2) * breath))
                 for j, (o, (u, v, _)) in enumerate(zip(two, dots(x, y, hx, hy, k * wide, k * high))): key(o, f, lx(u, v + 0.004 * math.sin(2.2 * sec(f) + j), 0.01), max(1e-4, W * up(j)))
                 geo[f] = lx, x, y, W, d
             seen([body, *two], range(first, last))
             for r, c, e in mine:
                 if r['kind'] == 'empty': continue
-                fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3:]
+                fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held, ('LIGHT',)); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3:]
                 for q in parts: q.hide_render = False
-                if beauty() and any(is_grey(q.active_material) for q in parts if q.active_material): sys.exit('previz kit: bubble(%s): %s is one of the kit\'s greys, and a finished shot shows none: give it a material of its own (setmat())' % (who, r['thing']))
-                if r['kind'] == 'thing' and len({*done.setdefault(held.name, []), lab}) > 1:              # (a second cut: its own copy, or one root would have two shots' keys)
+                if beauty() and any(is_grey(q.active_material) for q in parts if q.type != 'LIGHT' and q.active_material): sys.exit('previz kit: bubble(%s): %s is one of the kit\'s greys, and a finished shot shows none: give it a material of its own (setmat())' % (who, r['thing']))
+                if r['kind'] == 'thing' and held.name in done:              # (a second time, in another cut, another bubble or this one: its own copy, or one would have the keys of two)
                     held, parts = _again(held, parts, new)
-                done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + TIP)) if r['kind'] == 'thing' else Quaternion()
+                done.add(held.name); lean_ = Quaternion((1, 0, 0), math.radians(-90 + TIP)) if r['kind'] == 'thing' else Quaternion()
                 if r['blur']:
-                    held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W, W * FLAT, W); me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
+                    held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W, W * FLAT if r['kind'] == 'thing' else W, W); me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
                 held.parent = root
                 for f in fs:
                     lx, x, y, W, d = geo[f]; q = (sprung(f, c + (LATER[3] if c == first else 0)) if c > a else 1.0) * (burst(f, last - 1) if goes and e == last else 1.0); z = 0.24 * W; q = min(q, 1.0) if r['blur'] else q; k_ = max(1e-4, W * q * (d - 1.5 * z) / d); turn = Quaternion((0, 1, 0), math.radians(16) * math.sin(math.tau * 0.22 * (sec(f) - sec(c)) + 0.6)) if r['kind'] == 'thing' and not r['blur'] else Quaternion()

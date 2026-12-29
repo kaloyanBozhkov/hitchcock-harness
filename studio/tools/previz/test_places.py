@@ -154,6 +154,13 @@ class InBlender(unittest.TestCase):
         self.assertEqual(line('POSTER'), 'POSTER False True WALL False True SOFA True'); self.assertEqual(line('LAMP'), 'LAMP -0.50 2'); self.assertEqual(line('TURNED'), 'TURNED True', 'a piece turns round its own middle'); out = json.loads(line('OUT')[4:]); self.assertIn('wall-N', out['1']); self.assertNotIn('sofa', out['2'])
         self.assertTrue(line('POP').startswith('POP'), said[-1500:]); pop, widest = float(line('POP').split()[1]), float(line('POP').split()[3]); self.assertGreater(pop, 1.1); self.assertLessEqual(widest, 1.0)
 
+    def test_a_picture_that_fades_at_once_is_gone_on_the_next_frame(self):
+        said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+from kit.core import fcurves
+setup('S5', 2.0); R = room('den'); R.picture('poster', 'poster.png'); R.fade('poster', 1.0, over=0.0); R.fade('poster', 1.5, to='picture', over=0.25); tree = bpy.data.objects[R.prints['poster']['object']].data.materials[0].node_tree
+print('FADE', ' '.join('%.2f' % c.evaluate(F(t) + d) for c in fcurves(tree) for t, d in ((1.0, 0), (1.0, 1), (1.5, 0), (1.5, 6))))""", 'S5.py'); line = next((x for x in said.split('\n') if x.startswith('FADE')), said[-2000:]); v = [float(q) for q in line.split()[1:]]
+        self.assertEqual(v[:2], [0.0, 1.22]); self.assertEqual(v[6:], [0.0, 1.22]); self.assertEqual(v[3], 1.22, 'and it stays gone')
+
     def test_the_look_leaves_the_room_its_colours(self):
         said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); sys.argv += ['--beauty', 'draft']; from kit import *
 from kit import beauty, places, style; from types import SimpleNamespace
