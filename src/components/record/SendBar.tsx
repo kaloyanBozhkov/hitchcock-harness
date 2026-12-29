@@ -11,18 +11,18 @@ const READY = new Set<RecordLine['step']>(['recorded', 'right', 'mine', 'said', 
 const TODO = new Set<RecordLine['step']>(['todo', 'nothing']);
 
 /** What a press would send, and what it would not. */
-export function toSend(sheet: RecordSheet, own: (character: string) => boolean): { ready: number; missing: string[]; /** Said otherwise, and not answered yet. */ asked: string[]; listening: number; left: number; ai: RecordCharacter[]; spoken: number } {
+export function toSend(sheet: RecordSheet, own: (character: string) => boolean): { ready: number; missing: string[]; /** Said otherwise, and not answered yet. */ asked: string[]; listening: number; /** Still being cut out of the talk. */ coming: string[]; left: number; ai: RecordCharacter[]; spoken: number } {
   const per = sheet.scenes.map((s) => ({ s, mine: s.lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => own(l.character) && l.words) }));
   const mine = per.flatMap((p) => p.mine.map((x) => x.l));
   const ready = mine.filter((l) => READY.has(l.step)).length;
-  const where = (of: (step: RecordLine['step']) => boolean) => per.flatMap(({ s, mine: m }) => { const ns = m.filter(({ l }) => of(l.step)).map((x) => x.n); return ns.length ? [`${sceneWords(s)}, ${ns.length > 1 ? 'lines' : 'line'} ${list(ns)}`] : []; });
-  const [missing, asked] = [where((x) => TODO.has(x)), where((x) => x === 'words')];
+  const where = (of: (step: RecordLine['step'], l: RecordLine) => boolean) => per.flatMap(({ s, mine: m }) => { const ns = m.filter(({ l }) => of(l.step, l)).map((x) => x.n); return ns.length ? [`${sceneWords(s)}, ${ns.length > 1 ? 'lines' : 'line'} ${list(ns)}`] : []; });
+  const [missing, asked, coming] = [where((x, l) => TODO.has(x) && !l.coming), where((x) => x === 'words'), where((_, l) => !!l.coming)];
   const listening = mine.filter((l) => l.step === 'listening').length;
-  return { ready, missing, asked, listening, left: ready + listening + mine.filter((l) => TODO.has(l.step) || l.step === 'words').length, ai: sheet.characters.filter((c) => c.untold), spoken: mine.length };
+  return { ready, missing, asked, listening, coming, left: ready + listening + mine.filter((l) => TODO.has(l.step) || l.step === 'words').length, ai: sheet.characters.filter((c) => c.untold), spoken: mine.length };
 }
 
 export function SendBar({ sheet, own, store, busy }: { sheet: RecordSheet; own: (character: string) => boolean; store: RecordStore; /** Something records, or is on its way up. */ busy: boolean }) {
-  const { ready, missing, asked, listening, left, ai, spoken } = toSend(sheet, own);
+  const { ready, missing, asked, listening, coming, left, ai, spoken } = toSend(sheet, own);
   if (!spoken && !ai.length) return null;
   const kept = sheet.scenes.some((s) => s.lines.some((l) => own(l.character) && l.step === 'kept'));
   const label = ready ? `Send ${ready < left ? `${ready} of ${plural(left, 'line')}` : plural(ready, 'line')}` : ai.length ? 'Send your choice' : 'Send';
@@ -32,7 +32,7 @@ export function SendBar({ sheet, own, store, busy }: { sheet: RecordSheet; own: 
       : [...store.pending.values()].some((p) => p.state === 'failed') ? 'A recording is not saved yet. Try it again first, then send.'
         : asked.length ? `Answer first what you said differently: ${asked.join('; ')}.`
           : listening ? (sheet.talk ? 'Your Mac is writing down a talk first. Then it listens to what you recorded.' : 'Your Mac is listening to what you recorded.')
-            : ready || ai.length ? [ready && missing.length && `Missing: ${missing.join('; ')}.`, also].filter(Boolean).join(' ')
+            : ready || ai.length || coming.length ? [coming.length && `On their way from your talk: ${coming.join('; ')}.`, ready && missing.length && `Missing: ${missing.join('; ')}.`, also].filter(Boolean).join(' ')
               : left ? 'Record your lines, then send them.'
                 : kept ? 'Everything is with your Mac.' : 'All your lines are in the film.';
   return (

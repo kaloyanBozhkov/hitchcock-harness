@@ -2,13 +2,14 @@
 (src/server/record/fromTalk.ts); record_page.py make --talk <slug> has found where each such line is, and that it can be cut out there.
     FILM=<film> .venv/bin/python tools/voices/talk_lines.py cut --line V05
 Reads the list (voices/record/sheet.json, never spec.py) and that stretch of the talk's recording, looks once more whether its words
-are the line's and the voice rests at both ends (talk.py rests_beside()), and writes audio/own/V05-talk-<n>.wav, with its words beside it
+are the line's and it can be cut out there (talk.py span()), and writes audio/own/V05-talk-<n>.wav, with its words beside it
 (.stt.json), so that own_voice.py files it as any other recording and nobody hears it again. The talk is only read.
 Prints one line of JSON:
     {line, state: "cut", file, seconds, fold}   the new recording, and the words it is for, as they are compared
-    {line, state: "gone"}                       the talk does not have it (any more), or not so that it can be cut out
-Exit 0 for both; anything else: it could not be done, and stderr says why.
-The cut is in the middle of the rest right beside the line, KEEP from it at most, with a fade of FADE at the edge.
+    {line, state: "record", why}                it can't be cut out cleanly: "runs on", "unwritten" or "pause" (talk.py span())
+    {line, state: "gone"}                       the talk does not have it any more
+Exit 0 for all; anything else: it could not be done, and stderr says why.
+The cut has a fade of FADE at the edges.
 Needs numpy and ffmpeg. Tested by tools/voices/test_talk_lines.py."""
 import argparse, json, os, re, subprocess, sys
 sys.dont_write_bytecode = True
@@ -17,7 +18,6 @@ import numpy as np
 import film, record_page, speech, talk
 
 RATE = speech.RATE
-KEEP = 1.0                          # s of a rest that are kept, and half of it at most: the word beside it begins softly, or dies away
 FADE = 0.010                        # s
 
 
@@ -27,16 +27,6 @@ def stretch(path, start, end):
     r = subprocess.run([film.FFMPEG, '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], capture_output=True)
     if r.returncode or not r.stdout: raise talk.Refused('the talk\'s recording could not be read: ' + (r.stderr.decode(errors='replace').strip().split('\n')[-1] or 'no sound in it'))
     return np.frombuffer(r.stdout, '<f4').astype(float)
-
-
-def ends(part, i, j):
-    """(from, to) in s of the words i to j of a part, with the rest at either end; None when they run on into others."""
-    beside = talk.rests_beside(part, i, j)
-    if not beside: return None
-    (before, after), W = beside, part['words']
-    a = max(sum(before) / 2, before[1] - KEEP) if before else max(0.0, W[i]['start'] - KEEP)
-    b = min(sum(after) / 2, after[0] + KEEP) if after else min(part['seconds'], W[j]['end'] + KEEP)
-    return a, b
 
 
 def new_name(F, line):
@@ -55,10 +45,10 @@ def cut(F, lid):
     folder, _, P = talk.open_talk(str(S['talk'])); at = line['talk']
     place, part = next(((k, p) for k, p in enumerate(P['parts'], 1) if not p.get('out') and p['counts'] == at.get('recording')), (0, None))
     said = talk.part_of(folder, part, place) if part else {'words': []}; W = said['words']; texts = [l['words'] for s in S['scenes'] for l in s['lines'] if l['character'] in S['own']]
-    i, j = (next((k for k, w in enumerate(W) if w['n'] == at.get(e)), None) for e in ('first', 'last'))
-    if i is None or j is None or record_page.fold_of(W[i:j + 1], texts, eq) != line['fold']: return gone
-    span = ends(said, i, j)
-    if not span: return gone
+    i, j = at.get('first'), at.get('last')
+    if not all(type(k) is int and 0 <= k < len(W) for k in (i, j)) or record_page.fold_of(W[i:j + 1], texts, eq) != line['fold']: return gone
+    span = talk.span(talk.with_rests(folder, said), i, j)
+    if isinstance(span, str): return dict(line=lid, state='record', why=span)
     y = stretch(talk.own(folder, said['file']), *span).copy(); n = min(int(FADE * RATE), len(y) // 2); y[:n] *= np.linspace(0, 1, n); y[len(y) - n:] *= np.linspace(1, 0, n)
     if speech.empty(32768 * y): return gone
     name, seconds = new_name(F, lid), len(y) / RATE; path = os.path.join(F, name); half = f'{os.path.dirname(path)}/.{os.path.basename(path)}.half'

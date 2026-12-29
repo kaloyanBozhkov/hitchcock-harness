@@ -3,7 +3,7 @@
 The list needs the standard library only, as the tool does; the cuts need numpy and ffmpeg (skipped without numpy). Whisper never runs: a
 stand-in for uv stops whoever asks for it. The talk is made of tones, one a word, over a room that hisses: so it can be told to the
 millisecond what is in a cut."""
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 try: import numpy as np
@@ -48,7 +48,7 @@ class Spoon(unittest.TestCase):
         with open(p, 'w', encoding='utf-8') as fh: fh.write(d if isinstance(d, str) else json.dumps(d))
 
     def hear(self, part, W, **more):
-        self.words[part] = W; rests = [[round(a['end'], 3), round(b['start'], 3)] for a, b in zip(W, W[1:]) if b['start'] - a['end'] > 0.15]
+        self.words[part] = W; rests = [[round(a, 3), round(b, 3)] for a, b in zip([0, *(w['end'] for w in W)], [*(w['start'] for w in W), 20]) if b - a > 0.15]
         self.put(self.talk, f'recordings/{part}-1.stt.json', dict(dict(language='en', words=W, rests=rests), **more))
 
     def lines(self, *rows, **tables):
@@ -67,10 +67,10 @@ class Spoon(unittest.TestCase):
     def list(self):
         with open(os.path.join(self.film, 'voices', 'record', 'sheet.json'), encoding='utf-8') as fh: return json.load(fh)
 
-    def places(self, runs_on=False):
-        """{line: what the talk says there}, of those that can be cut out of it, or of those that run on"""
+    def places(self, why=None):
+        """{line: what the talk says there}, of those that can be cut out of it, or of those that can't, for this reason"""
         S = self.list(); at = lambda t: (t['recording'], ' '.join(w['text'] for w in self.words[t['recording'][:3]][t['first']:t['last'] + 1]))
-        return S.get('talk'), {l['id']: at(l['talk']) for s in S['scenes'] for l in s['lines'] if 'talk' in l and ('runs_on' in l['talk']) == runs_on}
+        return S.get('talk'), {l['id']: at(l['talk']) for s in S['scenes'] for l in s['lines'] if 'talk' in l and l['talk'].get('why') == why}
 
 
 class TheList(Spoon):
@@ -85,8 +85,8 @@ class TheList(Spoon):
     def test_a_line_that_runs_on_is_to_be_recorded(self):
         """in the middle of a sentence, at either end; and named, with its place"""
         self.lines(('V01', 'C01', 'it was silver'), ('V02', 'C01', 'talk about my spoon'), ('V03', 'C01', 'Somebody took'), ('V04', 'C01', 'and nobody saw it.')); out = self.make('--own', 'C01', '--talk', SLUG)
-        self.assertEqual(self.places()[1], {'V04': ('P01-1', 'and nobody saw it.')}); self.assertEqual(self.places(True)[1], {'V01': ('P02-1', 'it was silver'), 'V02': ('P01-1', 'talk about my spoon.'), 'V03': ('P02-1', 'Somebody took')})
-        self.assertRegex(out, r'to record, as they run on .*: V01 \(part 2, 0:07\), V02 \(part 1, 0:02\), V03 \(part 2, 0:01\)\. A passage beside it may do\n')
+        self.assertEqual(self.places()[1], {'V04': ('P01-1', 'and nobody saw it.')}); self.assertEqual(self.places('runs on')[1], {'V01': ('P02-1', 'it was silver'), 'V02': ('P01-1', 'talk about my spoon.'), 'V03': ('P02-1', 'Somebody took')})
+        self.assertRegex(out, r'to record, as they run on .*: V01 \(part 2, 0:07\), V02 \(part 1, 0:02\), V03 \(part 2, 0:01\)\n')
 
     def test_said_twice_the_one_that_can_be_cut_out(self):
         P = self.words['P02']; self.hear('P02', [dict(w, text='spoon') if w['text'] == 'spoon,' else w for w in P])                       # the last time without a comma
@@ -95,23 +95,47 @@ class TheList(Spoon):
     def test_where_the_voice_rests(self):
         """a stop or a comma, and a pause that is long enough for it; nothing between that no word stands for"""
         import talk
-        W = lambda first, gap: [dict(text=first, start=1.0, end=2.0), dict(text='And', start=2.0 + gap, end=3.0 + gap)]; rest = lambda first, gap, *rests: talk.rest_between(W(first, gap), 1, [list(r) for r in rests])
-        for first, taken in (('spoon.', True), ('spoon."', True), ('spoon?', True), ('spoon…', True), ('spoon,', False), ('spoon', False), ('spoon-', False), ("'", False)): self.assertEqual(bool(rest(first, 0.2, (2.0, 2.2))), taken, first)
-        self.assertEqual((rest('spoon,', 0.3, (2.0, 2.3)), rest('spoon.', 0.1, (2.0, 2.1)), rest('spoon.', 0.5), rest('spoon.', 0.5, (9, 10))), ([(2.0, 2.3)], [], [], []))
+        W = lambda first, gap, **more: [dict(n=0, text=first, start=1.0, end=2.0, **more), dict(n=1, text='And', start=2.0 + gap, end=3.0 + gap)]; rest = lambda first, gap, *rests, **more: talk.rest_between(W(first, gap, **more), 1, [list(r) for r in rests])
+        for first, taken in (('spoon.', True), ('spoon."', True), ('spoon?', True), ('spoon…', True), ('spoon,', False), ('spoon', False), ('spoon-', False), ("'", False)): self.assertEqual(rest(first, 0.2, (2.0, 2.2)) != 'runs on', taken, first)
+        self.assertEqual((rest('spoon,', 0.3, (2.0, 2.3)), rest('spoon.', 0.1, (2.0, 2.1)), rest('spoon.', 0.5), rest('spoon.', 0.5, (9, 10))), ([(2.0, 2.3)], 'runs on', 'runs on', 'runs on'))
         self.assertEqual(rest('spoon.', 1.4, (2.0, 2.3), (2.6, 3.4)), [(2.0, 2.3), (2.6, 3.4)])                                          # a short "um" that Whisper left out
-        self.assertEqual(rest('spoon.', 2.0, (2.0, 2.3), (3.0, 4.0)), [])                                                                 # more than that: nobody knows what
+        self.assertEqual(rest('spoon.', 2.0, (2.0, 2.3), (3.0, 4.0)), 'unwritten')                                                        # more than that: nobody knows what
+        self.assertEqual((rest('Neve', 0.2, (2.0, 2.2), heard='Neave.'), rest('Neve.', 0.2, (2.0, 2.2), heard='Neave')), ([(2.0, 2.2)], 'runs on'))      # the owner put a name right: the stop is still Whisper's
+        two = [dict(n=0, text='Niamh', start=1.0, end=1.5, heard='Neave.'), dict(n=0, text='Neve.', start=1.5, end=2.0, heard='Neave.'), dict(n=2, text='And', start=2.3, end=3.0)]
+        self.assertEqual((talk.rest_between(two, 1, [[1.4, 1.6]]), talk.rest_between(two, 2, [[2.0, 2.3]])), ('runs on', [(2.0, 2.3)]))
+
+    def test_speech_that_whisper_left_out(self):
+        """in the middle of a line, or in the time of one of its words; at the part's own beginning and end it stays outside; and a long pause"""
+        import talk
+        W = lambda *at: [dict(n=n, text=t, start=a, end=b) for n, (t, a, b) in enumerate(at)]; span = lambda words, i, j, *rests, seconds=20, **more: talk.span(dict(words=words, rests=[list(r) for r in rests], seconds=seconds, **more), i, j)
+        near = lambda got, *want: self.assertEqual([round(v, 3) for v in got], list(want))
+        said = W(('Who', 1.0, 1.4), ('cares.', 4.0, 4.5), ('Me.', 6.0, 6.4)); self.assertEqual(span(said, 0, 1, (0, 1), (4.5, 6)), 'unwritten'); self.assertEqual(span(said, 0, 1, (0, 1), (1.4, 4), (4.5, 6)), 'pause'); near(span(W(('Who', 1.0, 1.4), ('cares.', 2.8, 3.3), ('Me.', 6.0, 6.4)), 0, 1, (0, 1), (1.4, 2.8), (3.3, 6)), 0.0, 4.3)
+        self.assertEqual(span(W(('and', 1.0, 3.9), ('so.', 3.9, 4.2)), 0, 1, (0, 1), (4.2, 20)), 'unwritten'); near(span(W(('1984', 1.0, 3.9),), 0, 0, (0, 1), (3.9, 20)), 0.0, 4.9)
+        one = W(('Yes.', 5.0, 5.4))
+        near(span(one, 0, 0, (0, 5.0), (5.4, 20)), 4.0, 6.4); near(span(one, 0, 0, (0, 0.5), (4.5, 5.0), (5.4, 5.8)), 4.75, 5.6)                 # somebody speaks from 0.5 to 4.5, and from 5.8 on
+        self.assertEqual((span(one, 0, 0, (0, 4.0), (5.4, 20)), span(one, 0, 0, (0, 5.0)), span(one, 0, 0, (0, 5.0), (6.5, 20))), ('runs on',) * 3)      # …and up to the word itself, or on from it
+        near(span(W(('Yes.', 0.1, 0.5)), 0, 0, (0.5, 0.9), seconds=0.9), 0, 0.9); near(span(W(('Yes.', 0.1, 0.5)), 0, 0, seconds=0.6), 0, 0.6); self.assertEqual(span(W(('Yes.', 0.1, 0.5)), 0, 0, seconds=0.6, cut=True), 'runs on')      # the call came in the middle of it, perhaps
+
+    def test_a_name_that_the_owner_put_right(self):
+        """one word mended to two: a line can end with both, and not between them"""
+        import record_page, talk
+        W = [dict(n=n, text=t, start=a, end=b, **more) for n, t, a, b, more in ((0, 'I', 1.0, 1.2, {}), (1, 'saw', 1.2, 1.5, {}), (2, 'Niamh', 1.5, 1.8, dict(to=2, heard='Neave.')), (2, 'Neve', 1.8, 2.1, dict(to=2, heard='Neave.')), (3, 'Who?', 2.5, 2.9, {}))]
+        part = dict(words=W, rests=[[0, 1], [2.1, 2.5], [2.9, 20]], seconds=20, recording='P01-1', n=1, language='en'); lines = lambda text: [dict(id='V01', words=text, fold=' '.join(record_page.folded(text, {})), language='en')]
+        with unittest.mock.patch.object(talk, 'open_talk', return_value=('', {}, dict(parts=[{}]))), unittest.mock.patch.object(talk, 'part_of', return_value=part):
+            got = record_page.in_the_talk(SLUG, lines('I saw Niamh Neve.'), {})['V01']; self.assertEqual((got['first'], got['last'], got['end'], 'why' in got), (0, 3, 2.1, False))
+            self.assertEqual(record_page.in_the_talk(SLUG, lines('I saw Niamh'), {})['V01']['why'], 'runs on')
 
     def test_no_word_is_in_two_lines(self):
         """two lines of the same words take the last two times, in order; a line inside a longer one finds none"""
         self.lines(('V01', 'C01', 'Somebody took my spoon.'), ('V02', 'C01', 'Somebody took my spoon.'), ('V03', 'C01', 'Somebody took my spoon.')); self.make('--own', 'C01', '--talk', SLUG)
         self.assertEqual({k: v[0] for k, v in self.places()[1].items()}, {'V02': 'P01-1', 'V03': 'P02-1'})
-        self.lines(('V01', 'C01', 'it was mine'), ('V02', 'C01', 'and yes it was silver and it was mine')); self.make(); self.assertEqual((list(self.places()[1]), self.places(True)[1]), (['V02'], {}))
+        self.lines(('V01', 'C01', 'it was mine'), ('V02', 'C01', 'and yes it was silver and it was mine')); self.make(); self.assertEqual((list(self.places()[1]), self.places('runs on')[1]), (['V02'], {}))
 
     def test_numbers_names_and_words_nobody_said(self):
         self.lines(('V01', 'C01', "25 years ago in Neve's kitchen."), EQUIV={"niamh's": "neve's", '25': 'twenty five'}); self.make('--own', 'C01', '--talk', SLUG)
         self.assertEqual(self.places()[1], {'V01': ('P02-1', "twenty five years ago in Niamh's kitchen.")})
         W = self.words['P02']; self.hear('P02', W, invented=[len(W) - 1], times=[[w['start'], w['end']] for w in W])
-        self.lines(('V01', 'C01', 'and yes it was silver and it was mine')); self.make(); self.assertEqual((self.places()[1], self.places(True)[1]), ({}, {}))
+        self.lines(('V01', 'C01', 'and yes it was silver and it was mine')); self.make(); self.assertEqual((self.places()[1], self.places('runs on')[1]), ({}, {}))
 
     def test_another_language(self):
         """a Bulgarian number of three words is one; a character of another language takes nothing from an English part"""
@@ -121,12 +145,13 @@ class TheList(Spoon):
         self.assertEqual(self.places()[1], {'V01': ('P01-1', 'двадесет и пет лъжици вчера.')})
 
     def test_words_from_before_the_rests_were_noted(self):
-        W = self.words['P02']; self.put(self.talk, 'recordings/P02-1.stt.json', dict(language='en', words=W)); self.lines(('V01', 'C01', 'Yes.')); self.make('--own', 'C01', '--talk', SLUG); self.assertEqual(list(self.places(True)[1]), ['V01'])
+        W = self.words['P02']; self.put(self.talk, 'recordings/P02-1.stt.json', dict(language='en', words=W)); self.lines(('V01', 'C01', 'Yes.')); out = self.make('--own', 'C01', '--talk', SLUG); self.assertEqual(list(self.places('unmeasured')[1]), ['V01']); self.assertRegex(out, 'the page says .*: V01')
 
     def test_kept_by_the_next_run_and_the_film_goes_on_without_it(self):
         rows = [('V01', 'C01', 'Yes.'), ('V02', 'C01', 'Quite new.')]; self.lines(*rows); self.make('--own', 'C01', '--talk', SLUG)
         self.lines(*rows, ('V03', 'C01', 'And nobody saw it.')); self.make(); self.assertEqual((self.places()[0], list(self.places()[1])), (SLUG, ['V01', 'V03']))
-        shutil.rmtree(self.talk); self.assertIn('there is no talk', self.make()); self.assertEqual(self.places(), (SLUG, {}))
+        shutil.rmtree(self.talk); self.assertIn('there is no talk', self.make()); self.assertEqual((self.places()[0], list(self.places()[1])), (SLUG, ['V01', 'V03']))      # what was found stays
+        self.lines(('V01', 'C01', 'Yes, quite.')); self.make(); self.assertEqual(self.places(), (SLUG, {}))
 
     def test_a_talk_that_is_not_there(self):
         self.lines(('V01', 'C01', 'and it was mine'))
@@ -184,13 +209,10 @@ class TheCut(Spoon):
         self.assertEqual(self.folder(), before); self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), [f'V0{n}-talk-1.{e}' for n in (1, 2) for e in ('stt.json', 'wav')])
         self.assertEqual(self.cut('V01')['file'], 'audio/own/V01-talk-2.wav')       # never over another
 
-    def test_the_ends_of_a_cut(self):
-        """a second of a long pause at most; the first and the last words of a part; a short "um" beside the line stays out"""
-        import talk_lines
-        W = [dict(text=t, start=a, end=b) for t, a, b in (('So.', 0.3, 0.6), ('Who', 5.0, 5.4), ('cares.', 5.4, 6.0), ('Me.', 8.0, 8.4))]; at = lambda i, j, *rests: talk_lines.ends(dict(words=W, rests=[list(r) for r in rests], seconds=9), i, j)
-        for got, want in ((at(1, 2, (0.6, 5.0), (6.0, 8.0)), (4.0, 7.0)), (at(0, 0, (0.6, 5.0)), (0.0, 1.6)), (at(3, 3, (6.0, 8.0)), (7.0, 9)), (at(1, 2, (0.6, 3.0), (3.4, 5.0), (6.0, 6.3), (6.7, 8.0)), (4.2, 6.15))): self.assertEqual([round(v, 3) for v in got], [round(v, 3) for v in want])
-        self.assertIsNone(talk_lines.ends(dict(words=W, rests=[[6.0, 8.0]], seconds=9, cut=True), 3, 3))      # the call came in the middle of its last word, perhaps
-        self.assertIsNone(at(1, 1, (0.6, 5.0))); self.assertIsNone(at(1, 2, (0.6, 5.0)))
+    def test_a_part_from_before_the_rests_were_noted(self):
+        """they are measured then, and nothing is written into the talk"""
+        self.lines(('V01', 'C01', 'Yes.'), ('V02', 'C01', 'and yes it')); W = self.words['P02']; self.put(self.talk, 'recordings/P02-1.stt.json', dict(language='en', words=W)); self.make('--own', 'C01', '--talk', SLUG); before = self.folder()
+        got = self.cut('V01'); self.assertEqual((got['state'], round(got['seconds'], 1)), ('cut', 1.0)); self.assertEqual(self.cut('V02'), dict(line='V02', state='record', why='runs on')); self.assertEqual(self.folder(), before)
 
     def test_filed_as_any_recording_without_hearing_it_again(self):
         """own_voice.py takes it for the line, in every edit, though nobody can listen here"""
@@ -216,7 +238,7 @@ class TheCut(Spoon):
     def test_what_the_talk_does_not_have_any_more(self):
         """other words now, a part that is left out or recorded again, no talk at all: said, and nothing is written"""
         self.lines(('V01', 'C01', 'And nobody saw it.')); self.make('--own', 'C01', '--talk', SLUG); W = self.words['P01']; gone = dict(line='V01', state='gone')
-        self.hear('P01', [dict(w, text='heard') if w['text'] == 'saw' else w for w in W]); self.assertEqual(self.cut('V01'), gone); self.hear('P01', W, rests=[]); self.assertEqual(self.cut('V01'), gone); self.hear('P01', W)
+        self.hear('P01', [dict(w, text='heard') if w['text'] == 'saw' else w for w in W]); self.assertEqual(self.cut('V01'), gone); self.hear('P01', W, rests=[]); self.assertEqual(self.cut('V01'), dict(line='V01', state='record', why='runs on')); self.hear('P01', W)
         self.page['parts'][0]['out'] = True; self.put(self.talk, 'page.json', self.page); self.assertEqual(self.cut('V01'), gone); del self.page['parts'][0]['out']
         self.page['parts'][0].update(counts='P01-2', recordings=[*self.page['parts'][0]['recordings'], dict(self.page['parts'][0]['recordings'][0], id='P01-2', file='recordings/P01-2.m4a')]); self.put(self.talk, 'page.json', self.page); self.assertEqual(self.cut('V01'), gone)
         self.assertIn('no line V09', self.run_('talk_lines.py', 'cut', '--line', 'V09', code=1))
