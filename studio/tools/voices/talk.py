@@ -57,9 +57,10 @@ class Linked(Refused):
 
 
 def own(folder, rel):
-    """The path of a file in a talk's folder, when neither it nor a folder on the way there is a link."""
+    """The path of a file in a talk's folder, when neither it nor a folder on the way there is a link, and no step leads out."""
     at = folder
     for step in rel.split('/'):
+        if step in ('', '.', '..'): raise Linked(f'{rel} is no place in the talk')
         at = os.path.join(at, step)
         if os.path.islink(at): raise Linked(f'{at} is a link to another place, and that is not followed')
     return at
@@ -146,13 +147,21 @@ def in_one_line(slug, talk, page):
     return f"{talk['title']} · {talk['made'][:10]} · {much} · {'complete, all written down' if complete else 'done' if page.get('done') else 'open'} · {link(slug)[0]}"
 
 
+def sound_page(P):
+    """Whether every recording is named and kept as the app does it (store.ts readPage): what stands here becomes a file's name."""
+    try:
+        return all(re.fullmatch(r'P\d{2,3}', p['part']) and any(r['id'] == p['counts'] for r in p['recordings']) and
+                   all(re.fullmatch(r'P\d{2,3}-\d+', r['id']) and r['file'] in (f"recordings/{r['id']}.m4a", f"recordings/{r['id']}.webm") for r in p['recordings']) for p in P['parts'])
+    except (LookupError, TypeError): return False
+
+
 def open_talk(slug):
     """(its folder, talk.json, page.json: no parts before anything was recorded)"""
     folder = os.path.join(talks_dir(), slug)
     talk = read_json(folder, 'talk.json') if re.fullmatch('[a-z0-9][a-z0-9-]{0,80}', slug) and not os.path.islink(folder) else None
     if not talk: raise Refused(f'there is no talk {slug}')
     P = read_json(folder, 'page.json', None if os.path.exists(os.path.join(folder, 'page.json')) else {'parts': [], 'rev': 0})
-    if P is None: raise Refused(f'{folder}/page.json does not read')
+    if P is None or not sound_page(P): raise Refused(f'{folder}/page.json does not read')
     return folder, talk, P
 
 

@@ -321,6 +321,13 @@ async function main(): Promise<void> {
     check(`${file} that is a link: not read, not written`, (await got(scoped(() => one.GET(new Request(HOST), { params: Promise.resolve({ slug }) } as never)))).status === 422 && (await start(slug, 'take-0001')).status === 422 && outside() === there);
   }
 
+  // a page.json that names a file somewhere else
+  talk('named'); await record('named', 'take-0001', six); const good_ = readFileSync(dir('named', 'page.json'), 'utf8');
+  for (const [from, to] of [['recordings/P01-1.m4a', '../../../elsewhere/secret.txt'], ['"P01-1"', '"../P01-1"'], ['recordings/P01-1.m4a', 'recordings/../page.json']]) {
+    writeFileSync(dir('named', 'page.json'), good_.replaceAll(from, to));
+    check(`page.json says ${to}: not followed`, (await play('named', 'P01-1')).status === 422 && 'error' in (await look('named')) && outside() === there);
+  }
+
   // a folder that becomes a link after it was looked at, and before the file in it is opened
   talk('link-7'); await start('link-7', 'take-0001'); await piece('link-7', 'take-0001', 0, six.subarray(0, 1000)); await start('link-7', 'take-0002'); await piece('link-7', 'take-0002', 0, six); await post('link-7', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' });
   writeFileSync(path.join(out, 'take-0001.m4a'), 'x'.repeat(1000)); writeFileSync(path.join(out, 'P02-1.m4a'), 'a secret of the owner\'s');

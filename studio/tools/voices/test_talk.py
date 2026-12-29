@@ -153,6 +153,15 @@ class Transcript(Talks):
             self.assertIn('is a link to another place', self.run_('write', '--talk', 'the-spoon', code=1), rel); os.remove(p); self.assertIn('secret', out.read_text())
         self.assertEqual(self.write()['parts'][0]['state'], 'written')
 
+    def test_no_way_out_of_the_folder(self):
+        with open(os.path.join(self.root, 'memo.m4a'), 'w') as fh: fh.write('private')
+        for key, value in (('file', '../../../memo.m4a'), ('file', 'recordings/../../x.m4a'), ('file', '/etc/passwd'), ('file', 'recordings/P02-1.m4a'), ('file', ''), ('id', '../x'), ('id', 'P01-1/..'), ('id', 7)):
+            self.parts = [self.part('P01', 5.0)]; rec = self.parts[0]['recordings'][0]; rec[key] = value; self.parts[0]['counts'] = rec['id']; self.page()
+            for args in (('write',), ('hear', '--take', str(rec['id']))): self.assertIn('page.json does not read', self.run_(args[0], '--talk', 'the-spoon', *args[1:], code=1), (key, value))
+        self.assertEqual(sorted(os.listdir(self.root)), ['assets', 'memo.m4a']); sys.path.insert(0, HERE); import talk
+        for rel in ('../x', 'a/../../x', '/etc/passwd', 'a//b', './a', ''):
+            with self.assertRaises(talk.Linked): talk.own(self.dir, rel)
+
     def test_no_such_talk(self):
         for slug in ('nobody', '../talks/the-spoon', ''): self.assertIn('no talk', self.run_('write', '--talk', slug, code=1))
 
@@ -175,7 +184,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')

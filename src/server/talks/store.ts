@@ -67,13 +67,15 @@ export async function openTalk(slug: string): Promise<Talk> {
 
 export const PART = /^P(\d{2,3})$/;
 const PAGE = 'page.json';
+/** Named and kept as pieces.ts does it: what stands here becomes a file's name. The studio's talk.py sound_page() asks the same. */
+const isNamed = (r: Recording): boolean => /^P\d{2,3}-\d+$/.test(r.id) && (r.file === `recordings/${r.id}.m4a` || r.file === `recordings/${r.id}.webm`) && (r.tail === undefined || r.tail === `recordings/${r.id}.tail`);
 
 export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string }> {
   const text = await readText(t.dir, PAGE);
   if (text === undefined) return { page: { version: 1, rev: 0, parts: [] } };
   try {
     const p = JSON.parse(text) as PageFile;
-    if (p.version === 1 && Number.isInteger(p.rev) && Array.isArray(p.parts) && p.parts.every((x) => PART.test(x.part) && x.recordings.some((r) => r.id === x.counts))) return { page: p, text };
+    if (p.version === 1 && Number.isInteger(p.rev) && Array.isArray(p.parts) && p.parts.every((x) => PART.test(x.part) && x.recordings.some((r) => r.id === x.counts) && x.recordings.every(isNamed))) return { page: p, text };
   } catch { /* said below */ }
   throw new TalkRefused('What you recorded can’t be shown: the page’s own file is broken. Every recording is safe on your Mac.', 422);
 }
