@@ -5,14 +5,12 @@ import { connection } from 'next/server';
 import { OFFSET_HEADER, PIECE_BYTES, TAKE_HEADER } from '@/lib/talk';
 import { bodyOf, change, refuse } from '@/server/talks/answer';
 import { TalkRefused } from '@/server/talks/files';
-import { begin, done, end, piece, viewOf } from '@/server/talks/pieces';
-import { press } from '@/server/talks/store';
+import { begin, end, piece, pressed } from '@/server/talks/pieces';
 
 type Input = Record<string, unknown>;
-const pressed = (act: Parameters<typeof press>[1]) => async (slug: string, input: Input) => { await press(slug, act, input); return viewOf(slug); };
+const press = (act: Parameters<typeof pressed>[1]) => (slug: string, input: Input) => pressed(slug, act, input);
 const ACTS: Record<string, (slug: string, input: Input) => Promise<unknown>> = {
-  begin, end, out: pressed('out'), language: pressed('language'), use: pressed('use'),
-  done: async (slug, input) => { await done(slug, input); return viewOf(slug); },
+  begin, end, out: press('out'), language: press('language'), use: press('use'), done: press('done'),
 };
 
 async function pieceOf(slug: string, req: Request): Promise<unknown> {

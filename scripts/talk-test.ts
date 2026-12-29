@@ -1,7 +1,7 @@
 // npx tsx scripts/talk-test.ts
 // A talk's recordings on their way from the phone (#246, src/server/talks/, /api/talks), through the routes as the page calls them, on
 // talks in a temp folder: whatever order, repeats, gaps, lost answers and halves they come in, a recording is byte for byte what was
-// recorded; the app stopped at any step loses nothing and doubles nothing; what stops coming is closed with what came, up to its last
+// recorded, also when the talk is looked at meanwhile; the app stopped at any step loses nothing and doubles nothing; what stops coming is closed with what came, up to its last
 // whole block, and goes on if the page has more; one recorded again takes the old one's place, unless a call cut it short. What is no
 // sound recording is refused by ffprobe and set aside. A full disk in the middle of any small file, sound without its .json, and links in the
 // folder that lead out of it. Limits, bad ids, other files, no room, two at once, an older page, and no press.
@@ -9,7 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { TalkError, TalkList, TalkView } from '../src/lib/talk';
@@ -189,6 +189,27 @@ async function main(): Promise<void> {
   v = await look('late');
   check('…and nothing more came: no second one is made, and none seems to be on its way', v.coming.length === 0 && readdirSync(dir('late', '.incoming')).length === 0 && v.parts[0].id === 'P01-2' && readdirSync(dir('late', 'recordings')).filter((f) => f.startsWith('P01')).length === 3, readdirSync(dir('late', 'recordings')));
 
+  // the same while somebody looks, as when a phone is unlocked: its page looks and sends at once, and so does the app each minute
+  const wrong: string[] = [];
+  mkdirSync(dir('looks')); copyFileSync(dir('spoon', 'talk.json'), dir('looks', 'talk.json'));
+  await start('looks', 'stays-0001'); await piece('looks', 'stays-0001', 0, ten.subarray(0, 100));
+  const blocks_ = ten.indexOf('moof', 40_000) - 4;          // ended at a whole block it is kept as it is, else with a tail
+  for (let i = 0; i < 40; i++) {
+    const [take, at] = [`late-${1000 + i}`, i % 2 ? blocks_ : 60_000];
+    await start('looks', take); await piece('looks', take, 0, ten.subarray(0, at)); await post('looks', 'end', { take, bytes: at, how: 'cut' });
+    let over = false;
+    const looking = [async () => { while (!over) await look('looks'); }, async () => { while (!over) await lookAfterTalks(); }, async () => { while (!over) await start('looks', take); }].map((f) => f());
+    const [x, y] = await Promise.all([piece('looks', take, at, ten.subarray(at, at + 9000)), piece('looks', take, at, ten.subarray(at, at + 9000))]);
+    const z = await piece('looks', take, at + 9000, ten.subarray(at + 9000));
+    over = true; await Promise.all(looking);
+    const f = dir('looks', `.incoming/${take}.m4a`);
+    if ([x.body.have, y.body.have, z.body.have].join() !== [at + 9000, at + 9000, ten.length].join() || !existsSync(f) || !readFileSync(f).equals(ten)) wrong.push(`${take}: ${JSON.stringify([x, y, z])}, ${existsSync(f) ? statSync(f).size : 'no file'}`);
+    const p = (await post('looks', 'end', { take, bytes: ten.length, how: 'stop' })).body.parts?.find((q) => q.take === take);
+    if (!p || p.cut || !readFileSync(dir('looks', `recordings/${p.id}.m4a`)).equals(ten)) wrong.push(`${take}: ${JSON.stringify(p)}`);
+  }
+  check('a last piece while the talk is looked at, 40 times: every byte that was answered for is there', wrong.length === 0, wrong);
+  check('…and nothing had to be moved aside', !existsSync(dir('looks', '.incoming/aside')));
+
   // ---- set aside, and more of it comes
   await start('late', 'late-0002'); await piece('late', 'late-0002', 0, six.subarray(0, 1100)); quiet('late', 'late-0002');
   v = await look('late');
@@ -215,6 +236,25 @@ async function main(): Promise<void> {
     v = left ? await look('late') : (await post('late', 'end', { take, bytes: six.length, how: 'stop' })).body;
     check('…and is a part, also when its page never comes back', v.parts.at(-1)?.take === take && v.parts.at(-1)?.language === 'bg' && v.coming.length === 0, v.parts.at(-1));
   }
+
+  // its part and its language are a guess until its page says them
+  await start('late', 'lost-0004', { part: 'P01', language: 'bg' }); await piece('late', 'lost-0004', 0, six); rmSync(dir('late', '.incoming/lost-0004.json'));
+  const guess = (await look('late')).coming[0];
+  h = await start('late', 'lost-0004', { part: 'P77', language: 'bg' });
+  check('looked at first, it seems a new part; its page can not make it a part that is not there', guess.part !== 'P01' && h.status === 404, [guess, h]);
+  h = await start('late', 'lost-0004', { part: 'P01', language: 'bg' });
+  e = await post('late', 'end', { take: 'lost-0004', bytes: six.length, how: 'stop' });
+  check('…but puts right what it is', h.body.have === six.length && e.body.parts[0].take === 'lost-0004' && e.body.parts[0].language === 'bg' && !e.body.parts.some((p) => p.part === guess.part), e.body.parts);
+  // sound that nobody can explain, in the place of a recording that is taken up again
+  writeFileSync(dir('late', '.incoming/late-0001.m4a'), 'not its sound at all'); writeFileSync(dir('late', '.incoming/late-0001.json'), JSON.stringify({ take: 'late-0001', part: 'P01', ext: 'webm', language: 'en', at: '2026-12-01T10:00:00.000Z' }));
+  rmSync(dir('late', '.incoming/late-0001.json'));
+  h = await piece('late', 'late-0001', ten.length, Buffer.from([0, 0, 0, 8, 102, 114, 101, 101]));
+  const aside = () => (existsSync(dir('late', '.incoming/aside')) ? readdirSync(dir('late', '.incoming/aside')) : []);
+  check('…it is moved aside, not taken for the recording and not deleted', h.status === 200 && h.body.have === ten.length + 8 && aside().join() === 'late-0001-1.m4a' && readFileSync(dir('late', '.incoming/aside/late-0001-1.m4a'), 'utf8') === 'not its sound at all', [h, aside()]);
+  e = await post('late', 'end', { take: 'late-0001', bytes: ten.length + 8, how: 'stop' });
+  copyFileSync(dir('late', 'recordings/P02-1.m4a'), dir('late', '.incoming/aside/known-1.m4a'));
+  await lookAfterTalks();
+  check('…and taken away only when a kept recording holds the same', aside().join() === 'late-0001-1.m4a' && e.status === 200, aside());
 
   // ---- a disk that is full, or a Mac that stops, in the middle of a small file
   const { open } = fsp;
@@ -271,6 +311,19 @@ async function main(): Promise<void> {
     symlinkSync(path.join(out, file), dir(slug, file));
     check(`${file} that is a link: not read, not written`, (await got(scoped(() => one.GET(new Request(HOST), { params: Promise.resolve({ slug }) } as never)))).status === 422 && (await start(slug, 'take-0001')).status === 422 && outside() === there);
   }
+
+  // a folder that becomes a link after it was looked at, and before the file in it is opened
+  talk('link-7'); await start('link-7', 'take-0001'); await piece('link-7', 'take-0001', 0, six.subarray(0, 1000)); await start('link-7', 'take-0002'); await piece('link-7', 'take-0002', 0, six); await post('link-7', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' });
+  writeFileSync(path.join(out, 'take-0001.m4a'), 'x'.repeat(1000)); writeFileSync(path.join(out, 'P02-1.m4a'), 'a secret of the owner\'s');
+  const then_ = outside();
+  const swapped = (folder: string, file: RegExp) => { fsp.open = (async (p: string, ...rest: []) => { if (!file.test(p) || !p.includes('link-7')) return open(p, ...rest); const [a, b] = [dir('link-7', folder), dir('link-7', `${folder}-real`)]; renameSync(a, b); symlinkSync(out, a); try { return await open(p, ...rest); } finally { rmSync(a); renameSync(b, a); } }) as never; };
+  swapped('.incoming', /take-0001\.m4a$/);
+  h = await piece('link-7', 'take-0001', 1000, six.subarray(1000));
+  check('a folder swapped for a link in between: nothing is written outside', h.status === 422 && outside() === then_, h);
+  fsp.open = open;
+  h = await piece('link-7', 'take-0001', 1000, six.subarray(1000));
+  check('…and all goes on after it', h.status === 200 && h.body.have === six.length, h);
+  for (const f of ['take-0001.m4a', 'P02-1.m4a']) rmSync(path.join(out, f));
 
   // ---- the app stopped while it kept one
   await start('spoon', 'take-0007'); await piece('spoon', 'take-0007', 0, six);
@@ -371,7 +424,10 @@ async function main(): Promise<void> {
   const { statfs } = fsp;
   const free = (bytes: number) => { fsp.statfs = (async () => ({ bavail: bytes / 4096, bsize: 4096 })) as never; };
   await start('spoon', 'take-0010');
+  const bytes1 = (await look('spoon')).parts[1];
   free(0.9e9);
+  h = await piece('spoon', bytes1.take, statSync(dir('spoon', `recordings/${bytes1.id}.m4a`)).size, Buffer.alloc(100));
+  check('no room: one that ended is not taken up again, which can take all of it once more; the page hears what is here', h.status === 507 && h.body.have === statSync(dir('spoon', `recordings/${bytes1.id}.m4a`)).size, h);
   h = await start('spoon', 'take-0011');
   check('under 1 GB free: none begins, the page says why, and can say it before', h.status === 507 && h.body.error === 'Your Mac has no room for a recording. Free some space first.' && (await look('spoon')).room === false, h);
   check('…one that was begun goes on', (await piece('spoon', 'take-0010', 0, six)).status === 200 && (await post('spoon', 'end', { take: 'take-0010', bytes: six.length, how: 'stop' })).status === 200);
