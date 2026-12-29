@@ -64,7 +64,7 @@ async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true }>>
 }
 
 /** What counted when a part was to be recorded again. */
-interface Old { part: string; id: string; seconds: number }
+interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
 export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true }
@@ -81,7 +81,7 @@ export function useTalk(slug: string) {
   const [notice, setNotice] = useState<string>();
   const [last, setLast] = useState<Last>();
   /** The part that is recorded again now. */
-  const [again, setAgain] = useState<string>();
+  const [againId, setAgain] = useState<string>();
   /** The new recording that is to count, until the Mac has heard of it. */
   const [wish, setWish] = useState<{ part: string; id: string }>();
   const seen = useRef<TalkView>(undefined);
@@ -133,14 +133,15 @@ export function useTalk(slug: string) {
     queue.current = mine;
     return mine;
   }, [base, changed, read]);
-  /** A press of a button: a second tap before the first is answered is the same press. */
-  const pressing = useRef(false);
+  /** A press of a button: a second tap on it before the first is answered is the same press. Another button's has its turn after it. */
+  const pressing = useRef(new Set<string>());
   const press = useCallback(async (act: string, body: object) => {
-    if (pressing.current) return;
-    pressing.current = true;
+    const same = `${act} ${JSON.stringify(body)}`;
+    if (pressing.current.has(same)) return;
+    pressing.current.add(same);
     setNotice(undefined);
     const a = await change(act, body);
-    pressing.current = false;
+    pressing.current.delete(same);
     if (!a.ok) setNotice(a.error);
   }, [change]);
 
@@ -166,7 +167,7 @@ export function useTalk(slug: string) {
   const record = useCallback((part?: string) => {
     const take = newPendingId();
     const was = seen.current?.parts.find((p) => p.part === part);
-    asked.current.set(take, { language: was?.language ?? seen.current?.language ?? 'en', ...(was ? { old: { part: was.part, id: was.id, seconds: was.seconds } } : {}) });
+    asked.current.set(take, { language: was?.language ?? seen.current?.language ?? 'en', ...(was ? { old: { part: was.part, n: was.n, id: was.id, seconds: was.seconds } } : {}) });
     setLast(undefined);
     setNotice(undefined);
     setAgain(part);
@@ -201,6 +202,7 @@ export function useTalk(slug: string) {
     });
   }, [wish, away, change]);
 
+  const again = view?.parts.find((p) => p.part === againId);
   return useMemo(() => {
     const act = <A extends keyof TalkActs>(name: A, body: Omit<TalkActs[A], 'rev'>) => press(name, body);
     return {

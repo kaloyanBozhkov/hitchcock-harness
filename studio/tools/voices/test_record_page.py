@@ -100,6 +100,13 @@ class TheList(Film):
             with open(os.path.join(self.film, rel), 'rb') as fh: self.assertEqual(S['sums'][rel], 'sha256:' + hashlib.sha256(fh.read()).hexdigest())
         self.assertIn('3 for the person to speak, as lil jimmy jim-jam', out)
 
+    def test_a_narrator_nobody_sees(self):
+        """a character with an id and no model, marked *(off)* in the script: their lines are the owner's, as pick.py --own says"""
+        self.put('script.md', SCRIPT.replace('C03 Jim (no lines)', 'C03 Narrator, heard only').replace('Jim walks by.', '').replace('Nobody speaks.', '**NARRATOR** *(off)*: "Nobody spoke for a while."'))
+        self.put('voices/spec.py', SPEC.replace(" ('V04',", " ('V06', 'C03', 'dry', [\"Nobody spoke for a while.\"]),\n ('V04',")); self.put('voices/cast.json', json.dumps({'C03': {'name': 'Narrator', 'voice_type': 'own'}}))
+        self.assertIn('1 for the person to speak, as Narrator', self.make()); S = self.sheet()
+        self.assertEqual((S['own'], [(l['id'], l['character']) for l in S['scenes'][1]['lines']]), (['C03'], [('V06', 'C03')]))
+
     def test_beats_and_directions(self):
         self.make(); L = {l['id']: l for s in self.sheet()['scenes'] for l in s['lines']}
         self.assertEqual((L['V02']['feeling'], L['V02']['words'], L['V02']['read']), ('dry', 'Not me. Never.', 'Not me. (beat) [softer] Never.'))

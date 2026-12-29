@@ -782,6 +782,19 @@ async function main(): Promise<void> {
   await Promise.all(all);
   check('the queue: a new recording\'s sound first, then other sounds, then the rest, and voices last, each in turn', order.join() === 'first,newest,sound,sound 2,check,a voice', order);
 
+  // a talk's part is being written down, which takes minutes: the page says so
+  film('waits', '--own', 'C01');
+  check('nothing of a talk in the way: nothing said', (await look('waits')).sheet!.talk === undefined);
+  let written = () => {};
+  const talk = new Promise<void>((done) => { written = done; });
+  inQueue(() => talk, RANK.talk);
+  const file_ = await up('waits', m4a);
+  a = await scoped(() => POST(new Request('https://my-mac.example/api/record/waits/take', { method: 'POST', body: JSON.stringify({ line: 'V01', file: file_, rev: 0 }), headers: PAGE }), { params: Promise.resolve({ slug: 'waits', act: 'take' }) } as never)).then(async (r) => ({ status: r.status, body: (await r.json()) as Answer['body'] }));
+  check('a recording that waits for a talk: listening, and why it takes longer', a.status === 200 && steps(a.body).V01 === 'listening' && a.body.sheet!.talk === true, a);
+  written();
+  v = await heard('waits');
+  check('…and then it is its turn', steps(v).V01 !== 'listening' && v.sheet!.talk === undefined, v);
+
   // ---- what a line sounds like, and the scene's clip (#222)
   const { soundOfLine, turnAfter } = await import('../src/components/record/heard');
   film('listen', '--own', 'C01');

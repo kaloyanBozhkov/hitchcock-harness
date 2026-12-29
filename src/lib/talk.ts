@@ -11,8 +11,8 @@ export const PIECE_BYTES = 4 * 1024 * 1024;
 /** The page ends a part by itself here, and keeps it. */
 export const PART_SECONDS = 30 * 60;
 
-/** Where a recording's words stand. kept: here, and nobody writes it down (yet) · waits: its turn comes · writing: `percent` ·
- *  written: `text` · nothing: no words were heard in it · failed: `why`, and it can be tried again. */
+/** Where a recording's words stand. kept: here, and nobody writes it down (it is left out, say) · waits: its turn comes ·
+ *  writing: `percent`, or `why` it takes longer (a language's model comes to the Mac first, once) · written: `text` · nothing: no words were heard in it · failed: `why`, and it can be tried again. */
 export type WordsState = 'kept' | 'waits' | 'writing' | 'written' | 'nothing' | 'failed';
 
 export interface TalkRecording {
@@ -32,8 +32,11 @@ export interface TalkRecording {
 
 /** `id` to `sound` are the recording that counts. */
 export interface TalkPart extends TalkRecording {
-  /** "P02": part 2. A number is never given twice, so one can be missing. */
+  /** "P02", for files and presses. Given once, when the recording begins, and never to another, so one can be missing. */
   part: string;
+  /** The number a person reads, the same everywhere: its place among all parts of the talk, also the ones left out. A late part that goes
+   *  back to its place moves those after it. */
+  n: number;
   language: Language;
   /** Left out by the owner. */
   out?: true;
@@ -47,7 +50,7 @@ export interface TalkPart extends TalkRecording {
 }
 
 /** A recording on its way: some of it is here and its end is not. */
-export interface Coming { take: string; part: string; at: string; bytes: number }
+export interface Coming { take: string; part: string; /** The place it has, or gets. */ n: number; at: string; bytes: number }
 
 /** `slug`: the talk's folder and address, 2026-12-29-k7qd: a day and some letters, never its title, which can be private.
  *  `GET /api/talks/<slug>`, and the answer to `end` and to every press. */

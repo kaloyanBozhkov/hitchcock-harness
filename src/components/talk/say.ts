@@ -5,8 +5,8 @@ import type { RecorderState } from '@/components/record/recorder';
 import type { Sending } from './sending';
 import type { Last } from './useTalk';
 
-/** "P02" → "part 2". */
-export const partWords = (part: string): string => `part ${Number(part.slice(1))}`;
+/** "part 2", by the number the view gives it (`n`), never by its id. */
+export const partWords = (n: number): string => `part ${n}`;
 export const big = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
 
 /** "3 parts, 8:40": of what counts, with what is on its way. */
@@ -46,12 +46,12 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
   const whole = has !== undefined && has > seconds - NEAR;
-  const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
-  if (never) return { text: `${old ? big(partWords(old.part)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
+  const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.n)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  if (never) return { text: `${old ? big(partWords(view.parts.find((p) => p.part === old.part)?.n ?? old.n)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
-  if (part && !whole) return { text: where ?? `${big(partWords(part.part))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
+  if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
-  return part && { text: where ?? `${big(partWords(part.part))} is saved, ${clock(seconds)}.` };
+  return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds)}.` };
 }
 
 /** The new recording of a part is much shorter than the old one: the question, and the new one's id once it can be answered. */
@@ -83,6 +83,6 @@ export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);
   const is = (...states: TalkPart['state'][]) => mine.filter((p) => states.includes(p.state)).length;
-  if (!is('waits', 'writing')) return `It’s all safe on your Mac. ${back}`;
+  if (!is('waits', 'writing')) return `It’s all safe on your Mac. ${is('failed') ? 'Not all of it is written down: press Try again at that part.' : back}`;
   return `Your Mac is writing it down: ${is('written', 'nothing')} of ${plural(mine.length, 'part')}.`;
 }

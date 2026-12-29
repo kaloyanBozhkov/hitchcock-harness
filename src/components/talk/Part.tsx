@@ -7,6 +7,7 @@ import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
 import { big, givenUp, partWords, STAY } from './say';
 import type { Sending } from './sending';
+import { TalkText } from './TalkText';
 import type { TalkStore } from './useTalk';
 
 const ROW = 'flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0';
@@ -46,10 +47,10 @@ function Way({ sending: s, name, store, onGone }: { sending: Sending; name: stri
 }
 
 /** A recording that has ended, before the talk has it. */
-export function NewPart({ sending, store, onGone }: { sending: Sending; store: TalkStore; /** The owner removed it, and its buttons with it. */ onGone: () => void }) {
-  const { ended, part } = sending;
+export function NewPart({ sending, again, store, onGone }: { sending: Sending; /** The number of the part that it is once more. */ again?: number; store: TalkStore; /** The owner removed it, and its buttons with it. */ onGone: () => void }) {
+  const { ended } = sending;
   if (!ended) return null;
-  const name = part ? `${big(partWords(part))}, recorded again` : 'New part';
+  const name = again ? `${big(partWords(again))}, recorded again` : 'New part';
   return (
     <li className={ROW}>
       <Head name={name} seconds={ended.seconds} />
@@ -63,15 +64,15 @@ export function NewPart({ sending, store, onGone }: { sending: Sending; store: T
 export function ComingPart({ coming, onKeep }: { coming: Coming; onKeep: (c: Coming) => void }) {
   return (
     <li className={ROW}>
-      <h3 className="m-0 text-[15px] font-medium leading-snug">{big(partWords(coming.part))} has no end yet</h3>
+      <h3 className="m-0 text-[15px] font-medium leading-snug">{big(partWords(coming.n))} has no end yet</h3>
       <p className={cn(SMALL, 'text-sub')}>This page was closed in the middle of it, or it is being recorded in another tab. What your Mac has of it is safe.</p>
-      <Tap className="self-start px-4" aria-label={`Keep what is there of ${partWords(coming.part)}`} onClick={() => onKeep(coming)}>Keep what is there</Tap>
+      <Tap className="self-start px-4" aria-label={`Keep what is there of ${partWords(coming.n)}`} onClick={() => onKeep(coming)}>Keep what is there</Tap>
     </li>
   );
 }
 
 export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /** The rest of it is still on its way. */ sending?: Sending; store: TalkStore; onRecord: (part: string) => void }) {
-  const name = partWords(p.part);
+  const name = partWords(p.n);
   const language = p.language === 'en' ? undefined : LANGUAGES.find(([l]) => l === p.language)?.[1];
   return (
     <li data-part={p.part} data-out={p.out} className={ROW}>
@@ -87,6 +88,7 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
           : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
       {sending && <Way sending={sending} name={name} store={store} />}
+      <TalkText part={p} name={name} onAgain={() => void store.act('again', { part: p.part })} />
       {p.others?.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
           <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}</p>
