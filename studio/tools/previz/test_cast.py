@@ -277,8 +277,56 @@ class Worn(unittest.TestCase):
         self.assertEqual(cast.worn([head, hat], 'hat', 'BAKER', face), ([hat], []))          # (it has a key of the face, which does nothing to it)
 
     def test_it_is_there_before_it_comes_off(self):
-        keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first(['hat', 'drop'], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
+        class Thing(str): get = lambda s, k: None
+        hat, drop = Thing('hat'), Thing('drop'); keys = {'hat': [], 'drop': [(0.0, False)]}; cast.there_first([hat, drop], lambda o: bool(keys[o]), lambda o, t, on: keys[o].append((t, on)))
         self.assertEqual(keys, {'hat': [(0.0, True)], 'drop': [(0.0, False)]})
+        got = []; cast.there_first([dict(hh_off=True), {}], lambda o: False, lambda o, t, on: got.append(on)); self.assertEqual(got, [False, True], 'what the model has off stays off')
+
+
+class Off(unittest.TestCase):
+    """what a character's model has off, once a scene shows it, goes and comes back with the character"""
+    def test_seen(self):
+        self.assertEqual(cast.seen({1: False, 25: True}, {}), [(1, False), (25, True)])
+        self.assertEqual(cast.seen({1: False, 25: True}, {49: False, 73: True}), [(1, False), (25, False), (49, False), (73, True)], 'a lone first key holds backwards, as on the body')
+        self.assertEqual(cast.seen({1: False, 25: True}, {1: True, 49: False, 73: True}), [(1, False), (25, True), (49, False), (73, True)])
+        self.assertEqual(cast.seen({1: False}, {1: True, 49: False, 73: True}), [(1, False), (49, False), (73, False)], 'only what was on comes back')
+        self.assertEqual(cast.seen({1: False, 25: True, 60: False}, {1: True, 49: False, 73: True})[-1], (73, False), 'taken off while nobody saw it')
+
+    def test_show(self):
+        """core.show() itself, on stand-ins for Blender's objects, in any order of the calls"""
+        class Thing(dict):
+            def __init__(self, *children, **props): super().__init__(props); self.children_recursive = children; self.keys = {}
+            def keyframe_insert(self, path, frame): self.keys.setdefault(path, {})[frame] = getattr(self, path)
+        import importlib.util; from unittest import mock
+        spec = importlib.util.spec_from_file_location('kit.core_alone', os.path.join(os.path.dirname(cast.__file__), 'core.py')); core = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {m: mock.MagicMock() for m in ('bpy', 'bmesh', 'mathutils')}): spec.loader.exec_module(core)
+        core._interp_at = lambda *a: None; hides = lambda x: [[f for f, h in sorted(x.keys[p].items()) if h] for p in ('hide_render', 'hide_viewport')]
+        calls = [lambda who, on: core.show(on, 0.0, False), lambda who, on: core.show([on], 1.0, True), lambda who, on: core.show(who, 0.0, True), lambda who, on: core.show(who, 2.0, False), lambda who, on: core.show(who, 3.0, True)]
+        for order in ((0, 1, 2, 3, 4), (2, 3, 4, 0, 1), (4, 1, 3, 0, 2)):
+            coat, on, never, bone = Thing(), Thing(hh_off=True), Thing(hh_off=True), Thing(beauty_hidden=True); who = Thing(coat, on, never, bone)
+            for i in order: calls[i](who, on)
+            self.assertEqual(hides(coat), [[49]] * 2); self.assertEqual(bone.keys, {}); self.assertEqual(hides(on), [[1, 49]] * 2, order); self.assertEqual(sorted(on.keys['hide_render']), [1, 25, 49, 73]); self.assertEqual(hides(never), [[1, 49, 73]] * 2, 'never asked for: never there')
+
+
+class Hands(unittest.TestCase):
+    def value(self, keys, shape, t):
+        """between two keys a straight line, outside them the nearest"""
+        k = keys.get(shape, [(0, 0.0)]); return float(np.interp(t, [a for a, _ in k], [v for _, v in k]))
+
+    def test_one(self): self.assertEqual(cast.hand_keys([('point', 1, 2, 0.2)]), {'point': [(0.8, 0.0), (1, 1.0), (2, 1.0), (2.2, 0.0)]})
+
+    def test_the_same_again_stays(self):
+        for again in ((1.5, 2.5), (1.6, 2.5), (1.2, 2.5)):
+            keys = cast.hand_keys([('point', 0.5, 1.5, 0.15), ('point', *again, 0.15)]); self.assertEqual({self.value(keys, 'point', 0.5 + i / 24) for i in range(49)}, {1.0}, again); self.assertEqual(self.value(keys, 'point', 2.7), 0.0)
+        keys = cast.hand_keys([('point', 0.5, 1.5, 0.15), ('point', 3, 4, 0.15)]); self.assertEqual([self.value(keys, 'point', t) for t in (1, 2.2, 3.5)], [1.0, 0.0, 1.0])
+
+    def test_another_comes_as_it_goes(self):
+        for calls in ([('point', 1, 2, 0.2), ('two', 2, 3, 0.2), ('three', 3.1, 4, 0.2)], [('three', 3.1, 4, 0.2), ('two', 2, 3, 0.2), ('point', 1, 2, 0.2)]):
+            keys = cast.hand_keys(calls); at = lambda t: [round(self.value(keys, s, t), 6) for s in ('point', 'two', 'three')]
+            self.assertEqual([at(t) for t in (1.5, 2.5, 3.5)], [[1, 0, 0], [0, 1, 0], [0, 0, 1]]); [self.assertAlmostEqual(sum(at(1 + i / 24)), 1.0) for i in range(72)]
+
+    def test_the_later_call_wins(self):
+        keys = cast.hand_keys([('fist', 1, 5, 0.1), ('point', 2, 3, 0.1)]); self.assertEqual([(self.value(keys, 'fist', t), self.value(keys, 'point', t)) for t in (1.5, 2.5, 4)], [(1, 0), (0, 1), (1, 0)])
 
 
 def mesh(*names, keys=None, of=None):

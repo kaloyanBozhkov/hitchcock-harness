@@ -274,6 +274,8 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     for o in keep: bpy.context.collection.objects.link(o)
     meshes = [o for o in keep if o.type == 'MESH']
     for o in meshes: o.name = '%s.model.%s' % (key, o.name); o['character'] = key
+    for o in meshes:
+        if o.get('hh_off'): o.hide_render = o.hide_viewport = True          # (off till a scene shows it, however the file was saved)
     root.name, rig.name = key + '.root', key + '.rig'
     k = body.H / float(data.get('height') or body.H)
     N = root.matrix_basis.copy()
@@ -319,10 +321,34 @@ def face_keys(data):
 
 
 def there_first(objs, keyed, show):
-    """what may come off or on later is there from the first frame: a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
+    """what may come off or on later is as the model has it from the first frame, there or off (hh_off): a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
     for o in objs:
-        if not keyed(o): show(o, 0.0, True)
+        if not keyed(o): show(o, 0.0, not o.get('hh_off'))
     return objs
+
+
+def seen(own, body):
+    """[(frame, there or not)] of a thing a character has on: own, {frame: on} as a scene shows and hides the thing itself (off before the first), and body, {frame: on} as it
+    shows and hides who has it (before the first as at it: a lone key holds backwards). It is there when both are, in whatever order the script says so"""
+    last = lambda keys, f, before: next((keys[k] for k in sorted(keys, reverse=True) if k <= f), before)
+    return [(f, bool(last(own, f, False) and last(body, f, body[min(body)] if body else True))) for f in sorted({1, *own, *body})]
+
+
+def hand_keys(holds):
+    """{shape: [(s, value), ...]} of a hand's shapes: holds [(shape, t0, t1, over)] as the script asks for them, where two overlap the later call's. Each comes over the
+    `over` seconds before its t0 and goes over those after its t1; where the next one follows sooner, one goes as the other comes, and the same shape again just stays"""
+    line = []
+    for h in holds:
+        cut = [(s, a, b, o) for s, u, v, o in line for a, b in ((u, min(v, h[1])), (max(u, h[2]), v)) if b - a > 1e-6]; line = sorted(cut + [tuple(h)], key=lambda q: q[1])
+    whole = []
+    for s, a, b, o in line:
+        if whole and whole[-1][0] == s and a - whole[-1][2] <= 2 * o + 1e-6: whole[-1] = (s, whole[-1][1], b, o)
+        else: whole.append((s, a, b, o))
+    out = {}
+    for i, (s, a, b, o) in enumerate(whole):
+        n = whole[i + 1] if i + 1 < len(whole) else None; soon = n and n[1] - b < o + n[3]; go = (max(a, n[1] - n[3]), n[1]) if soon else (b, b + o)
+        out.setdefault(s, []).extend([(a - o, 0.0), (a, 1.0), (go[0], 1.0), (go[1], 0.0)])
+    return out
 
 
 def quiet_keys(meshes):

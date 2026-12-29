@@ -246,8 +246,8 @@ def trails(extra, parents, skinned, given=None):
     """The ears and tails among the bones the kit does not drive (extra) that carry skin (skinned: a control bone moves nothing of its own), found by their
     names: {name: {kind, bones: from the root to the tip}}. A chain goes on through the bones that hang on it, whatever they are called, the longest way where
     it forks (the rest rides along). parents: {bone: its parent}. Its name is its kind, with .L or .R when its bones say left or right, and a number when that is taken.
-    given (rig.py --trail) has the last word: "<name>=<bone>,<bone>" for a chain whose bones are called something else, its name beginning with ear or
-    tail; "<name>=" for one that is none; "none" for none at all. MapError for a bone that isn't there, or that doesn't hang on the one before it"""
+    given (rig.py --trail) has the last word: "<name>=<bone>,<bone>" for a chain whose bones are called something else, its name beginning with ear, tail
+    or hair (hair is never found by itself: a rig may have hundreds of its bones); "<name>=" for one that is none; "none" for none at all. MapError for a bone that isn't there, or that doesn't hang on the one before it"""
     free = [b for b in parents if b in set(extra) and b in skinned]
     kind = lambda b: next((TRAILS[w] for w in words(b) if w in TRAILS), None) if b in free and not NO_TRAIL & set(words(b)) else None
     def line(b):
@@ -262,11 +262,11 @@ def trails(extra, parents, skinned, given=None):
             out[name] = {'kind': k, 'bones': line(b)}
     for g in given or ():
         name, eq, bones = g.partition('=')
-        k, bones = name[:3] if name.startswith('ear') else name[:4], [b for b in bones.split(',') if b]
+        k, bones = next((k for k in ('ear', 'tail', 'hair') if name.startswith(k)), None), [b for b in bones.split(',') if b]
         if g == 'none':
             continue
-        if not eq or k not in ('ear', 'tail'):
-            raise MapError(f'--trail {g}: "<name>=<bone>,<bone>...", the name one like ear.L, ear.R or tail; "<name>=" drops one, "none" all')
+        if not eq or not k:
+            raise MapError(f'--trail {g}: "<name>=<bone>,<bone>...", the name one like ear.L, ear.R, tail or hair.L; "<name>=" drops one, "none" all')
         if not bones and name not in out:
             raise MapError(f'--trail {g}: there is no such ear or tail to drop (found: {", ".join(out) or "none"})')
         out.pop(name, None)

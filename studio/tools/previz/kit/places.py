@@ -6,6 +6,7 @@ name, before its figures sit down in it, and gets the built file, never running 
     sit(fig, 0, R.seat('sofa-2')); stand(fig, 0, *R.mark('middle')); R.top('low')      its seats, marks and tops, by name
     shot('1', 0, 2.4, **R.view('wide'))                          its camera places: from, at, lens
     R.picture('poster', 'locations/poster.png')                  a picture of the film's on a wall, a lid, a book (R.prints lists them)
+    R.fade('poster', 3.2)                                        and from 3.2 s on it fades to its bare paper; the frame stays
     R.obj('floor-lamp').location.x -= 0.4                         a piece moved whole, with its light; its seats and marks stay
 
 Previz and finished shot load the same file, so a mark or a seat is in both where it is in one. The previz shows it grey, with its lamps; the
@@ -26,6 +27,7 @@ GRID = (5, 9)                   # the rays that look for what stands right befor
 LEFT_OUT = re.compile(r'\..*|.*~|#.*#|.*\.pyc|Icon\r?')      # what editors and the Mac leave beside a set.py
 NAME = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 BLOCKS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'blender')
+PAPER, SOFT_EDGE = '#fbf1dc', 0.22     # fade(): what is under a picture, and how soft the edge of a patch is
 KINDS = {'floor': 'floor', 'ceiling': 'ceiling'}
 
 
@@ -78,16 +80,43 @@ class Place(dict):
         """the room's own light in these shots, as a share of what it is (0.2 to 1.5): lower, the characters stand out more. Left out, QUIET"""
         if not 0.2 <= share <= 1.5: raise ValueError('light(): 0.2 to 1.5 (got %r)' % (share,))
         self.levels.update({str(s): float(share) for s in shots})
+    def _file(self, file):
+        """a file of the film's, whole path; an error for one that is not there or not the film's"""
+        from .core import S
+        path = os.path.realpath(os.path.join(S.film_dir, file))
+        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): raise ValueError('no picture %s in the film folder' % file)
+        return path
     def picture(self, name, file):
         """a picture of the film's (a path in its folder) on the place's print `name`, the whole surface filled, cut where it is too wide or too high"""
         import bpy
         from .core import S
-        p = self._named('prints', name); path = os.path.realpath(os.path.join(S.film_dir, file))
-        if not path.startswith(os.path.realpath(S.film_dir) + os.sep) or not os.path.isfile(path): raise ValueError('no picture %s in the film folder' % file)
+        p = self._named('prints', name); path = self._file(file)
         o = bpy.data.objects[p['object']]; im = bpy.data.images.load(path, check_existing=True); a, b = im.size[0] / im.size[1], p['size'][0] / p['size'][1]; u, v = min(1, b / a), min(1, a / b)
         for i, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))): o.data.uv_layers[0].data[i].uv = (0.5 + (x - 0.5) * u, 0.5 + (y - 0.5) * v)
         m = bpy.data.materials.new('print ' + name); m.use_nodes = True; nt = m.node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = im; q = nt.nodes['Principled BSDF']; q.inputs['Roughness'].default_value = 0.75
         nt.links.new(t.outputs['Color'], q.inputs['Base Color']); o.data.materials.clear(); o.data.materials.append(m); o.hide_render = o.hide_viewport = False; self.files.append(path); self.given[name] = file
+
+    def fade(self, name, t, to='paper', over=0.5):
+        """from t on what is on the print `name` turns into something else, in patches, as a photo that bleaches: 'paper', bare and warm (PAPER), a colour,
+        'picture', the one picture() gave it, or another picture's path (of the same shape). One that turns into its picture first has none till then"""
+        import bpy
+        from .core import F, S, set_interp
+        from .picture import rgb
+        p = self._named('prints', name); o = bpy.data.objects[p['object']]
+        if name not in self.given: raise ValueError('fade(): print %r has no picture yet: R.picture(%r, <file>) first' % (name, name))
+        if not 0 <= t < S.dur: raise ValueError('fade(): t is a second of the scene, 0 to %.2f (got %r)' % (S.dur, t))
+        m = o.data.materials[0]; nt = m.node_tree; new, link = nt.nodes.new, nt.links.new; paper = nt.nodes['Principled BSDF']; paper.inputs['Specular IOR Level'].default_value = 0.0; base = paper.inputs['Base Color']; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); was = base.links[0].from_socket
+        bare = tuple(float(c) for c in rgb(PAPER)); other = '.' in to; goal = None if to == 'picture' or other else bare if to == 'paper' else tuple(float(c) for c in rgb(to))
+        if to == 'picture' and was.node == tex: first = new('ShaderNodeRGB'); first.outputs[0].default_value = (*bare, 1); was = first.outputs[0]
+        gone, patch, sub_, mul, mix = new('ShaderNodeValue'), new('ShaderNodeTexNoise'), new('ShaderNodeMath'), new('ShaderNodeMath'), new('ShaderNodeMix')
+        patch.inputs['Scale'].default_value = 2.6; patch.inputs['Detail'].default_value = 3.0; link(new('ShaderNodeTexCoord').outputs['UV'], patch.inputs['Vector']); sub_.operation = 'SUBTRACT'; mul.operation = 'MULTIPLY'; mul.use_clamp = True; mul.inputs[1].default_value = 1 / SOFT_EDGE
+        link(gone.outputs[0], sub_.inputs[0]); link(patch.outputs[0], sub_.inputs[1]); link(sub_.outputs[0], mul.inputs[0]); mix.data_type = 'RGBA'; link(mul.outputs[0], mix.inputs['Factor']); a, b = (s for s in mix.inputs if s.type == 'RGBA'); link(was, a)
+        if other: t_ = new('ShaderNodeTexImage'); t_.image = bpy.data.images.load(self._file(to), check_existing=True); self.files.append(self._file(to)); link(t_.outputs['Color'], b)
+        elif goal is None: link(tex.outputs['Color'], b)
+        else: b.default_value = (*goal, 1)
+        link(next(s for s in mix.outputs if s.type == 'RGBA'), base)
+        for f, v in ((F(t), 0.0), (max(F(t) + 1, F(t + over)), 1 + SOFT_EDGE)): gone.outputs[0].default_value = v; gone.outputs[0].keyframe_insert('default_value', frame=f)
+        set_interp(nt, 'LINEAR')
 
 
 def soft(film):
@@ -328,7 +357,7 @@ def around(B):
             full = socket.default_value[:] if hasattr(socket.default_value, '__len__') else socket.default_value
             for q, (_, _, t0, _) in zip(dim, PLAN):
                 socket.default_value = [v * q for v in full[:3]] + [1] if isinstance(full, (tuple, list)) else full * q; socket.keyframe_insert('default_value', frame=F(t0))
-            set_interp(tree, 'CONSTANT')
+            set_interp(tree, 'CONSTANT', socket.path_from_id('default_value'))          # (its own keys alone: a picture's fade() has some here too)
         for o in S.sc.objects:
             if o.type == 'LIGHT' and o.get('hh_place'):
                 full = o.data.energy

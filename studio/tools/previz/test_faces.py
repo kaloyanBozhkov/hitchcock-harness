@@ -166,6 +166,12 @@ class Feels(unittest.TestCase):
         self.assertEqual(faces.play(CUTE, C, 24, n, 2, ['sad'] * n), faces.play(CUTE, C, 24, n, 2))        # a face without moods
 
 
+class Shut(unittest.TestCase):
+    def test_eyes_that_stay_shut(self):
+        calls = [dict(who='A', t0=0.5, t1=1.0), dict(who='B', t0=0.0, t1=2.0)]; got = moods.shut_frames(calls, 'A', 24, 48)
+        self.assertEqual([f for f, s in enumerate(got, 1) if s], list(range(13, 25))); self.assertEqual(sum(moods.shut_frames(calls, 'C', 24, 48)), 0)
+
+
 class Blinks(unittest.TestCase):
     LONG = 24 * 60
 
@@ -369,12 +375,12 @@ class Scene(Case):
             ks = Keyed(); ks.key_blocks = {n: Keyed(owner=ks, path=n + '.') for n in names}; o.data = NS(shape_keys=ks)
         return dict(cid='C01', version=4, data={'face': face}, meshes=meshes)
 
-    def play(self, *cuts, feels=()):
+    def play(self, *cuts, feels=(), shut=()):
         def set_interp(idb, kind):
             for keys in idb.keys_on.values():
                 for k in keys: k[2] = kind
         starts = [0.0, *cuts]
-        core = NS(F=lambda t: int(round(t * 24)) + 1, S=NS(film_dir=self.d, sc={'feels': json.dumps(feels)}), set_interp=set_interp)
+        core = NS(F=lambda t: int(round(t * 24)) + 1, S=NS(film_dir=self.d, sc={'feels': json.dumps(feels), **({'eyes_shut': json.dumps(shut)} if shut else {})}), set_interp=set_interp)
         cams = NS(PLAN=[(str(i), i, t, t + 1) for i, t in enumerate(starts)]); self.said = io.StringIO()
         with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.cameras': cams}), contextlib.redirect_stdout(self.said): return faces.apply(self.B)
 
@@ -516,6 +522,21 @@ for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('op
         self.assertGreater(sum(shut), 0); self.assertEqual((self.shown(k['own'], 'value'), self.shown(cover, '["hh_blink"]')), (shut, shut))
         self.assertEqual({v for n in moods.MOODS for v in self.shown(k[n], 'value')} | set(self.shown(smile, '["hh_blink"]')), {0})
         low = self.B.models['LOW']['meshes']; self.assertFalse(low[4].keys_on or low[5].keys_on or low[6].data.shape_keys.keys_on)
+
+    def test_eyes_that_stay_shut(self):
+        """close_eyes() on a drawn face and on one with keys of its own, also in a style without blinks; and no blink right beside it, or the eyes would open for a moment"""
+        read = lambda face: (lambda M: self.shown(M[3], '["hh_blink"]') if face is CUTE else self.shown(M[0].data.shape_keys.key_blocks['shutL'], 'value'))(self.B.models['BAKER']['meshes'])
+        for face in (CUTE, KEYS):
+            for i in range(60):
+                self.long(10); self.B.gen = 'S%d' % i; a = 2 + i % 7 * 0.3; self.B.models = {'BAKER': self.figure(face), 'ANNA': self.figure(CUTE)}; self.play(shut=[dict(who='BAKER', t0=a, t1=a + 2)])
+                got = read(face); f0, f1 = (next(f for f in range(240) if f / 24 >= t - 1e-6) for t in (a, a + 2)); self.assertEqual(set(got[f0:f1]), {1}, (i, face is CUTE))
+                self.assertEqual(set(got[max(0, f0 - 6):f0] + got[f1:f1 + 6]), {0}, (self.B.gen, 'the eyes open for a moment')); self.assertGreater(sum(got), f1 - f0, 'it blinks elsewhere')
+            self.long(4); self.B.style = dict(self.B.style, face=dict(self.B.style['face'], blink=False)); self.B.models = {'BAKER': self.figure(face)}; self.play(shut=[dict(who='BAKER', t0=1, t1=2)])
+            self.assertEqual(read(face), [int(24 <= f < 48) for f in range(96)]); self.B.style['face']['blink'] = True
+        scene = {}; moods._reset()
+        with mock.patch.dict(sys.modules, {'kit.core': NS(S=NS(sc=scene)), 'kit.figures': NS(fig_name=lambda who: who)}):
+            moods.close_eyes('BAKER', 1, 2); moods.close_eyes('ANNA', 0, 3); self.assertRaises(SystemExit, moods.close_eyes, 'ANNA', 2, 2)
+        self.assertEqual(json.loads(scene[moods.SHUT]), [dict(who='BAKER', t0=1, t1=2), dict(who='ANNA', t0=0, t1=3)]); moods._reset()
 
     def test_the_blinks(self):
         """three frames shut, open between, both blink keys as one; two characters apart; at rest without a line"""

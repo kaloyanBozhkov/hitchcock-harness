@@ -283,6 +283,9 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `hands(fig, t, preset)` | `side front behind hips lap crossed pockets wrists_front`; `lap` on a fitted figure: on the thighs' top, slid back toward the hip into reach (a `WARN` when no point of it is in reach); with extents, `front`, `behind`, `wrists_front` and `crossed` clear a thick torso and arms |
 | `idle(fig, t0, t1, amount=1, head=True)` | breathing + small head drift |
 | `talk(fig, lines, t0=0, t1=None, energy=1, idle=None, seed=1, look=None, to=None)` | it says its lines to the lens, or to the others who speak in the scene: nods and gestures on the stressed words, rest in the pauses, breathing (below) |
+| `close_eyes(fig, t0, t1)` | its eyes are shut from `t0` to `t1` and stay shut, whatever it says (the lids of its blink); no blink comes within a quarter of a second of it |
+| `morph(fig, key, t, value=1, over=0.2)` | a shape of its model's own by name (a shape key that is not the face's), at `value` at `t`, coming to it over the seconds before |
+| `hand_shape(fig, side, shape, t0, t1, over=0.15)` | a hand of a model that has the keys `hand_<shape>_<L or R>` (`point`, `two`, `fist`) in that shape from `t0` to `t1`. Asked for again from `t1` on, it stays; another shape from `t1` on comes as this one goes; for a gesture beside it, `play()` or `talk()` |
 | `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'` or `'cry'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
 | `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); returns when it ends |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
@@ -293,7 +296,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point (a `WARN` past the arm's reach) |
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
-| `part(fig, name)` | a thing the character's model wears as a mesh of its own, by its material's name, for `show()`: `show(part(who, 'glasses'), 3.0, False)` takes the sunglasses off at 3 s, and they are on before. One that comes later: `show(..., 0.0, False)` first. Never a part of the face. Only a take shows it, so a wrong name is said there, not in the grey previz |
+| `part(fig, name)` | a thing the character's model wears as a mesh of its own, by its material's name, for `show()`: `show(part(who, 'glasses'), 3.0, False)` takes the sunglasses off at 3 s, and they are on before. One that comes later: `show(..., 0.0, False)` first; one the model has off (its mesh has `hh_off`) stays off until it is shown, and from then on is hidden and shown again with the character. Never a part of the face. Only a take shows it, so a wrong name is said there, not in the grey previz |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | an own rig's clip by its verb (below); refused on a humanoid |
 
@@ -551,6 +554,36 @@ shows the one asked for; the previz has the same tag in its place, a little pale
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
   place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
+
+## A thought over the head
+```python
+bubble(anna, prop_box('GIFT', (0.3, 0.3, 0.3)), t=1.2)           # after figure(), before the shots: pops up at 1.2 s and holds a thing of the scene
+bubble(anna, 'pictures/beach.png', t=3)                          # then a picture of the film's; or 'empty': there, and nothing in it
+bubble(anna, None, t=5)                                          # and pops away
+```
+A thought bubble goes with the head as a name does (`kit/bubble.py`), two dots leading down to it. Its paper gives off its own white; the thing in it is lit, shaded and
+outlined in the film's look, scaled to fit whatever its size, its front to -Y, and turns a little.
+
+- **`blur`** 0 to 1: how far out of focus what it holds is (0.4: one can still guess). A blurry thing is one small picture for each shot, taken before the take.
+- **`size`** `'small'`, `'normal'`, `'large'` or a number; **`lean`** `'left'` or `'right'` of the head, left out: to the picture's middle.
+- **Room.** In every cut it stands over the head and its name tag, off every face, inside the safe part of an upright picture (8 % free at the top, 5 % at the
+  sides). Several in one cut are all of one size, one higher than its neighbour. It shrinks to 0.55; where that does not fit it is left out of the whole shot,
+  and a line says so. `close_up()` and `two_shot()` leave no room for it: `thinking_shot(anna, 1, 5)`, after her bubbles, is a close view that does, her face in the
+  lower two thirds.
+- The take json lists them as `bubbles`. In a beauty run the thing needs a material of its own (`mat()`), as every prop does.
+
+A thing of the scene that should have the characters' ink line without a bubble: `o['hh_lined'] = <its height in m>` on its mesh.
+
+## Words in the room
+A chapter's title in a picture frame of a place, and a word as large as the wall (`kit/titles.py`):
+```python
+R.picture('poster', 'pictures/beach.png'); R.fade('poster', 3.2)      # the picture bleaches to its bare paper, in patches; the frame stays
+title_in(R, 'poster', 'THE LOST KEYS', number=2, t0=3.7, t1=4.5, font='fonts/hand.ttf')     # its number small, the words as large as they fit; '\n' breaks a line
+shot('T2', 3.7, 4.5, in_frame=[], **frame_view(R, 'poster', 3.7, 4.5))                       # a camera that is moving from the first frame
+R.fade('poster', 4.5, to='picture')                                   # the paper turns into the picture again; or to='#000000', or another picture's path
+word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick letters before the back wall: their middle, how wide; spring=0.6: one by one
+```
+`font` is a file in the film's folder or a font of this Mac by name, as a name tag's; no font file is in this repo, so check the licence of the one you take.
 
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
@@ -832,7 +865,7 @@ and its mouth cues first, made from its previz take:
 - **Ears and a tail move along by themselves** (`kit/trails.py`) on a model whose record names them (`rig.trails`; `rig.py --path C` finds them:
   `tools/blender/README.md`, Rigging, Path C). A scene does nothing for it. Each bone hangs on a damped spring, so it comes a little late when the body
   speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
-  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down when it is sad, and a short round tail wags only a little. Nothing jumps: the spring follows the body's path
+  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down when it is sad, and a short round tail wags only a little. Loose hair that `rig.py --trail hair...` named swings along and feels nothing. Nothing jumps: the spring follows the body's path
   evened out over half a second, and a bone bends only a few degrees off its place however fast the head turns. What stands clear of the head, the torso and the
   thighs at rest does not go into them, and nothing goes under the floor (z 0): the chain is bent only as far as there is room, and gets there slowly, before it is needed. So who
   lies down on the side the tail is curled to has it straighter behind meanwhile. They don't know the furniture or the character's own arms: look at a sit.
