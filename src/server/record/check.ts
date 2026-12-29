@@ -15,8 +15,12 @@ export interface Check { state: 'right' | 'words' | 'nothing' | 'failed'; heard?
 const limitMs = (): number => Number(process.env.HARNESS_RECORD_CHECK_MS) || 180_000;
 const files = shared('__hhRecordChecks', 1, new Set<string>());
 
-/** Whether a recording waits for its check, or is being listened to. */
-export const hearing = (film: FilmTarget, file: string): boolean => files.has(path.join(film.dir, file));
+/** Which recordings of a film wait for their check, or are being listened to, as it is now: asked before the page is read, so that one whose
+ *  answer is written meanwhile is looked at once more, and not taken for one that nobody checks. */
+export function hearing(film: FilmTarget): (file: string) => boolean {
+  const now = new Set(files);
+  return (file) => now.has(path.join(film.dir, file));
+}
 
 async function run(film: FilmTarget, line: string, file: string): Promise<Check> {
   const got = await voiceTool(film, 'record_page.py', ['check', '--film', film.dir, '--take', file, '--line', line], limitMs());

@@ -12,8 +12,8 @@ import { shared } from './shared';
 const queue = shared('__hhRecordQueue', 1, { waiting: [] as { run: () => Promise<void>; rank: number }[], busy: false });
 
 /** What goes first: the sound of a recording that has just come up, whose owner waits to hear it; then other sounds, which take
- *  seconds; then the rest. */
-export const RANK = { rest: 0, sound: 1, newest: 2 } as const;
+ *  seconds; then the rest; and last what the voice box says, one line a job, as each can take a minute. */
+export const RANK = { voice: -1, rest: 0, sound: 1, newest: 2 } as const;
 
 /** Does this in its turn. */
 export function inQueue(run: () => Promise<void>, rank: number = RANK.rest): void {
@@ -33,21 +33,25 @@ async function next(): Promise<void> {
   void next();
 }
 
-/** One run of a voice tool of the studio on a film: what it printed, or why it came to nothing, with its exit code. */
-export function voiceTool(film: FilmTarget, tool: string, args: string[], limitMs: number): Promise<{ out: string } | { why: string; code?: number }> {
+/** One run of a voice tool of the studio on a film: what it printed, or why it came to nothing, with its exit code. `stop`: ends it, when
+ *  nobody wants what it makes any more. */
+export function voiceTool(film: FilmTarget, tool: string, args: string[], limitMs: number, stop?: AbortSignal): Promise<{ out: string } | { why: string; code?: number }> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
     const child = spawn('nice', ['-n', '10', pythonBin(), path.join(film.repo, 'tools', 'voices', tool), ...args],
       { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let late = false;
-    const timer = setTimeout(() => { late = true; try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* it has just ended */ } }, limitMs);
+    const end = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* it has just ended */ } };
+    const timer = setTimeout(() => { late = true; end(); }, limitMs);
+    if (stop?.aborted) end(); else stop?.addEventListener('abort', end, { once: true });
     child.stdout.on('data', (b: Buffer) => { if (out.length < 1 << 16) out += b.toString(); });
     child.stderr.on('data', (b: Buffer) => { if (err.length < 4000) err += b.toString(); });
     child.on('error', (e) => { clearTimeout(timer); resolve({ why: e.message }); });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve(late ? { why: `it took longer than ${limitMs / 1000} s` } : code !== 0 ? { why: err.trim().split('\n').at(-1) || `exit ${code}`, code: code ?? undefined } : { out });
+      stop?.removeEventListener('abort', end);
+      resolve(stop?.aborted ? { why: 'nobody wants it any more' } : late ? { why: `it took longer than ${limitMs / 1000} s` } : code !== 0 ? { why: err.trim().split('\n').at(-1) || `exit ${code}`, code: code ?? undefined } : { out });
     });
   });
 }

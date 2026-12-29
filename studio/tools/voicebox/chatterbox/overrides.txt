@@ -1,0 +1,6 @@
+# numpy 1 for all of them, and without what only Chatterbox's own page and other languages need
+numpy==1.26.4
+gradio; python_version < '3'
+spacy-pkuseg; python_version < '3'
+pykakasi; python_version < '3'
+pyloudnorm; python_version < '3'

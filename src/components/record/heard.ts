@@ -5,8 +5,8 @@ import type { Pending } from './useRecord';
 
 export type Which = 'before' | 'after';
 /** What Listen plays of a line of the owner's, and how long it is: the one place that says so. The recording before or after its
- *  edit, equally loud and equally long, once the Mac has made them; until then, or without them, as it came. A higher voice (#223)
- *  would be in `after`, too. */
+ *  edit, equally loud and equally long, once the Mac has made them; until then, or without them, as it came. `after` is in the
+ *  character's other voice, where one is chosen (#223). */
 export const heardOf = (line: RecordLine, pending: Pending | undefined, which: Which): Spoken | undefined => {
   if (pending) return { path: pending.url, seconds: pending.seconds };
   return line.sound?.state === 'ready' ? { path: line.sound[which], seconds: line.sound.seconds } : line.recording;

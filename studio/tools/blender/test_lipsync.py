@@ -391,6 +391,18 @@ class Mouth(unittest.TestCase):
         self.track(1.0)
         self.assertEqual(file(), first)
 
+    def test_a_line_in_another_voice(self):
+        """The mouth goes by the person's own voice, said at the same moments; the track is made of the other one."""
+        self.line(); self.track(1.0); mine, _ = self.made(); plain = os.path.join(self.film, 'audio/plain/V01.wav'); line = os.path.join(self.film, 'audio/lines/V01.wav')
+        os.makedirs(os.path.dirname(plain)); shutil.copy(line, plain); self.records.clear(); self.line(parts=[(0.1, 0, 0), (1.5, 1000, 0.5), (0.35, 0, 0)]); self.track(1.0); other, _ = self.made()
+        self.assertNotEqual(other['cues'], mine['cues']); self.records[0]['plain'] = 'audio/plain/V01.wav'; self.json('audio/lines.json', self.records); self.track(1.0); again, _ = self.made()
+        self.assertEqual(again['cues'], mine['cues']); self.assertEqual(again['lines'][0]['sha1'], other['lines'][0]['sha1']); self.assertNotEqual(again['wav_sha1'], mine['wav_sha1'])
+        with open(plain, 'ab') as fh: fh.write(b' ')
+        code, _, err = self.run_tool(); self.assertEqual(code, 1); self.assertIn("V01's line file audio/plain/V01.wav has changed", err)
+        os.remove(plain); err = io.StringIO()
+        with contextlib.redirect_stderr(err): self.assertEqual(dialogue.main(['--film', self.film, '--id', 'S3']), 1)
+        self.assertIn('record.py --redo V01', err.getvalue())
+
     def test_refused(self):
         self.style('shapes')
         self.assertEqual(self.run_tool()[0], 2)

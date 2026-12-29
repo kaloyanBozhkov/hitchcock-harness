@@ -179,8 +179,10 @@ def save_lines(F, L):
 def lock_lines(F, wait=True):
     """audio/lines.json for this run alone, from before it is read until the run ends (keep what this returns): two runs that
     read it at once would each write back without the other's lines. Waits for the one that has it, or without wait gives None. The lock is on the audio
-    folder itself, so no file is left behind, and the system lets go of it when a run ends, however it ends."""
+    folder itself, so no file is left behind, and the system lets go of it when a run ends, however it ends. One that was started
+    with the lock (HARNESS_LINES_LOCK, its number) has it already."""
     import fcntl
+    if os.environ.get('HARNESS_LINES_LOCK'): return int(os.environ['HARNESS_LINES_LOCK'])
     os.makedirs(os.path.join(F, 'audio'), exist_ok=True); lock = os.open(os.path.join(F, 'audio'), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

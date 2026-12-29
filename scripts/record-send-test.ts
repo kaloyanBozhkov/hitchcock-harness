@@ -3,14 +3,15 @@
 // the route as the page calls it: a recording comes up and becomes the line's, numbered and never over another; what is no
 // sound recording (by ffprobe, whatever its name), too long, or somebody else's file is refused; a page older than the film's
 // state is refused and told to look again; each is listened to in its turn, and words said otherwise are asked about (#220): kept,
-// or only heard wrong, or the answer taken back; a name only spelt by ear (alike.ts); its sound before and after the edit chosen, which lines in the film get too (#225); My voice and AI voice; Send writes one submission however often it is pressed,
+// or only heard wrong, or the answer taken back; a name only spelt by ear (alike.ts); its sound before and after the edit chosen, which lines in the film get too (#225); in a voice of the voice box, which takes its time, fails or says other words (#223); My voice and AI voice; Send writes one submission however often it is pressed,
 // answers at once, marks the character, works on after an update of the running app (shared.ts), runs the studio's tool without the server's keys, and only while spec.py is the one the
 // list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
 // that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
 // run, nothing is paid. Needs ffmpeg and ffprobe. The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -85,8 +86,10 @@ out.update(missing=say.get('missing', []), sounds=say.get('sounds', []), finishe
 /** Before and after of a recording: two files named by what was asked, as polish.py names them; "again" when say.json's `bad` has it. */
 const POLISH = `import hashlib, json, os, sys, time
 a = sys.argv; src, F, line, how = a[2], a[a.index('--film') + 1], a[a.index('--line') + 1], a[a.index('--how') + 1]
+voice = a[a.index('--voice') + 1]; other = voice != 'own'; how += ' ' + voice if other else ''
 open(os.path.join(F, 'heard.jsonl'), 'a').write(json.dumps(dict(take=os.path.basename(src), how=how, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ], nice=os.nice(0))) + '\\n')
-while os.path.exists(os.path.join(F, 'hold-sound')): time.sleep(0.02)
+while os.path.exists(os.path.join(F, 'hold-voice' if other else 'hold-sound')): time.sleep(0.02)
+if other and os.path.exists(os.path.join(F, 'no-voice')): sys.exit('the voice box stopped')
 if os.path.exists(os.path.join(F, 'no-sound')): sys.exit('no voice was heard in it')
 d = os.path.join(os.environ['HARNESS_DIR'], 'voice-previews', hashlib.sha1((src + how).encode()).hexdigest()[:20]); os.makedirs(d, exist_ok=True)
 for n in ('before', 'after'): open(os.path.join(d, n + '.wav'), 'w').write(n + ' ' + how)
@@ -96,14 +99,21 @@ print(json.dumps(dict(how=how, did=['steady noise taken down'], rating='again' i
 /** Builds lines again with the edit chosen, as record.py --redo leaves them. */
 const RECORD = `import json, os, sys, time
 a = sys.argv; F = a[a.index('--film') + 1]; ids = a[a.index('--redo') + 1:]; at = lambda x: os.path.join(F, x)
-open(at('redone.jsonl'), 'a').write(json.dumps(dict(ids=ids, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ])) + '\\n')
+open(at('redone.jsonl'), 'a').write(json.dumps(dict(ids=ids, read='--no-read' not in a, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ])) + '\\n')
 while os.path.exists(at('hold-build')): time.sleep(0.02)
 if os.path.exists(at('no-build')): sys.exit('it does not go')
 if os.path.exists(at('taken')): sys.exit(75 if '--no-wait' in a else 'it waits')
 how = json.load(open(at('voices/polish.json'))); L = json.load(open(at('audio/lines.json')))
+hows = {k: v.get('how') if isinstance(v, dict) else v for k, v in how.items()}; voices = {k: v['voice'] for k, v in how.items() if isinstance(v, dict)}
 for l in L:
-    if l['id'] in ids: l['takes'][0]['polish'] = dict(how=how.get(l['id']) or how.get(l['character']) or 'clean')
-json.dump(L, open(at('audio/lines.json'), 'w'))
+    if l['id'] not in ids: continue
+    voice, came, fails = voices.get(l['character']), open(at('comes-out')).read() if os.path.exists(at('comes-out')) else None, os.path.exists(at('no-voice'))
+    if voice:
+        time.sleep(0.1)
+        while os.path.exists(at('hold-voice')): time.sleep(0.02)
+    l['takes'][0]['polish'] = dict(how=hows.get(l['id']) or hows.get(l['character']) or 'clean', **(dict(said_as=voice) if voice else {}), **(dict(other_words=came) if voice and came else dict(no_voice='it stopped') if voice and fails else {})); l['verified'] = not (voice and (came or fails))
+with open(at('audio/lines.json.tmp'), 'w') as fh: json.dump(L, fh)
+os.replace(at('audio/lines.json.tmp'), at('audio/lines.json'))      # whole, as film.py saves it: the page may be reading
 `;
 const PICK = `import json, os, sys
 p = os.path.join(os.environ['FILM'], 'voices/cast.json'); c = json.load(open(p)) if os.path.exists(p) else {}
@@ -405,6 +415,23 @@ async function main(): Promise<void> {
   const gone = async () => { for (let i = 0; i < 100; i++) { const s = spawnSync('ps', ['-o', 'stat=', '-p', String(child)], { encoding: 'utf8' }).stdout.trim(); if (!s || s.startsWith('Z')) return true; await new Promise((done) => setTimeout(done, 20)); } return false; };
   check('a check that takes too long: stopped with all it started, and the line can be sent unchecked', line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').unchecked === true && (await gone()), line(a.body, 'V01'));
   put('words', 'say.json', { V01: 'words' });
+  // the check ends while the page reads the film: never "recorded" alone, or the page stops looking and never asks
+  const [checksNow, takeNow] = [(globalThis as unknown as { __hhRecordChecks: Set<string> }).__hhRecordChecks, json<{ lines: Record<string, { file: string; check?: object }> }>('words', 'voices/record/page.json')];
+  const pageFile = path.join(films, 'words/voices/record/page.json');
+  const seen: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    const key = path.join(films, 'words', takeNow.lines.V01.file);
+    writeFileSync(pageFile, JSON.stringify({ ...takeNow, lines: { ...takeNow.lines, V01: { ...takeNow.lines.V01, check: undefined } } }));
+    checksNow.add(key);
+    const reading = look('words');
+    for (let k = 0; k < i % 20; k++) await new Promise((done) => setImmediate(done));
+    writeFileSync(`${pageFile}.next`, JSON.stringify(takeNow));
+    renameSync(`${pageFile}.next`, pageFile);
+    checksNow.delete(key);
+    const l = line(await reading, 'V01');
+    seen.push(l.step === 'recorded' && !l.unchecked ? 'nobody checks it' : l.step);
+  }
+  check('…a check that ends while the page is being read: still listening, or its answer', !seen.includes('nobody checks it') && seen.includes('listening'), seen);
   await press('words', 'send', { rev: a.body.rev });
   v = await filed('words');
   check('…and what filing hears is asked just the same', line(v, 'V01').step === 'words' && line(v, 'V01').heard?.includes('what?') === true && (await press('words', 'answer', { line: 'V01', answer: 'script', rev: v.rev })).status === 200, line(v, 'V01'));
@@ -492,6 +519,10 @@ async function main(): Promise<void> {
   check('one line otherwise', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio","V03":"raw"}' && line(a.body, 'V03').how === 'raw' && line(a.body, 'V01').how === 'studio', a);
   a = await press('sound', 'sound', { line: 'V03', how: 'studio', rev: a.body.rev });
   check('…and like the others again: it has no choice of its own any more', JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":"studio"}', a);
+  put('sound', 'voices/polish.json', '{"C01": {"how": "studio", "voice": "warm-girl"}}');
+  a = await press('sound', 'sound', { line: 'V03', how: 'raw', rev: a.body.rev });
+  check('a character in another voice (#223) keeps it when an edit is chosen', a.status === 200 && line(a.body, 'V01').how === 'studio' && JSON.stringify(json('sound', 'voices/polish.json')) === '{"C01":{"how":"studio","voice":"warm-girl"},"V03":"raw"}', a);
+  put('sound', 'voices/polish.json', '{"C01": "studio"}');
   for (const body of [{ line: 'V03', how: 'loud' }, { how: 'raw' }, { line: 'V09', how: 'raw' }, { line: 'V03', character: 'C01', how: 'raw' }]) check(`a choice that does not read is refused: ${JSON.stringify(body)}`, (await press('sound', 'sound', { ...body, rev: a.body.rev })).status === 400);
   check('…and so is one from an older page', (await press('sound', 'sound', { character: 'C01', how: 'raw', rev: 0 })).body.stale === true);
   check('nothing is built for it: no line is in the film', !rows('redone.jsonl').length);
@@ -549,6 +580,139 @@ async function main(): Promise<void> {
   a = await press('sound', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
   check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
 
+  console.log('\n== in another voice (#223)');
+  const { GET: sendSample } = await import('../src/app/api/record/[slug]/sample/[id]/route');
+  const sample = (slug: string, id: string) => scoped(() => sendSample(new Request('https://my-mac.example'), { params: Promise.resolve({ slug, id }) } as never));
+  const heardOf = (slug: string) => readFileSync(path.join(films, slug, 'heard.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { how: string });
+  const see = async (what: string, ok: (x: View) => boolean): Promise<View> => { for (let i = 0; i < 1000; i++) { const x = await look('girl'); if (ok(x)) return x; await new Promise((done) => setTimeout(done, 20)); } throw new Error(`never: ${what}`); };
+  const box = path.join(root, 'tools/voicebox');
+  const homeOf = path.join(root, 'harness/voice-box');
+  mkdirSync(path.join(box, 'voices'), { recursive: true });
+  mkdirSync(homeOf, { recursive: true });
+  mkdirSync(path.join(box, 'chatterbox'), { recursive: true });
+  writeFileSync(path.join(box, 'chatterbox/requirements.txt'), 'torch');
+  writeFileSync(path.join(box, 'chatterbox/model.json'), JSON.stringify({ name: 'model', size: 5, sha256: 'abc' }));
+  mkdirSync(path.join(homeOf, 'chatterbox'), { recursive: true });
+  writeFileSync(path.join(homeOf, 'chatterbox/model'), 'model');
+  writeFileSync(path.join(box, 'voices/voices.json'), JSON.stringify({ 'warm-girl': { name: 'Warm girl', file: 'warm-girl.wav' }, sly: { name: 'Sly', file: '../../../pick.py' } }));
+  writeFileSync(path.join(box, 'voices/warm-girl.wav'), 'a warm girl');
+  film('girl', '--own', 'C01');
+  a = await press('girl', 'take', { line: 'V01', file: await up('girl', m4a), rev: 0 });
+  check('without the voice box: no word of other voices, and none can be chosen', a.body.sheet!.voices === undefined && (await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: a.body.rev })).status === 409 && !existsSync(path.join(films, 'girl/voices/polish.json')), a);
+  const installed = (model: string) => writeFileSync(path.join(homeOf, 'installed.json'), JSON.stringify({ converter: 'chatterbox', model, parts: createHash('sha256').update('torch').digest('hex') }));
+  installed('an older one');
+  v = await look('girl');
+  check('one that is not whole: said before a choice fails, and none can be chosen', v.sheet!.boxless === 'broken' && v.sheet!.voices?.length === 2 && (await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: v.rev })).body.error?.includes('put right first') === true, v.sheet);
+  installed('abc');
+  writeFileSync(path.join(homeOf, 'speed.json'), JSON.stringify({ use: 'mps', devices: { mps: { load: 9, a_line: 2, a_second: 5 } }, listen: 3 }));
+  v = await see('its own sound', (x) => line(x, 'V01').sound?.state === 'ready');
+  check('with it: the voices, each with a sample', JSON.stringify(v.sheet!.voices?.map((x) => x.name)) === '["Warm girl","Sly"]' && (await (await sample('girl', 'warm-girl')).text()) === 'a warm girl', v.sheet);
+  for (const [f, id] of [['girl', 'sly'], ['girl', '../voices.json'], ['nobody', 'warm-girl']]) check(`…and no other file: ${f}, ${id}`, (await sample(f, id)).status === 404);
+  for (const whose of ['nobody', undefined, 'constructor']) check(`a voice there is not is refused: ${whose}`, (await press('girl', 'whose', { character: 'C01', whose, rev: v.rev })).status === 400);
+  put('girl', 'hold-voice', '');
+  a = await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: v.rev });
+  check('chosen: kept where the studio\'s tools read it', a.status === 200 && a.body.sheet!.characters[0].as === 'warm-girl' && JSON.stringify(json('girl', 'voices/polish.json')) === '{"C01":{"voice":"warm-girl"}}', a);
+  v = await see('her own voice first', (x) => line(x, 'V01').sound?.state === 'ready');
+  let made = line(v, 'V01').sound as Extract<NonNullable<ReturnType<typeof line>['sound']>, { state: 'ready' }>;
+  const own = made.after;
+  check('…the owner\'s own voice is there meanwhile, with how long the other takes here, once for the character', made.making === true && JSON.stringify(v.sheet!.characters[0].making) === '{"lines":1,"about":21}', v.sheet);
+  rmSync(path.join(films, 'girl/hold-voice'));
+  v = await see('the other voice', (x) => { const s = line(x, 'V01').sound; return s?.state === 'ready' && !s.making; });
+  made = line(v, 'V01').sound as typeof made;
+  check('…then After has the other voice', made.after !== own && !made.voiceless && readFileSync(path.join(root, 'harness/voice-previews', made.after.split('/')[5], 'after.wav'), 'utf8') === 'after clean warm-girl', made);
+  put('girl', 'no-voice', '');
+  a = await press('girl', 'sound', { character: 'C01', how: 'studio', rev: v.rev });
+  check('another edit: the voice stays', JSON.stringify(json('girl', 'voices/polish.json')) === '{"C01":{"how":"studio","voice":"warm-girl"}}', a);
+  v = await see('no voice', (x) => { const s = line(x, 'V01').sound; return s?.state === 'ready' && !s.making; });
+  check('…one that can\'t be made: the owner\'s own, and it is said', (line(v, 'V01').sound as typeof made).voiceless === true, v);
+  rmSync(path.join(films, 'girl/no-voice'));
+  a = await press('girl', 'again', { line: 'V01', rev: v.rev });
+  check('…Try again changes no choice', a.status === 200 && a.body.rev === v.rev && (await press('girl', 'again', { line: 'V09', rev: v.rev })).status === 409, a);
+  v = await see('another try', (x) => { const s = line(x, 'V01').sound; return s?.state === 'ready' && !s.making; });
+  check('…Try again: made', !(line(v, 'V01').sound as typeof made).voiceless, v);
+  const inIt = (polish: object, verified = true) => put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish }] }]);
+  inIt({ how: 'studio' });
+  put('girl', 'comes-out', 'Who has my spool?');
+  check('in the film in the owner\'s voice, and another was chosen: as it sounded before', line(await look('girl'), 'V01').film === 'old');
+  a = await press('girl', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
+  v = await see('the film', (x) => line(x, 'V01').film !== 'changing');
+  check('…built; other words came out: it is in, in the owner\'s own voice, and the page says what was heard', line(v, 'V01').step === 'in' && line(v, 'V01').film === 'own' && line(v, 'V01').came === 'Who has my spool?', v);
+  rmSync(path.join(films, 'girl/comes-out'));
+  a = await press('girl', 'again', { line: 'V01', rev: v.rev });
+  v = await see('the second go', (x) => line(x, 'V01').film !== 'changing');
+  check('…Try again says it once more: right', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && json<{ takes: { polish: { said_as: string } }[] }[]>('girl', 'audio/lines.json')[0].takes[0].polish.said_as === 'warm-girl', v);
+
+  put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'warm-girl', not_built: { how: 'studio', why: 'it stopped', verified: true } } }] }]);
+  v = await see('the end of that job', (x) => line(x, 'V01').film !== 'changing');      // it wrote the line a moment before it ended
+  check('in its voice, and the new edit could not be built: in the film with the one before, and no word that the new one is', line(v, 'V01').step === 'in' && line(v, 'V01').how === 'studio' && line(v, 'V01').film === 'kept' && line(v, 'V01').came === undefined, v);
+  const asBuilt = (polish: object) => put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { said_as: 'warm-girl', ...polish } }] }]);
+  asBuilt({ how: 'clean', not_built: { how: 'studio', other_words: 'Who has my spool?' } });
+  v = await look('girl');
+  check('…or came out with other words: the same, with what was heard', line(v, 'V01').film === 'kept' && line(v, 'V01').came === 'Who has my spool?', v);
+  asBuilt({ how: 'studio', unheard: true });
+  v = await look('girl');
+  check('…a line nobody could check: said', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && line(v, 'V01').unheard === true, v);
+  asBuilt({ how: 'clean', said_as: 'easy-man', not_built: { how: 'studio' } });
+  check('…in another voice than the one chosen now: only as it sounded before', line(await look('girl'), 'V01').film === 'old');
+
+  // several lines, and what waits for them
+  a = await press('girl', 'take', { line: 'V03', file: await up('girl', m4a), rev: v.rev });
+  await see('both in it', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  put('girl', 'audio/lines.json', ['V01', 'V03'].map((id) => ({ id, own: true, verified: true, character: 'C01', takes: [{ recording: `audio/own/${id}-page-1.m4a`, polish: { how: 'studio', said_as: 'warm-girl' } }] })));
+  const redone = () => readFileSync(path.join(films, 'girl/redone.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { ids: string[]; read: boolean });
+  let before2 = redone().length;
+  put('girl', 'hold-voice', '');
+  put('girl', 'hold-check', '');
+  v = await look('girl');
+  a = await press('girl', 'sound', { character: 'C01', how: 'raw', rev: v.rev });
+  v = await see('own first', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && s.making; }));
+  check('two lines to be made: counted together', v.sheet!.characters[0].making?.lines === 2 && v.sheet!.characters[0].making.about === 42, v.sheet!.characters);
+  for (let i = 0; i < 200 && !heardOf('girl').some((h) => h.how === 'raw warm-girl'); i++) await new Promise((done) => setTimeout(done, 20));      // the first of them is being said
+  const asked = heardOf('girl').length;
+  a = await press('girl', 'whose', { character: 'C01', whose: 'own', rev: v.rev });
+  v = await see('the owner\'s own again', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return line(x, id).film === undefined && s?.state === 'ready' && !s.making; }));
+  check('another voice is chosen: the one being made is stopped, and no more is made of it', existsSync(path.join(films, 'girl/hold-voice')) && heardOf('girl').slice(asked).every((h) => !h.how.includes('warm-girl')) && v.sheet!.characters[0].making === undefined, heardOf('girl').slice(asked));
+  check('…lines in the owner\'s own voice are built together, with a table read', JSON.stringify(redone().at(-1)) === '{"ids":["V01","V03"],"read":true,"keys":[]}', redone().slice(before2));
+  rmSync(path.join(films, 'girl/hold-voice'));
+  before2 = redone().length;
+  put('girl', 'no-voice', '');
+  a = await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: v.rev });
+  v = await see('the film', (x) => ['V01', 'V03'].every((id) => line(x, id).film !== 'changing' && line(x, id).film !== 'old'));
+  check('in another voice: one line a job, a table read only after the last', JSON.stringify(redone().slice(before2).map((r) => [r.ids.join(), r.read])) === '[["V01",false],["V03",true]]', redone().slice(before2));
+  check('…that can\'t be made: in the film in the owner\'s own voice, and shown so', ['V01', 'V03'].every((id) => line(v, id).step === 'in' && line(v, id).film === 'own' && line(v, id).came === undefined), v);
+  const both = (id: string) => (line(v, id).sound as typeof made).voiceless === true;
+  v = await see('nothing to hear in it either', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…nor to hear on the page', both('V01') && both('V03'), v);
+  rmSync(path.join(films, 'girl/no-voice'));
+  before2 = redone().length;
+  a = await press('girl', 'again', { line: 'V03', rev: v.rev });
+  a = await press('girl', 'again', { line: 'V01', rev: a.body.rev });
+  v = await see('both again', (x) => ['V01', 'V03'].every((id) => line(x, id).film === undefined));
+  check('…Try again at one, and at another while that is built: both have their go', redone().slice(before2).flatMap((r) => r.ids).sort().join() === 'V01,V03', redone().slice(before2));
+  v = await see('to hear, too', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…and one press puts both right, the film and what After plays', !both('V01') && !both('V03'), v);
+  put('girl', 'hold-voice', '');
+  a = await press('girl', 'sound', { character: 'C01', how: 'clean', rev: v.rev });
+  const inTheFilm = readFileSync(path.join(films, 'girl/audio/lines.json'), 'utf8');
+  put('girl', 'audio/lines.json', []);
+  const saying = heardOf('girl').length;
+  a = await press('girl', 'sound', { character: 'C01', how: 'studio', rev: a.body.rev });
+  a = await press('girl', 'whose', { character: 'C01', whose: 'sly', rev: a.body.rev });
+  for (let i = 0; i < 300 && !heardOf('girl').slice(saying).some((h) => h.how === 'studio sly'); i++) await new Promise((done) => setTimeout(done, 20));
+  const [away, back] = [press('girl', 'whose', { character: 'C01', whose: 'own', rev: a.body.rev }), press('girl', 'whose', { character: 'C01', whose: 'sly', rev: a.body.rev + 1 })];
+  check('away and back, at once', (await away).status === 200 && (await back).status === 200);
+  rmSync(path.join(films, 'girl/hold-voice'));
+  v = await see('the voice after all', (x) => ['V01', 'V03'].every((id) => { const s = line(x, id).sound; return s?.state === 'ready' && !s.making; }));
+  check('…the job that was stopped is no failure: the voice is made', !both('V01') && !both('V03'), v);
+  put('girl', 'audio/lines.json', inTheFilm);
+  rmSync(path.join(films, 'girl/hold-check'));
+  rmSync(path.join(homeOf, 'installed.json'));
+  v = await look('girl');
+  check('the voice box is gone: said, and the owner\'s own voice can still be chosen', v.sheet!.boxless === 'none' && v.sheet!.voices?.length === 2, v);
+  a = await press('girl', 'whose', { character: 'C01', whose: 'own', rev: v.rev });
+  v = await see('back', (x) => line(x, 'V01').film === undefined);
+  check('…and the film goes back to it', !JSON.stringify(json('girl', 'voices/polish.json')).includes('warm-girl') && !v.sheet!.voices && json<{ takes: { polish: object }[] }[]>('girl', 'audio/lines.json')[0].takes[0].polish.hasOwnProperty('said_as') === false, v);
+
   // ---- the app updated while it runs, and what nobody foresaw
   const { shared } = await import('../src/server/record/shared');
   const G = globalThis as unknown as Record<string, unknown>;
@@ -568,6 +732,7 @@ async function main(): Promise<void> {
 
   film('odd', '--own', 'C01');
   const { now: state } = await import('../src/server/record/state');
+  while (state.telling.size) await new Promise((done) => setTimeout(done, 20));      // the last look's own work behind its answer
   const { unheard } = state;
   Object.assign(state, { unheard: undefined });
   const { BROKE, PRESS_BROKE } = await import('../src/lib/broke');
@@ -581,10 +746,10 @@ async function main(): Promise<void> {
   const order: string[] = [];
   let begin = () => {};
   const held = new Promise<void>((done) => { begin = done; });
-  const all = [['first', RANK.rest], ['check', RANK.rest], ['sound', RANK.sound], ['newest', RANK.newest], ['sound 2', RANK.sound]].map(([name, rank], i) => new Promise<void>((done) => inQueue(async () => { if (!i) await held; order.push(name as string); done(); }, rank as number)));
+  const all = [['first', RANK.rest], ['a voice', RANK.voice], ['check', RANK.rest], ['sound', RANK.sound], ['newest', RANK.newest], ['sound 2', RANK.sound]].map(([name, rank], i) => new Promise<void>((done) => inQueue(async () => { if (!i) await held; order.push(name as string); done(); }, rank as number)));
   begin();
   await Promise.all(all);
-  check('the queue: a new recording\'s sound first, then other sounds, then the rest, each in turn', order.join() === 'first,newest,sound,sound 2,check', order);
+  check('the queue: a new recording\'s sound first, then other sounds, then the rest, and voices last, each in turn', order.join() === 'first,newest,sound,sound 2,check,a voice', order);
 
   // ---- what a line sounds like, and the scene's clip (#222)
   const { soundOfLine, turnAfter } = await import('../src/components/record/heard');
@@ -650,7 +815,8 @@ async function main(): Promise<void> {
   const refusedTake = await press('reel', 'take', { line: 'V01', file: safe, rev: 0 });
   check('…a recording that comes then is not taken for a bad one, and its upload stays', refusedTake.status === 422 && !refusedTake.body.sound && existsSync(uploadPath('reel', safe)!), refusedTake);
   check('a broken page.json: said, and never written over', a.status === 422 && a.body.error?.includes('is safe on your Mac') === true && readFileSync(path.join(films, 'reel/voices/record/page.json'), 'utf8') === '{"version": 1', a);
+  await new Promise<void>((done) => inQueue(async () => done(), RANK.voice - 1));      // what still works behind an answer, before its folder goes
   console.log(`\n${checks} checks passed`);
 }
 
-main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { rmSync(root, { recursive: true, force: true }); console.error(e); process.exit(1); });
+main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { console.error(e); try { rmSync(root, { recursive: true, force: true }); } catch { /* a tool of it still writes there */ } process.exit(1); });

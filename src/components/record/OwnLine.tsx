@@ -2,6 +2,7 @@
 // A line the owner speaks: its words, large, and under them one row to record, stop, listen and record again, with where the
 // line stands in words; and, when they said it otherwise, both versions and the question which one stays. While one records, every other button of the page is off.
 import { useState } from 'react';
+import type { LineSound } from '@/server/record/hear';
 import type { RecordCharacter, RecordLine, Spoken } from '@/server/record/state';
 import { hush, ListenButton, switchSound, usePlaying } from '@/components/media/Sound';
 import { cn } from '@/lib/utils';
@@ -64,8 +65,26 @@ function Asked({ line, about, alike, off, onAnswer }: { line: RecordLine; about:
   );
 }
 
+/** What becomes of the line in the character's other voice, while After is the owner's own as yet. How long it takes stands with the character. */
+const otherVoice = ({ making, voiceless, came, unheard }: Ready, voice: string): string => {
+  if (making) return `${voice} is still to come. Until then, After plays your own voice.`;
+  if (voiceless) return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so After plays your own voice.` : `After could not be made as ${voice}, and plays your own voice.`;
+  return unheard ? `Your Mac could not check what ${voice} says here: listen to it.` : '';
+};
+type Ready = Extract<LineSound, { state: 'ready' }>;
+/** What was heard, inside a sentence: without the full stop of its own. */
+const quoted = (words: string): string => `“${words.replace(/\.+$/, '')}”`;
+
+/** What the film has of a line that could not be built as chosen, and After with it: one sentence for both. */
+function notAsChosen({ film, came }: RecordLine, voice: string, after: boolean): string {
+  if (film === 'kept' && came !== undefined) return `With this sound, ${voice} said ${quoted(came)}: the film keeps the line from before${after ? ', and After plays your own voice' : ''}.`;
+  if (film === 'kept') return `The new sound could not be made as ${voice}: the film keeps the line it had in that voice${after ? ', and After plays your own' : ''}.`;
+  const too = after ? ', and After plays it too' : '';
+  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try the voice again, or record it again.` : `${voice} could not be made${after ? ': the film' : ' for the film: it'} has your own voice here${too}.`;
+}
+
 /** Where the line stands, in one sentence. */
-function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderState, filing: boolean, old: boolean): { text: string; bad?: true } | undefined {
+function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderState, filing: boolean, old: boolean, voice: string, after: boolean): { text: string; bad?: true } | undefined {
   if (mic.line === line.id) {
     if (mic.phase === 'asking') return { text: 'Waiting for the microphone…' };
     if (mic.phase === 'recording') return { text: 'Recording. Say the line, then press Stop.' };
@@ -87,7 +106,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
     case 'mine': case 'said': return undefined;            // said under the answer (Asked)
     case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
-    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : 'In the film.' };
+    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film === 'own' || line.film === 'kept' ? notAsChosen(line, voice, after) : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : line.unheard ? `In the film. Your Mac could not check what ${voice} says there: listen to it.` : 'In the film.' };
     case 'words': return { text: `${line.another ? 'You said something else.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
     case 'nothing': return { text: `No words were heard in it. Record it again.${stays}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
@@ -102,16 +121,26 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
   /** The button is there, and a press has to wait: the microphone comes or goes, or the last recording is on its way up. */
   const waits = mine ? mic.phase !== 'recording' : pending?.state === 'saving';
   const filing = !!store.view?.sheet?.filing;
-  const at = standing(line, pending, mic, filing, old);
+  /** The name of the character's other voice. */
+  const voice = store.view?.sheet?.voices?.find((v) => v.id === who.as)?.name ?? 'the other voice';
   const [which, setWhich] = useState<Which>('after');
   // what plays goes on to its end, also when the Mac has the recording, or the two sounds made of it, meanwhile
   const [here, setHere] = useState<Spoken>();
   if (pending && pending.url !== here?.path) setHere({ path: pending.url, seconds: pending.seconds });
+  // (After too, while the character's other voice is being made)
+  const early = !pending && line.sound?.state === 'ready' && line.sound.making ? line.sound : undefined;
   const [herePlays, itPlays] = [usePlaying(here?.path ?? ''), usePlaying(line.recording?.path ?? '')];
-  const asItCame = pending ? undefined : herePlays ? here : itPlays ? line.recording : undefined;
+  if (early && early.after !== here?.path && !herePlays) setHere({ path: early.after, seconds: early.seconds });
+  const asItCame = pending ? undefined : herePlays && here?.path !== early?.after ? here : itPlays ? line.recording : undefined;
   // without a recording of this page's, what the film has: one that came through the chat
   const sound = pending?.state === 'refused' ? undefined : asItCame ?? heardOf(line, pending, which) ?? line.spoken;
   const made = !pending && !asItCame && line.sound?.state === 'ready' ? line.sound : undefined;
+  const voiceless = line.sound?.state === 'ready' && !!line.sound.voiceless;
+  const at = standing(line, pending, mic, filing, old, voice, voiceless);
+  /** The film's sentence has After in it. */
+  const both = line.step === 'in' && (line.film === 'own' || line.film === 'kept' || !!line.unheard);
+  /** Something of the line could not be made as chosen: one button for all of it. */
+  const missing = !pending && line.film !== 'changing' && line.step !== 'failed' && line.step !== 'cut' && ((!!line.film && !old) || (line.sound?.state === 'ready' && voiceless && line.sound.came === undefined && !!who.as));
   const verdict = made && made.rating !== 'good' && line.step !== 'in' && line.step !== 'nothing' ? made : undefined;
   const record = () => { hush(); void recorder.start(line.id); };
   const about = `line ${n}, ${who.name}`;
@@ -131,13 +160,14 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           <Tap key="record" disabled={off && !mine} aria-disabled={waits || undefined} onClick={waits ? undefined : mine ? recorder.stop : record}
             aria-label={`${mine ? 'Stop recording' : sound ? 'Record again' : 'Record'} ${about}`}
             className={cn('aria-disabled:cursor-not-allowed aria-disabled:opacity-50', mine ? 'border-bad bg-bad px-6 text-bg hover:bg-bad' : !sound && 'px-6')}><Mark stop={mine} />{mine ? 'Stop' : asks || verdict?.rating === 'again' ? 'Record again' : sound ? 'Again' : 'Record'}</Tap>
-          {!mine && !pending && line.film === 'old' && !old && <Tap disabled={off || filing} onClick={() => void store.sound({ line: line.id }, line.how)}>Try again</Tap>}
+          {!mine && missing && <Tap disabled={off || filing} aria-label={`Try the ${who.as ? 'voice' : 'sound'} again, ${about}`}
+            onClick={(e) => { e.currentTarget.parentElement?.querySelector('button')?.focus(); void store.sayAgain(line.id); }}>Try the {who.as ? 'voice' : 'sound'} again</Tap>}
           {mine && mic.phase === 'recording' && <Meter recorder={recorder} />}
         </div>
       )}
       {!mine && !pending && line.recording && (
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-          {made && line.how !== 'raw' && (
+          {made && (line.how !== 'raw' || who.as) && (
             <Choice name={`What you hear of ${about}`} options={WHICH} value={which} off={off} className="flex-none"
               onPick={(w) => { switchSound(made[which], made[w]); setWhich(w); }} />
           )}
@@ -146,6 +176,7 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           <LineSoundChoice line={line} who={who} about={about} store={store} off={off || !!store.view?.sheet?.unread} />
         </div>
       )}
+      {who.as && <p role="status" className="m-0 text-[13px] leading-normal text-sub empty:sr-only">{!mine && made && !(both && (made.voiceless || made.unheard)) ? otherVoice(made, voice) : ''}</p>}
       <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
       <p role="status" className="m-0 text-[13px] leading-normal text-ink-2 empty:sr-only">{!mine && verdict ? `${verdict.words}${verdict.rating === 'again' ? ' Or send it as it is.' : ''}` : ''}</p>
       {asks && <Asked line={line} about={about} alike={(who.language ?? 'en') === 'en' && speltByEar(line.words, line.heard ?? '', cast)} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}

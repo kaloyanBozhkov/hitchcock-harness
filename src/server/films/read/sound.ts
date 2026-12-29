@@ -21,7 +21,7 @@ const GROUPS: Spec[] = [
   { key: 'reads', title: 'Table reads', note: 'The whole script read aloud, version by version.', dirs: ['audio/table-reads'], top: [{ dir: 'audio', re: /^table-read/i }] },
   { key: 'stems', title: 'Stems', note: 'Voices and beds pulled apart from takes and cuts.', dirs: ['audio/clean-voices', 'audio/stems', 'cut/stems.nosync'], top: [{ dir: 'social', re: /stem/i }] },
 ];
-const KNOWN_AUDIO = new Set(['master', 'score', 'music', 'sfx', 'lines', 'takes', 'own', 'changed', 'table-reads', 'clean-voices', 'stems', 'history']);
+const KNOWN_AUDIO = new Set(['master', 'score', 'music', 'sfx', 'lines', 'takes', 'own', 'changed', 'plain', 'table-reads', 'clean-voices', 'stems', 'history']);
 const CAP = 60;
 
 async function walk(dir: string, rel: string, depth: number, out: string[]): Promise<void> {
