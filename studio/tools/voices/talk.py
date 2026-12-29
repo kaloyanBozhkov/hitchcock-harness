@@ -20,14 +20,16 @@ The rest of the folder is the app's: page.json (the parts and which recording co
 deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how. No link in the
 folder is followed, by the app or here, and a file is written whole or not at all. hear writes beside a recording:
     P02-1.stt.json      {language, words: Whisper's, untouched, with their probability; invented: the places in words of those that
-                        nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it}
+                        nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it; without_words: [from, to] of each stretch
+                        with a voice and no words}
     P02-1.hearing.json  {language, tries, and pid, on (which computer), since, until, percent, fetching (a model's GB) while it runs, or failed: why}
 
 transcript.json: {title, asked, rev, done: the owner said so, complete: and every part is written, parts: [{part, n, recording, file, seconds,
 language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text, first: the
 place in words of its first one}], words: [{n, text, start, end, unsure; and to, heard when the owner put it right: it stands for Whisper's
 words n to to, which were heard}],
-nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence}],
+nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence; without_words: [{at, to}], where
+somebody clearly speaks and Whisper wrote nothing}],
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; a word's n is its place in Whisper's. A part's n
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
 
@@ -238,7 +240,8 @@ def part_of(folder, part, place):
         if runs and runs[-1][-1] == n - 1 and times[n][0] - times[n - 1][1] < 1: runs[-1].append(n)
         else: runs.append([n])
     nobodys = dict(count=len(gone), where=[dict(at=round(times[r[0]][0], 1), text=joined(d['words'][n]['text'] for n in r)) for r in runs]) if gone else None
-    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}))
+    unheard = [dict(at=a, to=b) for a, b in d.get('without_words') or []]
+    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}), **({'without_words': unheard} if unheard else {}))
 
 
 def as_text(T):
@@ -248,7 +251,9 @@ def as_text(T):
     if T['asked']: out += ['', 'They were asked:'] + [f'- {a}' for a in T['asked']]
     for p in T['parts']:
         out += ['', f"## Part {p['n']} ({p['part']}) · {clock(p['seconds'])} · {NAMES.get(p['language'], p['language'])}{' · cut off' if p.get('cut') else ''}"]
-        if p['state'] == 'written': out += [x for q in paragraphs(p['words']) for x in ('', f"[{clock(q[0]['start'])}] " + joined(w['text'] + (' (?)' if w.get('unsure') else '') for w in q))]
+        gaps = [(g['at'], f"[{clock(g['at'])}-{clock(g['to'])}] (a voice, and no words were written down: ask, or listen)") for g in p.get('without_words', [])]
+        said = [(q[0]['start'], f"[{clock(q[0]['start'])}] " + joined(w['text'] + (' (?)' if w.get('unsure') else '') for w in q)) for q in paragraphs(p['words'])]
+        if said or gaps: out += [x for _, line in sorted(said + gaps, key=lambda l: l[0]) for x in ('', line)]
         else: out += ['', 'No words were heard in it.' if p['state'] == 'nothing' else 'Not written down yet.' + (f" {p['why']}" if p.get('why') else '')]
         if p.get('nobody_said'):
             N = p['nobody_said']; where = [clock(w['at']) for w in N['where']]
@@ -335,6 +340,53 @@ def nobody_said(W, e):
         if i in out or w.get('probability', 1) >= ALL_BUT or not is_word(w): continue
         n = next((n for n in range(4, 0, -1) if i + n <= len(W) and known(i, n)), 0)
         if n and max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES: out += range(i, i + n)
+    return out
+
+
+# A voice where Whisper wrote no words. SYLLABLE: ms, the shortest sound that can be one (a key on a keyboard is shorter); PITCH: how much a
+# piece of sound has to repeat itself, 70 to 400 times a second, of 1 (a voice 0.6 and more, breath, keys and rain under 0.3); TOGETHER: s, a
+# pause inside one stretch; UNWRITTEN: s, the shortest stretch that is named
+SYLLABLE, PITCH, TOGETHER, UNWRITTEN = 120, 0.5, 2.0, 3.0
+
+
+def pitched(path, start, length):
+    """For every 20 ms of a stretch, whether the sound there has a pitch, as a voice has."""
+    import numpy as np
+    rate, size, hop = 16000, 640, 320; w = np.hanning(size); full = np.fft.irfft(np.abs(np.fft.rfft(w, 2048)) ** 2)[:230]; out = []
+    for at in np.arange(start, start + length, 60):
+        raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{at:.3f}', '-t', f'{min(60, start + length - at) + 0.04:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'], capture_output=True).stdout
+        x = np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float32); n = max(0, (len(x) - size) // hop + 1)
+        if not n: continue
+        F = np.lib.stride_tricks.sliding_window_view(x, size)[::hop][:n]; F = (F - F.mean(axis=1, keepdims=True)) * w
+        r = np.fft.irfft(np.abs(np.fft.rfft(F, 2048)) ** 2)[:, :230]; r = r / np.maximum(r[:, :1], 1) * (full[0] / full)
+        out.append(r[:, 40:].max(axis=1) > PITCH)
+    return np.concatenate(out) if out else np.zeros(0, bool)
+
+
+def without_words(path, W, times, skip, e):
+    """[[from, to]] in seconds: where somebody clearly speaks and no words stand. Whisper leaves out speech now and then, and says nothing.
+    Somebody speaks: about as loud as the words that are there, in sounds as long as a syllable, with a pitch, and up and down (a fridge has
+    a pitch, too)."""
+    import numpy as np, speech
+    if not len(e): return []
+    at = lambda s: int(1000 * s / speech.HOP); said = np.zeros(len(e), bool); skip = set(skip); spans = [times[n] for n, w in enumerate(W) if n not in skip and is_word(w)]
+    for a, b in spans: said[at(a):at(b) + 1] = True
+    loud = np.percentile(e[said] if said.any() else e, 95); end = len(e) * speech.HOP / 1000; out = []
+    if loud - speech.FULL < speech.NOTHING or loud - speech.room(e) < speech.FLAT: return []
+    quiet = speech.silences(e - loud); sounds = [(a, b) for (_, a), (b, _) in zip([(0, 0), *quiet], [*quiet, (int(end * 1000),) * 2]) if b - a >= SYLLABLE]
+    for a, b in zip([0, *(s[1] for s in spans)], [*(s[0] for s in spans), end]):
+        if b - a < UNWRITTEN: continue
+        P = pitched(path, a, b - a); mine = []
+        for p, q in sounds:
+            p, q = max(p / 1000, a), min(q / 1000, b); f = P[int((p - a) / 0.02):int((q - a) / 0.02) + 1]
+            if q - p >= SYLLABLE / 1000 and len(f) and f.mean() >= 0.4: mine.append((p, q))
+        runs = []
+        for p, q in mine:
+            if runs and p - runs[-1][-1][1] <= TOGETHER: runs[-1].append((p, q))
+            else: runs.append([(p, q)])
+        for r in runs:
+            f, t = r[0][0], r[-1][1]; l = e[at(f):at(t)]
+            if t - f >= UNWRITTEN and sum(q - p for p, q in r) >= 0.4 * (t - f) and np.ptp(np.percentile(l, (10, 90))) >= speech.FLAT: out.append([round(float(f), 1), round(float(t), 1)])
     return out
 
 
@@ -437,8 +489,8 @@ def hear(slug, rid, again=False):
             try: W = stt.stt_words(src, language=language, progress=far)
             finally: over.set(); t.join()
         W = [w for w in W if w.get('type', 'word') == 'word']
-        e = levels_of(src); nobodys = nobody_said(W, e)
-        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times_of(W, e, nobodys)), indent=1, ensure_ascii=False) + '\n')
+        e = levels_of(src); nobodys = nobody_said(W, e); times = times_of(W, e, nobodys)
+        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times, without_words=without_words(src, W, times, nobodys, e)), indent=1, ensure_ascii=False) + '\n')
     except SystemExit as e: return failed('Whisper did not run on your Mac.', str(e))         # stt.py's own words: uv's last lines
     except Refused: raise
     except Exception as e: return failed('Something went wrong while it was written down.', f'{type(e).__name__}: {e}')      # never without a word: the app sees only that it ended

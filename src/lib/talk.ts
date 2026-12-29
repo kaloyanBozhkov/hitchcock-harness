@@ -51,6 +51,8 @@ export interface TalkPart extends TalkRecording {
   why?: string;
   /** A paragraph and the second it begins at; its words one by one, to be tapped. */
   text?: { at: number; text: string; words?: TalkWord[] }[];
+  /** Seconds where somebody clearly speaks and no words were written down. */
+  unwritten?: { at: number; to: number }[];
   /** Its other recordings: each stays, and any of them can count again (`use`). */
   others?: TalkRecording[];
 }

@@ -64,15 +64,20 @@ function paragraphsOf(p: Json): NonNullable<TalkPart['text']> {
   });
 }
 
-export type Words = Pick<TalkPart, 'state' | 'percent' | 'why' | 'text'>;
+const gapsOf = (p: Json): Pick<TalkPart, 'unwritten'> => {
+  const gaps = items(p.without_words).map((x) => ({ at: asNumber(x.at) ?? 0, to: asNumber(x.to) ?? 0 }));
+  return gaps.length ? { unwritten: gaps } : {};
+};
+
+export type Words = Pick<TalkPart, 'state' | 'percent' | 'why' | 'text' | 'unwritten'>;
 export async function wordsOf(t: Talk, r: Recording, transcript: Transcript | undefined): Promise<Words> {
   const key = keyOf(t, r);
   const h = await hearingOf(t, r);
   if (h && runs(h)) return { state: 'writing', percent: h.percent ?? 0, ...(h.fetching ? { why: `A model of ${h.fetching} GB comes to your Mac first, this once.` } : {}) };
   if (now.again.has(key)) return { state: 'waits' };
   const p = transcript?.parts.get(r.id);
-  if (p?.language === r.language && p.state === 'nothing') return { state: 'nothing' };
-  if (p?.language === r.language && p.state === 'written') return { state: 'written', text: paragraphsOf(p) };
+  if (p?.language === r.language && p.state === 'nothing') return { state: 'nothing', ...gapsOf(p) };
+  if (p?.language === r.language && p.state === 'written') return { state: 'written', text: paragraphsOf(p), ...gapsOf(p) };
   if (h?.failed) return { state: 'failed', why: h.failed };
   if (h?.pid !== undefined && h.tries >= TRIES) return { state: 'failed', why: `It stopped ${TRIES} times before it was through.` };
   const broken = now.broken.get(key);

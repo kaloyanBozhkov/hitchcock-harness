@@ -538,7 +538,8 @@ async function main(): Promise<void> {
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
   check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
   // ---- in the page's words
-  const { wordsState } = await import('../src/components/talk/words');
+  const { unwrittenWords, wordsState } = await import('../src/components/talk/words');
+  check('a voice without words: where, and what to do', unwrittenWords({ at: 0.4, to: 76 }) === 'From 0:00 to 1:16 your Mac heard a voice but wrote no words. Listen, and say it again if it matters.' && wordsState({ state: 'nothing', unwritten: [{ at: 0, to: 9 }] }) === '');
   check('how far a part is', wordsState({ state: 'writing', percent: 40 }) === 'Your Mac is writing it down: 40 %' && wordsState({ state: 'nothing' }) === 'No words were heard in it.' && wordsState({ state: 'failed', why: 'It took too long.' }) === 'Not written down yet. It took too long. The recording is safe.' && !wordsState({ state: 'written' }) && !wordsState({ state: 'kept' }));
 
   await writtenDown();
@@ -710,6 +711,12 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     e = await post('mend', 'use', { part: 'P01', id: 'P01-1', rev: v.rev });
     await until('…and the one before has its own still', (x) => both_(x) && words(x)[1]?.text === 'lil jimmy jim-jam', 'mend');
     check('nothing that was put right is in the log', !/jimm|SpoonBox|小明/i.test([...logged, readFileSync(path.join(root, 'harness', 'writes.log'), 'utf8')].join('\n')));
+
+    // ---- a voice where no words were written (test_talk.py has how that is told)
+    const heard1 = dir('mend', 'recordings/P01-1.stt.json');
+    writeFileSync(heard1, JSON.stringify({ ...(JSON.parse(readFileSync(heard1, 'utf8')) as object), without_words: [[4.5, 5.8]] })); rmSync(dir('mend', 'transcript.json'));
+    v = await until('it is named: on the page', (x) => both_(x) && JSON.stringify(x.parts[0].unwritten) === '[{"at":4.5,"to":5.8}]' && x.parts[1].unwritten === undefined, 'mend');
+    check('…and for the director, at its place', /\n\[0:04-0:05\] \(a voice, and no words were written down/.test(files_()[0]), files_()[0]);
 
     rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), `import runpy, sys\nif 'hear' in sys.argv: sys.exit('no numpy here')\nrunpy.run_path(${JSON.stringify(path.resolve('studio/tools/voices/talk.py'))}, run_name='__main__')\n`);
     await record('told', 'told-0007', six);

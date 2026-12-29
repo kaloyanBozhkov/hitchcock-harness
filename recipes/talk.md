@@ -44,7 +44,7 @@ python3 tools/voices/talk.py list
 
 It is done when the owner says so, or when `transcript.json` has both `done` (they pressed "I'm done") and `complete` (every part is written down). Done and not complete: their Mac is still writing. Say so and wait, and don't start on half a talk. When a part did not work, `transcript.md` says at that part what stopped it, and the owner presses **Try again** on the talk's page.
 
-- `transcript.md` is for reading: a heading for each part, the time at each paragraph (`[3:12]`, counted from the start of that part), and `(?)` after a word that was hard to hear. A part with no words in it says so, and the parts the owner left out are only named at the end: don't use them.
+- `transcript.md` is for reading: a heading for each part, the time at each paragraph (`[3:12]`, counted from the start of that part), and `(?)` after a word that was hard to hear. A part with no words in it says so, and the parts the owner left out are only named at the end: don't use them. Where a line says "a voice, and no words were written down", something was said that nobody wrote: ask the owner what it was before you plan round it.
 - `transcript.json` has the time of every word. Take a passage's first and last second from there: `start` of its first word, `end` of its last one, in `words` of its part.
 
 ## 3. Read all of it

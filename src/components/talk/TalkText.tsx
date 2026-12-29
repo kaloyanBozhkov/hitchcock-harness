@@ -4,12 +4,12 @@
 import { Fragment, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { LANGUAGES, type TalkPart, type TalkWord } from '@/lib/talk';
+import { playSound } from '@/components/media/Sound';
 import { Tap } from '@/components/record/parts';
 import { MendDone, MendField, type MendNote } from './Mend';
 import { bare, dressed, heardAt, isIn, samePlaces, spaced, takesBack, textAt, wordsIn, type Change, type Place } from './mending';
-import { wordsState } from './words';
+import { clock, unwrittenWords, wordsState } from './words';
 
-const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** What two lines on a phone hold; a longer one opens. */
 const SHORT = 90;
 
@@ -87,6 +87,12 @@ export function TalkText({ part, name, off, onAgain, onMend, all = [part], class
         {part.state === 'writing' && !part.why ? <><span className="sr-only">Your Mac is writing it down.</span><span aria-hidden="true" className="tabular-nums">{said}</span></> : said}
       </p>
       {part.state === 'failed' && <Tap disabled={off} onClick={onAgain} aria-label={`Try again to write down ${name}`} className="px-4">Try again</Tap>}
+      {(part.unwritten ?? []).map((g) => (
+        <div key={g.at} className="flex flex-col items-start gap-1.5">
+          <p className="m-0 text-[13px] leading-normal text-warn">{unwrittenWords(g)}</p>
+          <Tap disabled={off} onClick={() => playSound(part.sound, g.at / part.seconds)} aria-label={`Listen to ${name} from ${clock(g.at)}`} className="px-4 text-[13px]">Listen from {clock(g.at)}</Tap>
+        </div>
+      ))}
       {text.length > 0 && (
         <div id={`words-${part.id}`} className="flex w-full flex-col gap-2 text-[15px] leading-normal [overflow-wrap:anywhere]">
           {shown && onMend && <p className="m-0 text-[13px] text-sub">{unsure > 0 ? 'Your Mac was not sure of the underlined words. ' : ''}Tap a word to put it right.</p>}
