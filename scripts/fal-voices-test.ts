@@ -6,6 +6,7 @@
 // The record page's list (#218): test_record_page.py, the lines of spec.py in the scenes of script.md.
 // Whisper's own words, and a last frame it can't time: tools/stt/test_whisper_words.py.
 // A talk's folder and link (#246): test_talk.py.
+// The film's lines that are out of a talk (#253): test_talk_lines.py.
 // A Blender film's voices on fal.ai (#40): runs the studio's studio/tools/voices/test_fal_tts.py with the studio's Python.
 // It quotes and runs voice candidates, a clone and every line still to speak against the fal stand-in (never fal, with a
 // fake key), checks record.py builds the lines and the table read from those takes, and that a Higgsfield film's voices
@@ -15,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_own_voice.py', 'test_polish.py', 'test_voice_box.py', 'test_record_page.py', 'test_talk.py', 'test_fal_tts.py'].map((f) => path.join(STUDIO, 'tools', 'voices', f)).concat(path.join(STUDIO, 'tools', 'stt', 'test_whisper_words.py'));
+const TESTS = ['test_own_voice.py', 'test_polish.py', 'test_voice_box.py', 'test_record_page.py', 'test_talk.py', 'test_talk_lines.py', 'test_fal_tts.py'].map((f) => path.join(STUDIO, 'tools', 'voices', f)).concat(path.join(STUDIO, 'tools', 'stt', 'test_whisper_words.py'));
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');

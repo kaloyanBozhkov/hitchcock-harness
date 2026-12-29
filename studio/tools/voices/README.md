@@ -195,7 +195,7 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
 - `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,
   `gap`: seconds from the last word of the line before to its first, `words`, `fold`: the words as they are compared, and `read`: with
-  their `(beat)`s and `[directions]`; and `talk`: `recording`, `part`, `first` and `last`, the place of a line that is in the talk), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+  their `(beat)`s and `[directions]`; and `talk`: `recording`, `part`, `first`, `last`, `start`, `end`, the place of a line that is in the talk, and `runs_on` when it can't be cut out of it), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
@@ -238,7 +238,7 @@ rest of the folder is the app's, and only to be read:
 - `transcript.json`: the same for tools, each word with its number, start and end, and the parts the owner left out apart (`left_out`). `talk.py`'s
   docstring has the fields.
 - `recordings/P02-1.stt.json`: what Whisper wrote, untouched. Beside it `invented`, the words nobody said ("Thank you." over silence; not in the
-  transcript, which says how many were left out and where), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
+  transcript, which says how many were left out and where), `times`, each word without the silence next to it, over which Whisper stretches it, and `rests`, where the voice rests. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
   `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
@@ -260,16 +260,19 @@ python3 tools/voices/record_page.py make --film $FILM --own C01 --talk 2026-12-2
 ```
 
 - **Which lines:** those the person speaks that the talk has word for word, as `own_voice.py` compares words, in a part that counts and in the
-  character's language. Said twice, the last time counts. One word changed, and the line is to be recorded. A line of one or two words counts only
-  where the talk pauses on both sides of it. An "um" that Whisper wrote down makes it another line; one that it left out is heard, so listen.
+  character's language. One word changed, and the line is to be recorded. An "um" that Whisper wrote down makes it another line; one that it left
+  out is heard, so listen.
+- **Only where the voice rests at both ends:** a full stop and 0.15 s of quiet, or a comma and 0.25 s (`talk.py` `rest_between()`). The cut is in the middle of that
+  rest. A line that runs on into the next word is to be recorded: `make` names it with its place, and the page says "You said this in your talk, and
+  ran on there without a pause", with Listen. Another passage may do: whole sentences mostly can be taken. Said twice, the last one that can be cut out counts.
+- Why so strict: Whisper's own times are more than 60 ms off at a third of the words that run on, and without a stop or a comma every second pause was
+  the wrong one, since it likes to put a "to" or a "by" before the pause that is said after it. Measured on twelve readers of LibriSpeech (LibriVox readings with
+  known word times): 161 of 215 sentence ends were taken, 131 of 206 whole sentences, and of 524 ends one lost more than 20 ms of a word (21 ms). Free speech
+  and other languages were not measured.
 - **When the page is looked at,** the app cuts each one out (`talk_lines.py cut --line V05`), one after the other, and shows it as recorded: "From your talk. Keep
   it, or record it again." Send files it like any other. It never takes the place of something the person recorded, here or in a chat; a cut is
   made anew only when the line's words changed. The talk is only read, and a film goes on without it.
-- **Where it is cut.** In a pause of 0.15 s or more: at its middle. Where words run on, at the border between them, which `word_border.py` finds to about 20 ms
-  in four of five: Whisper's own times are more than 60 ms off in one of three, enough to lose a "t". There, the room's own sound from beside the line is laid at its ends, as a line needs a pause to
-  end in and the clean-up measures the noise in one.
-- `word_border.npz` was learnt from LibriSpeech (V. Panayotov and others, CC BY 4.0; readings of LibriVox) and its word times (L. Lugosch and others, CC BY 4.0). After a change:
-  `fixtures/talk/learn_borders.py`, then `measure_cuts.py` beside it. English was measured; other languages were not.
+- The rests are written down with the words (`rests` in `recordings/P02-1.stt.json`). A part from before they were has none, and its lines are to be recorded; `talk.py hear … --again` adds them.
 
 ## Where a line's words start and end
 

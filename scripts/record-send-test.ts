@@ -860,8 +860,8 @@ async function main(): Promise<void> {
   mkdirSync(path.join(spoons, 'recordings'), { recursive: true });
   writeFileSync(path.join(spoons, 'talk.json'), JSON.stringify({ version: 1, title: 'Spoons', ask: [], language: 'en', made: '2026-12-29T08:00:00.000Z' }));
   writeFileSync(path.join(spoons, 'page.json'), JSON.stringify({ version: 1, rev: 1, parts: [{ part: 'P01', counts: 'P01-1', recordings: [{ id: 'P01-1', file: 'recordings/P01-1.m4a', seconds: 20, language: 'en' }] }] }));
-  const words = 'So who has my spoon? I asked. Then who? And who has my big spoon?'.split(' ');
-  writeFileSync(path.join(spoons, 'recordings', 'P01-1.stt.json'), JSON.stringify({ language: 'en', words: words.map((text, i) => ({ text, start: i, end: i + 0.5, type: 'word', probability: 0.9 })) }));
+  const words = 'So. Who has my spoon? I asked. Then who? And who has my big spoon?'.split(' ');
+  writeFileSync(path.join(spoons, 'recordings', 'P01-1.stt.json'), JSON.stringify({ language: 'en', words: words.map((text, i) => ({ text, start: i, end: i + 0.5, type: 'word', probability: 0.9 })), rests: words.map((_, i) => [i + 0.5, i + 1]) }));
   const cuts = (slug: string) => (existsSync(path.join(films, slug, 'cut.jsonl')) ? readFileSync(path.join(films, slug, 'cut.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { line: string; keys: string[] }) : []);
   const settled = async (slug: string): Promise<View> => { let x = await look(slug); for (let i = 0; i < 1500 && x.sheet!.scenes.some((s) => s.lines.some((l) => l.coming)); i++) { await new Promise((done) => setTimeout(done, 20)); x = await look(slug); } return x; };
   const rest = () => new Promise<void>((done) => inQueue(async () => done(), RANK.voice - 1));
@@ -906,6 +906,15 @@ async function main(): Promise<void> {
   make('told');
   v = await settled('told');
   check('one word changed: not from the talk, and to record', steps(v).V01 === 'todo' && !line(v, 'V01').coming, line(v, 'V01'));
+
+  const cutBefore = cuts('told').length;
+  change('told', 'Who has my spoon?', 'Who has my big spoon?');
+  make('told');
+  v = await settled('told');
+  await rest();
+  check('in the middle of a sentence there: to record, with that place to hear', steps(v).V01 === 'todo' && line(v, 'V01').ranOn?.path === '/api/talks/2026-12-29-k7qd/sound/P01-1#t=10,14.5' && line(v, 'V01').ranOn!.seconds === 4.5 && !line(v, 'V01').coming && line(v, 'V01').was === undefined && !line(v, 'V01').recording && cuts('told').length === cutBefore, line(v, 'V01'));
+  a = await press('told', 'take', { line: 'V01', file: await up('told', m4a), rev: v.rev });
+  check('…and once it is recorded, nothing more of that', line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').ranOn === undefined, line(a.body, 'V01'));
 
   film('told-2', ...TALK);
   put('told-2', 'hold-cut', '');

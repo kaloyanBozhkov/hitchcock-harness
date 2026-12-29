@@ -76,8 +76,12 @@ export async function startSound(path: string): Promise<'plays' | 'dead' | 'refu
   }
 }
 
+/** The place a sound's address ends with, "#t=12.3,15.6" in seconds: a browser plays only that. */
+const placeIn = (src: string): { from: number; to: number } | undefined => { const m = /#t=([\d.]+),([\d.]+)$/.exec(src); return m ? { from: Number(m[1]), to: Number(m[2]) } : undefined; };
+
 function toggle(src: string, at?: number) {
   const a = player();
+  const place = placeIn(src);
   others.forEach((f) => f());
   if (now.src !== src) {
     before?.pause();
@@ -88,8 +92,10 @@ function toggle(src: string, at?: number) {
     if (at) { const go = () => { if (a.duration) a.currentTime = at * a.duration; }; a.addEventListener('loadedmetadata', go, { once: true }); }
     void a.play().catch(() => set({ playing: false }));
   } else if (at !== undefined && a.duration) { a.currentTime = at * a.duration; if (a.paused) void a.play().catch(() => set({ playing: false })); }
-  else if (a.paused) void a.play().catch(() => set({ playing: false }));
-  else pauseSound();
+  else if (a.paused) {
+    if (place && a.currentTime >= place.to - 0.05) a.currentTime = place.from;        // heard to its end: again, and not on into what comes after
+    void a.play().catch(() => set({ playing: false }));
+  } else pauseSound();
 }
 
 /** Goes on with another version of the sound (cleaned, say) at the same place, playing or not; nothing while another one is the
@@ -184,7 +190,7 @@ export function ListenButton({ path, seconds, label, disabled, className }: { pa
       className={cn('inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge-strong bg-transparent px-3 text-[15px] font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50', className)}>
       <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{s.playing ? <><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></> : <path d="M2 1l7 4-7 4z" />}</svg>
       {s.failed ? 'It did not play' : s.playing ? 'Pause' : 'Listen'}
-      <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || s.t) ? s.t : seconds)}</span>
+      <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || s.t) ? Math.max(0, s.t - (placeIn(src)?.from ?? 0)) : seconds)}</span>
     </button>
   );
 }

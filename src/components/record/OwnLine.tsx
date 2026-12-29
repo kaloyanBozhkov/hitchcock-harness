@@ -99,7 +99,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
   const good = line.sound?.state === 'ready' && line.sound.rating === 'good' ? ' A good recording.' : '';
   const stays = line.stays ? ' Until then the one before stays in the film.' : '';
   switch (line.step) {
-    case 'todo': return line.coming ? { text: 'You said this in your talk. Your Mac is getting it from there.' } : line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
+    case 'todo': return line.coming ? { text: 'You said this in your talk. Your Mac is getting it from there.' } : line.ranOn ? { text: 'You said this in your talk, and ran on there without a pause. Record it once more.' } : line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
     case 'recorded': return { text: `Recorded.${line.unchecked ? ' Your Mac could not listen to it now: the words are checked when you send.' : ''}${good}${full}` };
     case 'listening': return { text: `Listening to it… You can go on with the next line.${full}` };
     case 'right': return { text: line.from ? 'From your talk. Keep it, or record it again.' : line.yours ? 'Your words are in the script now. Send it: you need not record it again.' : `That’s the line.${good}${full}` };
@@ -154,6 +154,7 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
       {line.words && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {!mine && sound && <ListenButton path={sound.path} seconds={sound.seconds} label={about} disabled={off} />}
+          {!mine && !sound && line.ranOn && <ListenButton path={line.ranOn.path} seconds={line.ranOn.seconds} label={`${about}, in your talk`} disabled={off} />}
           {!mine && pending?.state === 'failed' && <Tap primary disabled={off} onClick={() => void store.again(line.id)}>Try again</Tap>}
           {!mine && !pending && (line.step === 'failed' || line.step === 'cut') && !old && <Tap disabled={off || filing} onClick={() => void store.send()}>Try again</Tap>}
           {/* one button from Record to Stop and back, never `disabled` while it has the focus: a screen reader stays on it */}

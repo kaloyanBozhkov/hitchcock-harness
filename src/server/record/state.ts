@@ -20,7 +20,7 @@ import { alive, sinceStart } from './alive';
 import { cutEach, inTalk } from './fromTalk';
 import { isTalking } from './queue';
 import { inTurnOf, shared } from './shared';
-import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
+import { filmNow, isOld, openList, RecordRefused, type GoesOn, type InTalk, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
 import { aboutSeconds, boxHere, boxVoices, type BoxVoice } from './voices';
 
@@ -39,7 +39,7 @@ export const SENDABLE: readonly Step[] = ['recorded', 'right', 'mine', 'said', '
 /** A line's sound (its place in the repo, or an address of the app's), and how long it is quiet before its first word and after its
  *  last, in seconds. */
 export interface Spoken { path: string; seconds: number; lead?: number; tail?: number }
-export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** It says another line, so it was not heard wrong. */ another?: true; /** An earlier recording of these words is in the film, and stays there. */ stays?: true; /** The script has the owner's own words now. */ yours?: true; /** It was to be checked, and could not be. */ unchecked?: true; /** Its recording is out of the owner's talk. */ from?: 'talk'; /** … and is still being cut out of it. */ coming?: true; recording?: { path: string; seconds: number };
+export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: string; heard?: string; /** It says another line, so it was not heard wrong. */ another?: true; /** An earlier recording of these words is in the film, and stays there. */ stays?: true; /** The script has the owner's own words now. */ yours?: true; /** It was to be checked, and could not be. */ unchecked?: true; /** Its recording is out of the owner's talk. */ from?: 'talk'; /** … and is still being cut out of it. */ coming?: true; /** They said it in the talk, but ran on into the next word: that place, to hear. */ ranOn?: Spoken; recording?: { path: string; seconds: number };
   /** What the film has of it, when it says these words: an AI voice, or the owner's own, where they speak the character. */ spoken?: Spoken;
   /** How it is to sound, and before and after that. */ how: How; sound?: LineSound; /** In the film it sounds as before: it is being built again, or could not be. own: it is there in the owner's own voice, as other words came
    *  out in the one chosen (`came`), or it could not be made. kept: it is there in the voice chosen, with the edit from before, as the new one could
@@ -204,6 +204,8 @@ const voiceOf = (list: List, choices: Parameters<typeof howOf>[0], l: ListLine) 
 /** The characters the owner speaks: chosen on the page, else as the list or the film has it (`own`). */
 const spokenBy = (list: List, page: PageFile, own: (id: string) => boolean): Set<string> =>
   new Set(list.characters.filter((c) => (page.voices[personOf(c.id)] ?? (c.own || own(c.id) ? 'own' : 'ai')) === 'own').map((c) => c.id));
+/** A place in a talk, played from there and to its end only (Sound.tsx). */
+const placeInTalk = (talk: string, { recording, start, end }: InTalk): Spoken => ({ path: `/api/talks/${talk}/sound/${recording}#t=${start},${end}`, seconds: end - start });
 /** Their lines that are still to come out of the talk. */
 const toCut = (film: FilmTarget, list: List, page: PageFile, madeOf: (line: string) => string | undefined, mine: ReadonlySet<string>): ListLine[] =>
   list.scenes.flatMap((s) => s.lines).filter((l) => mine.has(l.character) && inTalk(film, list, l, page.lines[l.id], madeOf(l.id)));
@@ -253,8 +255,10 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
           const take = page.lines[id];
           const at = { ...stand(line) };
           delete at.fold;
+          const other = at.was !== undefined;
+          if (take?.from) delete at.was;             // cut out of the talk: the owner recorded nothing that they need to be told of
           const sound = heard.get(id);
-          return { ...l, ...at, ...(take?.from && !at.was ? { from: take.from } : {}), ...(coming.has(id) ? { coming: true as const } : {}), how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? building() ? { film: 'changing' as const } : kept(line) ? { film: 'kept' as const, ...kept(line) } : { film: 'old' as const } : mine.has(character) && came(line) ? { film: building() ? 'changing' as const : 'own' as const, ...came(line) } : mine.has(character) && at.step === 'in' && unheard(line) ? { unheard: true as const } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
+          return { ...l, ...at, ...(take?.from && !other ? { from: take.from } : {}), ...(coming.has(id) ? { coming: true as const } : {}), ...(mine.has(character) && at.step === 'todo' && line.talk?.runsOn ? { ranOn: placeInTalk(list.talk!, line.talk) } : {}), how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? building() ? { film: 'changing' as const } : kept(line) ? { film: 'kept' as const, ...kept(line) } : { film: 'old' as const } : mine.has(character) && came(line) ? { film: building() ? 'changing' as const : 'own' as const, ...came(line) } : mine.has(character) && at.step === 'in' && unheard(line) ? { unheard: true as const } : {}), ...(take && !other ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
         }),
       };
     }),

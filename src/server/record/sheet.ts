@@ -16,7 +16,10 @@ import { abs, asNumber, asRecord, asString, readJson, readText, Warnings, type F
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
  *  `words`: only what is said, nothing for a line that is only a sound ("[laughs]"); `fold`: the same as the studio
  *  compares them. */
-export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number; /** Where the talk the film is made from has it, word for word: the recording there, its first and last word. */ talk?: string }
+export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number; /** Where the talk the film is made from has it, word for word. */ talk?: InTalk }
+/** A line's place in the talk: `words`, its first and last there, as one word to know it by; `start` and `end` in seconds of that recording.
+ *  `runsOn`: it runs on into the next word there, so it can't be cut out and is to be recorded. */
+export interface InTalk { recording: string; words: string; start: number; end: number; runsOn?: true }
 export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
 export interface ListScene { id: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's id. */ place?: string; lines: ListLine[] }
 export type GoesOn = 'alma' | 'director';
@@ -42,11 +45,12 @@ const PLACE_ID = /^L\d+$/;
 const PICK_UP = /^FIX-[\p{L}\p{N}_-]+(?:\.\p{Nd}+[\p{L}\p{N}_-]*)*$/u;
 const SOURCES = ['script.md', 'voices/spec.py'];
 
-/** A line's place in the talk, as one word to know it by; undefined for what the tool does not write. */
-function placeOf(raw: unknown): string | undefined {
+/** A line's place in the talk; undefined for what the tool does not write. */
+function placeOf(raw: unknown): InTalk | undefined {
   const t = asRecord(raw);
-  const [recording, first, last] = [asString(t?.recording), asNumber(t?.first), asNumber(t?.last)];
-  return recording && TALK_TAKE.test(recording) && first !== undefined && last !== undefined ? `${recording} ${first}-${last}` : undefined;
+  const [recording, first, last, start, end] = [asString(t?.recording), asNumber(t?.first), asNumber(t?.last), asNumber(t?.start), asNumber(t?.end)];
+  if (!recording || !TALK_TAKE.test(recording) || first === undefined || last === undefined || start === undefined || end === undefined) return undefined;
+  return { recording, words: `${first}-${last}`, start, end, ...(t?.runs_on === true ? { runsOn: true as const } : {}) };
 }
 
 /** The list as the studio's tool wrote it; undefined when any of it is not what the tool writes. */
