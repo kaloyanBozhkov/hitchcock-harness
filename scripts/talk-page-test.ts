@@ -5,7 +5,7 @@
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
 import { beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords } from '../src/components/talk/say';
-import { createSending, SLICE, type Reply, type Sending } from '../src/components/talk/sending';
+import { createSending, SLICE, SMALLEST, type Reply, type Sending } from '../src/components/talk/sending';
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -95,6 +95,16 @@ async function main(): Promise<void> {
   check('the Mac away for ten minutes: it is asked again, not all the time, and nothing is let go', m.on.calls.length > 60 && m.on.calls.length < 90 && m.s.get().length === 1 && m.s.get()[0].trouble === 'away' && m.on.calls.every((c) => c === 'begin t1'), m.on.calls.length);
   m.on.asleep = false; m.on.calls.length = 0; await pass(9);
   check('…it is back: all of it goes up in slices, in order', m.on.calls.join() === `begin t1,piece t1 0,piece t1 ${SLICE},piece t1 ${2 * SLICE},end t1 ${2 * SLICE + 3} stop` && m.landed[0].bytes === `${big}${big}end`, m.on.calls);
+
+  m = mac();
+  const sizes: number[] = []; const all = m.road.piece; let most = 40 * 1024;
+  m.road.piece = async (take, at, bytes) => { sizes.push(bytes.size); if (bytes.size > most) throw new Error('given up'); return all(take, at, bytes); };
+  m.T('t1'); m.say('t1', big, 60); m.over('t1'); await settle(); await pass(60);
+  check('a slow line: what does not get through is halved until it does, and all of it lands', m.landed[0]?.bytes === big && sizes.slice(0, 4).join() === [SLICE, SLICE / 2, SLICE / 4, SLICE / 8].join(), sizes);
+  sizes.length = 0; most = 0; m.T('t2'); m.say('t2', big, 60); await settle(); await pass(60);
+  check('…never under the smallest', Math.min(...sizes) === SMALLEST);
+  sizes.length = 0; most = SLICE; m.over('t2'); await settle(); await pass(9);
+  check('…and the line is good again: larger each time', m.landed[1]?.bytes === big && sizes.includes(SLICE / 2) && sizes.length < 7, sizes);
 
   // ---- going on from what the Mac has
   m = mac();

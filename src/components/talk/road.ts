@@ -21,11 +21,29 @@ export async function fetchJson<T>(url: string, init: RequestInit = {}, wait = W
 }
 export const post = <T>(url: string, body: object, wait?: number): Promise<Answer<T>> => fetchJson<T>(url, { method: 'POST', headers: BODY, body: JSON.stringify(body) }, wait);
 
+/** Sound goes by XMLHttpRequest: it says how far it is, so a slow line has all the time it needs for as long as it moves. */
+const postSound = (url: string, headers: Record<string, string>, bytes: Blob): Promise<Answer<{ have?: number }>> => new Promise((done) => {
+  const x = new XMLHttpRequest();
+  let late: ReturnType<typeof setTimeout>;
+  const moves = () => { clearTimeout(late); late = setTimeout(() => x.abort(), WAIT_MS); };
+  x.open('POST', url);
+  Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+  x.upload.onprogress = moves;
+  x.onloadend = () => {
+    clearTimeout(late);
+    let data: Answer<{ have?: number }>['data'];
+    try { data = JSON.parse(x.responseText); } catch { /* no answer, or none of the app's */ }
+    done({ status: x.status, data });
+  };
+  moves();
+  x.send(bytes);
+});
+
 export function roadTo(base: string): Road {
   const reply = async (a: Promise<Answer<{ have?: number }>>): Promise<Reply> => { const { status, data } = await a; return { status, have: data?.have, error: data?.error }; };
   return {
     begin: (b: BeginBody) => reply(post(`${base}/begin`, b)),
-    piece: (take, offset, bytes) => reply(fetchJson(`${base}/piece`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', [TAKE_HEADER]: take, [OFFSET_HEADER]: String(offset) }, body: bytes })),
+    piece: (take, offset, bytes) => reply(postSound(`${base}/piece`, { 'Content-Type': 'application/octet-stream', [TAKE_HEADER]: take, [OFFSET_HEADER]: String(offset) }, bytes)),
     end: async (b: EndBody) => {
       const { status, data } = await post<Reply['view'] & { have?: number }>(`${base}/end`, b, END_WAIT_MS);
       return { status, have: data?.have, error: data?.error, ...(data?.parts ? { view: data } : {}) };

@@ -25,6 +25,8 @@ class Track extends EventTarget { live = true; stop() { this.live = false; } }
 type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean; dark: boolean }>;
 /** A talk's recorder: it stops by itself after so many seconds. */
 const TALK = 1800;
+/** Calls that must never be made (recorder.ts `Keeping`). */
+let forbidden = 0;
 /** One recorder on a browser made for the case. */
 function stage(odd: Odd = {}, talk = false) {
   const track = new Track();
@@ -33,6 +35,8 @@ function stage(odd: Odd = {}, talk = false) {
   const on = { every: undefined as number | undefined, lost: undefined as (() => void) | undefined, lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
   class Fake {
     state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void; onerror?: () => void;
+    requestData() { forbidden++; }
+    pause() { forbidden++; }
     start(every?: number) { on.every = every; if (odd.noStart) throw new Error('no'); this.state = 'recording'; }
     stop() { if (this.state === 'inactive') throw new Error('inactive'); this.state = 'inactive'; if (!odd.silentEnd) void Promise.resolve().then(() => { if (!odd.empty) this.ondataavailable?.({ data: new Blob(['sound']) }); this.onstop?.(); }); }
   }
@@ -185,8 +189,6 @@ async function main(): Promise<void> {
   check('…and is there', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean());
   s = stage({ silentEnd: true }, true);
   await s.start('T1'); pass(10); s.gives('one '); s.on.hide!();
-  clock += 600_000; mock.timers.tick(500);
-  check('the phone slept while it stopped: the late clock alone ends nothing', s.r.get().phase === 'stopping' && !s.got.length);
   s.gives('two');
   pass(5); await settle();
   check('…that is not the end of it yet', !s.last.length);
@@ -208,6 +210,17 @@ async function main(): Promise<void> {
   old.ondataavailable!({ data: new Blob(['late']) });
   check('…its piece comes while the next one records: it is kept, and the next goes on', s.got.length === 1 && s.got[0].line === 'T1' && s.got[0].how === 'cut' && s.pieces[0].line === 'T1' && s.r.get().phase === 'recording' && s.r.get().line === 'T2');
   s.r.leave();
+  // a phone that sleeps: its clocks stand still, and each that is overdue runs once when it wakes, before anything else
+  const clocks = new Map<object, () => void>(); const [every, clear] = [globalThis.setInterval, globalThis.clearInterval];
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(10); s.gives('one ');
+  globalThis.setInterval = ((f: () => void) => { const id = {}; clocks.set(id, f); return id; }) as unknown as typeof setInterval;
+  globalThis.clearInterval = ((id: object) => { if (!clocks.delete(id)) clear(id as unknown as number); }) as unknown as typeof clearInterval;
+  s.on.hide!(); clock += 600_000; [...clocks.values()].forEach((f) => f());
+  check('the phone slept while it stopped: the clocks that are late end nothing', clocks.size > 0 && s.r.get().phase === 'stopping' && !s.got.length);
+  s.gives('two'); s.on.recorder!.onstop!();
+  [globalThis.setInterval, globalThis.clearInterval] = [every, clear];
+  check('…and the last piece is in it', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean());
   s = stage({}, true);
   await s.start('T1'); pass(10); s.gives('one '); s.r.leave(); await settle();
   check('the page is left: kept too, and nothing said', s.got.length === 1 && s.got[0].how === 'cut' && await s.got[0].blob.text() === 'one sound' && !s.r.get().problem && s.clean());
@@ -242,6 +255,8 @@ async function main(): Promise<void> {
     await s.start('T1'); await settle();
     check('it never began: cut off, nothing kept, all given back', s.r.get().problem === 'cut' && s.r.get().phase === 'idle' && !s.got.length && !s.begun.length && s.clean(), s.r.get());
   }
+
+  check('no piece was ever asked for out of turn, and nothing paused (requestData, pause)', forbidden === 0);
 
   // ---- a scene played through (heard.ts), with a player stood in
   type Line = Parameters<typeof turnAfter>[0]['lines'][number];

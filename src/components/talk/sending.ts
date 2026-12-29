@@ -33,8 +33,9 @@ export interface Sending extends BeginBody {
   ended?: { how: EndBody['how']; seconds: number; url: string };
 }
 
-/** The most in one request: little enough for a slow connection to bring over before it is given up. */
+/** The most in one request, and the least: one that does not get through is halved for the next, and one that does is doubled. */
 export const SLICE = 256 * 1024;
+export const SMALLEST = 16 * 1024;
 const AWAY_MS = [1000, 2000, 4000, 8000];
 const LATER_MS = 10_000;
 
@@ -64,6 +65,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
 
   let going = false;
   let misses = 0;
+  let slice = SLICE;
   let skip: (() => void) | undefined;
   const pause = (ms: number) => new Promise<void>((done) => {
     const over = () => { clearTimeout(t); skip = undefined; done(); };
@@ -92,13 +94,16 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     const { take, ext, language, part, ended } = h.is;
     if (!h.begun) return () => road.begin({ take, ext, language, ...(part ? { part } : {}) });
     const at = h.have;
-    if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + SLICE));
+    if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + slice));
     return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
   }
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
     const { begun, have: had, bytes, is: { ended } } = h;
+    const sound = begun && had < bytes;
     const r = await say().catch((): Reply => ({ status: 0 }));
+    if (sound && !r.status) slice = Math.max(SMALLEST, slice / 2);
+    else if (sound && r.status === 200 && r.have === had + slice) slice = Math.min(SLICE, slice * 2);
     const ok = r.status >= 200 && r.status < 300;
     if (ok && r.view) {
       if (!r.view.parts.some((p) => [p, ...(p.others ?? [])].some((x) => x.take === h.is.take))) { await trouble(h, { status: 0 }); return; }

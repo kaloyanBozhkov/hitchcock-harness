@@ -32,7 +32,9 @@ export interface Running { /** Since it began, in whole seconds. */ seconds: num
 export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut' }
 /** Sound that came while it records. `upTo`: it has everything up to this second at least. */
 export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number }
-/** For a recording that can't be said again. The pieces together are the recording, byte for byte. */
+/** For a recording that can't be said again. The pieces together are the recording, byte for byte. They come by the clock (`every`) and at the end,
+ *  never by requestData(): pieces cut that way and joined did not play on an iPhone. Nor is the recorder ever paused: Safari has a fault after it
+ *  (WebKit 279432). scripts/record-mic-test.ts counts both. */
 export interface Keeping {
   /** It stops by itself after so many seconds. */
   longest: number;
@@ -72,7 +74,8 @@ const FLAT = 0.001;
 const TICK_MS = 60;
 /** A recorder that does not end by then never will. */
 const END_MS = 4000;
-/** For a talk that time is counted in ticks: a phone that was locked runs a late clock first, and the last piece comes after it. */
+/** For a talk that time is counted in ticks. A phone that was locked stops every clock; unlocked, each one that is overdue runs once, at once, and
+ *  before the last piece comes. One long clock would end the recording there; of these, one tick is gone. */
 const END_TICKS = 8;
 /** So many seconds, counted in the same way, a talk's last piece may come after that. */
 const LAST_TICKS = 60;
