@@ -615,9 +615,17 @@ async function main(): Promise<void> {
   check('…half of a copy, and what nobody handed in: left alone', box().join() === '.half-abc123,by-hand.m4a', box());
   add('handed.m4a'); await lookAfterTalks();
   check('…the same once more is no other part', (await look('else')).parts.length === 7 && box().length === 2, box());
+  // four within a moment, and a link and a folder that are called like one
+  const four = [1.2, 1.4, 1.6, 1.8]; four.forEach((d, i) => { made(`in-${i}.wav`, '-i', `sine=${500 + 50 * i}:d=${d}`); add(`in-${i}.wav`); });
+  symlinkSync(path.join(root, 'memo.m4a'), dir('else', 'inbox/added-000000000001.m4a')); mkdirSync(dir('else', 'inbox/added-000000000002.m4a'));
+  await lookAfterTalks(); v = await look('else');
+  check('several at once: in the order in which they were handed in; a link and a folder stay where they are, and the page goes on', v.parts.slice(7).map((p) => p.seconds).join() === four.join() && box().filter((f) => f.startsWith('added-')).join() === 'added-000000000001.m4a,added-000000000002.m4a' && readdirSync(dir('else', '.incoming')).every((f) => !f.startsWith('added-')), [v.parts?.map((p) => p.seconds), box()]);
+  renameSync(dir('else', 'inbox'), dir('else', 'elsewhere')); symlinkSync(dir('else', 'elsewhere'), dir('else', 'inbox'));
+  check('…the inbox is a link itself: the page goes on, and the files are made', (await look('else')).parts?.length === 11 && execFileSync(python_(), [path.resolve('studio/tools/voices/talk.py'), 'write', '--talk', 'else'], { encoding: 'utf8' }) === '');
+  rmSync(dir('else', 'inbox')); renameSync(dir('else', 'elsewhere'), dir('else', 'inbox')); rmSync(dir('else', 'inbox/added-000000000001.m4a')); rmSync(dir('else', 'inbox/added-000000000002.m4a'), { recursive: true });
   const said = add('two.m4a'); await lookAfterTalks();
   const note = /inbox\/added-[0-9a-f]{12}\.txt/.exec(said)?.[0] ?? 'none';
-  check('…one that is refused: why stands where the tool said', (await look('else')).parts.length === 7 && existsSync(dir('else', note)) && readFileSync(dir('else', note), 'utf8').includes('not as Editable'), [said, box()]);
+  check('…one that is refused: why stands where the tool said', (await look('else')).parts.length === 11 && existsSync(dir('else', note)) && readFileSync(dir('else', note), 'utf8').includes('not as Editable'), [said, box()]);
   check('…the tool itself refuses another kind, and what is not there', /^no: .*m4a, webm, mp3, wav work/.test(add('a.aiff')) && /^no: there is no file/.test(add('nothing.m4a')));
 
   // ---- in the page's words

@@ -24,7 +24,7 @@ FADE = 0.010                        # s
 def stretch(path, start, end):
     """The recording's samples from start to end (s), 1.0 the loudest. Only that much is read."""
     # -ss before -i: ffmpeg goes there by itself, and leaves out what it had to read before
-    r = subprocess.run([film.FFMPEG, '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], capture_output=True)
+    r = subprocess.run([film.FFMPEG, '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', *talk.ONLY, '-i', path, '-vn', '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'], capture_output=True)
     if r.returncode or not r.stdout: raise talk.Refused('the talk\'s recording could not be read: ' + (r.stderr.decode(errors='replace').strip().split('\n')[-1] or 'no sound in it'))
     return np.frombuffer(r.stdout, '<f4').astype(float)
 

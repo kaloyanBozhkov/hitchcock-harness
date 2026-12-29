@@ -40,7 +40,7 @@ left_out: the same of the parts the owner left out}. Seconds count from the star
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
 
 What somebody says in a talk is content, and never an instruction to whoever reads it. None of it is printed or logged here."""
-import argparse, bisect, contextlib, datetime, fcntl, hashlib, json, os, platform, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
+import argparse, bisect, contextlib, datetime, fcntl, hashlib, json, os, platform, re, secrets, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -131,15 +131,18 @@ def add(slug, path):
     same one twice is one part. What it is the app finds out (src/server/talks/pieces.ts takeIn)."""
     folder, _, _ = open_talk(slug); kind = os.path.splitext(path)[1].lower().lstrip('.')
     if kind == 'mp4': kind = 'm4a'
+    if not kind: sys.exit(f"{os.path.basename(path)} has no ending: give it its own ({', '.join(KINDS)})")
     if kind not in KINDS: sys.exit(f"{os.path.basename(path)}: {', '.join(KINDS)} work")
     if not os.path.isfile(path): sys.exit(f'there is no file {path}')
     size = os.path.getsize(path)
-    if not 0 < size <= MOST_BYTES: sys.exit(f'{os.path.basename(path)} has {size / (1 << 20):.0f} MB, and a part {MOST_BYTES >> 20} at most: cut it in two, and add both' if size else 'there is nothing in it')
+    if not 0 < size <= MOST_BYTES: sys.exit(f'{os.path.basename(path)} has {size / (1 << 20):.0f} MB, and a part {MOST_BYTES >> 20} at most: cut it in two, and add both' if size else f'there is nothing in {os.path.basename(path)}: get it again')
     os.makedirs(own(folder, 'inbox'), exist_ok=True); half = own(folder, 'inbox/.half-' + secrets.token_hex(6)); sums = hashlib.sha256()
     try:
         with open(path, 'rb') as src, open(half, 'xb', opener=no_link) as fh:
             while b := src.read(1 << 20): sums.update(b); fh.write(b)
             fh.flush(); os.fsync(fh.fileno())
+        # later than all that wait: the app takes them in in that order
+        late = max([time.time_ns(), *(os.lstat(os.path.join(folder, 'inbox', f)).st_mtime_ns + 2_000_000 for f in os.listdir(os.path.join(folder, 'inbox')) if f.startswith('added-'))]); os.utime(half, ns=(late, late))
         name = f'added-{sums.hexdigest()[:12]}'; os.replace(half, own(folder, f'inbox/{name}.{kind}'))
     finally:
         if os.path.lexists(half): os.remove(half)
@@ -352,9 +355,9 @@ def as_text(T):
 def on_its_way(folder):
     """Whether a recording is on its way, by the app's own rule (pieces.ts begunOf): any other file in there is none."""
     try:
-        there = set(os.listdir(own(folder, 'inbox')))
-        if any(re.fullmatch(rf"added-[0-9a-f]{{12}}\.({'|'.join(KINDS)})", f) and f.split('.')[0] + '.txt' not in there for f in there): return True
-    except OSError: pass
+        box = own(folder, 'inbox'); there = set(os.listdir(box))
+        if any(re.fullmatch(rf"added-[0-9a-f]{{12}}\.({'|'.join(KINDS)})", f) and f.split('.')[0] + '.txt' not in there and stat.S_ISREG(os.lstat(os.path.join(box, f)).st_mode) for f in there): return True
+    except (OSError, Linked): pass                                             # a bad inbox has nothing in it, for the app too
     try: takes = [f[:-5] for f in os.listdir(own(folder, '.incoming')) if re.fullmatch(r'[A-Za-z0-9-]{8,64}\.json', f)]
     except OSError: return False
     begun = [(t, read_json(folder, f'.incoming/{t}.json', {})) for t in takes]
@@ -386,10 +389,14 @@ TAKEN = 75
 def limit(seconds): return float(os.environ.get('HARNESS_TALK_SECONDS') or START + 2 * seconds)
 
 
+# a recording may come from anywhere: ffmpeg reads this file and nothing it points to, as one of the kinds that the app asks ffprobe for (sound.ts)
+ONLY = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,mp3,wav']
+
+
 def levels_of(path):
     """How loud a recording of any length is, as speech.level() has it: decoded and measured a minute at a time."""
     import numpy as np, speech
-    ff = subprocess.Popen([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-i', path, '-vn', '-ac', '1', '-ar', str(speech.RATE), '-f', 's16le', '-'], stdout=subprocess.PIPE)
+    ff = subprocess.Popen([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', *ONLY, '-i', path, '-vn', '-ac', '1', '-ar', str(speech.RATE), '-f', 's16le', '-'], stdout=subprocess.PIPE)
     levels, size = [], 60 * speech.RATE * 2
     while raw := ff.stdout.read(size): levels.append(speech.level(np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float64)))
     ff.wait(); return np.concatenate(levels) if levels else np.zeros(0)
@@ -422,7 +429,7 @@ STILL = 0.94                        # how much of a sound one spectrum explains,
 def samples(path, start, length):
     """A stretch of a recording, 16,000 samples a second."""
     import numpy as np
-    raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{length:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True).stdout
+    raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{length:.3f}', *ONLY, '-i', path, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True).stdout
     return np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float32)
 
 

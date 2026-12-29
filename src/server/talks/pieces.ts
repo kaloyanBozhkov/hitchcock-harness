@@ -328,7 +328,7 @@ async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Prom
     // of a kept one that was taken up again nothing is missing
     if (madeOf((await readPage(t)).page, b.take)) await over(); else await putAside(t, b);
     if (how.closed) return;
-    throw new TalkRefused(`There is no sound in that recording.${b.file ? '' : ' Record it again.'}`, 422);
+    throw new TalkRefused(`There is no sound in that recording. ${b.file ? 'Share it from Voice Memos again.' : 'Record it again.'}`, 422);
   }
   const { page, text } = await readPage(t);
   const was = madeOf(page, b.take)?.made;
@@ -421,22 +421,33 @@ async function close(t: Held, b: Begun): Promise<boolean> {
     if (!(e instanceof TalkRefused)) throw e;
     const over = e.status === 422 && !(await begunOf(t, b.take));
     // there is no page to say it on: the director reads it
-    if (over && b.whole) await write(t.dir, path.join(INBOX, `${b.take}.txt`), `${e.message}\n`);
+    if (over && b.whole) await noteIn(t, b.take, e.message);
     return over;
   }
 }
 
+/** Why one that was handed in is no part, for the director; once. An inbox that can't be written stops nothing else. */
+async function noteIn(t: Held, take: string, why: string): Promise<void> {
+  const note = path.join(INBOX, `${take}.txt`);
+  try { if (!(await statOf(t.dir, note))) await write(t.dir, note, `${why}\n`); } catch (e) { console.warn(`[talk] ${t.slug}: no note in ${INBOX}/: ${e instanceof TalkRefused ? e.message : String((e as NodeJS.ErrnoException).code ?? e)}`); }
+}
+/** Talks whose inbox can't be read: said once. */
+const badInbox = new Set<string>();
+
 /** What talk.py add put into inbox/ is a recording on its way, whose end is there already. Any other name in there is none: half of a copy,
  *  say. The same file once more has the same name, and is no other part. */
 async function takeIn(t: Held): Promise<void> {
-  for (const f of await namesIn(t.dir, INBOX)) {
-    const m = HANDED.exec(f);
-    if (!m) continue;
-    const [, take, ext] = m;
+  const files = await Promise.all((await namesIn(t.dir, INBOX)).filter((f) => HANDED.test(f)).map(async (f) => {
+    // a folder or a link that is called like one is none, and stays where it is
+    try { const st = await statOf(t.dir, path.join(INBOX, f)); return st ? [{ f, at: st.mtimeMs }] : []; } catch (e) { if (e instanceof TalkRefused) return []; throw e; }
+  }));
+  // as they were handed in: talk.py add gives each a later time than those before it
+  for (const { f } of files.flat().sort((a, b) => a.at - b.at || a.f.localeCompare(b.f))) {
+    const [, take, ext] = HANDED.exec(f)!;
     const from = path.join(INBOX, f);
     const { page } = await readPage(t);
     if (madeOf(page, take)) { await discard(t, from); continue; }
-    if (page.parts.length >= MAX_PARTS) { await write(t.dir, path.join(INBOX, `${take}.txt`), `This talk has ${MAX_PARTS} parts, and that is all it can take.\n`); continue; }
+    if (page.parts.length >= MAX_PARTS) { await noteIn(t, take, `This talk has ${MAX_PARTS} parts, and that is all it can take.`); continue; }
     await folder(t.dir, INCOMING);
     const b = (await begunOf(t, take)) ?? { take, part: await nextPart(t), ext: ext as SoundKind, language: page.language ?? t.language,
       // the owner stays done: it isn't they who added it
@@ -451,7 +462,11 @@ async function takeIn(t: Held): Promise<void> {
 
 /** Closes what is on its way and has been quiet for `quietMs`: 0 for all of it, when the owner is done. */
 async function closeQuiet(t: Held, quietMs = QUIET_MS): Promise<void> {
-  await takeIn(t);
+  // the page and what is on its way have nothing to do with a bad inbox
+  try { await takeIn(t); badInbox.delete(t.slug); } catch (e) {
+    if (!badInbox.has(t.slug)) console.warn(`[talk] ${t.slug}: nothing is taken in from ${INBOX}/: ${e instanceof TalkRefused ? e.message : String((e as NodeJS.ErrnoException).code ?? e)}`);
+    badInbox.add(t.slug);
+  }
   if (!(await namesIn(t.dir, INCOMING)).length) return;
   await mend(t);
   for (const b of await begunIn(t)) if (!quietMs || b.whole || Date.now() - (await lastPiece(t, b)) >= quietMs) await close(t, b);

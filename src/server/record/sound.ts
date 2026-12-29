@@ -60,6 +60,6 @@ export async function soundOf(file: string, limits: Limits = LINE): Promise<Soun
   const [from, to] = rows(out ?? '', 'packet').reduce(([a, b], row) => { const [t, d] = row.split(',').map(Number); return Number.isFinite(t) && row[0] !== ',' ? [Math.min(a, t), Math.max(b, t + (d || 0))] : [a, b]; }, [Infinity, -Infinity]);
   const seconds = to > from ? to - Math.max(0, from) : 0;
   if (seconds > limits.seconds) throw new RecordRefused(`That recording is longer than ${Math.floor(limits.seconds / 60)} minutes. ${shorter}`, 422, false, true);
-  if (!(seconds > 0)) throw new RecordRefused(`There is no sound in that recording.${limits.file ? '' : ' Record it again.'}`, 422, false, true);
+  if (!(seconds > 0)) throw new RecordRefused(`There is no sound in that recording. ${limits.file ? 'Share it from Voice Memos again.' : 'Record it again.'}`, 422, false, true);
   return { ext, seconds: Math.round(seconds * 10) / 10 };
 }
