@@ -17,7 +17,7 @@ import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
 import { hearing, listenTo, toBeHeard, type Check } from './check';
 import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type How, type LineSound } from './hear';
-import { shared } from './shared';
+import { inTurnOf, shared } from './shared';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
 import { aboutSeconds, boxHere, boxVoices, type BoxVoice } from './voices';
@@ -65,12 +65,7 @@ const OWN = 'audio/own';
 export const now = shared('__hhRecord', 1, { jobs: new Map<string, number>(), turns: new Map<string, Promise<unknown>>(), telling: new Set<string>(), heard: new Map<string, number>(), unheard: new Map<string, { tries: number; until: number }>() });
 
 /** One change of a film's page at a time. */
-export function inTurn<T>(slug: string, run: () => Promise<T>): Promise<T> {
-  const mine = (now.turns.get(slug) ?? Promise.resolve()).catch(() => undefined).then(run);
-  now.turns.set(slug, mine);
-  void mine.catch(() => undefined).finally(() => { if (now.turns.get(slug) === mine) now.turns.delete(slug); });
-  return mine;
-}
+export const inTurn = inTurnOf(now.turns);
 
 const pageFile = (film: FilmTarget): string => path.join(film.dir, DIR, 'page.json');
 
