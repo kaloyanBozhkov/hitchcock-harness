@@ -23,8 +23,9 @@ function Refused({ take, store, onGone }: { take: string; store: TalkStore; onGo
     <div className="flex flex-col gap-2">
       {sure && <p role="status" className={cn(SMALL, 'text-ink-2')}>Remove this recording? You can’t get it back here.</p>}
       <div className="flex flex-wrap justify-between gap-2">
-        <Tap className="px-4" onClick={() => { if (sure) setSure(false); else store.tryAgain(take); }}>{sure ? 'Keep it' : 'Try again'}</Tap>
-        <Tap ghost className={cn(sure && 'text-bad hover:text-bad')} onClick={() => { if (!sure) { setSure(true); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Remove it'}</Tap>
+        {/* a second tap in the same place keeps it */}
+        <Tap className={cn('px-4', sure && 'text-bad')} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
+        <Tap ghost={!sure} className="px-4" onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
       </div>
     </div>
   );
