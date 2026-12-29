@@ -129,7 +129,8 @@ async function reopen(t: Held, take: string, was?: { part: Part; made: Recording
     const b = await begunOf(t, take, aside.name);
     const { page } = await readPage(t);
     // its number is its own (nextPart). One from before that was so can have been given to another since: then it is a part beside that
-    const own = b && (b.again || !page.parts.some((p) => p.part === b.part)) ? b.part : undefined;
+    const taken = [...page.parts, ...await begunIn(t)].some((p) => p.part === b?.part);
+    const own = b && (b.again || !taken) ? b.part : undefined;
     const back: Begun = { take, ext: aside.ext, part: own ?? await nextPart(t), ...(b?.again ? { again: true as const } : {}), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b && !b.mended ? {} : { mended: true as const }) };
     if (aside.sound) await rename(t.dir, incoming(`${aside.name}.${aside.ext}`), soundIn(back));
     await writeBegun(t, back);
@@ -197,6 +198,7 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     if (there) {
       // what a repair had to guess, its page knows
       if (there.mended) await writeBegun(t, { ...there, language, part: (part as string | undefined) ?? there.part, again: part !== undefined || there.again ? true : undefined, mended: undefined });
+      if (page.done) await lookAtWords(t, (await begunIn(t)).length);
       return { have: await sizeOf(t, soundIn(there)) };
     }
     // it is taken up again when more of it comes (piece): a page that only asks once more, as its answer was lost, begins nothing
@@ -210,7 +212,7 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     await folder(t.dir, INCOMING);
     // on the disk before the page hears of it. The sound's file comes with its first byte
     await writeBegun(t, { take, part: (part as string | undefined) ?? await nextPart(t), ...(part !== undefined ? { again: true as const } : {}), ext, language, at: new Date().toISOString() });
-    // the files say that all of it is there: not any more
+    // the files say that all of it is there: not any more (and so above, for one that was set aside)
     if (now.done) await lookAtWords(t, others.length + 1);
     return { have: 0 };
   });

@@ -251,6 +251,14 @@ async function main(): Promise<void> {
   v = await later('lock-0004');
   check('…and one whose number was given away already is a part beside that', stand(v).endsWith('P04 talk-0002, P05 lock-0004'), stand(v));
 
+  // two of them, both from before numbers were kept, and both come back before either is a part
+  for (const [take, n] of [['lock-0005', 'P05'], ['lock-0006', 'P05']] as const) { await lock(take, 641); const f = dir('locked', `.incoming/${take}.refused.json`); writeFileSync(f, JSON.stringify({ ...(JSON.parse(readFileSync(f, 'utf8')) as object), part: n })); }
+  for (const take of ['lock-0005', 'lock-0006']) await start('locked', take);
+  const both = (await look('locked')).coming.map((c) => c.part);
+  await later('lock-0005'); v = await later('lock-0006');
+  check('…two with one number, back at once: a part each', new Set(both).size === 2 && !both.includes('P05') && v.parts.filter((p) => p.take.startsWith('lock-000')).every((p) => !p.others || p.part === 'P01') && v.parts.length === 7, [both, stand(v)]);
+  for (const f of [dir('locked', '.incoming')]) rmSync(f, { recursive: true });
+
   // ---- set aside, and more of it comes
   await start('late', 'late-0002'); await piece('late', 'late-0002', 0, six.subarray(0, 1100)); quiet('late', 'late-0002');
   v = await look('late');
@@ -605,6 +613,7 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     await until('a third one runs', (x) => x.parts[2].state === 'writing' && x.parts[2].percent === 40);
     process.kill(-(JSON.parse(readFileSync(hearing('P03-1'), 'utf8')) as { pid: number }).pid, 'SIGKILL'); hold(false);
     v = await until('killed halfway: written from its beginning, and not "being written" for ever', (x) => x.parts[2].state === 'written');
+    check('…and the log does not send anybody to a reason that is not there', logged.some((l) => l.includes('P03-1') && l.includes('was not written down')) && !logged.some((l) => l.includes('P03-1') && l.includes('has why')), logged);
     check('…it began twice', ran().filter((x) => x === '+P03-1').length === 2, ran());
     rmSync(dir('told', 'recordings/P03-1.stt.json')); rmSync(dir('told', 'transcript.json'));
     const dead = { language: 'en', pid: 999_999, since: new Date().toISOString(), until: new Date(Date.now() + 60_000).toISOString(), percent: 10 };

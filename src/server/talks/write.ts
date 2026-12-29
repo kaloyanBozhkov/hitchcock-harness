@@ -6,7 +6,7 @@ import { harnessConfig } from '../config';
 import { inQueue, RANK, voiceTool } from '../record/queue';
 import { TalkRefused } from './files';
 import { counting, isComplete, openTalk, partsOf, readPage, talkSlugs, type Held, type Recording, type Talk } from './store';
-import { canWrite, keyOf, now, pageOf, readTranscript, wordsOf, writes } from './words';
+import { canWrite, hearingOf, keyOf, now, pageOf, readTranscript, wordsOf, writes } from './words';
 
 const studio = () => ({ repo: harnessConfig().filmRepo });
 
@@ -59,9 +59,12 @@ async function hear(t: Talk, r: Recording, key: string): Promise<void> {
     const again = now.again.delete(key);
     const got = await voiceTool(studio(), 'talk.py', ['hear', '--talk', t.slug, '--take', r.id, ...(again ? ['--again'] : [])], limitMs(r));
     if ('why' in got && got.code !== TAKEN) {
-      console.error(`[talk] ${t.slug}: ${r.id} (${Math.round(r.seconds)} s) was not written down (${got.code === undefined ? got.why : `exit ${got.code}`}); recordings/${r.id}.hearing.json has why`);
+      const after = (await wordsOf(t, r, await readTranscript(t))).state;
+      // one that was killed had no time to say it
+      const saysWhy = !!(await hearingOf(t, r))?.failed;
+      console.error(`[talk] ${t.slug}: ${r.id} (${Math.round(r.seconds)} s) was not written down (${got.code === undefined ? got.why : `exit ${got.code}`})${saysWhy ? `; recordings/${r.id}.hearing.json has why` : ''}`);
       // it said nothing itself, so no look would know, and each would try again
-      if ((await wordsOf(t, r, await readTranscript(t))).state === 'waits' && got.code !== undefined) now.broken.set(key, 'Your Mac could not begin to write it down.');
+      if (after === 'waits' && got.code !== undefined) now.broken.set(key, 'Your Mac could not begin to write it down.');
     }
   } catch (e) {
     if (!(e instanceof TalkRefused)) throw e;

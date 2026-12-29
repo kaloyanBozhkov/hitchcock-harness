@@ -36,7 +36,7 @@ export const pageOf = (page: PageFile): string => {
 export const canWrite = (): Promise<boolean> => exists(path.join(harnessConfig().filmRepo, 'tools', 'voices', 'talk.py'));
 
 interface Hearing { pid?: number; since?: string; until?: string; percent?: number; fetching?: number; failed?: string; tries: number }
-async function hearingOf(t: Talk, r: Recording): Promise<Hearing | undefined> {
+export async function hearingOf(t: Talk, r: Recording): Promise<Hearing | undefined> {
   const h = await json(t, `recordings/${r.id}.hearing.json`);
   if (!h || h.language !== r.language) return undefined;
   return { pid: asNumber(h.pid), since: asString(h.since), until: asString(h.until), percent: asNumber(h.percent), fetching: asNumber(h.fetching), failed: asString(h.failed), tries: asNumber(h.tries) ?? 1 };
