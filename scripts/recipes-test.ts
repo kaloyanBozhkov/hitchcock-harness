@@ -87,44 +87,54 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   `pass from ${received.boxes.least} to ${received.boxes.most} m (blocky) and from ${received.rounded.least} to ${received.rounded.most} m (cute)`])
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
-// a Blender film's recipe (#28): every tool it names is there and takes the command and the flags it is given, every file it points
-// to is there, and its scene script calls what the kit has
-{
-  const tools = path.resolve('studio', 'tools');
-  const py = (readdirSync(tools, { recursive: true }) as string[]).filter((f) => f.endsWith('.py'));
-  const source = (f: string): string => readFileSync(path.join(tools, f), 'utf8');
-  const recipe = readFileSync(RECIPES.blender, 'utf8');
-  const script = /```python\n([\s\S]*?)```/.exec(recipe)?.[1] ?? '';
-  const code = [...recipe.replace(/```(python|json)[\s\S]*?```/g, '').matchAll(/```sh\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]);
-  const kit = py.filter((f) => f.startsWith('previz/kit/')).map(source).join('\n');
+// The studio's tools as a recipe names them: every one is there and takes the command and the flags it is given, and every guide and
+// template it points to is there. `coming`: what the recipe itself says may not be there yet (recipes/talk.md, "Not there yet"), as it
+// writes it; a tool that is all missing has no command or flag to look at. Returns how much was looked at.
+const TOOLS = path.resolve('studio', 'tools');
+const PY = (readdirSync(TOOLS, { recursive: true }) as string[]).filter((f) => f.endsWith('.py'));
+const source = (f: string): string => readFileSync(path.join(TOOLS, f), 'utf8');
+const KIT = PY.filter((f) => f.startsWith('previz/kit/')).map(source).join('\n');
+function checkTools(name: string, recipe: string, coming = ''): { tools: number; flags: number } {
+  const code = [...recipe.replace(/```(python|json|markdown)[\s\S]*?```/g, '').matchAll(/```sh\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]);
+  const missing = (what: string, why: string): void => { if (!coming.includes(what)) fail(`${name}${why}`); };
   // a tool is named by its path from the studio folder or by its name alone; the film's own voices/spec.py is no tool
   const found = new Map<string, string>();
+  const gone = new Set<string>();
   for (const [named] of code.join('\n').matchAll(/[\w/-]*\w\.py\b/g)) {
     const base = path.basename(named);
     if (base === 'spec.py') continue;
-    const file = py.find((f) => `tools/${f}` === named) ?? (named === base ? py.find((f) => path.basename(f) === base) : undefined);
-    if (file) found.set(named, source(file)); else fail(`blender-film.md names ${named}, which is not in studio/tools`);
+    const file = PY.find((f) => `tools/${f}` === named) ?? (named === base ? PY.find((f) => path.basename(f) === base) : undefined);
+    if (file) found.set(named, source(file)); else { gone.add(named); missing(base, ` names ${named}, which is not in studio/tools`); }
   }
   let flags = 0;
   for (const c of code) {
+    if ([...gone].some((named) => c.includes(named))) continue;
     const here = [...found].filter(([named]) => c.includes(named));
     for (const [named, text] of here) {
       const command = c.split(named)[1].match(/^ ([a-z]+)\b/)?.[1];
-      if (command && !text.includes(`'${command}'`)) fail(`blender-film.md: ${named} has no command ${command}`);
+      if (command && !text.includes(`'${command}'`)) missing(`${path.basename(named)} ${command}`, `: ${named} has no command ${command}`);
     }
     // a scene script takes the kit's flags, and a flag written alone is one of a tool the recipe names
-    const text = [...(here.length ? here : [...found]).map(([, t]) => t), ...(!here.length || c.includes('blender_run.py') ? [kit] : [])].join('\n');
+    const text = [...(here.length ? here : [...found]).map(([, t]) => t), ...(!here.length || c.includes('blender_run.py') ? [KIT] : [])].join('\n');
     for (const [flag] of c.matchAll(/--[a-z][a-z-]+/g)) {
       flags++;
-      if (!text.includes(flag)) fail(`blender-film.md: nothing takes ${flag} in "${c.slice(0, 80)}"`);
+      if (!text.includes(flag)) missing(flag, `: nothing takes ${flag} in "${c.slice(0, 80)}"`);
     }
   }
+  for (const [doc] of recipe.matchAll(/\b(?:tools\/[\w/-]+|templates\/[\w/-]+)\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`${name} points to ${doc}, which is not there`);
+  return { tools: found.size, flags };
+}
+
+// a Blender film's recipe (#28): its tools, and its scene script calls what the kit has
+{
+  const recipe = readFileSync(RECIPES.blender, 'utf8');
+  const script = /```python\n([\s\S]*?)```/.exec(recipe)?.[1] ?? '';
+  const { tools, flags } = checkTools('blender-film.md', recipe);
   // the judge of a landed take: the guide points to the QC recipe's part, and does not say its commands again
   if (!recipe.includes('`recipes/qc-critic.md`, "A Blender take"') || !readFileSync(RECIPES.qc, 'utf8').includes('\n## A Blender take\n') || !existsSync(path.resolve('studio', 'take-faults.md'))) fail('blender-film.md does not send a landed take to the judge of qc-critic.md');
-  if (found.size < 10 || flags < 30) fail(`blender-film.md: only ${found.size} tools and ${flags} flags found (its commands moved?)`);
-  for (const [doc] of recipe.matchAll(/\btools\/[\w/-]+\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`blender-film.md points to ${doc}, which is not there`);
+  if (tools < 10 || flags < 30) fail(`blender-film.md: only ${tools} tools and ${flags} flags found (its commands moved?)`);
   for (const [, fn] of script.matchAll(/(?<![\w.])([a-z_]+)\(/g)) {
-    if (fn !== 'dict' && !new RegExp(`^def ${fn}\\(`, 'm').test(kit)) fail(`blender-film.md's scene script calls ${fn}(), which the kit does not have`);
+    if (fn !== 'dict' && !new RegExp(`^def ${fn}\\(`, 'm').test(KIT)) fail(`blender-film.md's scene script calls ${fn}(), which the kit does not have`);
   }
 }
 
@@ -320,6 +330,24 @@ else {
 for (const n of ['take-faults.md', 'take-faults-mine.md', 'take-faults-owner.md']) if (!qcRecipe.includes(`\`${n}\``) || (n !== 'take-faults-mine.md' && !existsSync(path.resolve('studio', n)))) fail(`qc-critic.md does not name ${n}, or it is not in studio/`);
 // …and nobody's own words are in the one that git tracks
 if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'utf8'))) fail('studio/take-faults-owner.md has entries: it ships empty, a user\'s own belong in take-faults-mine.md, which git ignores');
+
+// from a talk to a film (recipes/talk.md): read by whoever directs from the chat, so it is none of Alma's RECIPES. What it names is there,
+// or stands in its own table of what is still to come; a recipe it sends to has the part it names; and its plan keeps its own rule.
+{
+  const name = 'talk.md';
+  const talk = readFileSync(path.join(path.dirname(RECIPES.blender), name), 'utf8');
+  const [, later = ''] = talk.split('\n## Not there yet\n');
+  const coming = later.split('\n').filter((l) => l.startsWith('| `')).map((l) => l.split('|')[1]).join('\n');
+  const { tools, flags } = checkTools(name, talk, coming);
+  if (!coming || tools < 4 || flags < 8) fail(`${name}: only ${tools} tools and ${flags} flags found, or no "Not there yet" (it moved?)`);
+  for (const [, r, part] of talk.matchAll(/`recipes\/([\w-]+\.md)`(?:, from "([^"\n]+)")?/g)) {
+    const file = path.join(path.dirname(RECIPES.blender), r);
+    if (!existsSync(file)) fail(`${name} sends to recipes/${r}, which is not there`);
+    else if (part && !readFileSync(file, 'utf8').includes(`\n## ${part}\n`)) fail(`${name} names "${part}" in recipes/${r}, which has no such section`);
+  }
+  const shots = [...talk.matchAll(/^\| S\d+ · \d+ \| ([\d.]+)-([\d.]+) \| (cut|zoom): /gm)].map((m) => [Number(m[1]), Number(m[2])]);
+  if (shots.length < 5 || shots.some(([from, to], i) => to - from > 3 || to <= from || from !== (shots[i - 1]?.[1] ?? 0))) fail(`${name}: a shot of its plan is longer than 3 s, or does not start where the one before ends`);
+}
 
 console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
 process.exit(bad ? 1 : 0);

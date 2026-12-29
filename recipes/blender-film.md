@@ -2,7 +2,7 @@
 
 Alma reads this file before she plans, casts, stages or renders anything on a film whose brief says `Video: Blender`: how it goes from an idea to the finished 1080p. The story, the script, the edit, the sound and the release go as on any film, by their flow notes; what is here takes the place of the rest. Every option of a command is in `tools/blender/README.md` and `tools/previz/README.md` in the studio.
 
-**What it makes today:** characters who stand and talk, one or more, to the lens or to each other, before a picture or a plain colour, in close-ups and two-shots, with moving mouths, blinks and gestures. Nobody walks, holds a prop or sits in a built room yet. When the user's idea needs that, say so at the story, and offer the same moment told by people who talk.
+**What it makes today:** characters who stand and talk, one or more, to the lens or to each other, before a picture or a plain colour, in close-ups and two-shots, with moving mouths, blinks and gestures. They can also sit and stand in a real 3D room, but only in one that has been built: that comes first, so promise none that isn't there (6, "A real room"). Nobody walks or holds a prop yet. When the user's idea needs that, say so at the story, and offer the same moment told by people who talk.
 
 **It costs 0 credits,** but for the voices and a painted background, a few cents each on fal.ai: their price is on a card before they run (`tools/fal/README.md`; the budget is the brief's `- fal budget:` line). Spending is the flow's alone, as on any film.
 
@@ -132,7 +132,7 @@ run(lines=LINES)
 - **A name over the head,** as in an online game, when the user asks for it: `nametag(baker, 'bruno', second='night shift')`, after `figure()` and before the shots. Green letters with a dark edge, the second line smaller in angle brackets; `size='large'` when the name is the joke, `colour=` and `font=` when they want others. A close-up has no room for it and leaves it out; the run's lines say in which shots it shows.
 - **Three or more:** `stand_together()` for the two who talk most. A third stands a metre and a half to the right of them, turned to them, `stand(third, 0.0, loc=(1.7, 0.0), facing=225)`, and has `close_up()` shots alone.
 
-- **A real room,** when they walk, sit, or are seen from several sides: a place in `$FILM/places/<name>/` in place of `backdrop()`: `R = room('living-room', time='evening')` after `setup()`, then `R.seat()`, `R.mark()`, `R.view()`. How to make and build one: `studio/tools/previz/README.md`, Places.
+- **A real room,** when they sit, or are seen from several sides: a place in `$FILM/places/<name>/` in place of `backdrop()`: `R = room('living-room', time='evening')` after `setup()`, then `R.seat()`, `R.mark()`, `R.view()`. How to make and build one: `studio/tools/previz/README.md`, Places.
 
 Then, in this order. A render of the scene is one command, its flag at the end:
 
