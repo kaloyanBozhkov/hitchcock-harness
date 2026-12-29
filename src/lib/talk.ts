@@ -75,8 +75,8 @@ export interface TalkCard { slug: string; title: string; at: string; seconds: nu
 /** `GET /api/talks`, the newest first. `POST /api/talks` {title?, language?} answers the new one's TalkView (201). */
 export interface TalkList { talks: TalkCard[]; room: boolean }
 
-/** `POST …/begin`. The same `take` again changes nothing. One that was closed meanwhile (410) begins anew under its own id, from the
- *  first byte: it is the same part, and the longer of the two counts. `part`: this is that part, recorded again. */
+/** `POST …/begin`. The same `take` again changes nothing. One that was closed meanwhile (410) begins once more under its own id
+ *  and goes on from `have`, with all that came before it was closed: it is the same part, and the longer of the two counts. `part`: this is that part, recorded again. */
 export interface BeginBody { take: string; ext: 'm4a' | 'webm'; language: Language; part?: string }
 /** The answer to `begin` and `piece`: how many bytes of this recording the Mac has. The page goes on from there, whatever it thought. */
 export interface Have { have: number }
@@ -103,6 +103,6 @@ export interface TalkActs {
 
 /** Every refusal, in words for the page. By status: 400 a bad field · 403 not the page · 404 no such talk, part or act · 409 `have`: a
  *  piece (or the end) that does not fit what is here, go on from there; `stale`: another tab changed something, look again; neither:
- *  not now (4 on their way, 50 parts) · 410 this recording is closed, or was never begun: begin it again and send all of it · 413 a
+ *  not now (4 on their way, 50 parts) · 410 this recording is closed, or was never begun: begin it again, and go on from `have` · 413 a
  *  piece over 4 MB, or a recording over 200 MB: end it · 422 not a sound recording, or no sound in it · 507 no room on the disk; try later. */
 export interface TalkError { error: string; have?: number; stale?: true }
