@@ -231,7 +231,7 @@ rest of the folder is the app's, and only to be read:
   recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
 - `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
   `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page), `mends[]` (words the owner put right on the page: Whisper's words `from` to `to`, which
-  `was`, are `text`); and `done`, once the owner said so.
+  `was`, said `at` that second, are `text`; written down anew, a mend goes with its word, by the time, and `transcript.md` names one whose word is gone); and `done`, once the owner said so.
 - `transcript.md`: to read. A heading a part ("Part 2 (P03)": the number on the page, which counts all parts, and the id, which can have gaps), the time at each paragraph (`[3:12]`, from the start of its part), `(?)` after a word Whisper was unsure
   of (under 0.35: 1 word in 100 of a clear reading), and at the top whether the owner is `done` and all of it is there (`complete`).
 - `transcript.json`: the same for tools, each word with its number, start and end, what Whisper `heard` where the owner put it right, and the parts the owner left out apart (`left_out`). `talk.py`'s

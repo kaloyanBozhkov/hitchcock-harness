@@ -30,7 +30,8 @@ language, cut, state: written | nothing (no words in it) | waiting (why, when it
 place in words of its first one}], words: [{n, text, start, end, unsure; and to, heard when the owner put it right: it stands for Whisper's
 words n to to, which were heard}],
 nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence or a beep; without_words: [{at, to}], where
-somebody clearly speaks and Whisper wrote nothing}],
+somebody clearly speaks and Whisper wrote nothing; mends_gone: [{at, was, text}], what the owner put right and is not there any more since
+the recording was written down again}],
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; a word's n is its place in Whisper's. A part's n
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
 
@@ -209,12 +210,23 @@ def is_word(w):
     return w.get('type', 'word') == 'word' and bool(w['text'].strip(' .,;:!?…-–—"“”\'‘’'))
 
 
-def mends_of(rec, raw):
-    """What the owner put right in a recording (page.json, by the app): [{from, to: places in Whisper's words, was: what stood there, text}].
-    One whose words are not there any more, as when it was written down anew, says nothing about the ones that are."""
-    ok = lambda m: isinstance(m, dict) and all(type(m.get(k)) is int for k in ('from', 'to')) and 0 <= m['from'] <= m['to'] < len(raw) and isinstance(m.get('text'), str) and m['text'].split() \
-        and m.get('was') == ' '.join(w['text'] for w in raw[m['from']:m['to'] + 1])
-    return [m for m in rec.get('mends') or [] if ok(m)]
+NEAR = 0.5                          # s: a word is still the one that was put right when it is said this near to there. The app's mends.ts has the same
+
+
+def mends_of(rec, raw, times):
+    """What the owner put right in a recording (page.json, by the app): [{from, to: places in Whisper's words, at: when it is said, was: what
+    stood there, text}], as (those that stand somewhere, those that don't). Written down anew, a recording can have other words, or more of them:
+    a mend goes with its word to where that is now, by the time, and never to the same word at another time."""
+    ok = lambda m: isinstance(m, dict) and all(type(m.get(k)) is int for k in ('from', 'to')) and 0 <= m['from'] <= m['to'] and type(m.get('at')) in (int, float) and isinstance(m.get('was'), str) and isinstance(m.get('text'), str) and m['text'].split()
+    word = lambda s: [t.strip('.,;:!?…-–—"“”„\'‘’«»()[]').casefold() for t in s.split()]
+    here, gone, free, starts = [], [], 0, [t[0] for t in times]
+    for m in sorted(filter(ok, rec.get('mends') or []), key=lambda m: m['at']):
+        k = m['to'] - m['from'] + 1; what = lambda i: ' '.join(w['text'] for w in raw[i:i + k])
+        first, end = bisect.bisect_left(starts, m['at'] - NEAR), bisect.bisect_right(starts, m['at'] + NEAR)
+        spots = [i for i in range(max(free, first), min(end, len(raw) - k + 1)) if word(what(i)) == word(m['was'])]
+        if not spots: gone.append(m); continue
+        i = min(spots, key=lambda i: abs(times[i][0] - m['at'])); here.append({**m, 'from': i, 'to': i + k - 1, 'was': what(i)}); free = i + k
+    return here, gone
 
 
 def mended(W, m, times):
@@ -232,7 +244,8 @@ def part_of(folder, part, place):
         return dict(out, state='waiting', **({'why': h['failed']} if h.get('failed') and h.get('language') == rec['language'] else {}), text=[], words=[])
     skip = set(d.get('invented', [])); times = d.get('times') or [[w['start'], w['end']] for w in d['words']]
     W = [dict(n=n, text=w['text'], start=times[n][0], end=times[n][1], **({'unsure': True} if w.get('probability', 1) < UNSURE else {})) for n, w in enumerate(d['words']) if n not in skip and is_word(w)]
-    for m in mends_of(rec, d['words']): W = mended(W, m, times)
+    here, lost = mends_of(rec, d['words'], times)
+    for m in here: W = mended(W, m, times)
     text, first = [], 0
     for p in paragraphs(W): text.append(dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p), first=first)); first += len(p)
     # nothing is left out without a trace
@@ -242,7 +255,8 @@ def part_of(folder, part, place):
         else: runs.append([n])
     nobodys = dict(count=len(gone), where=[dict(at=round(times[r[0]][0], 1), text=joined(d['words'][n]['text'] for n in r)) for r in runs]) if gone else None
     unheard = [dict(at=a, to=b) for a, b in d.get('without_words') or []]
-    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}), **({'without_words': unheard} if unheard else {}))
+    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}), **({'without_words': unheard} if unheard else {}),
+                **({'mends_gone': [{k: m[k] for k in ('at', 'was', 'text')} for m in lost]} if lost else {}))
 
 
 def as_text(T):
@@ -253,6 +267,7 @@ def as_text(T):
     for p in T['parts']:
         out += ['', f"## Part {p['n']} ({p['part']}) · {clock(p['seconds'])} · {NAMES.get(p['language'], p['language'])}{' · cut off' if p.get('cut') else ''}"]
         gaps = [(g['at'], f"[{clock(g['at'])}-{clock(g['to'])}] (a voice, and no words were written down: ask, or listen)") for g in p.get('without_words', [])]
+        gaps += [(m['at'], f"[{clock(m['at'])}] (the owner put “{one_line(m['was'])}” right here: “{one_line(m['text'])}”. This part was written down again since, and that word is not there any more: what stands here may be wrong)") for m in p.get('mends_gone', [])]
         said = [(q[0]['start'], f"[{clock(q[0]['start'])}] " + joined(w['text'] + (' (?)' if w.get('unsure') else '') for w in q)) for q in paragraphs(p['words'])]
         if said or gaps: out += [x for _, line in sorted(said + gaps, key=lambda l: l[0]) for x in ('', line)]
         else: out += ['', 'No words were heard in it.' if p['state'] == 'nothing' else 'Not written down yet.' + (f" {p['why']}" if p.get('why') else '')]

@@ -147,18 +147,30 @@ class Transcript(Talks):
 
     def test_a_word_put_right(self):
         raw = W(('Save', 0, 0.4), ('it', 0.4, 0.6), ('to', 0.6, 0.8), ('spoon', 1.0, 1.4, 0.2), ('bocks,', 1.4, 2.0), ('said', 2.2, 2.5), ('jimmyjamjam', 2.6, 3.7, 0.1), ('twice.', 4.0, 4.4)); self.words('P01-1', raw); rec = self.parts[0]['recordings'][0]
-        mend = lambda a, b, text, was=None: dict({'from': a, 'to': b}, text=text, was=was or ' '.join(w['text'] for w in raw[a:b + 1]))
+        mend = lambda a, b, text, was=None: dict({'from': a, 'to': b}, at=raw[max(a, 0)]['start'], text=text, was=was or ' '.join(w['text'] for w in raw[a:b + 1]))
         rec['mends'] = [mend(3, 4, 'SpoonBox,'), mend(6, 6, 'jimmy jim-jam')]; self.page(rev=2); p = self.write()['parts'][0]
         self.assertEqual(p['text'], [dict(at=0.0, text='Save it to SpoonBox, said jimmy jim-jam twice.', first=0)]); self.assertIn('Save it to SpoonBox, said jimmy jim-jam twice.', self.read('transcript.md'))
         self.assertEqual(p['words'][3], dict(n=3, to=4, text='SpoonBox,', start=1.0, end=2.0, heard='spoon bocks,'))                    # two to one: the time of both
         self.assertEqual(p['words'][5:], [dict(n=6, to=6, text='jimmy', start=2.6, end=3.058, heard='jimmyjamjam'), dict(n=6, to=6, text='jim-jam', start=3.058, end=p['words'][6]['end'], heard='jimmyjamjam'), dict(n=7, text='twice.', start=4.0, end=4.4)])
         self.assertAlmostEqual(p['words'][6]['end'], 3.7); self.assertEqual(self.read('recordings/P01-1.stt.json')['words'], raw)       # Whisper's own stay
         rec['mends'] = []; self.page(rev=3); self.assertIn('Save it to spoon (?) bocks, said jimmyjamjam (?) twice.', (self.write(), self.read('transcript.md'))[1])
-        many = W(*[(f'w{k}', k * 0.3, k * 0.3 + 0.3) for k in range(90)]); self.words('P01-1', many); rec['mends'] = [{'from': 84, 'to': 84, 'was': 'w84', 'text': 'Mr. Jim Jam'}]; self.page(rev=4)
+        many = W(*[(f'w{k}', k * 0.3, k * 0.3 + 0.3) for k in range(90)]); self.words('P01-1', many); rec['mends'] = [{'from': 84, 'to': 84, 'at': 25.2, 'was': 'w84', 'text': 'Mr. Jim Jam'}]; self.page(rev=4)
         self.assertEqual(len(self.write()['parts'][0]['text']), 1); self.words('P01-1', raw)                                       # its dot ends no paragraph
         # not for these words, or no mend at all: nothing is changed
-        for bad in (mend(3, 4, 'SpoonBox', was='spoon box'), mend(7, 9, 'x'), mend(4, 3, 'x'), mend(-1, 0, 'x'), mend(3, 3, '  '), dict(mend(3, 3, 'x'), text=7), {'from': 3}, 'x', None, dict(mend(3, 3, 'x'), **{'from': True})):
+        for bad in (mend(3, 4, 'SpoonBox', was='spoon box'), mend(7, 9, 'x'), mend(4, 3, 'x'), mend(-1, 0, 'x'), mend(3, 3, '  '), dict(mend(3, 3, 'x'), text=7), {'from': 3}, 'x', None, dict(mend(3, 3, 'x'), **{'from': True}), dict(mend(3, 3, 'x'), at='1')):
             rec['mends'] = [bad]; self.page(rev=4); self.assertEqual([w['text'] for w in self.write()['parts'][0]['words']], [w['text'] for w in raw], bad)
+
+    def test_a_mend_goes_with_its_word(self):
+        said = lambda *w: self.words('P01-1', W(*w)); rec = self.parts[0]['recordings'][0]; mend = lambda n, at, was, text, to=None: {'from': n, 'to': n if to is None else to, 'at': at, 'was': was, 'text': text}
+        now = lambda: (lambda p: (p['text'][0]['text'], [(w['n'], w['text']) for w in p['words'] if 'heard' in w], p.get('mends_gone')))(self.write()['parts'][0])
+        rec['mends'] = [mend(0, 1.0, 'Jimmey', 'Kim'), mend(5, 3.0, 'Agnes,', 'Agnés,'), mend(6, 4.0, 'spoon bocks', 'SpoonBox', to=7)]; self.page()
+        said(('Jimmey', 1.0, 1.4), ('told', 1.4, 1.7), ('Jimmey', 1.8, 2.2), ('that', 2.2, 2.5), ('to', 2.6, 2.8), ('Agnes,', 3.0, 3.4), ('spoon', 4.0, 4.4), ('bocks', 4.4, 4.8)); self.assertEqual(now(), ('Kim told Jimmey that to Agnés, SpoonBox', [(0, 'Kim'), (5, 'Agnés,'), (6, 'SpoonBox')], None))
+        # written down anew: two words more in front, and one word is another one now
+        said(('Well', 0.2, 0.5), ('so', 0.5, 0.8), ('jimmey', 1.2, 1.5), ('told', 1.5, 1.7), ('Jimmey', 1.9, 2.2), ('that', 2.2, 2.5), ('to', 2.6, 2.8), ('a', 2.9, 3.0), ('nest', 3.0, 3.4), ('spoon', 3.8, 4.4), ('bocks.', 4.4, 4.8))
+        self.assertEqual(now(), ('Well so Kim told Jimmey that to a nest SpoonBox', [(2, 'Kim'), (9, 'SpoonBox')], [dict(at=3.0, was='Agnes,', text='Agnés,')])); md = self.read('transcript.md'); self.assertIn('[0:03] (the owner put “Agnes,” right here: “Agnés,”.', md); self.assertLess(md.index('Well so Kim'), md.index('(the owner put'))
+        # the same word at another time is another word; and two that are near each other stay two
+        said(('Well', 0.2, 0.5), ('Jimmey', 1.8, 2.2)); self.assertEqual(now()[:2], ('Well Jimmey', []))
+        rec['mends'] = [mend(1, 1.3, 'no', 'yes')]; self.page(); said(('Oh', 0.5, 0.9), ('no', 1.0, 1.2), ('no', 1.3, 1.5), ('no', 1.6, 1.8)); self.assertEqual(now()[:2], ('Oh no yes no', [(2, 'yes')]))
 
     def test_a_part_done_again_and_another_language(self):
         self.words('P01-1', W(('Old.', 0, 1))); again = self.part('P01', 4.0, n=2); self.parts[0]['recordings'] += again['recordings']; self.parts[0]['counts'] = 'P01-2'; self.page()
@@ -211,7 +223,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_a_word_put_right = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_a_word_put_right = test_a_mend_goes_with_its_word = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')
