@@ -1,5 +1,6 @@
 'use client';
 // One part of a talk: listen, record it again, leave it out; its other recordings; and one that is not with the Mac yet.
+import { useState } from 'react';
 import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
@@ -15,22 +16,34 @@ function Head({ name, seconds, more, dim }: { name: string; seconds: number; mor
   return <h3 className={cn('m-0 text-[15px] font-medium leading-snug', dim ? 'text-sub' : 'text-ink')}>{name} · <span className="tabular-nums">{clock(seconds)}</span>{more && ` · ${more}`}</h3>;
 }
 
+/** Try again, or let it go: that is asked once more, since nothing brings it back to this page. */
+function Refused({ take, store, onGone }: { take: string; store: TalkStore; onGone?: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      {sure && <p role="status" className={cn(SMALL, 'text-ink-2')}>Remove this recording? You can’t get it back here.</p>}
+      <div className="flex flex-wrap justify-between gap-2">
+        {/* a second tap in the same place keeps it */}
+        <Tap className={cn('px-4', sure && 'text-bad')} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
+        <Tap ghost={!sure} className="px-4" onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
+      </div>
+    </div>
+  );
+}
+
 /** Where a recording of this page stands on its way to the Mac. */
-function Way({ sending: s, store }: { sending: Sending; store: TalkStore }) {
+function Way({ sending: s, store, onGone }: { sending: Sending; store: TalkStore; onGone?: () => void }) {
   if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? 'Saving…' : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
   return (
     <>
       <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} {s.loose ? 'It stays here until you close the page.' : 'It stays on this phone.'}</p>
-      <div className="flex flex-wrap gap-2">
-        <Tap className="px-4" onClick={() => store.tryAgain(s.take)}>Try again</Tap>
-        <Tap className="px-4" onClick={() => store.remove(s.take)}>Remove it</Tap>
-      </div>
+      <Refused take={s.take} store={store} onGone={onGone} />
     </>
   );
 }
 
 /** A recording that has ended, before the talk has it. */
-export function NewPart({ sending, store }: { sending: Sending; store: TalkStore }) {
+export function NewPart({ sending, store, onGone }: { sending: Sending; store: TalkStore; /** The owner removed it, and its buttons with it. */ onGone: () => void }) {
   const { ended, part } = sending;
   if (!ended) return null;
   const name = part ? `${big(partWords(part))}, recorded again` : 'New part';
@@ -38,7 +51,7 @@ export function NewPart({ sending, store }: { sending: Sending; store: TalkStore
     <li className={ROW}>
       <Head name={name} seconds={ended.seconds} />
       <div><ListenButton path={ended.url} seconds={ended.seconds} label={name} /></div>
-      <Way sending={sending} store={store} />
+      <Way sending={sending} store={store} onGone={onGone} />
     </li>
   );
 }

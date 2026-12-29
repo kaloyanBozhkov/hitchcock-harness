@@ -79,7 +79,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   );
 }
 
-function Parts({ view, store, onRecord }: { view: TalkView; store: TalkStore; onRecord: (part: string) => void }) {
+function Parts({ view, store, onRecord, onGone }: { view: TalkView; store: TalkStore; onRecord: (part: string) => void; onGone: () => void }) {
   const { sending, others } = store;
   const known = new Set(view.parts.map((p) => p.take));
   const fresh = sending.filter((s) => s.ended && !known.has(s.take));
@@ -90,7 +90,7 @@ function Parts({ view, store, onRecord }: { view: TalkView; store: TalkStore; on
       <ol role="list" className="m-0 list-none p-0">
         {view.parts.map((p) => <Part key={p.part} part={p} sending={sending.find((s) => s.take === p.take)} store={store} onRecord={onRecord} />)}
         {left.map((c) => <ComingPart key={c.take} coming={c} onKeep={(x) => void store.keepWhatCame(x)} />)}
-        {fresh.map((s) => <NewPart key={s.take} sending={s} store={store} />)}
+        {fresh.map((s) => <NewPart key={s.take} sending={s} store={store} onGone={onGone} />)}
       </ol>
     </Card>
   );
@@ -138,7 +138,7 @@ export function TalkPage() {
         {view.prompts.length > 0 ? <Prompts prompts={view.prompts} large={!idle} /> : !idle && <p className="m-0 text-[20px] leading-snug text-sub">{HINT}</p>}
         {idle && (
           <>
-            <Parts view={view} store={store} onRecord={recordAgain} />
+            <Parts view={view} store={store} onRecord={recordAgain} onGone={() => button.current?.focus({ preventScroll: true })} />
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="text-[15px] text-sub">I speak</span>
