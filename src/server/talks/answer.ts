@@ -2,7 +2,8 @@
 import { isMock } from '@/fixtures/mock';
 import { BROKE, PRESS_BROKE } from '@/lib/broke';
 import { notAClick } from '../workshop/click';
-import { TalkRefused } from './store';
+import { NO_ROOM } from './store';
+import { TalkRefused } from './files';
 
 const HEADERS = { 'cache-control': 'no-store' };
 export const refuse = (error: string, status: number, more: object = {}): Response => Response.json({ error, ...more }, { status, headers: HEADERS });
@@ -15,6 +16,8 @@ export async function answer(of: string, run: () => Promise<unknown>, { status =
     return got instanceof Response ? got : Response.json(got, { status, headers: HEADERS });
   } catch (e) {
     if (e instanceof TalkRefused) return refuse(e.message, e.status, e.more);
+    // a full disk, in the middle of whatever: nothing is half written (files.ts)
+    if ((e as NodeJS.ErrnoException).code === 'ENOSPC') return refuse(NO_ROOM, 507);
     console.error(`[talk] ${of}:`, e);
     return refuse(press ? PRESS_BROKE : BROKE, 500);
   }

@@ -4,8 +4,9 @@
 import { connection } from 'next/server';
 import { OFFSET_HEADER, PIECE_BYTES, TAKE_HEADER } from '@/lib/talk';
 import { bodyOf, change, refuse } from '@/server/talks/answer';
+import { TalkRefused } from '@/server/talks/files';
 import { begin, done, end, piece, viewOf } from '@/server/talks/pieces';
-import { press, TalkRefused } from '@/server/talks/store';
+import { press } from '@/server/talks/store';
 
 type Input = Record<string, unknown>;
 const pressed = (act: Parameters<typeof press>[1]) => async (slug: string, input: Input) => { await press(slug, act, input); return viewOf(slug); };
