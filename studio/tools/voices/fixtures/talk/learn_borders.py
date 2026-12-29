@@ -8,24 +8,15 @@
 The readings: openslr.org/12, dev-clean (337 MB; CC BY 4.0, V. Panayotov et al.; LibriVox, public domain). The word times: zenodo.org/records/2619474
 (623 MB; CC BY 4.0, L. Lugosch et al., made with the Montreal Forced Aligner). Every third reader, twelve of them, is left out: they are for
 measure_cuts.py. Each reading is heard with noise under it and a lean to high or low at random, as a phone in a room is no studio."""
-import argparse, glob, os, random, re, sys
+import argparse, glob, os, random, sys
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__)); VOICES = os.path.dirname(os.path.dirname(HERE)); sys.path[:0] = [VOICES, os.path.join(os.path.dirname(VOICES), 'lib')]
+HERE = os.path.dirname(os.path.abspath(__file__)); VOICES = os.path.dirname(os.path.dirname(HERE)); sys.path[:0] = [HERE, VOICES, os.path.join(os.path.dirname(VOICES), 'lib')]
 import numpy as np, soundfile as sf, torch
 import word_border as B
+from readings import left_out, readers, word_times
 
 
 SHORT = 0.2                 # s: a longer pause than this is told by its silence (talk_lines.py), and needs no net
-
-
-def readers(root): return sorted(os.listdir(root))
-def left_out(root): return readers(root)[::3][:12]
-
-
-def word_times(path):
-    """[(start, end, word)] of a TextGrid; '' for a silence."""
-    with open(path, encoding='utf-8') as fh: words = fh.read().split('name = "phones"')[0]
-    return [(float(a), float(b), w) for a, b, w in re.findall(r'xmin = ([\d.]+)\s+xmax = ([\d.]+)\s+text = "([^"]*)"', words)]
 
 
 def load(audio, times, who, R):

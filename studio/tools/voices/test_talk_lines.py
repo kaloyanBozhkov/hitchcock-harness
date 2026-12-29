@@ -3,7 +3,7 @@
 The list needs the standard library only, as the tool does; the cuts need numpy and ffmpeg (skipped without numpy). Whisper never runs: a
 stand-in for uv stops whoever asks for it. The talk is made of tones, one a word, that run on into each other, over a room that hisses: so
 it can be told to the millisecond what is in a cut. How real speech comes out of it: fixtures/talk/measure_cuts.py."""
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 try: import numpy as np
@@ -189,6 +189,28 @@ class TheCut(Spoon):
         lengths = {L['V01']['seconds']}
         for how in ('raw', 'studio'): self.run_('own_voice.py', 'audio/own/V01-talk-1.wav', '--lines', 'V01', '--how', how); lengths.add(built()['V01']['seconds'])
         self.assertEqual(len(lengths), 1)
+        # in one of the voice box's voices, which a stand-in says: as long, checked by its words, the own voice kept for the mouth
+        import voice_box; from test_voice_box import CHANGER, WHISPER
+        box = os.path.join(self.root, 'box'); home = os.path.join(box, voice_box.CONVERTER)
+        for f, text in ((os.path.join(home, 'env', 'bin', 'python'), CHANGER), (os.path.join(self.root, 'listens'), WHISPER)): self.put(os.path.dirname(f), os.path.basename(f), text.format(python=sys.executable, at=box, here=HERE)); os.chmod(f, 0o755)
+        with open(os.path.join(home, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])
+        self.put(box, 'installed.json', dict(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts())); self.put(box, 'hears', 'And nobody saw it.'); env = dict(HARNESS_VOICE_BOX=box, HARNESS_UV=os.path.join(self.root, 'listens'))
+        self.run_('polish.py', 'voice', 'C01', 'warm-girl', **env); self.run_('record.py', '--redo', 'V01', **env); l = built()['V01']
+        self.assertEqual((l['verified'], l['takes'][0]['polish']['said_as'], l['seconds'], 'plain' in l), (True, 'warm-girl', L['V01']['seconds'], True))
+
+    def test_a_shut_mouth_inside_a_word_is_no_pause(self):
+        """100 ms of nothing before a "t" beside the line: the cut does not go there"""
+        import talk_lines
+        R = np.random.default_rng(4); x = R.normal(0, 0.002, 6 * self.RATE); t = np.arange(len(x)) / self.RATE; W = [dict(text='it', start=1.0, end=2.0), dict(text='was', start=2.0, end=3.0)]
+        x += 0.2 * np.sin(2 * np.pi * 300 * t) * ((t > 1) & (t < 3) & ~((t > 1.75) & (t < 1.85))); still = talk_lines.pauses(x, W); self.assertTrue(any(abs(a - 1.75) < 0.03 for a, _ in still))
+        with unittest.mock.patch.object(talk_lines.word_border, 'border', return_value=2.02) as asked: self.assertEqual(talk_lines.between(x, still, *W), (2.02, 0.0, 0.0))
+        self.assertEqual(asked.call_args.args[1:], (2.0, 'it', 'was')); x[int(1.8 * self.RATE):int(2.1 * self.RATE)] = 0.001 * np.sin(t[:int(2.1 * self.RATE) - int(1.8 * self.RATE)] * 99)
+        at, a, b = talk_lines.between(x, talk_lines.pauses(x, W), *W); self.assertAlmostEqual(at, 1.93, delta=0.05); self.assertGreater(min(a, b), 0.1)       # 0.3 s: a pause, cut in its middle
+
+    def test_the_sound_a_word_ends_and_begins_with(self):
+        import word_border as B
+        for word, begins, ends in (('take', 'P', 'P'), ('the', 'F', 'V'), ('these', 'F', 'S'), ("Niamh's", 'N', 'S'), ('knew.', 'N', 'V'), ('hour,', 'V', 'L'), ('church', 'C', 'C'), ('of', 'V', 'F'), ('лъжици', 'L', 'V'), ('25', 'V', 'V'), ('…', 'V', 'V')): self.assertEqual((B.begins(word), B.ends(word)), (begins, ends), word)
+        x = np.random.default_rng(1).normal(0, 0.01, 2 * self.RATE); at = B.border(x, 1.0, 'it', 'was'); self.assertLess(abs(at - 1.0), 0.3); self.assertEqual(at, B.border(0.1 * x, 1.0, 'it', 'was'))     # as well for a quiet recording
 
     def test_what_the_talk_does_not_have_any_more(self):
         """other words now, a part that is left out or recorded again, no talk at all: said, and nothing is written"""
