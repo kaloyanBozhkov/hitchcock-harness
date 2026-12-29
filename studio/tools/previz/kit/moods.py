@@ -100,7 +100,8 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
             'WARN its model %s v%d has no "%s", so its face stays as it is (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood']) if not look else
             'its model %s v%d has no "%s" yet, so it looks %s (tools/blender/face.py makes the moods)' % (pin['cid'], pin['version'], c['mood'], look) if look != c['mood'] else
             'its model %s v%d has no tears, so it cries without: run tools/blender/face.py --again for tears' % (pin['cid'], pin['version']) if mood == 'cry' and dry(pin) else
-            'its model %s v%d has no "surprised" of its own, so it is a mild one: high brows and a round mouth, the eyes as they are (mood_surprised_ keys in the model open them)' % (pin['cid'], pin['version']) if mood == 'surprised' and mood not in pin['data']['face']['moods'] else
+            'its model %s v%d has no "surprised" of its own, so %s (mood_surprised_ keys in the model make a real one)' % (pin['cid'], pin['version'], 'it is a mild one: its brows go up, its mouth is its own "oo" in a pause, the eyes stay as they are' if moods_of(pin)['surprised']['brows'] else
+                'it hardly shows: it has no brows to raise, only its own "oo" in a pause, which may even look cheerful') if mood == 'surprised' and mood not in pin['data']['face']['moods'] else
             None if cast.beauty() else 'what it feels shows in the finished take, not on the grey figure')
     if said and (key, said) not in TOLD: TOLD.add((key, said)); print('previz kit: %s: %s' % (key, said))
 
@@ -126,7 +127,7 @@ def moods_of(model):
 
 def whole(face):
     """a model's face with 'surprised', when it was made before there was one and moves by its own shape keys: the brows of its happy and its laughing face at once,
-    so they go high, its lids as far up as when it is happy, and in a pause the small round mouth of its oo; it talks with its own letters. A mild one: eyes that open wide are the model's own to have (mood_surprised_ keys)
+    so they go high, its lids as far up as when it is happy, and in a pause the small round mouth of its oo; it talks with its own letters. A mild one, and without brows it hardly shows: a real one is the model's own to have (mood_surprised_ keys)
     Any other face as it is"""
     m = face.get('moods') or {}
     if face.get('mouth') != 'shape_keys' or 'surprised' in m or not {'happy', 'laugh'} <= set(m): return face

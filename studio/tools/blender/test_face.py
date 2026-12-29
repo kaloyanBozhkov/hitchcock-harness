@@ -547,6 +547,9 @@ class TestRules(unittest.TestCase):
             self.assertEqual((by, said, moods['laugh']['eyes'], moods['sad']['eyes']), (i, [], 'up', 'open')); holds(moods, every(i), i)
             for v in moods.values(): self.assertTrue(v['mouth'] and v['talk'] and v['mouth'] != v['talk'])
             for v in m['moods'].values(): self.assertFalse([k for k in v['lids'] if 'eye' not in k.lower()], 'off in a blink: the eyes alone')
+        for m, v in maps['arkit']['moods'].items(): self.assertTrue([k for k in v['brows'] if k.startswith('brow')], m)
+        real = {'Fcl_%s_%s' % (p, n) for p in ('BRW', 'EYE', 'MTH') for n in ('Angry', 'Fun', 'Joy', 'Sorrow', 'Surprised')} | {'Fcl_EYE_Close', *('Fcl_MTH_' + v for v in 'AIUEO')}                    # VRoid Studio's own names: a misspelt one would be left out of the face with a word only
+        self.assertEqual({k for v in maps['vroid']['moods'].values() for p in kfaces.PARTS for k in v[p]} - real, set())
         self.assertEqual(face.key_moods(OCULUS, maps), ({}, None, [])); self.assertNotIn('moods', face.face_record('shape_keys', shapes, preset='oculus', moods={}))
         moods, by, said = face.key_moods(every('vroid') + ['mood_happy_mouth', 'mood_laugh_mouth', 'mood_laugh_rest', 'mood_laugh_eyes'], maps); holds(moods, every('vroid') + list(face.OWN_MOOD), by)
         self.assertEqual((by, list(moods), said, moods['sad']), ('vroid + own', list(model.styles.MOODS), [], face.key_moods(every('vroid'), maps)[0]['sad']))

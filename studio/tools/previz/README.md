@@ -888,7 +888,7 @@ and its mouth cues first, made from its previz take:
   under way runs down and dries, up to two seconds into what comes next; who cries on the first frame already has tears. A face made before
   there were any cries without them, and one line says so; one from before there was a cry looks sad for it, and `face.py --again` gives it both.
   `'surprised'` is high brows and a small round mouth. A shape-key face from before there was a surprise gets it from what it has (`moods.whole()`): the brows of its happy and its laughing
-  face at once and its own `oo` in the pauses, with no new version. That is a mild one, and one line says so: who has to look shocked needs `mood_surprised_` keys of its own (`_brows`, `_eyes`, `_rest`, `_mouth`). A drawn face gets it from `face.py --again`. It keys no body: that is `talk()`'s and the poses'.
+  face at once and its own `oo` in the pauses, with no new version. That is a mild one, without brow shapes it hardly shows (only the `oo`), and one line says which: who has to look shocked needs `mood_surprised_` keys of its own (`_brows`, `_eyes`, `_rest`, `_mouth`). A drawn face gets it from `face.py --again`. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
   would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
   A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the

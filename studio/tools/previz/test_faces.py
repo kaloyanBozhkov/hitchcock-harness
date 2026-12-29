@@ -516,10 +516,11 @@ for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('op
         kept = json.dumps(old); new = moods.whole(old)['moods']; self.assertEqual(new['surprised'], part(brows={'up': 1.0, 'high': 1.0}, lids={'squint': 0.2}, mouth={'ou': 1.0})); self.assertEqual((json.dumps(old), {k: new[k] for k in old['moods']}), (kept, old['moods']))
         self.assertEqual(moods.whole(dict(old, shapes=dict(KEYS['shapes'], F={'ou': 0.4})))['moods']['surprised']['mouth'], {'ou': 0.4}); self.assertEqual(list(moods.moods_of({'data': {'face': old}})), ['happy', 'laugh', 'surprised'])
         for face in (dict(old, moods=dict(old['moods'], surprised=part(mouth={'aa': 1.0}))), dict(KEYS, moods={'happy': part()}), KEYS, dict(MOODY, moods={'happy': {}, 'laugh': {}}), {}): self.assertIs(moods.whole(face), face)
-        for own in (False, True):                                                 # and the scene says that it is a mild one
-            pin = dict(cid='C01', version=4, data={'face': dict(old, moods=dict(old['moods'], surprised=part()) if own else old['moods'])}); core = NS(S=NS(sc={}, film=None)); cast = NS(pinned=lambda film, who: pin, beauty=lambda: 'draft'); out = io.StringIO()
+        bare = {m: dict(v, brows={}) for m, v in old['moods'].items()}
+        for has, says, not_ in ((old['moods'], 'its brows go up', 'hardly'), (bare, 'hardly shows: it has no brows', 'go up'), (dict(old['moods'], surprised=part()), '', 'of its own')):                # and the scene says how little there is to see
+            pin = dict(cid='C01', version=4, data={'face': dict(old, moods=has)}); core = NS(S=NS(sc={}, film=None)); cast = NS(pinned=lambda film, who: pin, beauty=lambda: 'draft'); out = io.StringIO()
             with mock.patch.dict(sys.modules, {'kit.core': core, 'kit.figures': NS(fig_name=lambda who: who), 'kit.cast': cast}), mock.patch('kit.cast', cast, create=True), contextlib.redirect_stdout(out): moods._reset(); moods.feel('BAKER', 'surprised', 1, 2); moods._reset()
-            self.assertEqual('C01 v4 has no "surprised" of its own' in out.getvalue(), not own)
+            self.assertIn(says, out.getvalue()); self.assertNotIn(not_, out.getvalue())
         said = 'X' * 48 + 'D' * 48 + 'X' * 48; self.B.frames = 144; self.B.lines = [dict(self.LINES[0], t=[2.0, 4.0])]; self.track.update(frames=144, lines=[self.line(self.B.lines[0], 'V01', 'C01')])
         self.write('S1-dialogue.json', self.track); self.write('S1-mouth-C01.json', dict(cue_file(said, [(48, 96)]), wav_sha1=SOUND)); m = self.figure(old); ks = m['meshes'][0].data.shape_keys
         for n in ('up', 'high', 'squint', 'grin', 'cheekPuff'): ks.key_blocks[n] = Keyed(owner=ks, path=n + '.')

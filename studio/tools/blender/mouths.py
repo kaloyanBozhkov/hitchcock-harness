@@ -6,8 +6,8 @@ The art set follows the style's materials.texture_filter (ART): Closest draws "p
             teeth, round a small ring's shape without any
     smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
             its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
-A mood has its own mouths in each set (#158): happy, sad, angry, laugh and cry, at rest, <mood>-open, and those it talks with between
-the two, like happy-b (smooth: FEEL; SAID: which of them stands for which of the set's).
+A mood has its own mouths in each set (#158): happy, sad, angry, laugh, cry and surprised, at rest, <mood>-open, and those it talks with between
+the two, like happy-b (smooth: FEEL, a surprise's ovals in SMOOTH; SAID: which of them stands for which of the set's).
 Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
 sampled around the mouth, or (smooth art) the face's own texture behind the card with the mouth's cells filled with it: opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
 of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
