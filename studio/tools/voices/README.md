@@ -231,7 +231,10 @@ rest of the folder is the app's, and only to be read:
   recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
 - `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
   `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page); and `done`, once the owner said so.
-- `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording.
+- `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
+  `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
+  m4a or webm whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any
+  other name is left alone.
 
 The folder is named after the day and four letters, never the title: a folder's name stands in logs. The app reads and writes nothing
 through a link in it, so put files there, not links.
