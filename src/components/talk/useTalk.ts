@@ -122,14 +122,15 @@ export function useTalk(slug: string) {
     queue.current = mine;
     return mine;
   }, [base, changed, read]);
-  /** A press of a button: a second tap before the first is answered is the same press. */
-  const pressing = useRef(false);
+  /** A press of a button: a second tap on it before the first is answered is the same press. Another button's has its turn after it. */
+  const pressing = useRef(new Set<string>());
   const press = useCallback(async (act: string, body: object) => {
-    if (pressing.current) return;
-    pressing.current = true;
+    const same = `${act} ${JSON.stringify(body)}`;
+    if (pressing.current.has(same)) return;
+    pressing.current.add(same);
     setNotice(undefined);
     await change(act, body);
-    pressing.current = false;
+    pressing.current.delete(same);
   }, [change]);
 
   /** What each recording is for, from the tap on. */
