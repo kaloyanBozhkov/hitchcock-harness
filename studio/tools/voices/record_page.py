@@ -46,7 +46,7 @@ A line the person says was only heard wrong ("answer": "script") goes through ow
                       [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon).
                       In the list each has `at` too, where it stands in the two files, as a kept line's below, and `gap`: s from
                       the last word of the line before to its first (GAP, GAP_BEFORE)
-                      `talk`, in a line that is in the talk: {recording, first, last}, its first and last word there by their places in Whisper's
+                      `talk`, in a line that is in the talk: {recording, part (its number for people), first, last}, its first and last word there by their places in Whisper's
     in_the_talk(slug, lines, eq) -> {line id: that}
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
     sheet(F, own, goes_on) -> the list
@@ -164,9 +164,9 @@ def in_the_talk(slug, lines, eq):
     it. No word is in two lines: the longest line first, and of two with the same words the later one has the later place."""
     import talk                                                               # (it needs this module)
     folder, _, P = talk.open_talk(slug); out, heard = {}, []
-    for p in P['parts']:
+    for k, p in enumerate(P['parts'], 1):
         if p.get('out'): continue
-        p = talk.part_of(folder, p); W = p['words']
+        p = talk.part_of(folder, p, k); W = p['words']
         for w in film.as_written([dict(w, last=w['n']) for w in W], [l['words'] for l in lines], eq):
             last = max((v['n'] for v in W if v['n'] >= w['n'] and v['end'] <= w['end'] + 1e-6), default=w['n'])      # three can have become one: "двадесет и пет"
             heard += [dict(w, last=last, part=p, fold=t, whole=k == 0, ends=k + 1 == n) for toks in [film.canon(w['text'], eq)] for n in [len(toks)] for k, t in enumerate(toks)]
@@ -179,7 +179,7 @@ def in_the_talk(slug, lines, eq):
             if ([h['fold'] for h in H] == want and H[0]['whole'] and H[-1]['ends'] and H[0]['part'] is H[-1]['part'] and H[0]['part']['language'] == l['language']
                     and not used & set(range(k, k + n)) and (n >= SHORT or (apart(at(k - 1), H[0]) and apart(H[-1], at(k + n))))):
                 used |= set(range(k, k + n)); p = H[0]['part']
-                out[l['id']] = dict(recording=p['recording'], first=H[0]['n'], last=H[-1]['last']); break
+                out[l['id']] = dict(recording=p['recording'], part=p['n'], first=H[0]['n'], last=H[-1]['last']); break
     return out
 
 
@@ -439,7 +439,7 @@ def main():
           + f'; then {S["goes_on"]} goes on')
     if S.get('talk'):
         mine = [l for s in S['scenes'] for l in s['lines'] if l['character'] in S['own']]; there = [l for l in mine if l.get('talk')]
-        print(f'from the talk {S["talk"]}: ' + (', '.join(f'{l["id"]} ({l["talk"]["recording"].split("-")[0]})' for l in there) or 'no line') + ', word for word'
+        print(f'from the talk {S["talk"]}: ' + (', '.join(f'{l["id"]} (part {l["talk"]["part"]})' for l in there) or 'no line') + ', word for word'
               + (f'; to record: {", ".join(l["id"] for l in mine if l not in there and l["fold"])}' if any(l['fold'] for l in mine if l not in there) else ''))
     url, phone = link(F)
     print(url)

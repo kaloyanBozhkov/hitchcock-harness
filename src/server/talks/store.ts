@@ -5,7 +5,7 @@
 import { randomInt } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { isLanguage, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
+import { isLanguage, type Coming, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
 import { showPathFor } from '../actions/film';
 import { Writer, type ShowPath } from '../actions/writes';
 import { harnessConfig } from '../config';
@@ -66,6 +66,7 @@ export async function openTalk(slug: string): Promise<Talk> {
 }
 
 export const PART = /^P(\d{2,3})$/;
+export const numberOf = (part: string): number => Number(PART.exec(part)![1]);
 const PAGE = 'page.json';
 /** Named and kept as pieces.ts does it: what stands here becomes a file's name. The studio's talk.py sound_page() asks the same. */
 const isNamed = (r: Recording): boolean => /^P\d{2,3}-\d+$/.test(r.id) && (r.file === `recordings/${r.id}.m4a` || r.file === `recordings/${r.id}.webm`) && (r.tail === undefined || r.tail === `recordings/${r.id}.tail`);
@@ -94,23 +95,24 @@ export const counting = (p: Part): Recording => p.recordings.find((r) => r.id ==
 const shown = (t: Talk, { id, take, seconds, at, cut }: Recording): TalkRecording =>
   ({ id, take, seconds, at, ...(cut ? { cut } : {}), sound: `/api/talks/${t.slug}/sound/${id}` });
 
-function partOf(t: Talk, p: Part, words: Words): TalkPart {
+function partOf(t: Talk, p: Part, n: number, words: Words): TalkPart {
   const c = counting(p);
   // what was closed early and then came whole is in the whole one
   const others = p.recordings.filter((r) => r.take !== c.take);
-  return { ...shown(t, c), part: p.part, language: c.language, ...(p.out ? { out: true as const } : {}), ...words, ...(others.length ? { others: others.map((r) => shown(t, r)) } : {}) };
+  return { ...shown(t, c), part: p.part, n, language: c.language, ...(p.out ? { out: true as const } : {}), ...words, ...(others.length ? { others: others.map((r) => shown(t, r)) } : {}) };
 }
 
 /** The page's parts, each with how far its words are. One that is left out waits for nothing. */
 export async function partsOf(t: Talk, page: PageFile): Promise<TalkPart[]> {
   const [transcript, can] = await Promise.all([readTranscript(t), canWrite()]);
-  return Promise.all(page.parts.map(async (p) => { const w = await wordsOf(t, counting(p), transcript); return partOf(t, p, w.state === 'waits' && (p.out || !can) ? { state: 'kept' } : w); }));
+  return Promise.all(page.parts.map(async (p, i) => { const w = await wordsOf(t, counting(p), transcript); return partOf(t, p, i + 1, w.state === 'waits' && (p.out || !can) ? { state: 'kept' } : w); }));
 }
 
-/** A talk as the page shows it. `coming`: pieces.ts knows. */
-export async function talkView(t: Talk, coming: TalkView['coming']): Promise<TalkView> {
+/** A talk as the page shows it. `onTheWay`: pieces.ts knows. */
+export async function talkView(t: Talk, onTheWay: Omit<Coming, 'n'>[]): Promise<TalkView> {
   const [{ page }, room] = await Promise.all([readPage(t), hasRoom()]);
   const parts = await partsOf(t, page);
+  const coming = onTheWay.map((c) => ({ ...c, n: page.parts.filter((p) => numberOf(p.part) < numberOf(c.part)).length + 1 }));
   const done = !!page.done;
   return {
     slug: t.slug, title: t.title, prompts: t.prompts, language: page.language ?? t.language, rev: page.rev, parts, coming, done,

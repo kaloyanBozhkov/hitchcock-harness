@@ -75,7 +75,7 @@ class TheList(Spoon):
         self.lines(('V01', 'C01', 'Somebody took my spoon!'), ('V02', 'C01', 'Somebody took my spoons.'), ('V03', 'C02', 'And nobody saw it.'), ('V04', 'C01', 'and it was mine'), ('V05', 'C01', 'This part I leave out.'), ('V06', 'C01', '[laughs]'))
         out = self.make('--own', 'C01', '--talk', SLUG)
         self.assertEqual(self.places(), (SLUG, {'V01': ('P02-1', 'Somebody took my spoon,'), 'V04': ('P02-1', 'and it was mine.')}))
-        self.assertIn(f'from the talk {SLUG}: V01 (P02), V04 (P02), word for word; to record: V02, V05\n', out)
+        self.assertIn(f'from the talk {SLUG}: V01 (part 2), V04 (part 2), word for word; to record: V02, V05\n', out)
 
     def test_a_short_line_only_where_it_stands_alone(self):
         self.lines(('V01', 'C01', 'Yes.'), ('V02', 'C01', 'My spoon.'), ('V03', 'C01', 'Never mind.'), ('V04', 'C01', 'Silver.')); self.make('--own', 'C01', '--talk', SLUG)

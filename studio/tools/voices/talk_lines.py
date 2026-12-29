@@ -116,8 +116,8 @@ def line_cut(F, lid):
     if not line: raise talk.Refused(f'voices/record/sheet.json has no line {lid}')
     if not S.get('talk') or not line.get('talk'): return gone
     folder, _, P = talk.open_talk(str(S['talk'])); at = line['talk']
-    part = next((p for p in P['parts'] if not p.get('out') and p['counts'] == at.get('recording')), None)
-    said = talk.part_of(folder, part) if part else {'words': []}; W = said['words']
+    place, part = next(((k, p) for k, p in enumerate(P['parts'], 1) if not p.get('out') and p['counts'] == at.get('recording')), (0, None))
+    said = talk.part_of(folder, part, place) if part else {'words': []}; W = said['words']
     texts = [l['words'] for s in S['scenes'] for l in s['lines'] if l['character'] in S['own']]
     i, j = (next((k for k, w in enumerate(W) if w['n'] == at.get(e)), None) for e in ('first', 'last'))
     if i is None or j is None or record_page.fold_of(W[i:j + 1], texts, eq) != line['fold']: return gone
