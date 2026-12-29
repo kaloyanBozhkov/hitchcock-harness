@@ -118,6 +118,15 @@ class Transcript(Talks):
         for has in ('# The spoon\n', 'done: no · complete: no · 2 of 3 parts written down · 1:20', '- Where did it go?', '## P01 · 1:05 · English\n\n[0:03] It went.\n\n[0:05] Then Neve (?) came\n\n[1:02] back\n', '## P02 · 0:10 · English\n\nNo words were heard in it.', '## P03 · 0:05 · English · cut off\n\nNot written down yet.'): self.assertIn(has, md)
         self.assertNotIn('Thank', md); self.assertFalse([f for f in os.listdir(self.dir) if f.startswith('.half')])
 
+    def test_the_one_to_read_is_never_behind(self):
+        self.words('P01-1', W(('Yes.', 0, 1))); self.write(); self.parts[0]['out'] = True; self.page(rev=2)
+        p = os.path.join(self.dir, 'transcript.md'); os.remove(p); os.makedirs(p); self.run_('write', '--talk', 'the-spoon', code=1); self.assertEqual(self.read()['rev'], 1)       # the app goes by this one, and tries again
+        os.rmdir(p); self.assertEqual(self.write()['rev'], 2); self.assertNotIn('Yes.', self.read('transcript.md'))
+
+    def test_why_a_part_stopped(self):
+        self.run_('write', '--talk', 'the-spoon', '--stopped', 'P02-1', 'It stopped 3 times.', '--stopped', 'P09-1', 'x'); self.assertEqual([p.get('why') for p in self.read()['parts']], [None, 'It stopped 3 times.', None])
+        self.assertIn('## P02 · 0:10 · English\n\nNot written down yet. It stopped 3 times.', self.read('transcript.md'))
+
     def test_done_and_complete(self):
         for rid in ('P01-1', 'P02-1'): self.words(rid, W(('Yes.', 0, 1)))
         self.page(done='2026-12-01T11:00:00.000Z'); T = self.write(); self.assertEqual((T['done'], T['complete']), (True, False))
@@ -166,7 +175,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')

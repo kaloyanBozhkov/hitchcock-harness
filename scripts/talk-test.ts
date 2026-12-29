@@ -570,6 +570,7 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     const dead = { language: 'en', pid: 999_999, since: new Date().toISOString(), until: new Date(Date.now() + 60_000).toISOString(), percent: 10 };
     writeFileSync(hearing('P03-1'), JSON.stringify({ ...dead, tries: 3 }));
     v = await until('one that dies each time: not for ever; said, with Try again', (x) => x.parts[2].state === 'failed' && x.parts[2].why === 'It stopped 3 times before it was through.');
+    await until('…and the director reads why, too', () => readFileSync(dir('told', 'transcript.md'), 'utf8').includes('Not written down yet. It stopped 3 times before it was through.'));
     check('…an older page can\'t press it', (await post('told', 'again', { part: 'P03', rev: v.rev + 1 })).body.stale === true && (await post('told', 'again', { part: 'P09', rev: v.rev })).status === 404);
     e = await post('told', 'again', { part: 'P03', rev: v.rev });
     check('…Try again: it waits its turn', ['waits', 'writing'].includes(e.body.parts[2].state) && e.body.rev === v.rev + 1, e.body.parts[2]);
@@ -607,9 +608,10 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     const before = ran().filter((x) => x === '+P01-1').length;
     await until('…the earlier one counts again: its words are still there', (x) => x.parts[0].id === 'P01-1' && x.parts[0].text?.[0].text === 'Where did my secret spoon go?');
     check('…nobody listened to it twice', ran().filter((x) => x === '+P01-1').length === before);
-    rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), 'import sys; sys.exit("no numpy here")');
+    rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), `import runpy, sys\nif 'hear' in sys.argv: sys.exit('no numpy here')\nrunpy.run_path(${JSON.stringify(path.resolve('studio/tools/voices/talk.py'))}, run_name='__main__')\n`);
     await record('told', 'told-0007', six);
     await until('the tool itself does not start: said once, and not tried at every look', (x) => x.parts[5].state === 'failed' && x.parts[5].why === 'Your Mac could not begin to write it down.');
+    await until('…and the director reads it', () => readFileSync(dir('told', 'transcript.md'), 'utf8').includes('Your Mac could not begin to write it down.'));
     Object.assign(console, say);
     const all_ = [...logged, readFileSync(path.join(root, 'harness', 'writes.log'), 'utf8')].join('\n');
     check('nothing that was said is in a log', logged.length > 0 && !/secret|spoon go|My /.test(all_), all_.split('\n').filter((l) => /secret|spoon go/.test(l)));

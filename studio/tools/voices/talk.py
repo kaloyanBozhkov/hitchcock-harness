@@ -233,17 +233,20 @@ def on_its_way(folder):
     except OSError: return False
 
 
-def write(slug):
-    """Both files, from what is there now. One at a time, so that the last to begin has the last word."""
+def write(slug, stopped=()):
+    """Both files, from what is there now. One at a time, so that the last to begin has the last word. The one to read first: the app goes by
+    the other, so when that is right both are. stopped: {recording: why}, what only the app knows, of parts that did not work."""
     folder, _, _ = open_talk(slug)
     with open(own(folder, '.transcript.lock'), 'a', opener=no_link) as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         folder, talk, P = open_talk(slug)
-        parts = [part_of(folder, p) for p in P['parts'] if not p.get('out')]; done = bool(P.get('done'))
+        stopped = dict(stopped); parts = [part_of(folder, p) for p in P['parts'] if not p.get('out')]; done = bool(P.get('done'))
         T = dict(version=1, title=talk['title'], asked=talk.get('ask', []), rev=P['rev'], done=done,
                  complete=done and bool(parts) and all(p['state'] != 'waiting' for p in parts) and not on_its_way(folder),
                  parts=parts, left_out=[part_of(folder, p) for p in P['parts'] if p.get('out')])
-        whole(folder, 'transcript.json', json.dumps(T, indent=1, ensure_ascii=False) + '\n'); whole(folder, 'transcript.md', as_text(T))
+        for p in parts:
+            if p['state'] == 'waiting' and p['recording'] in stopped: p['why'] = one_line(stopped[p['recording']])
+        whole(folder, 'transcript.md', as_text(T)); whole(folder, 'transcript.json', json.dumps(T, indent=1, ensure_ascii=False) + '\n')
 
 
 # ---- one recording
@@ -394,10 +397,11 @@ def main():
     wr = sub.add_parser('write', help='transcript.md and transcript.json from the words there are')
     he = sub.add_parser('hear', help='Whisper writes one recording down (the app runs it)')
     for x in (wr, he): x.add_argument('--talk', required=True, metavar='SLUG')
+    wr.add_argument('--stopped', nargs=2, action='append', default=[], metavar=('P02-1', 'WHY'), help='a recording that did not work, and why (the app says it)')
     he.add_argument('--take', required=True, metavar='P02-1'); he.add_argument('--again', action='store_true')
     A = ap.parse_args()
     try:
-        if A.do == 'write': write(A.talk); return
+        if A.do == 'write': write(A.talk, A.stopped); return
         if A.do == 'hear': sys.exit(hear(A.talk, A.take, A.again))
     except Refused as e: sys.exit(str(e))
     if A.do == 'list': print('\n'.join(the_list()) or 'no talk yet'); return

@@ -33,14 +33,17 @@ export async function lookAtWords(t: Held, coming: number): Promise<void> {
   const made = await readTranscript(t);
   // while a part is being written its run makes the transcript in the end
   const settled = !parts.some((p) => p.state === 'waits' || p.state === 'writing');
-  if (made?.of !== pageOf(page) || (settled && made.complete !== isComplete(!!page.done, parts, coming))) void write(t).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
+  // what stopped a part stands in it, too: the director reads that and not the page
+  const stopped = parts.flatMap((p): [string, string][] => (p.state === 'failed' && !p.out ? [[p.id, p.why ?? '']] : []));
+  const unsaid = stopped.some(([id, why]) => made?.parts.get(id)?.why !== why);
+  if (made?.of !== pageOf(page) || unsaid || (settled && made.complete !== isComplete(!!page.done, parts, coming))) void write(t, stopped).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
 }
 
 /** The transcript, once more. Two asked for at once are one: talk.py reads the files as they are when it runs. */
-async function write(t: Talk): Promise<void> {
+async function write(t: Talk, stopped: [string, string][]): Promise<void> {
   if (now.writing.has(t.slug)) return;
   now.writing.add(t.slug);
-  const got = await voiceTool(studio(), 'talk.py', ['write', '--talk', t.slug], 60_000);
+  const got = await voiceTool(studio(), 'talk.py', ['write', '--talk', t.slug, ...stopped.flatMap(([id, why]) => ['--stopped', id, why])], 60_000);
   if ('out' in got) { now.writing.delete(t.slug); return; }
   console.error(`[talk] ${t.slug}: no transcript: ${got.why}`);
   // a page that looks every second or two does not start it as often
