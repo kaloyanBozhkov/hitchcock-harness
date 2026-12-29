@@ -15,8 +15,8 @@ import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
-import { hearing, listenTo, type Check } from './check';
-import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, tryAgain, type Edit, type How, type LineSound } from './hear';
+import { hearing, listenTo, toBeHeard, type Check } from './check';
+import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type How, type LineSound } from './hear';
 import { shared } from './shared';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
@@ -179,8 +179,9 @@ function stands(line: ListLine, take: Take | undefined, { sent, there }: { sent:
 /** Everything a change needs to know, read once in its turn. */
 export async function readRecord(slug: string) {
   const { film, list } = await openList(slug);
-  // before the film is read: lines that are done since are not taken for ones that are not being built any more
-  const building = isBuilding(film);
+  // before the film is read and after it: lines that are done since, or chosen anew, are not taken for ones that nobody builds
+  const before = isBuilding(film);
+  const building = (): boolean => before || isBuilding(film);
   const listening = hearing(film);
   const [{ page, text }, sent, { there, edits, built }, choices] = await Promise.all([readPage(film), submissions(film), inFilm(film), readChoices(film)]);
   const stand = (l: ListLine): Stand => { const take = page.lines[l.id]; return stands(l, take, { sent, there }, !!take && listening(take.file)); };
@@ -249,7 +250,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
           const at = { ...stand(line) };
           delete at.fold;
           const sound = heard.get(id);
-          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? building ? { film: 'changing' as const } : kept(line) ? { film: 'kept' as const, ...kept(line) } : { film: 'old' as const } : mine.has(character) && came(line) ? { film: building ? 'changing' as const : 'own' as const, ...came(line) } : mine.has(character) && at.step === 'in' && unheard(line) ? { unheard: true as const } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
+          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? building() ? { film: 'changing' as const } : kept(line) ? { film: 'kept' as const, ...kept(line) } : { film: 'old' as const } : mine.has(character) && came(line) ? { film: building() ? 'changing' as const : 'own' as const, ...came(line) } : mine.has(character) && at.step === 'in' && unheard(line) ? { unheard: true as const } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
         }),
       };
     }),
@@ -295,10 +296,10 @@ export function keepTake(slug: string, input: { line?: unknown; file?: unknown; 
     const sound = await soundOf(src).catch(async (e: unknown) => { if (e instanceof RecordRefused && e.sound) await done(); throw e; });
     const file = `${await nextTake(film, line.id)}.${sound.ext}`;
     await new Writer('record page', film.show).copyNew(src, path.join(film.dir, file), `the owner's recording of ${line.id}`);
-    await save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`);
-    await done();
+    await toBeHeard(film, file, () => save({ ...page, rev: page.rev + 1, lines: { ...page.lines, [line.id]: { file, words: line.words, fold: line.fold, seconds: sound.seconds, at: new Date().toISOString(), upload: String(input.file) } } }, `${line.id}: ${file}`));
     void hearLine(film, line.id, file, voiceOf(list, choices, line), false, true);      // first, as it takes seconds, and says whether to record again
     listenTo(film, line.id, file, (check) => keepCheck(slug, line.id, file, check));
+    await done();
     return recordView(slug);
   });
 }
@@ -352,9 +353,10 @@ export function chooseSound(slug: string, input: { character?: unknown; line?: u
       if (howOf({ hows }, line.character, line.character) === how && chosen({ hows }, line.character, line.character)) delete hows[line.id];
       else hows[line.id] = how;
     } else for (const x of list.characters) if (personOf(x.id) === personOf(c!.id)) hows[x.id] = how;      // a look of theirs has the same voice
-    await saveChoices(film, choices, hows, `${line?.id ?? c!.id}: ${how}`);
-    await save({ ...page, rev: page.rev + 1 }, `${line?.id ?? personOf(c!.id)} sounds ${how}`);
-    return soundsAnew(slug, film, list, { changed: (l) => l === line?.id || (!!c && speaks(list, l) === personOf(c.id)) });
+    return soundsAnew(slug, film, list, { changed: (l) => l === line?.id || (!!c && speaks(list, l) === personOf(c.id)) }, async () => {
+      await saveChoices(film, choices, hows, `${line?.id ?? c!.id}: ${how}`);
+      await save({ ...page, rev: page.rev + 1 }, `${line?.id ?? personOf(c!.id)} sounds ${how}`);
+    });
   });
 }
 
@@ -373,15 +375,15 @@ export function sayAgain(slug: string, input: { line?: unknown; rev?: unknown })
 /** The person who says a line. */
 const speaks = (list: List, line: string): string | undefined => { const l = list.scenes.flatMap((s) => s.lines).find((x) => x.id === line); return l && personOf(l.character); };
 
-/** The page after a choice of how lines sound; those that are in the film are built again behind it. */
-async function soundsAnew(slug: string, film: FilmTarget, list: List, press: Parameters<typeof buildAgain>[2]): Promise<RecordView> {
-  if (await isOld(film, list)) return recordView(slug);
-  const begin = buildAgain(film, async (once) => {
+/** The page after a choice of how lines sound, which `write` writes down; those that are in the film are built again behind it. */
+async function soundsAnew(slug: string, film: FilmTarget, list: List, press: Parameters<typeof buildAgain>[2], write: () => Promise<void> = async () => undefined): Promise<RecordView> {
+  if (await isOld(film, list)) { await write(); return recordView(slug); }
+  const begin = await thenBuild(film, write, () => buildAgain(film, async (once) => {
     const r = await readRecord(slug);
     const old = !r.list || (await isOld(r.film, r.list));
     const lines = old ? [] : r.list!.scenes.flatMap((s) => s.lines).filter((l) => r.sounds(l) || (once.has(l.id) && !!r.came(l)));
     return { lines: lines.map((l) => ({ id: l.id, voiced: !!r.choices.voices?.[l.character] })), filing: r.sent.some((s) => s.running) };
-  }, press);
+  }, press));
   try { return await recordView(slug); } finally { begin(); }
 }
 
@@ -398,9 +400,10 @@ export function chooseWhose(slug: string, input: { character?: unknown; whose?: 
     if (here !== 'here') throw new RecordRefused(here === 'none' ? 'The other voices are not on your Mac yet.' : 'The other voices on your Mac have to be put right first. Tell whoever gave you the link.', 409);
     const voices = { ...choices.voices };
     for (const x of list.characters) if (personOf(x.id) === personOf(c.id)) { if (whose) voices[x.id] = whose.id; else delete voices[x.id]; }
-    await saveChoices(film, choices, choices.hows, `${c.id}: ${whose?.id ?? 'the owner’s own voice'}`, voices);
-    tryAgain(film);
-    await save({ ...page, rev: page.rev + 1 }, `${personOf(c.id)} speaks as ${whose?.id ?? 'the owner'}`);
-    return soundsAnew(slug, film, list, { changed: (l) => speaks(list, l) === personOf(c.id) });
+    return soundsAnew(slug, film, list, { changed: (l) => speaks(list, l) === personOf(c.id) }, async () => {
+      await saveChoices(film, choices, choices.hows, `${c.id}: ${whose?.id ?? 'the owner’s own voice'}`, voices);
+      tryAgain(film);
+      await save({ ...page, rev: page.rev + 1 }, `${personOf(c.id)} speaks as ${whose?.id ?? 'the owner'}`);
+    });
   });
 }

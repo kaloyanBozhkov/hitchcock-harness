@@ -432,6 +432,26 @@ async function main(): Promise<void> {
     seen.push(l.step === 'recorded' && !l.unchecked ? 'nobody checks it' : l.step);
   }
   check('…a check that ends while the page is being read: still listening, or its answer', !seen.includes('nobody checks it') && seen.includes('listening'), seen);
+  // …and the other way round: another tab that looks without a pause while a recording comes up
+  const reading = async <T,>(slug: string, during: () => Promise<T>): Promise<[T, View[]]> => {
+    const views: View[] = [];
+    let on = true;
+    const tabs = [0, 1, 2].map(async () => { while (on) views.push(await look(slug)); });
+    try { const got = await during(); return [got, views]; } finally { on = false; await Promise.all(tabs); }
+  };
+  put('words', 'hears.json', {});
+  put('words', 'hold-check', '');
+  const early: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const file = await up('words', m4a);
+    const rev = (await look('words')).rev;
+    const [b, views] = await reading('words', () => press('words', 'take', { line: 'V01', file, rev }));
+    const mine = views.map((x) => line(x, 'V01')).filter((l) => l.recording?.path === line(b.body, 'V01').recording!.path);
+    early.push(...mine.map((l) => l.step));
+  }
+  check('…a recording that comes up while another tab looks: listening from the first time it is seen', early.length > 0 && early.every((s) => s === 'listening'), early);
+  rmSync(path.join(films, 'words/hold-check'));
+  a = { status: 200, body: await heard('words') };
   await press('words', 'send', { rev: a.body.rev });
   v = await filed('words');
   check('…and what filing hears is asked just the same', line(v, 'V01').step === 'words' && line(v, 'V01').heard?.includes('what?') === true && (await press('words', 'answer', { line: 'V01', answer: 'script', rev: v.rev })).status === 200, line(v, 'V01'));
@@ -538,6 +558,17 @@ async function main(): Promise<void> {
   rmSync(path.join(films, 'sound/hold-build'));
   v = await until('the film', (x) => line(x, 'V01').film === undefined);
   check('…built behind it with the last choice, without the server\'s keys', json<{ takes: { polish: { how: string } }[] }[]>('sound', 'audio/lines.json')[0].takes[0].polish.how === 'raw' && rows<{ ids: string[]; keys: string[] }>('redone.jsonl').every((r) => r.ids.join() === 'V01' && !r.keys.length), rows('redone.jsonl'));
+  put('sound', 'hold-build', '');
+  const old: (string | undefined)[] = [];
+  for (const how of ['clean', 'raw', 'clean', 'raw']) {
+    const [, views] = await reading('sound', async () => { const b = await press('sound', 'sound', { character: 'C01', how, rev: (await look('sound')).rev }); await new Promise((done) => setTimeout(done, 30)); return b; });
+    old.push(...views.map((x) => line(x, 'V01').film));
+    rmSync(path.join(films, 'sound/hold-build'));
+    v = await until('that one', (x) => line(x, 'V01').film === undefined);
+    put('sound', 'hold-build', '');
+  }
+  rmSync(path.join(films, 'sound/hold-build'));
+  check('…another tab that looks meanwhile: the film changes, and never only sounds as before', old.includes('changing') && !old.includes('old'), old);
   put('sound', 'no-build', '');
   a = await press('sound', 'sound', { line: 'V01', how: 'studio', rev: v.rev });
   v = await until('the failure', (x) => line(x, 'V01').film !== 'changing');
