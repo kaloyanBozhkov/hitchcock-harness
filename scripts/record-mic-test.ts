@@ -29,7 +29,7 @@ const TALK = 1800;
 function stage(odd: Odd = {}, talk = false) {
   const track = new Track();
   const got: Take[] = [];
-  const pieces: Piece[] = [], begun: string[] = [];
+  const pieces: Piece[] = [], begun: string[] = [], nothing: string[] = [];
   const on = { every: undefined as number | undefined, lost: undefined as (() => void) | undefined, lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
   class Fake {
     state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void; onerror?: () => void;
@@ -52,11 +52,11 @@ function stage(odd: Odd = {}, talk = false) {
     now: () => clock,
   };
   let wait = false;
-  const r = createRecorder(mic, (t) => got.push(t), talk ? { longest: TALK, every: 5000, onBegin: (line, ext) => begun.push(`${line}.${ext}`), onPiece: (p) => pieces.push(p) } : undefined);
+  const r = createRecorder(mic, (t) => got.push(t), talk ? { longest: TALK, every: 5000, onBegin: (line, ext) => begun.push(`${line}.${ext}`), onPiece: (p) => pieces.push(p), onNothing: (line) => nothing.push(line) } : undefined);
   /** The browser hands out what it has. */
   const gives = (text: string) => on.recorder!.ondataavailable!({ data: new Blob([text]) });
   const clean = () => (on.opened === 0 || !track.live) && on.lock === 0 && on.meter === 0 && !on.hide;
-  return { r, got, on, track, clean, pieces, begun, gives, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
+  return { r, got, on, track, clean, pieces, begun, nothing, gives, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
 }
 
 async function main(): Promise<void> {
@@ -190,7 +190,17 @@ async function main(): Promise<void> {
   pass(5); await settle();
   check('…a recorder that never says it ended: what came is kept after a while', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean() && Math.round(s.got[0].seconds) === 10, s.got);
   s.gives('late');
-  check('…and what comes after that goes nowhere', s.pieces.length === 2);
+  check('…and a piece that comes even later is handed on, and all of it once more', s.pieces.length === 3 && s.got.length === 2 && s.got[1].line === 'T1' && await s.got[1].blob.text() === 'one twolate' && Math.round(s.got[1].seconds) === 10 && s.r.get().phase === 'idle', s.got);
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); s.on.hide!(); pass(5); await settle();
+  check('locked before its first piece, and none came: begun, and nothing in it', s.nothing.join() === 'T1' && !s.got.length && s.r.get().problem === 'cut' && s.clean());
+  await s.start('T2'); pass(2); s.on.recorder!.state = 'inactive'; const first = s.pieces.length; s.r.leave(); pass(5); await settle();
+  check('…the page left the same way says nothing', first === 0 && s.nothing.join() === 'T1,T2' && !s.r.get().problem);
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); const old = s.on.recorder!; s.on.hide!(); pass(5); await settle(); await s.start('T2'); pass(3);
+  old.ondataavailable!({ data: new Blob(['late']) });
+  check('…its piece comes while the next one records: it is kept, and the next goes on', s.got.length === 1 && s.got[0].line === 'T1' && s.got[0].how === 'cut' && s.pieces[0].line === 'T1' && s.r.get().phase === 'recording' && s.r.get().line === 'T2');
+  s.r.leave();
   s = stage({}, true);
   await s.start('T1'); pass(10); s.gives('one '); s.r.leave(); await settle();
   check('the page is left: kept too, and nothing said', s.got.length === 1 && s.got[0].how === 'cut' && await s.got[0].blob.text() === 'one sound' && !s.r.get().problem && s.clean());

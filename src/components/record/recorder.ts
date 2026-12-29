@@ -10,7 +10,7 @@
 //
 // A talk (`Keeping`) is minutes long and can't be said again, so there it is handed out in pieces while it runs, and whatever ends
 // it, it is kept up to there: also one cut off, once the recorder has given its last piece, also a quiet one, also when the page
-// is left. Only one under half a second, a slip of the finger, is thrown away, and nobody was handed a piece of it.
+// is left; a piece that comes after that hands it over once more. Only one under half a second, a slip of the finger, is thrown away, and nobody was handed a piece of it.
 //
 // Whatever the ending, it runs once, and gives back the microphone (the orange dot goes, and an iPhone plays to the
 // loudspeaker again), the wake lock and the level meter.
@@ -41,6 +41,8 @@ export interface Keeping {
   /** It is long enough to be kept. Before its first piece. */
   onBegin: (line: string, ext: 'm4a' | 'webm') => void;
   onPiece: (p: Piece) => void;
+  /** It was begun, and is over without any sound so far. */
+  onNothing: (line: string) => void;
 }
 
 /** What a recording needs of the browser. */
@@ -148,14 +150,17 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       rest(undefined, ending === 'full' ? true : undefined);
       onTake({ line, blob, ext: kind.ext, seconds: took });
     };
-    const kept = () => {
-      const how = ending === 'stop' || ending === 'full' ? ending : 'cut';
-      if (!ending) took = sofar();                         // the browser stopped it by itself
-      const blob = new Blob(chunks, { type: recorder.mimeType || kind.mime });
-      if (took < MIN_SECONDS || !blob.size) { rest(ending === 'leave' ? undefined : how === 'cut' || !blob.size ? 'cut' : 'silent'); return; }
+    /** All that is there. A piece that comes after it (a phone that was locked) hands it over once more. */
+    const deliver = () => {
       handOut();
-      rest(how === 'cut' && ending !== 'leave' ? 'cut' : undefined, how === 'full' ? true : undefined);
-      onTake({ line, blob, ext: kind.ext, seconds: took, how });
+      onTake({ line, blob: new Blob(chunks, { type: recorder.mimeType || kind.mime }), ext: kind.ext, seconds: took, how: ending === 'stop' || ending === 'full' ? ending : 'cut' });
+    };
+    const kept = () => {
+      if (!ending) took = sofar();                         // the browser stopped it by itself
+      const [asked, some] = [ending === 'stop' || ending === 'full', took >= MIN_SECONDS && chunks.length > 0];
+      if (!some && begun) keeping?.onNothing(line);
+      rest(ending === 'leave' || (asked && some) ? undefined : asked && chunks.length ? 'silent' : 'cut', ending === 'full' && some ? true : undefined);
+      if (some) deliver();
     };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave') => {
       if (keeping && ending) return;                       // its last piece is on its way, whatever comes now
@@ -174,11 +179,11 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
 
     recorder.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
-      if (!keeping || end !== finish) return;
+      if (!keeping) return;
       // what comes now was put together after the last time, so it has everything up to then; the last one has it all
       if (e.data.size) held.push({ line, blob: e.data, ext: kind.ext, upTo: ending ? took : lastAt });
       lastAt = sofar();
-      handOut();
+      if (end === finish) handOut(); else if (e.data.size && took >= MIN_SECONDS) deliver();
     };
     recorder.onstop = over;                               // without our asking (the microphone went), `ending` is empty: cut off
     recorder.onerror = () => finish('cut');

@@ -4,12 +4,12 @@
 //   begin ─→ piece, piece, … ─→ (it ends) ─→ end ─→ landed: the talk has it, and the page lets go of the sound
 //     ↑          │  no answer (asleep, no connection, an answer that got lost): the same again, after a while, for as long as it takes
 //     │          │  a gap: on from what the Mac has · no room, or too many on their way: said, and tried again
-//     └── 410 ───┘  closed meanwhile: begun again under its own id, and on from what is there; when that opens nothing, under a new one
+//     └── 410 ───┘  closed meanwhile, or ended and there is more: begun again under its own id, and on from what is there
 //
-// A recording is held here in whole until it has landed, also one the Mac refuses. One at a time, in the order they were recorded,
-// so that the parts come in that order.
+// A recording is held here in whole until the talk has all of it, also one the Mac refuses; the last one a while longer, since a phone
+// that was locked may hand over its last piece after the end. One at a time, in the order they were recorded, so that the parts come
+// in that order.
 import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
-import { newPendingId } from '@/components/lib/uploads';
 
 /** What came back: `status` 0 when nothing did. */
 export interface Reply { status: number; have?: number; view?: TalkView; error?: string }
@@ -38,8 +38,9 @@ const LATER_MS = 10_000;
 interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** What it had of it when it closed it, up to this second: that stays there. */ closed: number; /** How many bytes it had when it said so the last time. */ closedAt?: number }
 
 export function createSending(road: Road, letGo: (url: string) => void = () => undefined) {
-  /** By the id the page gave it first. */
   const held = new Map<string, Held>();
+  /** The last one that landed, or had nothing in it. */
+  let landed: Held | undefined;
   let shown: readonly Sending[] = [];
   const listeners = new Set<() => void>();
   const landings = new Set<(v: TalkView) => void>();
@@ -79,22 +80,24 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
   }
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
-    const [begun, had] = [h.begun, h.have];
+    const { begun, have: had, bytes } = h;
     const r = await say().catch((): Reply => ({ status: 0 }));
     const ok = r.status >= 200 && r.status < 300;
     if (ok && r.view) {
+      if (!r.view.parts.some((p) => [p, ...(p.others ?? [])].some((x) => x.take === h.is.take))) { await trouble(h, { status: 0 }); return; }
       misses = 0;
-      for (const [k, x] of held) if (x === h) held.delete(k);
+      if (h.bytes > bytes) return;                          // more of it came meanwhile
+      held.delete(h.is.take);
+      landed = h;
       show();
       landings.forEach((f) => f(r.view!));
       if (h.is.ended) letGo(h.is.ended.url);
       return;
     }
     if (r.status === 410 && begun) {
-      // begun again, and closed all the same (another tab said that this was all of it): what the page has becomes one of its own
-      const shut = h.closedAt === had;
-      Object.assign(h, { begun: false, have: 0, closed: h.is.saved, closedAt: shut ? undefined : had });
-      if (shut) { change(h, { take: newPendingId() }); await trouble(h, { status: 0 }); }
+      const still = h.closedAt === had;
+      Object.assign(h, { begun: false, have: 0, closed: h.is.saved, closedAt: had });
+      if (still) await trouble(h, { status: 0 });           // begun again, and closed all the same: not at once for ever
       return;
     }
     if ((ok || r.status === 409) && r.have !== undefined) {
@@ -114,10 +117,10 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     going = true;
     try {
       for (;;) {
-        const h = [...held.values()].find((x) => x.is.trouble !== 'refused');
-        const say = h && next(h);
-        if (!say) return;
-        await step(h, say);
+        // one that runs and has nothing new lets a late piece of an earlier one by
+        const h = [...held.values()].find((x) => x.is.trouble !== 'refused' && next(x));
+        if (!h) return;
+        await step(h, next(h)!);
       }
     } finally { going = false; }
   }
@@ -127,6 +130,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     begin: (b: BeginBody) => { held.set(b.take, { is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0, closed: 0 }); show(); void go(); },
     /** More of it. `upTo`: with this it is there up to this second. */
     piece: (take: string, blob: Blob, upTo: number) => {
+      if (landed?.is.take === take) { held.set(take, landed); landed = undefined; }
       const h = held.get(take);
       if (!h) return;
       h.blobs.push(blob);
@@ -134,10 +138,19 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
       h.marks.push({ bytes: h.bytes, upTo });
       void go();
     },
-    /** That was all of it. */
-    end: (take: string, ended: NonNullable<Sending['ended']>) => { const h = held.get(take); if (h) { change(h, { ended }); void go(); } },
+    /** It is over, and there was nothing in it so far. */
+    drop: (take: string) => { const h = held.get(take); if (h) { held.delete(take); landed = h; show(); } },
+    /** That was all of it; said once more when a late piece came. */
+    end: (take: string, ended: NonNullable<Sending['ended']>) => {
+      const h = held.get(take);
+      if (!h) return;
+      const was = h.is.ended?.url;
+      change(h, { ended });
+      if (was) letGo(was);
+      void go();
+    },
     /** Another go at one that was refused. */
-    again: (take: string) => { const h = [...held.values()].find((x) => x.is.take === take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
+    again: (take: string) => { const h = held.get(take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
     /** The connection may be back: no more waiting. */
     nudge: () => { skip?.(); },
     get: () => shown,

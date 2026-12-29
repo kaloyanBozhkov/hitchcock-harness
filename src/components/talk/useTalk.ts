@@ -107,6 +107,7 @@ export function useTalk(slug: string) {
     longest: PART_SECONDS, every: PIECE_MS,
     onBegin: (take, ext) => sender.begin({ take, ext, language: 'en', ...asked.current.get(take) }),
     onPiece: (p) => sender.piece(p.line, p.blob, p.upTo),
+    onNothing: sender.drop,
   }), [sender]);
   const onTake = useCallback(({ line: take, blob, seconds, how = 'stop' }: Take) => {
     sender.end(take, { how, seconds, url: URL.createObjectURL(blob) });

@@ -1,6 +1,6 @@
 // npx tsx scripts/talk-page-test.ts
 // How a talk's recording gets from the page to the Mac (#247, src/components/talk/sending.ts), with a Mac stood in that answers as
-// src/lib/talk.ts says: in order and byte for byte, a lost answer, a gap, a recording closed meanwhile (410), also for good, the Mac away for minutes, no
+// src/lib/talk.ts says: in order and byte for byte, a lost answer, a gap, a recording closed meanwhile (410), more of it after the end, the Mac away for minutes, no
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
@@ -38,12 +38,13 @@ function mac() {
     begin: (b: BeginBody) => answer(`begin ${b.take}${b.part ? ` ${b.part}` : ''}`, () => {
       if (on.full) return { status: 507, error: 'no room' };
       if (on.busy) return { status: 409, error: 'Four recordings are on their way already.' };
-      if (!here.has(b.take)) here.set(b.take, { bytes: '', ext: b.ext, part: b.part });
+      // an ended one is opened again, with what it has
+      if (!here.has(b.take)) here.set(b.take, { bytes: landed.findLast((x) => x.take === b.take)?.bytes ?? '', ext: b.ext, part: b.part });
       return { status: 200, have: here.get(b.take)!.bytes.length };
     })(),
     piece: (take: string, offset: number, bytes: Blob) => answer(`piece ${take} ${offset}`, async () => {
       const h = here.get(take);
-      if (!h) return { status: 410, error: 'closed' };
+      if (!h || self.shut === take) return { status: 410, error: 'closed' };
       if (on.full) return { status: 507, error: 'no room' };
       if (offset > h.bytes.length) return { status: 409, have: h.bytes.length };
       if (offset === h.bytes.length) h.bytes += await bytes.text();
@@ -67,8 +68,8 @@ function mac() {
   const T = (take: string, more: Partial<BeginBody> = {}) => s.begin({ take, ext: 'm4a', language: 'en', ...more });
   const say = (take: string, text: string, upTo: number) => s.piece(take, new Blob([text]), upTo);
   const over = (take: string, how: EndBody['how'] = 'stop') => s.end(take, { how, seconds: 60, url: `blob:${take}` });
-  const last = () => on.calls.at(-1);
-  return { s, on, road, here, landed, freed, seen, T, say, over, last };
+  const self = { shut: '', s, on, road, here, landed, freed, seen, T, say, over };
+  return self;
 }
 
 async function main(): Promise<void> {
@@ -129,11 +130,28 @@ async function main(): Promise<void> {
   await pass(3);
   check('closed before the first piece: the same', m.landed.length === 1 && m.landed[0].bytes === 'one', m.on.calls);
   m = mac(); m.T('t1'); m.say('t1', 'one ', 5); await settle();
-  await m.road.end({ take: 't1', bytes: 4, how: 'cut' });
-  // the Mac took that for all of it: begin only says what it has
-  const begin = m.road.begin; m.road.begin = async (b) => (b.take === 't1' ? { status: 200, have: 4 } : begin(b));
-  m.say('t1', 'two', 9); await settle(); await pass(3); m.say('t1', '!', 12); m.over('t1'); await settle();
-  check('another tab said that was all of it: the page brings its whole recording as one of its own', m.landed.length === 2 && m.landed[1].take !== 't1' && m.landed[1].bytes === 'one two!' && !m.s.get().length && m.on.calls.length < 14, [m.landed, m.on.calls]);
+  m.here.get('t1')!.bytes = 'one '; m.shut = 't1'; m.say('t1', 'two', 9); await settle();
+  check('closed again and again: not asked for ever at once', m.on.calls.length < 9, m.on.calls);
+
+  // ---- more of it after the end (a phone that was locked)
+  m = mac(); m.T('t1'); m.say('t1', 'one ', 5); m.over('t1', 'cut'); await settle();
+  check('it landed', m.landed.length === 1 && !m.s.get().length);
+  m.T('t2'); m.say('t2', 'x', 5); await settle(); m.on.calls.length = 0;
+  m.say('t1', 'late', 9); m.s.end('t1', { how: 'cut', seconds: 9, url: 'blob:new' }); await settle();
+  check('a late piece: begun again, on from what is there, and ended, while the next one records', m.on.calls.join() === 'piece t1 4,begin t1,piece t1 4,end t1 8 cut' && m.landed[1].bytes === 'one late' && m.s.get().map((x) => x.take).join() === 't2', m.on.calls);
+  check('…and its addresses are given back', m.freed.includes('blob:t1') && m.freed.includes('blob:new'));
+  m = mac(); m.T('t1'); m.say('t1', 'one ', 5); await settle();
+  const end = m.road.end; m.road.end = async (b) => { m.road.end = end; const r = await end(b); m.say('t1', 'late', 9); return r; };
+  m.over('t1', 'cut'); await settle();
+  check('one that comes while the end is being answered is not let go of', m.landed.at(-1)!.bytes === 'one late' && !m.s.get().length, m.landed);
+  m = mac(); const real = m.road.end; m.road.end = async (b) => { m.road.end = real; await real(b); return { status: 200, view: talk() }; };
+  m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle();
+  check('an end whose answer does not have the part: held on to', m.s.get().length === 1 && !m.freed.length);
+  await pass(3); check('…and asked again', !m.s.get().length && m.freed.length === 1);
+  m = mac(); m.T('t1'); await settle(); m.s.drop('t1');
+  check('nothing in it: let go of', !m.s.get().length);
+  m.say('t1', 'late', 4); m.over('t1', 'cut'); await settle();
+  check('…and there again when a piece comes after all', m.landed[0].bytes === 'late' && !m.s.get().length, m.on.calls);
 
   // ---- not now, and not at all
   m = mac(); m.on.full = true;
