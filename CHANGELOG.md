@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **Characters can be surprised.** On a Blender film a character can feel surprised too: high brows and a small round mouth, also while it talks. A character that brings its own face, with a smile and a laugh, can do it at once; one with a drawn mouth gets it with a new version of its face.
 - **A narrator nobody sees.** On a Blender film you can tell the story yourself while the characters act it out, and some of them answer. Your lines are on the record page like anyone's, and no mouth moves for them.
 - **A name over a head can turn over** to another one, in the middle of a scene: "???" becomes the name when it is said.
 - **Real rooms.** A scene of a Blender film can play in a 3D room, not only before a picture: characters sit on the sofa or hide behind it, the camera can stand anywhere, and the same room comes back by day, in the evening or at night, with or without a party. What would hide a face is left out of that shot.

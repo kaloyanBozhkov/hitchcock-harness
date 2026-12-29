@@ -22,7 +22,7 @@ Exit 0 when every still holds, 1 when one does not."""
 import importlib, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
-from kit import beauty, cast
+from kit import beauty, cast, moods
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
 from kit.faces import wear
@@ -159,7 +159,7 @@ def main():
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
     od = os.path.join(beauty.out_dir(), 'check'); os.makedirs(od, exist_ok=True); S.sc.frame_set(1)
-    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']), face=B.models[t]['data'].get('face') or {})
+    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']), face=moods.whole(B.models[t]['data'].get('face') or {}))
     out, rows, ok = [], [], True
     for i, n in enumerate(which):
         S.sc.frame_set(F(i * D)); c = SHOTS[i]['obj']; S.sc.camera = c; row = []

@@ -837,6 +837,10 @@ class TestRules(unittest.TestCase):
             for m, v in moods.items():
                 for c in 'CDH': self.assertNotEqual(v['shapes'][c], v['mouth'], (art, m, c))
                 self.assertGreater(dark(art, v['shapes']['D']), dark(art, v['shapes']['C']), (art, m))
+        for art in ('smooth', 'pixel'):                                          # a surprise is round: narrower than a smile, open and in the pause; pressed lips stay pressed
+            wide = lambda n: int(np.sum((np.abs(mouths.draw(n, art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1).any(0)))
+            for n in ('', '-open'): self.assertLess(wide('surprised' + n), 0.8 * wide('happy' + n), (art, n))
+            for n in ('a', 'closed'): self.assertEqual(mouths.said(art, 'surprised', n), n)
         for m in ('happy', 'sad', 'angry'):
             for c in 'ceg': self.assertEqual(mouths.said('smooth', m, c), f'{m}-{c}')
             self.assertGreater(mouths.FEEL[f'{m}-c'][0], 1.2 * mouths.FEEL[f'{m}-e'][0])                       # (C is broad, E round)

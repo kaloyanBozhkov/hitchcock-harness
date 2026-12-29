@@ -509,6 +509,19 @@ for f, listens in (('sad', False), ('sad-open', False), ('sad-open', True), ('op
         plain, q = model(KEYS); self.B.models = {'BAKER': plain}; self.play(); bare = {n: self.shown(q[n], 'value') for n in ('aa', 'ee')}
         m, k = model(dict(KEYS, moods=feels)); self.B.models = {'BAKER': m}; self.play(); self.assertEqual({n: self.shown(k[n], 'value') for n in bare}, bare); self.assertNotIn('brow.value', m['meshes'][0].data.shape_keys.keys_on)
 
+    def test_a_surprise_on_a_face_from_before_there_was_one(self):
+        """one that moves by its own keys gets it from those it has: both high brows, never over 1 and nothing of the cheeks, its round mouth in a pause, its own letters
+        as it talks. One with a surprise of its own keeps that; a drawn face, or one without a smile and a laugh, is as it was"""
+        part = lambda **k: dict(dict(brows={}, lids={}, mouth={}, talk={}, eyes='open'), **k); old = dict(KEYS, moods={'happy': part(brows={'up': 0.7, 'cheekPuff': 0.5}, lids={'squint': 0.2}, mouth={'grin': 1.0}), 'laugh': part(brows={'up': 0.6, 'high': 1.0}, eyes='up')})
+        kept = json.dumps(old); new = moods.whole(old)['moods']; self.assertEqual(new['surprised'], part(brows={'up': 1.0, 'high': 1.0}, lids={'squint': 0.2}, mouth={'ou': 1.0})); self.assertEqual((json.dumps(old), {k: new[k] for k in old['moods']}), (kept, old['moods']))
+        self.assertEqual(moods.whole(dict(old, shapes=dict(KEYS['shapes'], F={'ou': 0.4})))['moods']['surprised']['mouth'], {'ou': 0.4}); self.assertEqual(list(moods.moods_of({'data': {'face': old}})), ['happy', 'laugh', 'surprised'])
+        for face in (dict(old, moods=dict(old['moods'], surprised=part(mouth={'aa': 1.0}))), dict(KEYS, moods={'happy': part()}), KEYS, dict(MOODY, moods={'happy': {}, 'laugh': {}}), {}): self.assertIs(moods.whole(face), face)
+        said = 'X' * 48 + 'D' * 48 + 'X' * 48; self.B.frames = 144; self.B.lines = [dict(self.LINES[0], t=[2.0, 4.0])]; self.track.update(frames=144, lines=[self.line(self.B.lines[0], 'V01', 'C01')])
+        self.write('S1-dialogue.json', self.track); self.write('S1-mouth-C01.json', dict(cue_file(said, [(48, 96)]), wav_sha1=SOUND)); m = self.figure(old); ks = m['meshes'][0].data.shape_keys
+        for n in ('up', 'high', 'squint', 'grin', 'cheekPuff'): ks.key_blocks[n] = Keyed(owner=ks, path=n + '.')
+        self.B.models = {'BAKER': m}; self.play(feels=[moods.call('BAKER', 'surprised', 1, 5, ease=0)]); v = {n: self.shown(ks.key_blocks[n], 'value') for n in ('up', 'high', 'ou', 'aa')}
+        self.assertEqual([[v[n][f] for n in ('up', 'high', 'ou', 'aa')] for f in (10, 36, 72, 130)], [[0.0] * 4, [1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 0.0, 1.0], [0.0] * 4])
+
     def test_a_mood_the_face_has_not(self):
         """is not there at all: laid over one it has, that one goes on; and a cry is sad on a face made before there was one"""
         m = self.with_brows(); has = m['data']['face']; m['data'] = {'face': dict(has, moods={k: v for k, v in has['moods'].items() if k in ('sad', 'happy')})}; self.long(6); self.B.models = {'BAKER': m}

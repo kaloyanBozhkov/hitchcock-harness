@@ -7,11 +7,11 @@ feel() writes down who feels what and when (the scene's FEELS, kept in a saved b
 `feels`). It works beside talk() and the blinks and keys no body. kit/faces.py plays it on the character's own face, whose
 moods face.py made (tools/blender/README.md, Faces); a figure without them keeps its face, and one line says so.
 All but feel() is plain Python: tools/previz/test_faces.py."""
-import json, math, os
+import json, math, os, re
 
 __all__ = ['feel']
 
-MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry')      # tools/blender/style.py's, one name on every kind of face
+MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry', 'surprised')      # tools/blender/style.py's, one name on every kind of face
 SHUT = 'eyes_shut'                             # the scene's property: close_eyes()
 FEELS = 'feels'                                # the scene's property
 LIKE = {'cry': 'sad'}                          # (a face made before there was a cry)
@@ -84,7 +84,7 @@ def shows(felt):
 
 
 def feel(who, mood, t0, t1, much=1.0, ease=0.25):
-    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry', 'laugh' or 'cry' (with tears), at rest outside.
+    """who feels it from t0 to t1 (s): 'happy', 'sad', 'angry', 'laugh', 'cry' (with tears) or 'surprised', at rest outside.
     much: 0 to 1, or a list of (second, 0 to 1) it goes through. ease: the seconds it takes to come and to go, or a pair of them.
     Where two overlap the later call wins. The brows follow every strength; the mouth and the eyes change at half. Shown in a beauty run,
     on a face with moods; any other figure keeps the face it has"""
@@ -120,7 +120,18 @@ def shut_frames(calls, who, fps, frames):
 
 def moods_of(model):
     """the moods a model's face has: {name: its mouths, its eyes}"""
-    return (model['data'].get('face') or {}).get('moods') or {}
+    return whole(model['data'].get('face') or {}).get('moods') or {}
+
+
+def whole(face):
+    """a model's face with 'surprised', when it was made before there was one and moves by its own shape keys: the brows of its happy and its laughing face at once,
+    so they go high, its lids as far up as when it is happy, and in a pause the small round mouth of its oo; it talks with its own letters. (Eyes that grow need a new version.)
+    Any other face as it is"""
+    m = face.get('moods') or {}
+    if face.get('mouth') != 'shape_keys' or 'surprised' in m or not {'happy', 'laugh'} <= set(m): return face
+    brows = {}
+    for k, v in (*m['happy']['brows'].items(), *m['laugh']['brows'].items()): brows.update({} if re.search('cheek|squint', k, re.I) else {k: min(1.0, brows.get(k, 0.0) + v)})
+    oo = face['shapes']['F']; return dict(face, moods=dict(m, surprised=dict(brows=brows, lids=dict(m['happy']['lids']), mouth={oo: 1.0} if isinstance(oo, str) else dict(oo or {}), talk={}, eyes='open')))
 
 
 def dry(model):

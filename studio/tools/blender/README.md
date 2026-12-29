@@ -332,7 +332,7 @@ Resolution and fps are not style keys: they come from the film and the take name
 | `shapes` | object with exactly the keys `A B C D E F G H X`; each an image name: lower case, letters, digits, `_` and `-`, up to 24 characters | by `lipsync`, below | Which mouth image shows for each cue. The different names are the images the mouth atlas holds |
 | `mouth_width` | number 0.1–0.5 | `0.22` | `mouth: texture`: the mouth card's width, as a share of the head's width with its ears, hair or hat (a wider painted mouth makes it wider). The widest mouth drawn on it is about two thirds of the card. `face.py` reads it (Faces, The card) |
 | `min_hold_frames` | integer 1–12 | `2` | The fewest frames a mouth shape is held |
-| `moods` | an object with any of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{rise, tilt, arch, eyes}` | `DEFAULT_MOODS` in `style.py` | How a mood looks on every character (Faces, The moods): its brows' `rise` and `arch` (-0.5 to 0.5, shares of a brow's length), their `tilt` (-45 to 45 degrees, more: the inner end lower), and `eyes`, `open` or `up` (shut and curved up, a laugh's). What a key leaves out keeps its default |
+| `moods` | an object with any of `happy`, `sad`, `angry`, `laugh`, `cry`, `surprised`, each `{rise, tilt, arch, eyes}` | `DEFAULT_MOODS` in `style.py` | How a mood looks on every character (Faces, The moods): its brows' `rise` and `arch` (-0.5 to 0.5, shares of a brow's length), their `tilt` (-45 to 45 degrees, more: the inner end lower), and `eyes`, `open` or `up` (shut and curved up, a laugh's). What a key leaves out keeps its default |
 | `blink` | boolean | `true` | Random blinks every 3–6 s, by the same mechanism as the mouth |
 
 **Combination rules** (`check`):
@@ -1510,12 +1510,12 @@ box, and shade painted on the skin can join them to it. `eyes_rule` then starts 
   pass or fail. Lids that fail are not kept: the `.blend` is saved without them, `face.blink` is `none` (`face.json`'s
   `blink.why` gives the reasons, the sheet's blink tile shows them) and the run's line says `fail`. No eyes found gives
   `blink: none` and a WARN (#15's Q4).
-- **The moods** (#158): every texture face gets `happy`, `sad`, `angry`, `laugh` and `cry`, with nothing made by hand. Its record says so in
+- **The moods** (#158): every texture face gets `happy`, `sad`, `angry`, `laugh`, `cry` and `surprised`, with nothing made by hand. Its record says so in
   `face.moods`: each mood's two images, `mouth` (at rest) and `open`, its `eyes`, and its `shapes`: the image for each letter as it talks.
   - *Mouths*: two images a mood in `mouths.py`'s art sets, after the cues' own in `face.images`, on the same card, and those it talks
     with between the two: every shape bent its way (`happy-b`, `sad-c`), and an angry one says its teeth with them clenched. `SAID` says
     which stands for which; a laugh talks with the happy ones and `cry` with the sad ones, each with its own rest and open mouth, and a
-    round mouth is every mood's. A face made before has no `shapes`: its mood shows on C, D and H only. `--images` takes the user's
+    round mouth is every mood's; a surprise is round in all of them but the pressed lips. A face made before has no `shapes`: its mood shows on C, D and H only. `--images` takes the user's
     own (`happy.png`, `happy-open.png`, `happy-b.png`); beside the user's other pictures, a WARN names those of the moods that are missing.
   - *Brows*: `face_find.brows()` looks over the eyes for a pair of pieces of their own, or for the broad top of the eyes' own pieces (a
     pixel face's brow and pupil are one). `<CID>-cover` lays plain skin over them, and `<CID>-brows` draws them in their old colours
@@ -1749,7 +1749,7 @@ One of each:
 | `mouth` | `texture` \| `shape_keys` \| `bone` \| `none` (**required**) | As a style's `face.mouth`; `none`: the model does not speak |
 | `shapes` | an object with exactly the keys `A B C D E F G H X` | **Required** for `shape_keys`: each a shape-key name (1–63 characters, e.g. `vrc.v_aa`, `jawOpen`) or a mix `{key: weight 0–1}` (`{}`: the rest). May be given for `texture`: mouth image names, as a style's (left out, the style's `face.shapes` applies). Refused for `bone` and `none` |
 | `images` | a list of 1–48 different mouth image names | `texture` only: the card's images in order, `hh_mouth`'s index into them; every name `shapes` gives is in it, the X cue's first, and the moods' after them |
-| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}`; `tears: true` when it weeps | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
+| `moods` | an object of `happy`, `sad`, `angry`, `laugh`, `cry`, `surprised`, each `{mouth, open, eyes, shapes}`; with `shape_keys` each `{brows, lids, mouth, talk, eyes}`; `tears: true` when it weeps | The moods the face has. `texture`: its two images; `eyes`, `open` or `up`; `shapes`, an image for each letter A to H (none on a face made before moods talked). `shape_keys`: mixes `{key: weight 0–1}` over the letters, `mouth` in a pause and `talk` while it speaks |
 | `brows` | `none` \| `texture` | `texture`: it has the drawn brows and the patch over its old ones. `none` (the default): it keeps its own |
 | `preset` | a face-map id (lower case, digits and hyphens) | `shape_keys` only: the preset its map came from (#89) |
 | `jaw` | string, 1–63 characters | The jaw bone's name: **required** for `bone`, refused otherwise |
