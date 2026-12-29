@@ -371,6 +371,8 @@ const away = s({ trouble: 'away' });
   check('…the Mac has an earlier end of it, and the rest is still here: the same', says(cut, talk({ parts: [part(1, { seconds: 252 })] }), [s({ take: 'P01-1', ended })]) === 'Your phone stopped the recording at 4:12.');
   check('…on the Mac: kept', says(cut, talk({ parts: [part(1, { seconds: 252.2 })] })) === 'Your phone stopped the recording at 4:12. Everything up to there is kept.');
   check('…the last piece never came: up to where it is kept', says({ ...cut, seconds: 14.2 }, talk({ parts: [part(1, { seconds: 10.05 })] })) === 'Your phone stopped the recording at 0:14. It is kept up to 0:10.');
+  const kept = (seconds: number, has?: number) => says({ ...cut, away: seconds }, talk({ parts: has ? [part(1, { seconds: has })] : [] }));
+  check('…silenced for so long that it did not go on: where, for how long, and what to press', kept(2520, 252.2) === 'Your phone switched the microphone off at 4:12, for 42 minutes, so the recording ended there. Everything up to there is kept. Press Go on to talk on.' && /for 1 hour and 5 minutes, so/.test(kept(3900)!) && /for 2 hours, so/.test(kept(7190)!), kept(2520, 252.2));
   const beside = (seconds: number) => talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x', seconds })] })] });
   check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
   // ---- the screen goes dark
