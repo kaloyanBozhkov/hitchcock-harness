@@ -1,5 +1,5 @@
-// The microphone of the record page: one recording at a time, and every way it can end. Not React, and the browser is handed in
-// (`Mic`), so that each ending is tested without one (scripts/record-page-test.ts); useRecorder.ts is the page's side.
+// The microphone of the record page and of a talk: one recording at a time, and every way it can end. Not React, and the browser is
+// handed in (`Mic`), so that each ending is tested without one (scripts/record-mic-test.ts); useRecorder.ts is the page's side.
 //
 //   asked for on a tap ─ refused, no microphone, taken by another app ─────────────→ idle, with a `problem`
 //          │
@@ -7,6 +7,10 @@
 //          │                         └─ flat, or under half a second ─────────────→ idle, `silent`: thrown away
 //          ├─ the screen locks, a call, another app, the microphone goes ──────────→ idle, `cut`: thrown away
 //          └─ the page is left ────────────────────────────────────────────────────→ idle, thrown away
+//
+// A talk (`Keeping`) is minutes long and can't be said again, so there it is handed out in pieces while it runs, and whatever ends
+// it, it is kept up to there: also one cut off, once the recorder has given its last piece, also a quiet one, also when the page
+// is left. Only one under half a second, a slip of the finger, is thrown away, and nobody was handed a piece of it.
 //
 // Whatever the ending, it runs once, and gives back the microphone (the orange dot goes, and an iPhone plays to the
 // loudspeaker again), the wake lock and the level meter.
@@ -18,12 +22,26 @@ export interface RecorderState {
   problem?: Problem;
   /** The microphone was there once: it is not asked for at the top any more. */
   used?: true;
-  /** It stopped by itself, at MAX_SECONDS. */
+  /** It stopped by itself, at MAX_SECONDS or `Keeping.longest`. */
   full?: true;
+  /** The screen can't be kept on: the phone may lock while it records. */
+  dims?: true;
 }
 /** What changes many times a second while it records, read apart so that only the bar is drawn again. */
-export interface Running { /** Since it began, in whole seconds. */ seconds: number; /** 0 to 1, for the bar. */ level: number }
-export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number }
+export interface Running { /** Since it began, in whole seconds. */ seconds: number; /** 0 to 1, for the bar. */ level: number; /** For so many whole seconds there was no sound at all; 0 where the meter does not run. */ quiet?: number }
+export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): it was cut off. */ cut?: true }
+/** Sound that came while it records. `upTo`: it has everything up to this second at least. */
+export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number }
+/** For a recording that can't be said again. The pieces together are the recording, byte for byte. */
+export interface Keeping {
+  /** It stops by itself after so many seconds. */
+  longest: number;
+  /** A piece is asked for every so many milliseconds. Safari gives sound alone in larger ones, about every 10 s. */
+  every: number;
+  /** It is long enough to be kept. Before its first piece. */
+  onBegin: (line: string, ext: 'm4a' | 'webm') => void;
+  onPiece: (p: Piece) => void;
+}
 
 /** What a recording needs of the browser. */
 export interface Mic {
@@ -37,7 +55,7 @@ export interface Mic {
   /** The loudness now, as the root of the mean square of the samples; undefined while the meter does not run. Begun in the tap: Safari wants that. */
   meter: () => { watch: (stream: MediaStream) => void; level: () => number | undefined; close: () => void };
   /** Keeps the screen on; undefined where that cannot be. */
-  awake: () => Promise<{ release: () => Promise<void> } | undefined>;
+  awake: () => Promise<{ release: () => Promise<void>; /** The browser took it back by itself. */ addEventListener?: (type: 'release', f: () => void) => void } | undefined>;
   /** Calls back when the page goes out of sight, at once when it is; returns what stops that. */
   hidden: (cb: () => void) => () => void;
   now: () => number;
@@ -50,6 +68,8 @@ const FLAT = 0.001;
 const TICK_MS = 60;
 /** A recorder that does not end by then never will. */
 const END_MS = 4000;
+/** For a talk that time is counted in ticks: a phone that was locked runs a late clock first, and the last piece comes after it. */
+const END_TICKS = 8;
 
 /** What a refused getUserMedia means. */
 export function problemOf(e: unknown): Problem {
@@ -60,7 +80,8 @@ export function problemOf(e: unknown): Problem {
 /** The bar: quiet speech shows, a loud voice does not stick to the end. */
 export const barOf = (rms: number): number => Math.min(1, Math.max(0, (20 * Math.log10(Math.max(rms, 1e-6)) + 60) / 50));
 
-export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
+export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Keeping) {
+  const longest = keeping?.longest ?? MAX_SECONDS;
   let state: RecorderState = { phase: 'idle' };
   let running: Running = { seconds: 0, level: 0 };
   const listeners = new Set<() => void>();
@@ -78,7 +99,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
     if (!kind) { set({ line, problem: 'none' }); return; }
     const mine = ++turn;
     run({ seconds: 0, level: 0 });
-    set({ phase: 'asking', line, problem: undefined, full: undefined });
+    set({ phase: 'asking', line, problem: undefined, full: undefined, dims: undefined });
     const meter = mic.meter();
     const undo: (() => void)[] = [() => meter.close()];
     const giveBack = () => { for (const f of undo.splice(0)) try { f(); } catch { /* gone already */ } };
@@ -100,12 +121,25 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
     let loudest: number | undefined;
     let began = mic.now();
     let took = 0;
-    const listen = () => { const l = meter.level(); if (l !== undefined) loudest = Math.max(loudest ?? 0, l); return l ?? 0; };
+    let started = false;
+    let heardAt = 0;
+    const sofar = () => (mic.now() - began) / 1000;
+    const listen = () => { const l = meter.level(); if (l !== undefined) loudest = Math.max(loudest ?? 0, l); if (l === undefined || l >= FLAT) heardAt = sofar(); return l ?? 0; };
+    // what is handed out while it runs: nothing before it is long enough to be kept
+    let begun = false;
+    let lastAt = 0;
+    const held: Piece[] = [];
+    const handOut = () => {
+      if (!keeping || ((ending ? took : sofar()) < MIN_SECONDS)) return;
+      if (!begun) { begun = true; keeping.onBegin(line, kind.ext); }
+      held.splice(0).forEach(keeping.onPiece);
+    };
 
     const over = () => {                                  // the one way out, once
       if (end !== finish) return;
       end = undefined;
       giveBack();
+      if (keeping) { kept(); return; }
       if (ending === 'leave') { rest(); return; }
       const blob = new Blob(chunks, { type: recorder.mimeType || kind.mime });
       if (ending === 'cut' || !ending || !blob.size) { rest('cut'); return; }
@@ -114,19 +148,38 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
       rest(undefined, ending === 'full' ? true : undefined);
       onTake({ line, blob, ext: kind.ext, seconds: took });
     };
+    const kept = () => {
+      const cut = !ending || ending === 'cut' || ending === 'leave';
+      if (!ending) took = sofar();                         // the browser stopped it by itself
+      const blob = new Blob(chunks, { type: recorder.mimeType || kind.mime });
+      if (took < MIN_SECONDS || !blob.size) { rest(ending === 'leave' ? undefined : cut || !blob.size ? 'cut' : 'silent'); return; }
+      handOut();
+      rest(cut && ending !== 'leave' ? 'cut' : undefined, ending === 'full' ? true : undefined);
+      onTake({ line, blob, ext: kind.ext, seconds: took, ...(cut ? { cut: true as const } : {}) });
+    };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave') => {
+      if (keeping && ending) return;                       // its last piece is on its way, whatever comes now
       if (ending) { if (how === 'leave') { ending = how; over(); } return; }     // stopped already: what comes now takes nothing away
       ending = how;
-      took = (mic.now() - began) / 1000;
-      if (how === 'cut' || how === 'leave') { try { if (recorder.state !== 'inactive') recorder.stop(); } catch { /* it ended by itself */ } over(); return; }
+      took = sofar();
+      if (!started || (!keeping && (how === 'cut' || how === 'leave'))) { try { if (recorder.state !== 'inactive') recorder.stop(); } catch { /* it ended by itself */ } over(); return; }
       set({ phase: 'stopping' });
-      const late = setTimeout(over, END_MS);
-      undo.push(() => clearTimeout(late));
-      try { recorder.stop(); } catch { over(); }
+      let ticks = keeping ? END_TICKS : 1;
+      const late = setInterval(() => { if (--ticks <= 0) over(); }, END_MS / ticks);
+      undo.push(() => clearInterval(late));
+      // one that ended by itself has its last piece still to give
+      try { recorder.stop(); } catch { if (!keeping) over(); }
     };
     end = finish;
 
-    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+      if (!keeping || end !== finish) return;
+      // what comes now was put together after the last time, so it has everything up to then; the last one has it all
+      if (e.data.size) held.push({ line, blob: e.data, ext: kind.ext, upTo: ending ? took : lastAt });
+      lastAt = sofar();
+      handOut();
+    };
     recorder.onstop = over;                               // without our asking (the microphone went), `ending` is empty: cut off
     recorder.onerror = () => finish('cut');
     for (const t of stream.getTracks()) {
@@ -138,19 +191,24 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
     undo.push(mic.hidden(() => finish('cut')));
     if (end !== finish) { giveBack(); return; }            // out of sight already, while the browser asked
     try { meter.watch(stream); } catch { /* no meter: the bar stays still, and the recording goes on */ }
-    try { recorder.start(); } catch { finish('cut'); return; }
+    try { if (keeping) recorder.start(keeping.every); else recorder.start(); } catch { finish('cut'); return; }
+    started = true;
     began = mic.now();
     const tick = setInterval(() => {
       if (ending) return;
-      const s = (mic.now() - began) / 1000;
+      const s = sofar();
       const level = barOf(listen());
-      if (s >= MAX_SECONDS) finish('full');
-      else run({ seconds: Math.floor(s), level });
+      if (s >= longest) finish('full');
+      else run({ seconds: Math.floor(s), level, quiet: Math.floor(s - heardAt) });
+      if (!begun) handOut();
     }, TICK_MS);
     undo.push(() => clearInterval(tick));
     set({ phase: 'recording', used: true });
     const lock = await mic.awake().catch(() => undefined);
-    if (lock) { if (end === finish) undo.push(() => void lock.release().catch(() => undefined)); else void lock.release().catch(() => undefined); }
+    const dims = () => { if (end === finish && !ending) set({ dims: true }); };
+    if (!lock) { dims(); return; }
+    if (end === finish) undo.push(() => void lock.release().catch(() => undefined)); else void lock.release().catch(() => undefined);
+    lock.addEventListener?.('release', dims);
   }
 
   /** The browser's question alone, with nothing recorded: the first tap on the page. True when it may be used. */
@@ -158,7 +216,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
     if (state.phase !== 'idle') return false;
     if (!mic.there() || !mic.type()) { set({ problem: 'none' }); return false; }
     const mine = ++turn;
-    set({ phase: 'asking', line: undefined, problem: undefined, full: undefined });
+    set({ phase: 'asking', line: undefined, problem: undefined, full: undefined, dims: undefined });
     try {
       (await mic.open()).getTracks().forEach((t) => t.stop());
       if (mine === turn) { set({ used: true }); rest(); }
@@ -172,7 +230,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void) {
   return {
     start, allow,
     stop: () => end?.('stop'),
-    /** The page goes: nothing is kept and nothing is said. */
+    /** The page goes: nothing is said, and nothing is kept but a talk (`Keeping`). */
     leave: () => { turn++; if (end) end('leave'); else if (state.phase === 'asking') rest(); },
     get: () => state,
     running: () => running,
