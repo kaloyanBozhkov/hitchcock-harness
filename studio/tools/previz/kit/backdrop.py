@@ -183,6 +183,7 @@ def backdrop(picture=None, colours=None, blur=None, flip=False, across=0.5, dist
     if bool(picture) == bool(colours): stop('give a picture or colours')
     if not SHOTS: stop('call it after the scene\'s last shot(): it is sized for the shots')
     if _there(): stop('a scene has one')
+    if getattr(S.room, 'place', None): stop('the scene plays in %s, which is behind everyone already' % S.room.name)
     if blur is not None and not 0 <= blur <= 0.1: stop('blur is a share of the frame\'s height, 0 to 0.1 (got %s)' % blur)
     if not 0 <= across <= 1: stop('across goes from 0 (the picture\'s left end) to 1 (its right end), got %s' % across)
     if not NEAR <= distance <= 20: stop('distance is metres behind the character, %g to 20 (got %s)' % (NEAR, distance))

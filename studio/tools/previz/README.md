@@ -543,6 +543,8 @@ shows the one asked for; the previz has the same tag in its place, a little pale
   one's head and tag, above the subtitles, before a hand that is raised across it, and smaller when it has to be (down to 0.62). A shot with
   `camera_style()` has one size in all its views. Where that does not fit it is left out of the whole shot, and a
   line says which and why: `left out of shot 3 (no room over its head)`. A long name over one of two is the likeliest to go.
+- **On a busy wall** a wider dark line holds the letters together: `rim=2`.
+- **It turns over** to another one at a second of the scene: `nametag(baker, '???')`, then `nametag(baker, 'bruno', t=4.2)`.
 - **The font** is one of this Mac, by its name (or a font file); no font file is in this repo. Without it Blender's own, which is free, takes its
   place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
@@ -583,7 +585,35 @@ from its glow). So that a pale head stands out, a soft style gets the picture's 
 It is refused, in the previz already, when a shot or a move would show past its edge (`shot 3 at 4.20 s would show past the
 backdrop's edge`: that camera is too far round from the others: bring it nearer, render the place wider with `--wide 2.5`, or use a colour) or when the picture is too small (with the size it needs; it may be
 stretched to twice its size, and to four times under a blur: render the place larger with `--size 2`, or use a colour). A `shot()`
-after `backdrop()` is refused too. A figure that walks, or a camera that goes round it, needs a real set.
+after `backdrop()` is refused too. A figure that walks, or a camera that goes round it, needs a real set: a place.
+
+## Places
+A place is a real 3D set that whole scenes play in, and that another film can use too (#235): characters sit on its sofa and hide behind
+it, the cameras look at it from every side, and it can be changed (the time of day, a colour, a party or none).
+```python
+R = room('living-room', time='evening', sofa='#2f7f86')          # $FILM/places/living-room/, with these changes
+sit(anna, 0, R.seat('sofa-2')); stand(ben, 0, *R.mark('middle'))  # its seats, tops (R.top) and marks, by name
+shot('1', 0, 2.4, in_frame=['ANNA', 'BEN'], **R.view('wide'))     # its camera places, quick to jump between
+close_up(anna, t0=2.4, t1=4, alone=False)                         # alone=False: the others stay in the room behind her
+R.picture('poster', 'locations/poster.png')                       # a picture of the film's on the wall
+```
+- **Making one:** write `$FILM/places/<name>/set.py` with the blocks of `tools/blender/realset.py` (`examples/place/set.py` is a small one
+  to copy), then build it, which writes `built/<name>.blend` and `.json`; again for each set of changes and after each change to `set.py`:
+  `<blender> -b --factory-startup --python-exit-code 1 -P tools/blender/build_place.py -- --film $FILM --place <name> [--changes '{"time": "day"}']`.
+  `room()` names this command when there is something to build.
+- **A scene never runs `set.py`.** It loads the built file as data, as it loads a character's model, and takes any driver or text out of it. The file has to be
+  the one that was built from the folder as it is now (every file in it but `built/`), or `room()` stops and says how to build it. So the building tool doesn't go through
+  `blender_run.py`, nor through the Mac's job runner, where nothing git does not know may choose what runs (`scripts/blender-runner/README.md`).
+- **Previz and finished shot load the same file,** so a seat or a mark is in both where it is in one. The previz shows it grey.
+- **Light:** the place's lamps light the room, the look's key lights the characters, with a hint of the room's colour in it. They throw their shadows in the
+  room. Behind one or two in a close view the room is a little darker (`QUIET`), so the faces are the brightest thing;
+  in a `shot()` of your own say so: `R.light(0.6, '3')`.
+- **What stands in the way** of a face, or right before the lens, a wall or a lamp, is out of that shot alone, and a line says so; so is another
+  character in a `close_up(alone=False)`. What somebody hides behind stays, for who stands at one of the place's hiding marks (`R.hides`).
+  `R.keep('sofa', '3')` and `R.hide('plant-1', '3')` decide it by hand. A film's picture goes with the wall it hangs on.
+- **Moving a piece:** `R.obj('floor-lamp').location.x -= 0.4` takes all of it along, its light too; its seats and marks stay where `set.py` put them.
+- One place a scene, and no `backdrop()` in it. `examples/place/g_place.py` shows a place from every kind of camera. A party room with 33 lamps and three
+  characters took under a second a frame at 1080x1920 on the owner's M4 Max. Tested by `test_places.py`.
 
 ## A scene script (complete minimal example)
 `film.json` holds a kitchen like the one above (door, window, table, chair, fridge, the window light and a lamp) and the cast

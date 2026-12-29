@@ -132,6 +132,8 @@ run(lines=LINES)
 - **A name over the head,** as in an online game, when the user asks for it: `nametag(baker, 'bruno', second='night shift')`, after `figure()` and before the shots. Green letters with a dark edge, the second line smaller in angle brackets; `size='large'` when the name is the joke, `colour=` and `font=` when they want others. A close-up has no room for it and leaves it out; the run's lines say in which shots it shows.
 - **Three or more:** `stand_together()` for the two who talk most. A third stands a metre and a half to the right of them, turned to them, `stand(third, 0.0, loc=(1.7, 0.0), facing=225)`, and has `close_up()` shots alone.
 
+- **A real room,** when they walk, sit, or are seen from several sides: a place in `$FILM/places/<name>/` in place of `backdrop()`: `R = room('living-room', time='evening')` after `setup()`, then `R.seat()`, `R.mark()`, `R.view()`. How to make and build one: `studio/tools/previz/README.md`, Places.
+
 Then, in this order. A render of the scene is one command, its flag at the end:
 
 ```sh

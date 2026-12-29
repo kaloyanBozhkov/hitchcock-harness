@@ -213,6 +213,10 @@ class InBlender(unittest.TestCase):
             with open(os.path.join(self.film, 'previz', 'S1', 'S1-facts.json')) as fh: facts = json.load(fh)
         return r.returncode == 0, r.stdout + r.stderr, facts
 
+    def test_a_shot_of_ones_own_that_moves(self):
+        """too near for the wave: a WARN says how much farther holds it, and the scene goes on (a move's place is written as three numbers)"""
+        ok, said, _ = self.scene("play(b, 0.5, 'wave')", shot="shot('1', 0.0, 4.0, 40, (0, -1.3, 1.5), (0, 0, 1.45), in_frame=['BAKER'], move=dict(pos=(0, -1.2, 1.5)))"); self.assertTrue(ok, said[-900:]); self.assertRegex(said, r'as BAKER plays wave, .* times as far holds it')
+
     def test_the_movement_is_what_the_scene_was_built_from(self):
         """so take.py asks for a new previz once it changes"""
         ok, said, facts = self.scene("play(b, 0.5, 'wave')"); self.assertTrue(ok, said[-900:]); self.assertIn('plays wave 0.50-2.70 s', said); self.assertIn('app:wave@v1', said)

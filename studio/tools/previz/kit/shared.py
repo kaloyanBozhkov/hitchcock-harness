@@ -130,7 +130,8 @@ def _enc_room(R):
 
 
 def _dec_room(d):
-    R = Room.__new__(Room); dict.__init__(R, saved.dec(d['items']))
+    from .places import Place
+    R = Room.__new__(Place if 'place' in d['attrs'] else Room); dict.__init__(R, saved.dec(d['items']))
     for k, v in saved.dec(d['attrs']).items(): setattr(R, k, v)
     return R
 

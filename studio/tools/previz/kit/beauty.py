@@ -8,7 +8,7 @@ The previz's own files (its takes, facts, .blend, boards, plates and the generat
 The call points. run() (kit/output.py) calls prepare() once in a beauty run that renders: after the cameras are made and the
 rigs are baked, before the first picture. prepare() sets the size and the samples, then calls these three in this order:
 
-    kit/backdrop.py  apply(B) -> dict or None    what stands behind the character
+    kit/backdrop.py  apply(B) -> dict or None    what stands behind the character (in a place: kit/places.py around(B))
     kit/style.py     apply(B) -> dict or None    the style's materials, outline, lights and colour: "the look"
     kit/faces.py     apply(B) -> dict or None    the mouth and the blinks
 
@@ -94,7 +94,8 @@ def put_on(B):
     from .backdrop import apply as set_background
     from .style import apply as set_look
     from .faces import apply as set_faces
-    B.background = set_background(B); B.look = set_look(B); B.lipsync = set_faces(B)
+    from .places import around
+    B.background = set_background(B) or around(B); B.look = set_look(B); B.lipsync = set_faces(B)
     for k, v in (('background', B.background), ('look', B.look), ('lipsync', B.lipsync)):    # before the render, not after it
         try: json.dumps(v)
         except (TypeError, ValueError) as e: raise Refused('the %s cannot be written in the record: %s' % (k, e))

@@ -66,6 +66,7 @@ def inputs_now():
     if S.location:
         from . import shared
         fs += [p for p in shared.stamp(S.location['lid'])['inputs'] if not p.startswith(saved.KIT_DIR)]
+    fs += getattr(S.room, 'files', [])               # (a place's own script and its pictures)
     roots = [os.path.abspath(S.film_dir) + os.sep]
     for m in list(sys.modules.values()):
         f = getattr(m, '__file__', None)
@@ -155,7 +156,7 @@ def save(kwargs):
     if r is None: return
     t_build = time.time() - r['t0']; t0 = time.time()
     try:
-        files = set(p for p in r['read'] if os.path.isfile(p)) | r['asked']
+        files = set(p for p in r['read'] if os.path.isfile(p)) | r['asked'] | set(getattr(S.room, 'files', []))
         roots = [S.film_dir, os.path.dirname(script_path() or S.film_dir)]
         for m in list(sys.modules.values()):          # helper modules a script imports from the film or beside itself
             f = getattr(m, '__file__', None)

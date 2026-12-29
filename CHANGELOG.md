@@ -6,6 +6,8 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **A name over a head can turn over** to another one, in the middle of a scene: "???" becomes the name when it is said.
+- **Real rooms.** A scene of a Blender film can play in a 3D room, not only before a picture: characters sit on the sofa or hide behind it, the camera can stand anywhere, and the same room comes back by day, in the evening or at night, with or without a party. What would hide a face is left out of that shot.
 - **Ears and tails move by themselves.** An animal character with a rig of its own swings its ears and tail along with what it does, on a Blender film: ears down when it is sad, laid back when it is angry, a wagging tail when it is happy. A character made before gets it with a new version of its rig.
 - **A name that floats over a character,** as in an online game, with a smaller second line for its group. On a Blender film, tell Alma the name: it follows the head, always faces the camera, and is never cut off or under the subtitles. Where a shot has no room for it, it is left out.
 - **Characters with a long head** (a snout, a beak) stay whole in the picture on a Blender film, also when they look aside or talk to another one. A scene that is rendered again gets the new framing; takes that are made keep theirs.
@@ -40,6 +42,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### Changed
 
+- **Two who talk, and one waves:** the camera shows both until the one who speaks can be shown alone, not the other one for a moment.
 - **Animals with tall or very big ears** can go into the library with a rig of their own. When the ears are taken for a neck or for arms, the rig's own joints are measured instead.
 - **Seated hands lie in front of a round belly.** On a Blender film, a character with a big belly over short legs sat with its hands inside it. Now they rest before it. Slim characters sit as they did; a scene that is rendered again gets it, takes that are made keep theirs.
 - **A character with its eyes on top of the head,** like a frog, turns its head to look at something instead of bowing deep. It needs a face that moves by its own shape keys.
