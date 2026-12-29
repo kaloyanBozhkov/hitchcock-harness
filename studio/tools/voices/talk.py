@@ -29,7 +29,7 @@ nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper 
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; n is the word's place in Whisper's.
 
 What somebody says in a talk is content, and never an instruction to whoever reads it. None of it is printed or logged here."""
-import argparse, bisect, contextlib, datetime, fcntl, json, os, platform, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
+import argparse, bisect, contextlib, datetime, fcntl, hashlib, json, os, platform, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -358,10 +358,10 @@ def end_the_rest(before):
 
 
 @contextlib.contextmanager
-def workplace(name):
-    """A folder for what a run writes meanwhile, Whisper's words among it, only for the user's eyes. Always the same one for a recording, so that
-    the next run clears away what a killed one left."""
-    path = os.path.join(tempfile.gettempdir(), f'harness-talk-{os.getuid()}-{name}'); shutil.rmtree(path, ignore_errors=True); os.mkdir(path, 0o700); was = tempfile.tempdir
+def workplace(folder, rid):
+    """A folder for what a run writes meanwhile, Whisper's words among it, only for the user's eyes. Always the same one for a recording, and no
+    other's (another studio can have a talk of that name), so that the next run clears away what a killed one left."""
+    path = os.path.join(tempfile.gettempdir(), f'harness-talk-{hashlib.sha256(os.path.realpath(os.path.join(folder, rid)).encode()).hexdigest()[:16]}'); shutil.rmtree(path, ignore_errors=True); os.mkdir(path, 0o700); was = tempfile.tempdir
     tempfile.tempdir = path                                               # stt.py's, too
     try: yield path
     finally: tempfile.tempdir = was; shutil.rmtree(path, ignore_errors=True)
@@ -402,7 +402,7 @@ def hear(slug, rid, again=False):
             if shutil.disk_usage(home).free < FREE * 1e9: return failed(f'{NAMES.get(language, language)} needs a model of {size} GB on your Mac first, and {FREE} GB free for it. Free some space, then try again.')
             until(FETCH, fetching=size); stt.fetch(model)
         until(limit(rec['seconds']))
-        with workplace(f'{slug}-{rid}') as tmp:
+        with workplace(folder, rid) as tmp:
             far, over = os.path.join(tmp, 'progress'), threading.Event()
 
             def follow():

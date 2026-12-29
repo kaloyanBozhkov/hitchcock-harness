@@ -275,6 +275,10 @@ class Hear(Transcript):
         with open(os.path.join(self.dir, 'recordings', rid + '.said.json.pid')) as fh: pid = fh.read()
         stat = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
 
+    def test_two_studios_with_a_talk_of_one_name(self):
+        other = os.path.join(self.root, 'other'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)], far=[10] * 3); shutil.copytree(os.path.join(self.root, 'assets'), os.path.join(other, 'assets'))
+        runs = [self.start('P02-1'), self.start('P02-1', HARNESS_FILM_REPO=other)]; self.assertEqual([(r.communicate(timeout=60)[0], r.returncode) for r in runs], [('', 0)] * 2)
+
     def test_killed_alone(self):
         self.record('P02-1', [], far=[10], step=60); tmp = os.path.join(self.root, 'tmp'); os.mkdir(tmp); run = self.start('P02-1', TMPDIR=tmp); self.until(lambda: self.state('P02-1')['percent'] == 10)
         os.kill(run.pid, signal.SIGKILL); run.communicate(); self.assertTrue(self.whisper_runs('P02-1')); self.assertEqual(len(os.listdir(tmp)), 1); old = os.path.join(self.dir, 'recordings', 'P02-1.said.json.pid')
