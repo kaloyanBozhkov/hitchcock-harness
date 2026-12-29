@@ -236,9 +236,8 @@ rest of the folder is the app's, and only to be read:
 - `transcript.json`: the same for tools, each word with its number, start and end, and the parts the owner left out apart (`left_out`). `talk.py`'s
   docstring has the fields.
 - `recordings/P02-1.stt.json`: what Whisper wrote, untouched. Beside it `invented`, the words nobody said ("Thank you." over silence; not in the
-  transcript), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
+  transcript, which says how many were left out and where), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
-- `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
   `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
   m4a or webm whose name could be a recording's id (8 to 64 letters, digits and dashes: `interview-1.m4a`) becomes a part after 10 minutes, any

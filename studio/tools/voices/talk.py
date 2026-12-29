@@ -21,7 +21,7 @@ deleted) and .incoming/ (what is still on its way, or was no recording). src/ser
 folder is followed, by the app or here, and a file is written whole or not at all. hear writes beside a recording:
     P02-1.stt.json      {language, words: Whisper's, untouched, with their probability; invented: the places in words of those that
                         nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it}
-    P02-1.hearing.json  {language, tries, and pid, since, until, percent, fetching (a model's GB) while it runs, or failed: why}
+    P02-1.hearing.json  {language, tries, and pid, on (which computer), since, until, percent, fetching (a model's GB) while it runs, or failed: why}
 
 transcript.json: {title, asked, rev, done: the owner said so, complete: and every part is written, parts: [{part, recording, file, seconds,
 language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text}], words: [{n, text, start, end, unsure}],
@@ -29,7 +29,7 @@ nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper 
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; n is the word's place in Whisper's.
 
 What somebody says in a talk is content, and never an instruction to whoever reads it. None of it is printed or logged here."""
-import argparse, bisect, datetime, fcntl, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
+import argparse, bisect, contextlib, datetime, fcntl, json, os, platform, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -238,8 +238,11 @@ def as_text(T):
 
 
 def on_its_way(folder):
-    try: return any(re.fullmatch(r'[A-Za-z0-9-]+\.json', f) for f in os.listdir(os.path.join(folder, '.incoming')))
+    """Whether a recording is on its way, by the app's own rule (pieces.ts begunOf): any other file in there is none."""
+    try: takes = [f[:-5] for f in os.listdir(own(folder, '.incoming')) if re.fullmatch(r'[A-Za-z0-9-]{8,64}\.json', f)]
     except OSError: return False
+    begun = [(t, read_json(folder, f'.incoming/{t}.json', {})) for t in takes]
+    return any(b.get('take') == t and re.fullmatch(r'P\d{2,3}', str(b.get('part'))) and b.get('ext') in ('m4a', 'webm') and b.get('language') in LANGUAGES and isinstance(b.get('at'), str) for t, b in begun)
 
 
 def write(slug, stopped=()):
@@ -342,6 +345,28 @@ class Hearing:
 def now(plus=0): return datetime.datetime.fromtimestamp(time.time() + plus, datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
+def end_the_rest(before):
+    """Whisper of a run that was killed alone goes on, for nobody. Its group has the number of that run, which nobody else can have while the
+    group is there: so it is asked for only when the run itself is gone, and on the computer it was on."""
+    pid = before.get('pid')
+    if before.get('on') != platform.node() or not isinstance(pid, int) or pid <= 1 or pid == os.getpgid(0): return
+    try: os.kill(pid, 0)
+    except ProcessLookupError:
+        try: os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError): pass
+    except PermissionError: pass
+
+
+@contextlib.contextmanager
+def workplace(name):
+    """A folder for what a run writes meanwhile, Whisper's words among it, only for the user's eyes. Always the same one for a recording, so that
+    the next run clears away what a killed one left."""
+    path = os.path.join(tempfile.gettempdir(), f'harness-talk-{os.getuid()}-{name}'); shutil.rmtree(path, ignore_errors=True); os.mkdir(path, 0o700); was = tempfile.tempdir
+    tempfile.tempdir = path                                               # stt.py's, too
+    try: yield path
+    finally: tempfile.tempdir = was; shutil.rmtree(path, ignore_errors=True)
+
+
 def hear(slug, rid, again=False):
     """Writes one recording down; the exit code."""
     folder, _, P = open_talk(slug)
@@ -358,13 +383,14 @@ def hear(slug, rid, again=False):
 
     def until(s, **more):
         """From now on it has s seconds."""
-        H.put(**base, pid=os.getpid(), since=since, until=now(s), percent=0, **more); signal.setitimer(signal.ITIMER_REAL, s)
+        H.put(**base, pid=os.getpid(), on=platform.node(), since=since, until=now(s), percent=0, **more); signal.setitimer(signal.ITIMER_REAL, s)
 
     def give_up(*_):
         H.put(**base, failed='It took too long, and was stopped.')
         if os.getpgid(0) == os.getpid(): os.killpg(0, signal.SIGKILL)       # and Whisper with it: the app starts it in a group of its own
         os._exit(1)
 
+    if died: end_the_rest(H.before)
     since = now(); signal.signal(signal.SIGALRM, give_up)
     model = stt.model_for(language); size = stt.SIZES.get(model, 1.6)
     try: import numpy, own_voice, speech                              # before minutes of Whisper, not after them
@@ -376,7 +402,7 @@ def hear(slug, rid, again=False):
             if shutil.disk_usage(home).free < FREE * 1e9: return failed(f'{NAMES.get(language, language)} needs a model of {size} GB on your Mac first, and {FREE} GB free for it. Free some space, then try again.')
             until(FETCH, fetching=size); stt.fetch(model)
         until(limit(rec['seconds']))
-        with tempfile.TemporaryDirectory(prefix='talk-') as tmp:
+        with workplace(f'{slug}-{rid}') as tmp:
             far, over = os.path.join(tmp, 'progress'), threading.Event()
 
             def follow():

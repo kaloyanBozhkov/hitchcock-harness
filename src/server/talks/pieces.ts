@@ -188,6 +188,8 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     await folder(t.dir, INCOMING);
     // on the disk before the page hears of it. The sound's file comes with its first byte
     await writeBegun(t, { take, part: (part as string | undefined) ?? nextPart((await readPage(t)).page, await begunIn(t)), ext, language, at: new Date().toISOString() });
+    // the files say that all of it is there: not any more
+    if (now.done) await lookAtWords(t, others.length + 1);
     return { have: 0 };
   });
 }

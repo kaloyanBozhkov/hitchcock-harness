@@ -609,6 +609,10 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     e = await post('told', 'done', { rev: v.rev });
     check('done, and all of it written: complete', e.body.done && e.body.complete && (await got<TalkList>(scoped(() => list.GET()))).body.talks.find((t) => t.slug === 'told')?.state === 'complete', e.body);
     await until('…the files say so, too', () => transcript().complete && transcript().done && transcript().parts.length === 4 && transcript().left_out[0].recording === 'P04-1' && transcript().rev === e.body.rev);
+    await start('told', 'told-0010');
+    for (let i = 0; i < 100 && transcript().complete; i++) await new Promise((done) => setTimeout(done, 50));      // nobody looks
+    check('one more part begins: the files say at once that it is not all there', !transcript().complete);
+    await piece('told', 'told-0010', 0, six); quiet('told', 'told-0010'); rmSync(dir('told', '.incoming'), { recursive: true });
     hold(true); await record('told', 'told-0006', ten, { part: 'P01' });
     v = await until('a part recorded again: its old words are gone at once', (x) => x.parts[0].id === 'P01-2' && x.parts[0].state === 'writing' && x.parts[0].text === undefined && !x.complete);
     await post('told', 'use', { part: 'P01', id: 'P01-1', rev: v.rev }); hold(false);

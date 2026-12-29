@@ -133,7 +133,12 @@ class Transcript(Talks):
         self.parts[2]['out'] = True; self.page(done='2026-12-01T11:00:00.000Z'); T = self.write()
         self.assertEqual((T['complete'], [p['part'] for p in T['parts']], [p['part'] for p in T['left_out']]), (True, ['P01', 'P02'], ['P03'])); self.assertIn('Left out by the owner: P03 (0:05). Do not use it.', self.read('transcript.md'))
         os.makedirs(os.path.join(self.dir, '.incoming')); coming = os.path.join(self.dir, '.incoming', 'take-0001.refused.json'); open(coming, 'w').close(); self.assertTrue(self.write()['complete'])
-        open(os.path.join(self.dir, '.incoming', 'take-0001.json'), 'w').close(); self.assertFalse(self.write()['complete'])
+        
+        for name, d in (('notes.json', {}), ('some-notes.json', {'a': 1}), ('take-0001.json', dict(take='other-01', part='P04', ext='m4a', language='en', at='x'))):
+            with open(os.path.join(self.dir, '.incoming', name), 'w') as fh: json.dump(d, fh)
+            self.assertTrue(self.write()['complete'], name)                                                         # no recording of the page's
+        with open(os.path.join(self.dir, '.incoming', 'take-0001.json'), 'w') as fh: json.dump(dict(take='take-0001', part='P04', ext='m4a', language='en', at='x'), fh)
+        self.assertFalse(self.write()['complete'])
 
     def test_a_part_done_again_and_another_language(self):
         self.words('P01-1', W(('Old.', 0, 1))); again = self.part('P01', 4.0, n=2); self.parts[0]['recordings'] += again['recordings']; self.parts[0]['counts'] = 'P01-2'; self.page()
@@ -175,7 +180,7 @@ if '-c' in a:
     open(os.environ['FETCHED'], 'a').write(a[-1] + chr(10)); sys.exit(os.environ.get('NO_NET') and 'no way to huggingface.co')
 k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py')); said = os.path.splitext(a[k + 1])[0] + '.said.json'
 S = json.load(open(said)); far = a[a.index('--progress') + 1]
-open(said + '.ran', 'a').write(json.dumps(a[k + 3:]) + chr(10))
+open(said + '.ran', 'a').write(json.dumps(a[k + 3:]) + chr(10)); open(said + '.pid', 'w').write(str(os.getpid()))
 for heard in S.get('far', []): json.dump(dict(heard=heard, of=100), open(far, 'w')); time.sleep(S.get('step', 1.2))
 if S.get('fails'): sys.exit(S['fails'])
 json.dump(S['words'], open(a[k + 2], 'w'))
@@ -266,9 +271,19 @@ class Hear(Transcript):
             run = self.start('P02-1'); self.until(lambda: self.state('P02-1').get('tries') == tries and self.state('P02-1')['percent'] == 10); os.killpg(run.pid, signal.SIGKILL); run.communicate()
         self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1'); self.assertEqual((self.state('P02-1')['tries'], self.read()['parts'][1]['state']), (3, 'written'))
 
+    def whisper_runs(self, rid):
+        with open(os.path.join(self.dir, 'recordings', rid + '.said.json.pid')) as fh: pid = fh.read()
+        stat = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
+
+    def test_killed_alone(self):
+        self.record('P02-1', [], far=[10] * 50); tmp = os.path.join(self.root, 'tmp'); os.mkdir(tmp); run = self.start('P02-1', TMPDIR=tmp); self.until(lambda: self.state('P02-1')['percent'] == 10)
+        os.kill(run.pid, signal.SIGKILL); run.communicate(); self.assertTrue(self.whisper_runs('P02-1')); self.assertEqual(len(os.listdir(tmp)), 1); old = os.path.join(self.dir, 'recordings', 'P02-1.said.json.pid')
+        os.rename(old, old + '.first'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1', TMPDIR=tmp); os.replace(old + '.first', old)
+        self.until(lambda: not self.whisper_runs('P02-1')); self.assertEqual(os.listdir(tmp), [])                                      # its Whisper is ended, and what it left is cleared away
+
     def test_too_long_and_whisper_that_fails(self):
         self.record('P02-1', [], far=[10] * 50); run = self.start('P02-1', HARNESS_TALK_SECONDS='2'); run.communicate(timeout=20); s = self.state('P02-1')
-        self.assertEqual(s['failed'], 'It took too long, and was stopped.'); self.assertNotIn('pid', s)
+        self.assertEqual(s['failed'], 'It took too long, and was stopped.'); self.assertNotIn('pid', s); self.until(lambda: not self.whisper_runs('P02-1'))      # with its children
         self.record('P02-1', [], fails='no space left'); self.hear('P02-1', code=1); s = self.state('P02-1')
         self.assertEqual((s['failed'], s['tries']), ('Whisper did not run on your Mac.', 1)); self.assertIn('no space left', s['detail'])
         self.assertIn('## P02 · 0:10 · English\n\nNot written down yet. Whisper did not run on your Mac.', self.read('transcript.md'))
