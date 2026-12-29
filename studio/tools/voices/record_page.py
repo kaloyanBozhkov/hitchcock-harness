@@ -68,6 +68,9 @@ VOICE_SECONDS = 1800             # more, for a line that the voice box says in a
                                  # wait for another run that is writing the film's lines, which counts for no line
 
 
+CUT = re.compile(r'audio/own/V\d+[A-Za-z]?-talk-\d+\.wav')          # a line that was cut out of the owner's talk (talk_lines.py)
+
+
 class Differs(Exception):
     """The list cannot be made, in words."""
 
@@ -337,6 +340,10 @@ def hand_in(F, src, l, args):
     until = time.time() + VOICE_SECONDS; own = film.lock_lines(F, wait=False)
     while own is None and time.time() < until: time.sleep(0.5); own = film.lock_lines(F, wait=False)
     if own is None: return dict(state='failed', why='another run is writing the film\'s lines, and did not end')
+    # it gives way to a recording of the person's own, which can have come into the film through the chat since Send: nobody else writes now
+    there = next((r for r in film.load_lines(F) if r['id'] == l['line']), {})
+    if CUT.fullmatch(l['recording']) and there.get('own') and not CUT.fullmatch((there.get('takes') or [{}])[0].get('recording') or ''):
+        os.close(own); return dict(state='in', **{k: there.get(k) for k in ('file', 'seconds', 'speech_start', 'speech_end', 'transcript')})
     running = subprocess.Popen([sys.executable, os.path.join(HERE, 'own_voice.py'), src, *args], env=dict(os.environ, FILM=F, HARNESS_LINES_LOCK=str(own)),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                                pass_fds=[own, *([lock.fileno()] if lock else [])])
