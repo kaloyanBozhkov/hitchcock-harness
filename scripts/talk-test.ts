@@ -661,6 +661,46 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     const before = ran().filter((x) => x === '+P01-1').length;
     await until('…the earlier one counts again: its words are still there', (x) => x.parts[0].id === 'P01-1' && x.parts[0].text?.[0].text === 'Where did my secret spoon go?');
     check('…nobody listened to it twice', ran().filter((x) => x === '+P01-1').length === before);
+    // ---- a word put right (#252)
+    mkdirSync(dir('mend')); copyFileSync(dir('told', 'talk.json'), dir('mend', 'talk.json'));
+    says({ 'P01-1': { text: 'Then jimmey said, link bays! Ask Jimmey. Jimmey?' }, 'P02-1': { text: 'So Jimmey went.' }, 'P01-2': { text: 'Then jimmey said it anew.' } });
+    await record('mend', 'mend-0001', six); await record('mend', 'mend-0002', six);
+    const both_ = (x: TalkView) => states(x) === 'written,written';
+    v = await until('two parts with a name that is wrong in both', both_, 'mend');
+    const words = (x: TalkView, i = 0) => x.parts[i].text!.flatMap((q) => q.words!);
+    check('the view has each word with its place', words(v).map((w) => `${w.n}${w.to > w.n ? `-${w.to}` : ''} ${w.text}`).join('|') === '0 Then|1 jimmey|2 said,|3 link|4 bays!|5 Ask|6 Jimmey.|7 Jimmey?', words(v));
+    const raw = ['P01-1', 'P02-1'].map((id) => readFileSync(dir('mend', `recordings/${id}.stt.json`), 'utf8'));
+    const change = (part: string, from: number, to: number, text?: string) => ({ part, id: `${part}-1`, from, to, ...(text === undefined ? {} : { text }) });
+    const mend = (rev: number, ...changes: object[]) => post('mend', 'mend', { changes, rev });
+    e = await mend(0, change('P01', 3, 4, 'SpoonBox!'));
+    check('two words become one: in the answer already, and the words after it keep their places', e.status === 200 && e.body.rev === 1 && words(e.body).slice(3, 5).map((w) => [w.n, w.to, w.text, w.heard].join()).join('|') === '3,4,SpoonBox!,link bays!|5,5,Ask,' && e.body.parts[0].text![0].text.startsWith('Then jimmey said, SpoonBox! Ask'), words(e.body));
+    e = await mend(1, change('P01', 1, 1, 'lil jimmy jim-jam'), change('P01', 6, 6, 'Jimmy.'), change('P01', 7, 7, 'Jimmy?'), change('P02', 1, 1, 'Jimmy'));
+    const files_ = () => ['transcript.md', 'transcript.json'].map((f) => readFileSync(dir('mend', f), 'utf8'));
+    check('one becomes more, and a name in every part with one press: in both files when the answer comes', e.status === 200 && words(e.body)[1].text === 'lil jimmy jim-jam' && files_()[0].includes('Then lil jimmy jim-jam said, SpoonBox! Ask Jimmy. Jimmy?') && files_()[0].includes('So Jimmy went.') && files_()[1].includes('"heard": "Jimmey."'), files_()[0]);
+    check('…with the time it had', (JSON.parse(files_()[1]) as { parts: { words: { n: number; start: number; end: number }[] }[] }).parts[1].words.map((w) => [w.n, w.start, w.end].join()).join('|') === '0,0,0.4|1,0.5,0.9|2,1,1.4');
+    e = await mend(2, change('P01', 6, 6), change('P01', 7, 7), change('P02', 1, 1));
+    check('taken back with one press: as it was heard', words(e.body).slice(-2).map((w) => w.text + String(w.heard)).join() === 'Jimmey.undefined,Jimmey?undefined' && files_()[0].includes('So Jimmey went.') && words(e.body)[1].text === 'lil jimmy jim-jam', words(e.body));
+    e = await mend(3, change('P01', 2, 3, 'said "Spoon'));
+    check('a new one over a part of an old one: the old one is gone, whole', words(e.body).map((w) => w.text).join(' ') === 'Then lil jimmy jim-jam said "Spoon bays! Ask Jimmey. Jimmey?', words(e.body));
+    check('Whisper\'s words and the recordings are as they were', ['P01-1', 'P02-1'].every((id, i) => readFileSync(dir('mend', `recordings/${id}.stt.json`), 'utf8') === raw[i] && readFileSync(dir('mend', `recordings/${id}.m4a`)).equals(six)));
+    const kept_ = readFileSync(dir('mend', 'page.json'), 'utf8');
+    for (const [what, x, status] of [['an older page', mend(3, change('P01', 0, 0, 'x')), 409], ['another recording', mend(4, { ...change('P01', 0, 0, 'x'), id: 'P01-2' }), 409], ['no such part', mend(4, change('P09', 0, 0, 'x')), 404], ['past the end', mend(4, change('P01', 7, 8, 'x')), 400], ['the wrong way round', mend(4, change('P01', 3, 2, 'x')), 400], ['no place', mend(4, change('P01', -1, 0, 'x')), 400],
+      ['81 letters', mend(4, change('P01', 0, 0, 'x'.repeat(81))), 400], ['no letter', mend(4, change('P01', 0, 0, ' … ')), 400], ['a number', mend(4, { ...change('P01', 0, 0), text: 7 }), 400], ['nothing', mend(4), 400], ['501 places', mend(4, ...Array.from({ length: 501 }, () => change('P01', 0, 0, 'x'))), 400], ['one good and one bad', mend(4, change('P01', 0, 0, 'x'), change('P01', 9, 9, 'x')), 400]] as [string, Promise<Got<TalkView>>, number][])
+      check(`refused: ${what}`, (await x).status === status && readFileSync(dir('mend', 'page.json'), 'utf8') === kept_, (await x).status);
+    e = await mend(4, change('P01', 0, 0, 'Zoë\u202e <b>\n\t小明</b>\u0000'));
+    check('odd letters: one line, nothing that nobody sees, and no more than text', words(e.body)[0].text === 'Zoë <b> 小明</b>', words(e.body)[0]);
+    e = await mend(5, change('P01', 5, 5, 'Ask'));
+    check('a word that is right: said so', words(e.body).find((w) => w.n === 5)?.heard === 'Ask');
+    await mend(6, change('P02', 1, 1, 'Jimmy'));
+    const five = await Promise.all([1, 2, 3, 4, 5].map(async () => (await mend(7, change('P02', 0, 0, 'And'))).status));
+    check('pressed five times at once: once', five.filter((x) => x === 200).length === 1 && five.filter((x) => x === 409).length === 4, five);
+    await until('…and both files have it', () => files_()[0].includes('And Jimmy went.') && files_()[1].includes('"rev": 8'), 'mend');
+    await record('mend', 'mend-0003', six, { part: 'P01' });
+    v = await until('a part recorded again starts with none', (x) => both_(x) && x.parts[0].id === 'P01-2' && words(x)[1].text === 'jimmey', 'mend');
+    e = await post('mend', 'use', { part: 'P01', id: 'P01-1', rev: v.rev });
+    await until('…and the one before has its own still', (x) => both_(x) && words(x)[1]?.text === 'lil jimmy jim-jam', 'mend');
+    check('nothing that was put right is in the log', !/jimm|SpoonBox|小明/i.test([...logged, readFileSync(path.join(root, 'harness', 'writes.log'), 'utf8')].join('\n')));
+
     rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), `import runpy, sys\nif 'hear' in sys.argv: sys.exit('no numpy here')\nrunpy.run_path(${JSON.stringify(path.resolve('studio/tools/voices/talk.py'))}, run_name='__main__')\n`);
     await record('told', 'told-0007', six);
     await until('the tool itself does not start: said once, and not tried at every look', (x) => x.parts[5].state === 'failed' && x.parts[5].why === 'Your Mac could not begin to write it down.');
