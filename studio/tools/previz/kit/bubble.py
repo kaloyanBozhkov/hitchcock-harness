@@ -6,6 +6,7 @@ script, after figure() and before its shots:
     bubble(anna, 'pictures/beach.png', t=3)    holds something else from then on: a picture of the film's
     bubble(anna, 'empty', t=4)                 is there and holds nothing
     bubble(anna, None, t=5)                    pops away
+    thinking_shot(anna, 1, 5)                  a shot with room for it: her face in the lower two thirds (after the bubbles)
         blur      how far out of focus what it holds is: 0 sharp, 0.5 one can guess, 1 hardly
         size      'small', 'normal' (left out), 'large', or a number: that many times the normal one
         lean      which side of the head it goes to: 'left' or 'right' in the picture; left out, to the picture's middle
@@ -20,7 +21,7 @@ import json, math, os, sys
 
 from .nametag import soft, spans
 
-__all__ = ['bubble']
+__all__ = ['bubble', 'thinking_shot']
 KEY = 'hh_bubbles'
 WIDE = 0.46                     # its width, of the picture's short side
 HIGH = 0.80                     # its height, of its width
@@ -30,6 +31,7 @@ SAFE = 0.08, 0.05, 0.15         # what the apps lay over a picture: of its heigh
 GAP = 0.21                      # from the head up to the bubble, of its width: the dots' way
 RISES = 1.0, 2.2, 3.4, 4.9, 6.0         # how far up it stands, times GAP: higher where a neighbour's bubble is in the way
 LEANS = 0.30, 0.42, 0.18, 0.55, 0.06, 0.0     # how far beside the head's middle it stands, of its width: the first that has room
+FOOT = 0.80                     # thinking_shot(): the chin is not lower than this
 DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
 HELD = 0.66, 0.60               # what it holds is at most so wide and so high, of its width
 PHOTO = 1.1                     # how much of it the picture of a blurry one covers, of its width
@@ -163,6 +165,24 @@ def bubble(fig, holds='empty', t=0.0, blur=0.0, size='normal', lean=None):
         if not hasattr(holds, 'matrix_world'): stop('it holds an object of the scene, a picture\'s path, \'empty\' or None (got %r)' % (holds,))
         rec.update(kind='thing', thing=_ready(holds, empty('bubble-held-%s-%d' % (who, len(_all())))).name)
     S.sc[KEY] = json.dumps([q for q in _all() if (q['who'], q['t']) != (who, rec['t'])] + [rec])
+
+
+def thinking_shot(fig, t0=0.0, t1=None, id=None, side=0.0, push=0.05, up=0.0, lens=47, **more):
+    """a shot() of one figure and what it thinks: its face in the lower two thirds of the picture, a bubble of full size over it (close_up() has the face alone).
+    side, up: the camera so many degrees to the figure's left and above its eyes; push: how much nearer it comes; everything else as shot()'s. Returns its id"""
+    from .cameras import SHOTS, shot, vfov
+    from .core import F, S, ring
+    from .figures import FIGS, _body, _clips, _fig, _rig, facing_now
+    from . import body as body_
+    from mathutils import Vector
+    arm = _fig(fig)[0]; who = arm.name; t1 = S.dur if t1 is None else t1
+    if _clips.is_own(fig): return _clips.refuse(fig, 'thinking_shot')
+    K = sys.modules['kit.talk']; P = _body(arm); x, y, lo, hi = K.head_box(P); e = _rig(arm, F(t0)); M = e.matrix_world @ e.pose.bones['head'].matrix @ arm.data.bones['head'].matrix_local.inverted()
+    mid = M @ Vector(((x[0] + x[1]) / 2, body_.bones(P)['head'][0][1], (lo + hi) / 2)); ratio = S.aspect[0] / S.aspect[1]; k = arm.scale[0]; tall, wide = (hi - lo) * k, (x[1] - x[0]) * k
+    size = max([r['size'] for r in _all() if r['who'] == who], default=1.0); N = sys.modules['kit.nametag']; tag = N.tag_of(who); top = SAFE[0] + size * WIDE * min(1.0, ratio) * (HIGH + GAP) + 0.02 + (N.tall(tag) + N.clear(tag) if tag else 0.0)
+    high = max(tall / (FOOT - top), wide / (0.84 * ratio)); ang = facing_now(arm, t0) + side; at = lambda d: ring(mid, ang, d * math.cos(math.radians(up)), d * math.sin(math.radians(up))); d = high / (2 * math.tan(math.radians(vfov(lens) / 2))); own = more.pop('move', None)
+    sid = shot(id if id is not None else str(len(SHOTS) + 1), t0, t1, lens, at(d * (1 + push)), mid, in_frame=more.pop('in_frame', [who]), fy=1 - 2 * (top + tall / high / 2), focus=who, move=own or (dict(pos=at(d)) if push else None), **more)
+    SHOTS[-1]['thinks'] = who; return sid
 
 
 def _parts(o): return [q for q in [o, *o.children_recursive] if q.type in ('MESH', 'CURVE')]

@@ -19,12 +19,13 @@ SHARE = 0.86            # how much of the picture's width a frame fills when fra
 NEARER = 0.10           # how much nearer it comes
 
 
-def broken(wide, high, box, space, most=5, extra=0.0):
+def broken(wide, high, box, space, most=5, extra=0.0, lines=None):
     """(how large the letters can be, [the words of each line, by number]): words so wide each and so high at size 1, `space` between two, in a box
-    (width, height); extra: lines more that something else takes"""
+    (width, height); extra: lines more that something else takes; lines: how many words each line has, when that is said already"""
     n = len(wide); best = (0.0, [])
     for k in range(min(most, n)):
         for cuts in itertools.combinations(range(1, n), k):
+            if lines and list(cuts) != list(itertools.accumulate(lines))[:-1]: continue
             rows = [list(range(a, b)) for a, b in zip((0, *cuts), (*cuts, n))]; long = max(sum(wide[i] for i in r) + space * (len(r) - 1) for r in rows)
             size = min(box[0] / long, box[1] / (high * (1 + LEAD * (len(rows) - 1 + extra))))
             if size > best[0] * (WORTH if len(rows) > len(best[1]) > 0 else 1) + 1e-9: best = size, rows
@@ -44,14 +45,14 @@ def _file(font):
 
 
 def title_in(R, name, title, number=None, t0=0.0, t1=None, font=None, colour=INK):
-    """the words in the place's frame `name` from t0 to t1, as large as they fit. Returns their object"""
+    """the words in the place's frame `name` from t0 to t1, as large as they fit; a '\\n' in the title is where its lines break. Returns their object"""
     import bpy
     import numpy as np
     from .core import S, mat, show
     from .picture import rgb
-    font = _file(font or sys.modules['kit.nametag'].FONT); p = R._named('prints', name); o = bpy.data.objects[p['object']]; words = [w for w in str(title).split() if w]
+    font = _file(font or sys.modules['kit.nametag'].FONT); p = R._named('prints', name); o = bpy.data.objects[p['object']]; words = str(title).split(); given = [r.split() for r in str(title).split('\n') if r.split()]
     if not words: sys.exit('previz kit: title_in(%s): it needs a title' % name)
-    cut = {w: _shape(font, w) for w in words}; high = _shape(font, 'H')[3]; box = [a * b for a, b in zip(p['size'], ROOM)]; up = 0.0 if number is None else NUMBER * 1.25; size, rows = broken([cut[w][2] for w in words], high, box, 0.42 * high, extra=up)
+    cut = {w: _shape(font, w) for w in words}; high = _shape(font, 'H')[3]; box = [a * b for a, b in zip(p['size'], ROOM)]; up = 0.0 if number is None else NUMBER * 1.25; size, rows = broken([cut[w][2] for w in words], high, box, 0.42 * high, extra=up, lines=[len(r) for r in given] if len(given) > 1 else None)
     rows = [[words[i] for i in r] for r in rows]; lead = LEAD * high * size; whole = high * size + lead * (len(rows) - 1 + up); y = whole / 2 - high * size - up * lead; pts, tris = [], []
     def put(text, x, y, k, own):
         v, t, w, h = own; n = sum(len(q) for q in pts); pts.append(np.c_[v[:, 0] * k + x, v[:, 1] * k + y]); tris.extend([[i + n for i in q] for q in t])

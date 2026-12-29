@@ -100,7 +100,7 @@ class Place(dict):
         p = self._named('prints', name); o = bpy.data.objects[p['object']]
         if name not in self.given: raise ValueError('fade(): print %r has no picture yet: R.picture(%r, <file>) first' % (name, name))
         if not 0 <= t < S.dur: raise ValueError('fade(): t is a second of the scene, 0 to %.2f (got %r)' % (S.dur, t))
-        m = o.data.materials[0]; nt = m.node_tree; new, link = nt.nodes.new, nt.links.new; base = nt.nodes['Principled BSDF'].inputs['Base Color']; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); was = base.links[0].from_socket
+        m = o.data.materials[0]; nt = m.node_tree; new, link = nt.nodes.new, nt.links.new; paper = nt.nodes['Principled BSDF']; paper.inputs['Specular IOR Level'].default_value = 0.0; base = paper.inputs['Base Color']; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); was = base.links[0].from_socket
         bare = tuple(float(c) for c in rgb(PAPER)); goal = None if to == 'picture' else bare if to == 'paper' else tuple(float(c) for c in rgb(to))
         if to == 'picture' and was.node == tex: first = new('ShaderNodeRGB'); first.outputs[0].default_value = (*bare, 1); was = first.outputs[0]
         gone, patch, sub_, mul, mix = new('ShaderNodeValue'), new('ShaderNodeTexNoise'), new('ShaderNodeMath'), new('ShaderNodeMath'), new('ShaderNodeMix')
