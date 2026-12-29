@@ -177,11 +177,11 @@ class Hear(Transcript):
     def model(self, name):
         d = os.path.join(self.hub, f'models--{name}', 'snapshots', 'x'); os.makedirs(d); open(os.path.join(d, 'model.bin'), 'w').close()
 
-    def record(self, rid, words, voice=(), room=0.0, seconds=10, **more):
+    def record(self, rid, words, voice=(), room=0.0, seconds=10, rate=48000, loud=9000, **more):
         """A recording with a voice (a tone that swells) in these stretches, over a room."""
-        import wave; n = numpy.arange(48000 * seconds); t = n / 48000; x = numpy.random.default_rng(1).normal(0, 1, len(n)) * room * 32767
-        for a, b in voice: k = (t >= a) & (t < b); x[k] += 9000 * numpy.sin(2 * numpy.pi * 220 * t[k]) * (0.6 + 0.4 * numpy.sin(2 * numpy.pi * 4 * t[k]))
-        with wave.open(os.path.join(self.dir, 'recordings', rid + '.m4a'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000); w.writeframes(x.astype('<i2').tobytes())
+        import wave; n = numpy.arange(rate * seconds); t = n / rate; x = numpy.random.default_rng(1).normal(0, 1, len(n)) * room * 32767
+        for a, b in voice: k = (t >= a) & (t < b); x[k] += loud * numpy.sin(2 * numpy.pi * 220 * t[k]) * (0.6 + 0.4 * numpy.sin(2 * numpy.pi * 4 * t[k]))
+        with wave.open(os.path.join(self.dir, 'recordings', rid + '.m4a'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(x.astype('<i2').tobytes())
         with open(os.path.join(self.dir, 'recordings', rid + '.said.json'), 'w') as fh: json.dump(dict(words=words, **more), fh)
 
     def env(self, **more): return {**{k: v for k, v in os.environ.items() if not k.startswith('HARNESS_') or k in ('HARNESS_FFMPEG',)}, 'HARNESS_APP': self.root, 'HARNESS_FILM_REPO': self.root, 'HARNESS_UV': self.uv, 'HF_HUB_CACHE': self.hub, 'FETCHED': os.path.join(self.root, 'fetched'), **more}
@@ -214,13 +214,28 @@ class Hear(Transcript):
         self.hear('P02-1'); self.assertEqual(len(self.ran('P02-1')), 1); self.hear('P02-1', '--again'); self.assertEqual(len(self.ran('P02-1')), 2)
 
     def test_words_nobody_said(self):
-        ty = lambda a: (('Thank', a, a + 0.5), ('you.', a + 0.5, a + 1))
-        self.record('P02-1', W(('Hello', 1.0, 1.9), *ty(4), ('and', 6.0, 6.9), *ty(8)), voice=[(1, 2), (6, 7), (8, 9)], room=0.0005); self.hear('P02-1')
-        self.assertEqual(self.read('recordings/P02-1.stt.json')['invented'], [1, 2])                                 # with a voice under it, it was said
-        self.assertEqual(' '.join(p['text'] for p in self.read()['parts'][1]['text']), 'Hello and Thank you.'); self.assertEqual(len(self.read('recordings/P02-1.stt.json')['words']), 6)
+        ty = lambda a, p=0.006: (('Thank', a, a + 0.5, p), ('you.', a + 0.5, a + 1, 0.98))
+        self.record('P02-1', W(('Hello', 1.0, 1.9), *ty(4), ('and', 6.0, 6.9), *ty(8), ('You', 13.0, 14.0, 0.03)), voice=[(1, 2), (6, 7), (8, 9)], room=0.0005, seconds=16); self.hear('P02-1')
+        self.assertEqual(self.read('recordings/P02-1.stt.json')['invented'], [1, 2, 6])                              # with a voice under it, it was said
+        p = self.read()['parts'][1]; self.assertEqual(' '.join(q['text'] for q in p['text']), 'Hello and Thank you.'); self.assertEqual(len(self.read('recordings/P02-1.stt.json')['words']), 7)
+        self.assertEqual(p['nobody_said'], dict(count=3, where=[dict(at=4.0, text='Thank you.'), dict(at=13.0, text='You')])); self.assertIn('(3 words that Whisper wrote over silence left out, at 0:04, 0:13; transcript.json has them.)', self.read('transcript.md'))
         for rid, room in (('P01-1', 0.0002), ('P03-1', 0.02)):                                                       # a room alone, also a loud one
             self.record(rid, W(*ty(3), *ty(7)), room=room); self.hear(rid); self.assertEqual(self.read('recordings/%s.stt.json' % rid)['invented'], [0, 1, 2, 3], rid)
         self.assertEqual([p['state'] for p in self.read()['parts']], ['nothing', 'written', 'nothing'])
+
+    def test_what_was_said_stays(self):
+        said = lambda rid: [p for p in self.read()['parts'] if p['recording'] == rid][0]; hello = [(f'word{k}', 1 + 0.5 * k, 1.4 + 0.5 * k) for k in range(10)]
+        # one sentence, then ten minutes of a phone that was forgotten
+        self.record('P01-1', W(*hello, ('You', 375.0, 376.4, 0.033)), voice=[(1, 6)], room=0.001, seconds=606, rate=8000); self.hear('P01-1'); p = said('P01-1')
+        self.assertEqual((p['state'], [w['text'] for w in p['words']], p['nobody_said']), ('written', [f'word{k}' for k in range(10)], dict(count=1, where=[dict(at=375.0, text='You')])))
+        # a voice that is hardly over the room; and one that is not over it at all, as far as we can tell
+        for loud in (40, 5):
+            self.record('P02-1', W(*hello), voice=[(1, 6)], room=0.001, loud=loud); self.hear('P02-1', '--again'); self.assertEqual((said('P02-1')['state'], len(said('P02-1')['words'])), ('written', 10), loud); self.assertNotIn('nobody_said', said('P02-1'))
+        # "Thank you for watching", said softly: Whisper is unsure of it, and not all but sure of nothing
+        real = (('Thank', 7.0, 7.3, 0.21), ('you', 7.3, 7.5, 0.94), ('for', 7.5, 7.7, 0.99), ('watching.', 7.7, 8.1, 0.99)); self.record('P03-1', W(*hello, *real), voice=[(1, 6)], room=0.001); self.hear('P03-1')
+        self.assertEqual([w['text'] for w in said('P03-1')['words']][-4:], ['Thank', 'you', 'for', 'watching.']); self.assertIn('Thank (?) you for watching.', self.read('transcript.md'))
+        # the "you" of a sentence, however unsure
+        self.record('P03-1', W(*hello, ('you', 6.0, 6.3, 0.03), ('know', 6.3, 6.6)), voice=[(1, 6)], room=0.001); self.hear('P03-1', '--again'); self.assertEqual(len(said('P03-1')['words']), 12)
 
     def test_a_word_is_not_stretched_over_a_pause(self):
         self.record('P02-1', W(('process', 1.0, 7.0), ('ready', 7.0, 7.4), ('-made', 7.4, 8.0)), voice=[(1, 2), (7, 8)], room=0.0005); self.hear('P02-1'); d = self.read('recordings/P02-1.stt.json')
