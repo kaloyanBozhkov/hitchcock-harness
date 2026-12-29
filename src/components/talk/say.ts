@@ -56,8 +56,13 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
   if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
-  return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds)}.` };
+  // how long a file is, the browser may not have known
+  return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds || has!)}.` };
+
 }
+
+/** How far one that ended is on its way, in a hundred: said of a file from elsewhere, which begins from nothing. */
+export const farOf = ({ file, saved, ended }: Sending): string => (file && ended?.seconds && saved ? ` ${Math.min(99, Math.floor((100 * saved) / ended.seconds))}%` : '');
 
 /** The new recording of a part is much shorter than the old one: the question, and the new one's id once it can be answered. */
 export function askWhich(last: Last | undefined, view: TalkView, sending: readonly Sending[]): { text: string; id?: string } | undefined {
