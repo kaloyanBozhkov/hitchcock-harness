@@ -84,6 +84,8 @@ async function hear(t: Talk, r: Recording, key: string): Promise<void> {
     if (!still || (await wordsOf(t, r, await readTranscript(t))).state !== 'waits' || (await anyRuns())) return;
     const again = now.again.delete(key);
     const got = await voiceTool(studio(), 'talk.py', ['hear', '--talk', t.slug, '--take', r.id, ...(again ? ['--again'] : [])], limitMs(r));
+    // a run of the app before this one was still ending: Try again is not lost with it
+    if (again && 'why' in got && got.code === TAKEN) now.again.add(key);
     if ('why' in got && got.code !== TAKEN) {
       const after = (await wordsOf(t, r, await readTranscript(t))).state;
       // one that was killed had no time to say it
