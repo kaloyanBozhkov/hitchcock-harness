@@ -2,7 +2,7 @@
 // Putting a misheard word of a talk right, the page's part (#252, src/components/talk/mending.ts): where else the same name was misheard, in
 // every part and however its words were cut, with each place's own signs and "'s"; what takes a press back, also over an earlier one; and
 // whether the answer has it. What the app and the studio make of it is in talk-test.ts and test_talk.py.
-import { bare, dressed, heardAt, isIn, samePlaces, snippet, spaced, takesBack, textAt, type Change } from '../src/components/talk/mending';
+import { bare, dressed, heardAt, isIn, samePlaces, snippet, spaced, takesBack, textAt, wordsIn, type Change } from '../src/components/talk/mending';
 import type { TalkPart, TalkWord } from '../src/lib/talk';
 
 let checks = 0;
@@ -39,11 +39,19 @@ is('"ready-made" is written as one', [spaced(undefined, 'a'), spaced('ready', '-
 const talk = [part(1, 'Then|jimmey|said,|Jimmey!/Ask|Jimmey’s|friend|jim|mey.|Jimmeys'), part(2, 'So|Jimmey|went'), part(3, 'Jimmey', { out: true }), part(4, 'Jimmey', { language: 'bg' }), part(5, 'jimmey=Jimmy|jimmey', {}), part(6, 'Jimmey', { state: 'waits' })];
 is('the same name everywhere it counts, with its own signs and its own "’s", however it was cut; not what is mended, left out or in another language',
   all(samePlaces(talk, { part: 'P01', from: 1, to: 1 }, 'jimmey', 'Jimmy')), ['P01 3 Jimmy!', 'P01 5 Jimmy’s', 'P01 7-8 Jimmy.', 'P02 1 Jimmy', 'P05 1 Jimmy']);
-is('from the one with the "’s": the others lose nothing and get none', all(samePlaces(talk.slice(0, 2), { part: 'P01', from: 5, to: 5 }, 'Jimmey’s', 'Jimmy’s')), ['P01 1 Jimmy', 'P01 3 Jimmy!', 'P01 7-8 Jimmy.', 'P02 1 Jimmy']);
+is('from the one with the "’s": the others lose nothing and get none', all(samePlaces(talk.slice(0, 2), { part: 'P01', from: 5, to: 5 }, 'Jimmey’s', 'Jimmy’s')), ['P01 3 Jimmy!', 'P01 7-8 Jimmy.', 'P02 1 Jimmy']);
+/** From the word `n` of a part that says this. */
+const from = (said: string, n: number, typed: string, more: TalkPart[] = []) => { const p = part(1, said); return all(samePlaces([p, ...more], { part: 'P01', from: n, to: n }, wordsIn(p)[n].text, typed)); };
+is('"were" is not "We’re", nor "ill" "I’ll"', [from('they|were|We’re|we\'re|Were', 1, 'where'), from('is|ill|I’ll|ill.', 1, 'Bill')], [['P01 4 Where'], ['P01 3 Bill.']]);
+is('a capital at a beginning: not the small ones in the middle', from('Their|we|are.|Their|dog|saw|their|dog', 0, 'There'), ['P01 3 There']);
+is('a name: not the word that is written like it; cut otherwise it may be small', [from('So|Mark|came,|mark|my|words,|Mark’s|here', 1, 'Marc'), from('to|Linkbays|and|link|bays|or|link,|bays', 1, 'SpoonBox')], [['P01 6 Marc’s'], ['P01 3-4 SpoonBox']]);
+is('two words are never made one over an end or a paragraph, nor when it is no name', [from('look|into|it|come|in.|To|me', 1, 'onto'), from('come|in|to|eat|into|this', 4, 'onto'), from('Into|this.|Come|in|to|eat', 0, 'Onto'), from('Ask|Jimmey|or|jim/mey|jim.|mey', 1, 'Jimmy')], [[], [], [], []]);
+is('what is typed with a sign of its own keeps it', [from('the|sea|and|sea.', 1, 'C++'), [bare('C++,'), dressed('sea.', 'C++')]], [['P01 3 C++.'], ['C++', 'C++.']]);
+is('said to be right, or put right already: left alone, also when it is written the same; and one that is as it should be', [from('jimmey|jimmey=jimmey|jimmey=jimmey!|jimmey', 0, 'Jimmy'), from('jimmey|and|Jimmey', 0, 'Jimmey')], [['P01 3 Jimmy'], []]);
 is('two words that are one: also where they were heard as one', all(samePlaces([part(1, 'to|link|bays,|and|Linkbays|or|link|base')], { part: 'P01', from: 1, to: 2 }, 'link bays,', 'SpoonBox')), ['P01 4 SpoonBox']);
 is('a small word: the capital where a sentence begins', all(samePlaces([part(1, 'or|not.|Or|so')], { part: 'P01', from: 0, to: 0 }, 'or', 'oar')), ['P01 2 Oar']);
 is('nothing to look for: a sign, a word that is there once', [samePlaces([part(1, '%|%')], { part: 'P01', from: 0, to: 0 }, '%', 'percent'), samePlaces([part(1, 'a|b')], { part: 'P01', from: 0, to: 0 }, 'a', 'c')], [[], []]);
-is('in letters of another alphabet', all(samePlaces([part(1, 'Мая|и|мая.', { language: 'bg' })], { part: 'P01', from: 0, to: 0 }, 'Мая', 'Майя')), ['P01 2 Майя.']);
+is('in letters of another alphabet', all(samePlaces([part(1, 'Мая|и|Мая.', { language: 'bg' })], { part: 'P01', from: 0, to: 0 }, 'Мая', 'Майя')), ['P01 2 Майя.']);
 is('a name of two words is not found over a word that was left out between them', samePlaces([{ ...part(1, 'link|bays|x'), text: [{ at: 0, text: '', words: [{ n: 0, to: 0, text: 'link' }, { n: 1, to: 1, text: 'bays' }, { n: 5, to: 5, text: 'link' }, { n: 7, to: 7, text: 'bays' }] }] }], { part: 'P01', from: 0, to: 1 }, 'link bays', 'SpoonBox'), []);
 
 const first: Change[] = [{ part: 'P01', id: 'P01-1', from: 1, to: 1, text: 'Jimmy' }];
