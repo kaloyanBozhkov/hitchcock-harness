@@ -34,6 +34,7 @@ LEANS = 0.30, 0.42, 0.18, 0.55, 0.06, 0.0     # how far beside the head's middle
 FOOT = 0.80                     # thinking_shot(): the chin is not lower than this
 DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
 HELD = 0.66, 0.60               # what it holds is at most so wide and so high, of its width
+TIP = 14                        # deg: it is tipped to the lens by so much, so its top shows
 PHOTO = 1.1                     # how much of it the picture of a blurry one covers, of its width
 ROOMY = 0.3                     # m: it keeps so far from the room's walls and ceiling, nearer to the lens where it has to
 FLAT = 0.6                      # what it holds is so deep, of its own depth: the bubble is large out there, and its front would come at the lens
@@ -195,8 +196,8 @@ def _ready(o, held):
     from .style import LINED
     bpy.context.view_layer.update(); ps = _parts(o); dg = bpy.context.evaluated_depsgraph_get(); c = [q.matrix_world @ v.co for q in ps for v in q.evaluated_get(dg).to_mesh().vertices]; lo, hi = ([f(p[i] for p in c) for i in range(3)] for f in (min, max))
     if not ps: sys.exit('previz kit: bubble(): %s has nothing to see on it' % o.name)
-    k = min(HELD[0] / max(1e-6, hi[0] - lo[0]), HELD[1] / max(1e-6, hi[2] - lo[2])); o.parent = held; o.matrix_parent_inverse = Matrix.Scale(k, 4) @ Matrix.Translation([-(a + b) / 2 for a, b in zip(lo, hi)])
-    for q in ps: q[LINED] = 1.0; q.visible_shadow = False
+    k = min(HELD[0] / max(1e-6, hi[0] - lo[0]), HELD[1] / max(1e-6, (hi[2] - lo[2]) * math.cos(math.radians(TIP)) + (hi[1] - lo[1]) * FLAT * math.sin(math.radians(TIP)))); o.parent = held; o.matrix_parent_inverse = Matrix.Scale(k, 4) @ Matrix.Translation([-(a + b) / 2 for a, b in zip(lo, hi)])
+    for q in ps: q[LINED] = 1.0; q.visible_shadow = False; q.hide_render = True          # (till build() shows it: a plate, or a shot it has no room in, has none)
     return held
 
 
@@ -294,6 +295,8 @@ def build():
     from mathutils import Quaternion
     from .cameras import PLAN, SHOTS, cam_state, hfov, vfov
     from .core import S, F, sec, set_interp
+    from .beauty import is_grey
+    from .cast import beauty
     from .figures import FIGS, clear_probes
     N = sys.modules['kit.nametag']; recs = sorted((r for r in _all() if r['who'] in FIGS), key=lambda r: r['t']); out = []
     if not recs: return out
@@ -336,16 +339,18 @@ def build():
             for r, c, e in mine:
                 if r['kind'] == 'empty': continue
                 fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3:]
+                for q in parts: q.hide_render = False
+                if beauty() and any(is_grey(q.active_material) for q in parts if q.active_material): sys.exit('previz kit: bubble(%s): %s is one of the kit\'s greys, and a finished shot shows none: give it a material of its own (setmat())' % (who, r['thing']))
                 if r['kind'] == 'thing' and len({*done.setdefault(held.name, []), lab}) > 1:              # (a second cut: its own copy, or one root would have two shots' keys)
                     held, parts = _again(held, parts, new)
-                done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + 14)) if r['kind'] == 'thing' else Quaternion()
+                done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + TIP)) if r['kind'] == 'thing' else Quaternion()
                 if r['blur']:
                     held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W, W * FLAT, W); me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
                 held.parent = root
                 for f in fs:
                     lx, x, y, W, d = geo[f]; q = (sprung(f, c + (LATER[3] if c == first else 0)) if c > a else 1.0) * (burst(f, last - 1) if goes and e == last else 1.0); z = 0.24 * W; q = min(q, 1.0) if r['blur'] else q; k_ = max(1e-4, W * q * (d - 1.5 * z) / d); turn = Quaternion((0, 1, 0), math.radians(16) * math.sin(math.tau * 0.22 * (sec(f) - sec(c)) + 0.6)) if r['kind'] == 'thing' and not r['blur'] else Quaternion()
                     key(held, f, lx(0.5 + (x - 0.5) * (d - z) / d, 0.5 + (y - 0.5) * (d - z) / d, z), (k_, k_ * FLAT, k_) if r['kind'] == 'thing' and not r['blur'] else k_, turn @ lean_)
-                seen(parts, fs)
+                seen(parts, [f for f in fs if f >= c + LATER[3] or not (c == first and c > a)] or fs[-1:])          # (its line is as wide however small it is: a speck, before it springs up)
             out.append(dict(who=who, shot=lab, first=first, last=last - 1, size=round(k * size, 2), holds=[r['thing'] or r['kind'] for r, _, _ in mine])); print('previz kit: bubble of %s in shot %s, %.2f of its size' % (who, lab, k * size))
     for o in S.sc.objects:
         if o.get('hh_bubble') and not o.animation_data: o.hide_render = True
