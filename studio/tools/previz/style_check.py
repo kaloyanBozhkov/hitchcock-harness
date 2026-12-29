@@ -67,8 +67,9 @@ def cutout(name, image):
     return m
 
 
-def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False, sticks=False):
-    """the scene, the style on it; returns (the look's record, what is in it by name, B)"""
+def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False, sticks=False, hide=None):
+    """the scene, the style on it; returns (the look's record, what is in it by name, B). hide(the objects by name, all of ANNA's): what comes off before the
+    look goes on; her body is the last of her meshes then"""
     setup('CHECK', 1.0); at = lambda i: (0.9 * i, 0.0); figs = {}
     small, big = picture('small', 8, (0.93, 0.70, 0.55, 1)), picture('big', 2048, (0.93, 0.70, 0.55, 1)); skin = painted('skin', small, tint=(0.9, 0.9, 0.9)); T = SimpleNamespace(skin=skin, fine=painted('fine', big), visor=painted('visor', alpha=0.25), hair=cutout('hair', picture('hair', 8, (0.3, 0.2, 0.1, 0.0))), red=painted('red', rgb=(0.8, 0.05, 0.05)), torn=painted('torn', holes('torn', 100, 0.01)), cloth=painted('cloth', picture('cloth', 8, (0.99, 0.85, 0.64, 1)))); nt = T.torn.node_tree; nt.links.new(nodes(T.torn, 'TEX_IMAGE')[0].outputs['Alpha'], nodes(T.torn, 'BSDF_PRINCIPLED')[0].inputs['Alpha'])
     T.unlit = painted('eye-unlit', rgb=(0, 0, 0)); p = nodes(T.unlit, 'BSDF_PRINCIPLED')[0]; p.inputs['Emission Color'].default_value = (0.4, 0.2, 0.05, 1); p.inputs['Emission Strength'].default_value = 1
@@ -93,6 +94,7 @@ def scene(style, light=None, faces=(270,), look_at=248, diag=40, face=False, sti
     T.box = box('red-box', (0.4, 0.3, 0.2), (0.2, 0.2, 0.2), T.red); T.behind = box('behind', (0, 3, 1), (9, 0.1, 9), painted('behind', rgb=(0.2, 0.6, 0.5))); T.behind['hh_backdrop'] = True; point('lamp', (0, 0, 2), 50)
     a = math.radians(look_at); d = 1.4; shot('1', 0, 1.0, diag, (d * math.cos(a), d * math.sin(a), 1.4), (0, 0, 1.4), in_frame=['ANNA'] if len(faces) == 1 else ['ANNA', 'BEN']); make_cameras(); shot_plan(); bpy.context.view_layer.update()
     models = {t: dict(cid='C01', version=1, rig='auto_weights', dir='', data=dict(height=1.6), meshes=[o for o in S.sc.objects if o.get('character') == t]) for t in ('ANNA', 'BEN')}
+    if hide: models['ANNA']['meshes'].reverse(); hide(figs, models['ANNA']['meshes'])
     B = SimpleNamespace(style=style, background=dict(light=light) if light else None, models=models); T.behind_was = T.behind.material_slots[0].material; n = len(T.behind_was.node_tree.nodes); rec = look.apply(B); T.behind_same = len(T.behind_was.node_tree.nodes) == n; return rec, T, figs
 
 
@@ -213,6 +215,21 @@ def drawn(even, name):
     check(name + ': never wider than its share of the body', 0.85 * most < thin.max() < most + 1e-6 and thin.std() > 0.1 * most, (thin.max(), most, np.median(thin)))
 
 
+def hidden(style, name):
+    """what is off at the frame the look goes on at has no evaluated mesh: a part that comes off and stays off, one that is off from the start, and the whole
+    character. Her face lies on the same body all the same, and gets the same look"""
+    def gone(what, t, at): return lambda figs, all_: (show([figs[k] for k in what] if what else all_, t, False), S.sc.frame_set(at))
+    was, T, _ = scene(style, face=True); sat = lambda T: np.array([v.co for v in T.mouth.data.vertices]); seat, light = sat(T), was['characters']['ANNA']; names = lambda: {o.name for o in bpy.data.objects}; there = names(); ways = dict([('a part off at 0.5 s for good', (['fine'], 0.5, 24)), ('a part off from the start', (['fine'], 0.0, 1)), ('all of her off', (None, 0.0, 1))])
+    for what, way in ways.items():
+        try: rec, T, figs = scene(style, face=True, hide=gone(*way))
+        except RuntimeError as e: check('%s: %s' % (name, what), False, e); continue
+        got = rec['characters']['ANNA']; off = figs['ANNA' if way[0] is None else 'fine'].hide_viewport; check('%s: %s: it was hidden there' % (name, what), off, 'it shows')
+        check('%s: %s: her face lies where it lay' % (name, what), np.allclose(sat(T), seat, atol=1e-6) and got['glints'] == light['glints'] > 0, (np.abs(sat(T) - seat).max(), got['glints'], light['glints'])); check('%s: %s: the same whites' % (name, what), near(got['white'], light['white'], 0.02), (got['white'], light['white']))
+        lain = [k for k, o in figs.items() if o.add_rest_position_attribute]; check('%s: %s: it lies on her body' % (name, what), lain == ['ANNA'], lain)
+        check('%s: %s: nothing of it is left over' % (name, what), names() == there, names() ^ there)
+    o = figs['ANNA']; o.modifiers.new('finer', 'SUBSURF').levels = 1; s = look.posed([o])[0]; n = len(s.me.vertices); bpy.data.objects.remove(s.body); check('%s: as she stands, her modifiers and all, though she is hidden' % name, n > 2 * len(o.data.vertices), (n, len(o.data.vertices)))
+
+
 def main():
     if bpy.app.background and not os.environ.get('PREVIZ_SLOT'): sys.exit('style_check: run it through the slot wrapper')
     scratch = os.path.join(STUDIO, 'scratch.nosync'); os.makedirs(scratch, exist_ok=True); film = tempfile.mkdtemp(prefix='style-check-', dir=scratch); os.makedirs(os.path.join(film, 'previz'))
@@ -227,7 +244,7 @@ def main():
         return s
     try:
         for n in ([arg_style] if arg_style else ['cute', 'blocky']): read(styles.load(n), n)
-        cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest'); drawn(cute, 'a line by hand')
+        cute = styles.load('cute'); face(cute, 'the face'); guest(cute, 'a blocky guest'); drawn(cute, 'a line by hand'); hidden(cute, 'hidden')
         read(but(cute, render__motion_blur=True, render__filter_px=0.7, render__view_transform='AgX', render__look='AgX - Punchy', lighting__shadows='hard', materials__saturation=0.4, materials__outline__width_px=6, materials__toon__bands=3, materials__toon__rim=0, lighting__world=[0.2, 0.3, 0.5]), 'changed')
         read(but(cute, materials__toon__rim_color=[1.0, 0.8, 0.5], materials__toon__shadow_edge=0.25), 'painted')
         read(but(cute, materials__shader='principled', materials__texture_filter='Closest', materials__outline__on=False, lighting__rig='three_point'), 'principled')
