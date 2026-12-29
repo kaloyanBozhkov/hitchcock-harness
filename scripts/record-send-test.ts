@@ -6,7 +6,8 @@
 // or only heard wrong, or the answer taken back; a name only spelt by ear (alike.ts); its sound before and after the edit chosen, which lines in the film get too (#225); in a voice of the voice box, which takes its time, fails or says other words (#223); My voice and AI voice; Send writes one submission however often it is pressed,
 // answers at once, marks the character, works on after an update of the running app (shared.ts), runs the studio's tool without the server's keys, and only while spec.py is the one the
 // list was made from; where each line stands after it, a stop halfway and a tool that fails among them; what Alma hears, and
-// that a director's film leaves her out. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
+// that a director's film leaves her out; and the lines that are out of the owner's talk (#253, fromTalk.ts), which come without a press and never
+// take the place of a recording. The studio's tools are stood in for (test_record_page.py has the real one), Alma is a dry
 // run, nothing is paid. Needs ffmpeg and ffprobe. The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -115,6 +116,20 @@ for l in L:
 with open(at('audio/lines.json.tmp'), 'w') as fh: json.dump(L, fh)
 os.replace(at('audio/lines.json.tmp'), at('audio/lines.json'))      # whole, as film.py saves it: the page may be reading
 `;
+/** Cuts a line out of the talk (#253): a file of its own each time, with the words the list has now; it waits while <film>/hold-cut is there. */
+const CUT = `import json, os, shutil, sys, time
+a = sys.argv; F = a[a.index('--film') + 1]; line = a[a.index('--line') + 1]; at = lambda x: os.path.join(F, x)
+fold = next(l['fold'] for s in json.load(open(at('voices/record/sheet.json')))['scenes'] for l in s['lines'] if l['id'] == line)
+open(at('cut.jsonl'), 'a').write(json.dumps(dict(line=line, keys=[k for k in ('FAL_KEY', 'HARNESS_TUNNEL_TOKEN') if k in os.environ])) + '\\n')
+while os.path.exists(at('hold-cut')): time.sleep(0.02)
+if os.path.exists(at('no-cut')): sys.exit('the recording could not be read')
+if os.path.exists(at('gone')): print(json.dumps(dict(line=line, state='gone'))); sys.exit(0)
+if os.path.exists(at('unwritten')): print(json.dumps(dict(line=line, state='record', why='unwritten'))); sys.exit(0)
+os.makedirs(at('audio/own'), exist_ok=True); n = 1
+while os.path.exists(at(f'audio/own/{line}-talk-{n}.wav')): n += 1
+shutil.copy(os.path.join(os.environ['HARNESS_FILM_REPO'], 'sounds', 'good.wav'), at(f'audio/own/{line}-talk-{n}.wav'))
+print(json.dumps(dict(line=line, state='cut', file=f'audio/own/{line}-talk-{n}.wav', seconds=1.0, fold=fold)))
+`;
 const PICK = `import json, os, sys
 p = os.path.join(os.environ['FILM'], 'voices/cast.json'); c = json.load(open(p)) if os.path.exists(p) else {}
 c[sys.argv[1]] = dict(name=sys.argv[1], voice_type='own', args=sys.argv[2:]); json.dump(c, open(p, 'w'))
@@ -136,6 +151,7 @@ async function main(): Promise<void> {
   writeFileSync(path.join(root, 'tools/voices/pick.py'), PICK);
   writeFileSync(path.join(root, 'tools/voices/polish.py'), POLISH);
   writeFileSync(path.join(root, 'tools/voices/record.py'), RECORD);
+  writeFileSync(path.join(root, 'tools/voices/talk_lines.py'), CUT);
   const make = (slug: string, ...args: string[]) => { const r = spawnSync(pythonBin(), [path.resolve('studio/tools/voices/record_page.py'), 'make', '--film', path.join(films, slug), ...args], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
   const film = (slug: string, ...args: string[]) => { put(slug, 'brief.md', '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n'); put(slug, 'script.md', SCRIPT); put(slug, 'voices/spec.py', SPEC); put(slug, 'say.json', {}); make(slug, ...args); };
 
@@ -839,6 +855,156 @@ async function main(): Promise<void> {
   type Turn = NonNullable<ReturnType<typeof turnAfter>>;
   const turnsOf = (lines: ReturnType<typeof at>[], got: Turn[] = []): Turn[] => { const t = turnAfter({ lines }, (l) => l.spoken, got.at(-1)); return t ? turnsOf(lines, [...got, t]) : got; };
   check('a scene played through: in order, without the lines that have no sound, from word to word as the script wants it', JSON.stringify(turnsOf([at('V01', 9, cue()), at('V02', 0.5, cue()), at('V03', 0.5), at('V04', 2, cue(0.2, 0.3)), at('V05', -0.2, cue()), at('V06', 1, cue())]).map((t) => [t.line, t.wait])) === JSON.stringify([['V01', 0], ['V02', 0.05], ['V04', 1.45], ['V05', 0], ['V06', 0.55]]));
+
+  // ---- lines the owner said in a talk already (#253): there without a press, and never in the place of a recording of theirs
+  const spoons = path.join(root, 'assets', 'talks', '2026-12-29-k7qd');
+  mkdirSync(path.join(spoons, 'recordings'), { recursive: true });
+  writeFileSync(path.join(spoons, 'talk.json'), JSON.stringify({ version: 1, title: 'Spoons', ask: [], language: 'en', made: '2026-12-29T08:00:00.000Z' }));
+  writeFileSync(path.join(spoons, 'page.json'), JSON.stringify({ version: 1, rev: 1, parts: [{ part: 'P01', counts: 'P01-1', recordings: [{ id: 'P01-1', file: 'recordings/P01-1.m4a', seconds: 20, language: 'en' }] }] }));
+  const words = 'So. Who has my spoon? I asked. Then who? And who has my big spoon?'.split(' ');
+  writeFileSync(path.join(spoons, 'recordings', 'P01-1.stt.json'), JSON.stringify({ language: 'en', words: words.map((text, i) => ({ text, start: i, end: i + 0.5, type: 'word', probability: 0.9 })), rests: words.map((_, i) => [i + 0.5, i + 1]) }));
+  const cuts = (slug: string) => (existsSync(path.join(films, slug, 'cut.jsonl')) ? readFileSync(path.join(films, slug, 'cut.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { line: string; keys: string[] }) : []);
+  const settled = async (slug: string): Promise<View> => { let x = await look(slug); for (let i = 0; i < 1500 && x.sheet!.scenes.some((s) => s.lines.some((l) => l.coming)); i++) { await new Promise((done) => setTimeout(done, 20)); x = await look(slug); } return x; };
+  const rest = () => new Promise<void>((done) => inQueue(async () => done(), RANK.voice - 1));
+  const TALK = ['--own', 'C01', '--talk', '2026-12-29-k7qd'];
+  const { toSend } = await import('../src/components/record/SendBar');
+
+  film('told', ...TALK);
+  put('told', 'hold-cut', '');
+  v = await look('told');
+  check('a line that is in the talk: said, and to come, with nothing to press', line(v, 'V01').coming === true && line(v, 'V01').step === 'todo' && line(v, 'V03').coming === true && !line(v, 'V02').coming, v.sheet!.scenes[0].lines);
+  const bar = toSend(v.sheet!, (c) => c === 'C01');
+  check('…and the bar has them as on their way, not as missing', JSON.stringify([bar.coming, bar.missing]) === JSON.stringify([['Scene 1, lines 1 and 3'], []]), bar);
+  for (let i = 0; i < 500 && !cuts('told').length; i++) await new Promise((done) => setTimeout(done, 20));
+  a = await press('told', 'voice', { character: 'C01', voice: 'own', rev: 0 });
+  check('…the page\'s presses work on meanwhile', a.status === 200 && a.body.rev === 1, a);
+  rmSync(path.join(films, 'told/hold-cut'));
+  v = await settled('told');
+  check('…then both are there, from the talk, and no page is out of date by it', v.rev === 1 && steps(v).V01 === 'right' && steps(v).V03 === 'right' && line(v, 'V01').from === 'talk' && line(v, 'V01').recording?.path === 'assets/films/told/audio/own/V01-talk-1.wav', v.sheet!.scenes[0].lines);
+  await Promise.all([look('told'), look('told')]);
+  await rest();
+  check('…each was cut once, one after the other, without the server\'s keys', JSON.stringify(cuts('told')) === JSON.stringify([{ line: 'V01', keys: [] }, { line: 'V03', keys: [] }]) && !existsSync(path.join(films, 'told/checked.jsonl')), cuts('told'));
+  a = await press('told', 'take', { line: 'V03', file: await up('told', m4a), rev: 1 });
+  check('recorded again: the owner\'s own counts', line(a.body, 'V03').from === undefined && line(a.body, 'V03').recording!.path.endsWith('/V03-page-1.m4a'), line(a.body, 'V03'));
+  make('told');
+  v = await settled('told');
+  await rest();
+  check('…also after another list, which knows of the talk still', line(v, 'V03').recording!.path.endsWith('/V03-page-1.m4a') && line(v, 'V01').from === 'talk' && cuts('told').length === 2, v.sheet!.scenes[0].lines);
+  a = await press('told', 'send', { rev: v.rev });
+  check('Send takes both along', a.status === 202 && JSON.stringify(json<{ lines: { recording: string }[] }>('told', 'voices/record/submitted-1.json').lines.map((l) => l.recording)) === JSON.stringify(['audio/own/V01-talk-1.wav', 'audio/own/V03-page-1.m4a']), a);
+  await filed('told');
+  const change = (slug: string, from: string, to: string) => { for (const [f, of] of [['script.md', SCRIPT], ['voices/spec.py', SPEC]]) put(slug, f, of.replace(from, to)); };
+  change('told', 'Who has my spoon?', 'And who has my big spoon?');
+  v = await look('told');
+  await rest();
+  check('an older list than the script: nothing is cut by it', !line(v, 'V01').coming && cuts('told').length === 2);
+  make('told');
+  v = await settled('told');
+  check('other words, which are in the talk too: cut anew in the place of the cut before', line(v, 'V01').recording!.path.endsWith('/V01-talk-2.wav') && steps(v).V01 === 'right', line(v, 'V01'));
+  change('told', 'Then who?', 'I asked. Then who?');
+  make('told');
+  v = await settled('told');
+  await rest();
+  check('…but never in the place of what the owner recorded, whatever it says', steps(v).V03 === 'todo' && line(v, 'V03').was === 'Then who?' && cuts('told').filter((c) => c.line === 'V03').length === 1, line(v, 'V03'));
+  change('told', 'Who has my spoon?', 'Who took my spoon?');
+  make('told');
+  v = await settled('told');
+  check('one word changed: not from the talk, and to record', steps(v).V01 === 'todo' && !line(v, 'V01').coming, line(v, 'V01'));
+
+  const cutBefore = cuts('told').length;
+  change('told', 'Who has my spoon?', 'Who has my big spoon?');
+  make('told');
+  v = await settled('told');
+  await rest();
+  check('in the middle of a sentence there: to record, with that place to hear', steps(v).V01 === 'todo' && line(v, 'V01').notTaken?.why === 'runs on' && line(v, 'V01').notTaken!.hear?.path === '/api/talks/2026-12-29-k7qd/sound/P01-1#t=10,14.5' && line(v, 'V01').notTaken!.hear!.seconds === 4.5 && !line(v, 'V01').coming && line(v, 'V01').was === undefined && !line(v, 'V01').recording && cuts('told').length === cutBefore, line(v, 'V01'));
+  a = await press('told', 'take', { line: 'V01', file: await up('told', m4a), rev: v.rev });
+  check('…and once it is recorded, nothing more of that', line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').notTaken === undefined, line(a.body, 'V01'));
+
+  film('told-2', ...TALK);
+  put('told-2', 'hold-cut', '');
+  await look('told-2');
+  for (let i = 0; i < 500 && !cuts('told-2').length; i++) await new Promise((done) => setTimeout(done, 20));
+  const mineFirst = await up('told-2', m4a);
+  const taking = scoped(() => POST(new Request('https://my-mac.example/api/record/told-2/take', { method: 'POST', body: JSON.stringify({ line: 'V01', file: mineFirst, rev: 0 }), headers: PAGE }), { params: Promise.resolve({ slug: 'told-2', act: 'take' }) } as never));
+  check('recorded while the cut is being made…', (await taking).status === 200);
+  rmSync(path.join(films, 'told-2/hold-cut'));
+  await settled('told-2');
+  v = await heard('told-2');
+  check('…the recording stays', line(v, 'V01').recording!.path.endsWith('/V01-page-1.m4a') && line(v, 'V01').from === undefined && line(v, 'V03').from === 'talk', v.sheet!.scenes[0].lines);
+
+  // it does not come out: tried again at a later look, three times; the tool's reason, when it has one, at once
+  const quietly2 = async (slug: string, times = 1): Promise<string[]> => { const say = console.warn; const said: string[] = []; console.warn = (x: string) => { said.push(x); }; try { for (let i = 0; i < times; i++) { await settled(slug); await rest(); } } finally { console.warn = say; } return said; };
+  for (const [how, why] of [['gone', 'gone'], ['unwritten', 'unwritten']] as const) {
+    film(how, ...TALK); put(how, how, '');
+    const said = await quietly2(how, 3);
+    v = await look(how);
+    check(`${how}: to record, tried once, why is said, and no word of it in the log`, steps(v).V01 === 'todo' && !line(v, 'V01').coming && line(v, 'V01').notTaken?.why === why && !!line(v, 'V01').notTaken!.hear === (how !== 'gone') && cuts(how).length === 2 && said.length === 2 && !said.join().includes('spoon'), [v.sheet!.scenes[0].lines, said]);
+  }
+  film('no-cut', ...TALK); put('no-cut', 'no-cut', '');
+  await quietly2('no-cut', 3);
+  v = await look('no-cut');
+  check('it did not work: not tried again at once, and nothing said as yet', steps(v).V01 === 'todo' && !line(v, 'V01').coming && !line(v, 'V01').notTaken && cuts('no-cut').length === 2, line(v, 'V01'));
+  process.env.HARNESS_TALK_AGAIN_MS = '1';
+  await quietly2('no-cut', 6);
+  v = await look('no-cut');
+  check('…at later looks, three times in all; then why', line(v, 'V01').notTaken?.why === 'failed' && cuts('no-cut').filter((c) => c.line === 'V01').length === 3 && !line(v, 'V01').coming, [cuts('no-cut'), line(v, 'V01')]);
+  delete process.env.HARNESS_TALK_AGAIN_MS;
+
+  // the owner's recording comes through the chat: before there is a cut, and after it
+  const kitchen = (slug: string, text = 'Who has my spoon?') => put(slug, 'audio/lines.json', [{ id: 'V01', character: 'C01', own: true, verified: true, text, file: 'audio/lines/V01.wav', seconds: 1, takes: [{ recording: 'audio/own/kitchen.m4a' }] }]);
+  film('chat', ...TALK);
+  kitchen('chat');
+  v = await settled('chat');
+  await rest();
+  check('a line whose recording came through the chat: left as it is, and in the film', steps(v).V01 === 'in' && !line(v, 'V01').from && cuts('chat').map((c) => c.line).join() === 'V03', [v.sheet!.scenes[0].lines, cuts('chat')]);
+  film('later', ...TALK);
+  v = await settled('later');
+  check('the cut is there first…', line(v, 'V01').from === 'talk' && steps(v).V01 === 'right');
+  kitchen('later');
+  v = await look('later');
+  check('…then the owner records it in the chat, which is in the film now: that counts', steps(v).V01 === 'in' && !line(v, 'V01').from && !line(v, 'V01').recording, line(v, 'V01'));
+  a = await press('later', 'send', { rev: v.rev });
+  check('…and Send does not send the cut', a.status === 202 && JSON.stringify(json<{ lines: { recording: string }[] }>('later', 'voices/record/submitted-1.json').lines.map((l) => l.recording)) === JSON.stringify(['audio/own/V03-talk-1.wav']), a);
+  await filed('later');
+  v = await look('later');
+  check('…nor is it cut anew', steps(v).V01 === 'in' && cuts('later').length === 2, [steps(v), cuts('later')]);
+  put('later', 'script.md', SCRIPT.replace('Who has my spoon?', 'I asked.')); put('later', 'voices/spec.py', SPEC.replace('Who has my spoon?', 'I asked.')); make('later');
+  v = await settled('later');
+  check('…other words than the owner\'s recording has: to record, and still not from the talk', steps(v).V01 === 'todo' && cuts('later').length === 2, line(v, 'V01'));
+
+  // a part is left out, or recorded again, after the cut
+  const talkPage = (change: object, counts = 'P01-1') => writeFileSync(path.join(spoons, 'page.json'), JSON.stringify({ version: 1, rev: 2, parts: [{ part: 'P01', counts, recordings: ['P01-1', 'P01-2'].map((id) => ({ id, file: `recordings/${id}.m4a`, seconds: 20, language: 'en' })), ...change }] }));
+  for (const slug of ['out', 'anew', 'lost']) { film(slug, ...TALK); await settled(slug); }
+  a = await press('out', 'take', { line: 'V03', file: await up('out', m4a), rev: 0 });
+  await heard('out');
+  talkPage({ out: true });
+  make('out');
+  v = await look('out');
+  check('the part is left out: its cut is not the line\'s any more, and what the owner recorded is', steps(v).V01 === 'todo' && !line(v, 'V01').recording && !line(v, 'V01').coming && line(v, 'V03').recording!.path.endsWith('/V03-page-1.m4a'), v.sheet!.scenes[0].lines);
+  copyFileSync(path.join(spoons, 'recordings', 'P01-1.stt.json'), path.join(spoons, 'recordings', 'P01-2.stt.json'));
+  talkPage({}, 'P01-2');
+  make('anew');
+  v = await settled('anew');
+  check('the part is recorded again: the line comes out of the new one', line(v, 'V01').recording!.path.endsWith('/V01-talk-2.wav') && steps(v).V01 === 'right', line(v, 'V01'));
+  renameSync(spoons, `${spoons}-away`);
+  make('lost');
+  v = await settled('lost');
+  check('the talk is gone altogether: nothing changes', line(v, 'V01').from === 'talk' && line(v, 'V01').recording!.path.endsWith('/V01-talk-1.wav') && steps(v).V03 === 'right', v.sheet!.scenes[0].lines);
+  renameSync(`${spoons}-away`, spoons);
+  talkPage({});
+  film('spelt', ...TALK);
+  v = await settled('spelt');
+  await press('spelt', 'send', { rev: v.rev });
+  await filed('spelt');
+  put('spelt', 'voices/spec.py', `${SPEC}EQUIV = {'spoon': 'ladle'}\n`);
+  make('spelt');
+  v = await settled('spelt');
+  await rest();
+  check('another spelling to go by, and the same words: in the film as it is', steps(v).V01 === 'in' && cuts('spelt').length === 2, [steps(v), cuts('spelt')]);
+  film('machine', '--own', 'C01', '--talk', '2026-12-29-k7qd');
+  await press('machine', 'voice', { character: 'C01', voice: 'ai', rev: 0 });
+  await settled('machine');
+  check('an AI voice for them: nothing is taken from the talk', cuts('machine').length === 0);
 
   // ---- a director's film
   film('reel', '--own', 'C01', '--goes-on', 'director');

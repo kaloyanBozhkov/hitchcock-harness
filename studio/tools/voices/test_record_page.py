@@ -287,6 +287,26 @@ class Filing(Film):
         self.assertNotEqual(p.wait(20), 0); self.assertLess(time.time() - began, 15); time.sleep(0.3)
         self.assertEqual(subprocess.run(['pgrep', '-f', self.film + '.*V01-page-1.wav'], capture_output=True).stdout, b'')            # Whisper went with it
 
+    def test_a_cut_gives_way_to_a_recording_that_comes_meanwhile(self):
+        """Send takes a cut out of the talk along while the chat's own run is still writing the owner's recording of that line: that one stays. A page's
+        recording, and a cut in the place of a cut, go in as ever"""
+        import film
+        def named(line, words, name):
+            sent = self.record(line, words); new = f'audio/own/{line}-{name}.wav'
+            for e in ('.wav', '.said.json'): os.rename(os.path.join(self.film, sent['recording'][:-4] + e), os.path.join(self.film, new[:-4] + e))
+            return dict(sent, recording=new)
+        of = lambda line: next(l for l in self.lines_file() if l['id'] == line)['takes'][0]['recording']
+        kitchen, cut, more = named('V01', 'Who has my spoon?', 'kitchen'), named('V01', 'Who has my spoon?', 'talk-1'), named('V03', 'Come in. Who sent you?', 'talk-1')
+        self.submit(1, cut, more); lock = film.lock_lines(self.film); p = self.run_file(1); time.sleep(1.5); self.assertIsNone(p.poll())                                # it waits for the chat's run…
+        subprocess.run([sys.executable, os.path.join(HERE, 'own_voice.py'), kitchen['recording'], '--lines', 'V01'], check=True, capture_output=True, pass_fds=[lock],
+                       env={**os.environ, 'FILM': self.film, 'HARNESS_APP': self.root, 'HARNESS_UV': self.uv, 'HARNESS_LINES_LOCK': str(lock)}); was = self.lines_file(); os.close(lock)      # …which has filed the line
+        self.assertIn('V01 in, V03 in', p.communicate()[0]); self.assertEqual((of('V01'), of('V03')), ('audio/own/V01-kitchen.wav', 'audio/own/V03-talk-1.wav')); d = self.filed(1); self.assertEqual((d['lines'][0]['transcript'], d['missing']), ('Who has my spoon?', ['V04']))
+        self.assertEqual(next(l for l in self.lines_file() if l['id'] == 'V01')['sig'], next(l for l in was if l['id'] == 'V01')['sig'])
+        self.submit(2, self.record('V01', 'Who has my spoon?', 2), named('V03', 'Come in. Who sent you?', 'talk-2')); self.file(2); self.assertEqual((of('V01'), of('V03')), ('audio/own/V01-page-2.wav', 'audio/own/V03-talk-2.wav'))
+
+    def lines_file(self):
+        with open(os.path.join(self.film, 'audio', 'lines.json'), encoding='utf-8') as fh: return json.load(fh)
+
     def test_heard_wrong_and_words_of_their_own(self):
         said = dict(self.record('V01', 'Who has my spool?'), answer='script', heard='Who has my spool'); mine = dict(self.record('V03', 'Come in. Who told you?'), answer='mine', heard='Come in. Who told you?')
         self.check(said); self.submit(1, said, mine); self.assertIn('V01 in, V03 mine', self.file(1, code=1)); one, three = self.filed(1)['lines']

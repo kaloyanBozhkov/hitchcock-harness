@@ -345,6 +345,7 @@ class Hear(Transcript):
     def test_a_word_is_not_stretched_over_a_pause(self):
         self.record('P02-1', W(('process', 1.0, 7.0), ('ready', 7.0, 7.4), ('-made', 7.4, 8.0)), voice=[(1, 2), (7, 8)], room=0.0005); self.hear('P02-1'); d = self.read('recordings/P02-1.stt.json')
         self.assertEqual(d['words'][0]['end'], 7.0); self.assertAlmostEqual(d['times'][0][1], 2.0, delta=0.1)                       # what Whisper wrote stays
+        (p, q), = [r for r in d['rests'] if r[0] < 7 and r[1] > 2]; self.assertAlmostEqual(p, 2.0, delta=0.1); self.assertAlmostEqual(q, 7.0, delta=0.1)       # where a line can be cut out (test_talk_lines.py)
         T = self.read()['parts'][1]; self.assertEqual([p['text'] for p in T['text']], ['process', 'ready-made']); self.assertAlmostEqual(T['words'][0]['end'], 2.0, delta=0.1)
 
     def test_killed_halfway(self):

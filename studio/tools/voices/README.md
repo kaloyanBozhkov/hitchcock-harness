@@ -39,8 +39,9 @@ recording, so the spec matches the file.
 | `own_voice.py` | `own_voice.py <recording> [--lines V05 …] [--character C01] [--how raw\|clean\|studio] [--said V05]` | a person's own recording as a character's lines, found in it by their words (Own recordings, below) → `audio/own/`, `audio/raw/<VID>-<name>-<n>.own.wav`, then `record.py` |
 | `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
 | `voice_box.py` | `voice_box.py install` · `voices` · `say <in> <out.wav> --as <voice>` · `measure` · `check` · `remove` | a person's line in another voice, made on this Mac (In another voice, below) |
-| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
+| `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director] [--talk <slug>]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
 | `talk.py` | `talk.py new --title "…" [--ask "…" …] [--language en\|bg] [--slug …]` · `list` · `hear`, `write` (the app's) | a talk: what the owner tells their phone before there is a film; its folder and its link; then written down (A talk, below) → `assets/talks/<slug>/` |
+| `talk_lines.py` | `talk_lines.py cut --line V05` (the app's) | a line the person said in a talk already, cut out of it (Lines out of a talk, below) → `audio/own/V05-talk-1.wav` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -184,16 +185,17 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   never runs `spec.py`. The link opens on the phone when the app was started with
   `npm run dev:remote`, or when `HARNESS_PHONE_URL` is set (the app's README, Your phone).
 - **Run it again** when a line, a scene or a name changed; the link stays the same. Until then the page says that the script
-  changed. `--own` and `--goes-on` are kept from the last run when they are not given.
+  changed. `--own`, `--goes-on` and `--talk` are kept from the last run when they are not given.
 - **The two files have to hold the same lines,** word for word (as `record.py` compares them), by the same speaker, in the same
   order. Each one that differs is named, nothing is written, and the run ends with exit 1. Never mend it by changing the locked script
   without the user's word.
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
+- `--talk 2026-12-29-k7qd`: the film is made from that talk, and what the person said there needs no recording (Lines out of a talk, below).
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
 - `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,
   `gap`: seconds from the last word of the line before to its first, `words`, `fold`: the words as they are compared, and `read`: with
-  their `(beat)`s and `[directions]`), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+  their `(beat)`s and `[directions]`; and `talk`: `recording`, `part`, `first`, `last`, `start`, `end`, the place of a line that is in the talk, and `why` when it is to be recorded all the same), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and
@@ -239,7 +241,7 @@ rest of the folder is the app's, and only to be read:
 - `recordings/P02-1.stt.json`: what Whisper wrote, untouched. A word with `second` came from the second try: where somebody clearly speaks and
   Whisper wrote nothing for 3 s and more, it hears that stretch again in pieces of 7 s at most, and a piece it is sure of counts. Beside it `invented`, the words nobody said ("Thank you." over silence or a beep; not in the
   transcript, which says how many were left out and where), `without_words`, the stretches of 3 s and
-  more where somebody clearly speaks and that gave nothing either (both transcripts name them at their place), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
+  more where somebody clearly speaks and that gave nothing either (both transcripts name them at their place), `times`, each word without the silence next to it, over which Whisper stretches it, and `rests`, where the voice rests. `P02-1.hearing.json`: how far a run
   is, or why it did not work.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording, and
   `aside/` has sound that belongs to nothing; the app takes a file away only when a kept recording holds the same bytes. Put nothing in here: an
@@ -253,6 +255,30 @@ The folder is named after the day and four letters, never the title: a folder's 
 through a link in it, so put files there, not links.
 
 What is said in a talk stays there: never into the repo, an issue or a log.
+
+### Lines out of a talk
+
+```bash
+python3 tools/voices/record_page.py make --film $FILM --own C01 --talk 2026-12-29-k7qd     # prints which lines are in the talk, and which are to record
+```
+
+- **Which lines:** those the person speaks that the talk has word for word, as `own_voice.py` compares words, in a part that counts and in the
+  character's language. One word changed, and the line is to be recorded. An "um" that Whisper wrote down makes it another line; one that it left
+  out is heard, so listen.
+- **Only where it can be cut out cleanly** (`talk.py` `span()`). The voice has to rest at both ends: a full stop and 0.15 s of quiet, or a comma and 0.25 s; the cut is in the middle
+  of that rest. And nothing may be in the line that nobody knows of: more than half a second of sound without a word (Whisper leaves out speech now and then, and says
+  nothing), or a pause of more than 1.5 s. Else the line is to be recorded: `make` names it with its place and says why, and so does the page, with Listen. Another
+  passage may do: whole sentences mostly can be taken. Said twice, the last one that can be cut out counts.
+- Why so strict: Whisper's own times are more than 60 ms off at a third of the words that run on, and without a stop or a comma every second pause was
+  the wrong one, since it likes to put a "to" or a "by" before the pause that is said after it. Measured on twelve readers of LibriSpeech (LibriVox readings with
+  known word times): 161 of 215 sentence ends were taken, 125 of 206 whole sentences, and of 524 ends one lost more than 20 ms of a word (21 ms). On 14 other readers, on whom nothing was set: 109 of 185 sentences, and one of 380 ends (64 ms). Free speech
+  and other languages were not measured.
+- **When the page is looked at,** the app cuts each one out (`talk_lines.py cut --line V05`), one after the other, and shows it as recorded: "From your talk. Keep
+  it, or record it again." Send files it like any other. It never takes the place of something the person recorded, on the page or in a chat, also when that came
+  later. A cut that was not sent yet goes when `make` finds the line elsewhere or not at all: its words changed, or the part was left out or recorded again. The talk is only read,
+  and when it is gone, what was cut stays.
+- The rests are written down with the words (`rests` in `recordings/P02-1.stt.json`). A part from before they were has none: they are measured when a line is cut out of it, and `make` says
+  that the page will tell.
 
 ## Where a line's words start and end
 
