@@ -17,8 +17,8 @@ import { canWrite, readTranscript, wordsOf, type Words } from './words';
 
 const MAX_TITLE = 120;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
-/** Whisper's words `from` to `to`, which were `was`, are `text`. */
-export interface Mend { from: number; to: number; was: string; text: string }
+/** Whisper's words `from` to `to`, which were `was`, said `at` that second, are `text`. */
+export interface Mend { from: number; to: number; at: number; was: string; text: string }
 /** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
  *  stands beside it (`tail`). */
 export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; /** mends.ts */ mends?: Mend[] }

@@ -708,6 +708,20 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     check('the text can\'t be written just now: said, and what was put right is safe', later_.status === 409 && later_.body.error?.startsWith('It is saved.') === true && later_.body.stale === undefined && readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'), later_);
     rmSync(dir('mend', 'transcript.json'), { recursive: true }); restart();
     await until('…and it comes by itself', (x) => both_(x) && words(x, 1)[0]?.text === 'Then', 'mend');
+    // P01 is written down again, with two words more in front, half a second in all: the mends go with their words
+    const [stt_, had_] = [dir('mend', 'recordings/P01-1.stt.json'), readFileSync(dir('mend', 'recordings/P01-1.stt.json'), 'utf8')];
+    const heard_ = JSON.parse(had_) as { words: { text: string; start: number; end: number }[]; times: number[][] };
+    const [move, few] = [([a, b]: number[]) => [a + 0.3, b + 0.3], [[0, 0.1], [0.1, 0.2]]];
+    writeFileSync(stt_, JSON.stringify({ ...heard_, words: [...few.map(([start, end]) => ({ type: 'word', text: 'Well', start, end, probability: 0.9 })), ...heard_.words.map((w) => ({ ...w, start: w.start + 0.3, end: w.end + 0.3 }))], times: [...few, ...heard_.times.map(move)] }));
+    const saidIn = (x: TalkView, i = 0) => words(x, i).map((w) => w.text).join(' ');
+    e = await mend(9, change('P01', 9, 9, 'Jimmy?'));
+    check('written down again: one more mend, and those before it went with their words', e.status === 200 && saidIn(e.body) === 'Well Well Zoë <b> 小明</b> lil jimmy jim-jam said "Spoon bays! Ask Jimmey. Jimmy?', saidIn(e.body));
+    writeFileSync(stt_, JSON.stringify({ ...heard_, words: heard_.words.map((w, i) => (i === 1 ? { ...w, text: 'Jimena' } : w)) }));
+    e = await mend(10, change('P01', 5, 5, 'Ask'));
+    check('another word there now: it stays as it is heard, and the director reads what was put right', saidIn(e.body).startsWith('Zoë <b> 小明</b> Jimena said "Spoon') && files_()[0].includes('(the owner put “jimmey” right here: “lil jimmy jim-jam”.'), files_()[0]);
+    writeFileSync(stt_, had_);
+    e = await mend(11, change('P01', 7, 7));
+    check('…it is not lost: the word is there again, and so is the mend', saidIn(e.body).includes('lil jimmy jim-jam said') && !files_()[0].includes('(the owner put'), saidIn(e.body));
     v = await look('mend');
     await post('mend', 'language', { part: 'P02', language: 'en', rev: v.rev });
     check('the language it had: nothing is lost', readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'));
