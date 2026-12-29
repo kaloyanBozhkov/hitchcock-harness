@@ -398,6 +398,8 @@ async function main(): Promise<void> {
   // ---- recorded again, and called off: never in the old one's place, however long it is
   mkdirSync(dir('off')); writeFileSync(dir('off', 'talk.json'), JSON.stringify({ version: 1, title: 'The lid', ask: [], language: 'en', made: '2026-12-29T09:00:00.000Z' }));
   await record('off', 'off-00001', six);
+  // an hour ago: what is recorded again here is later, also when quiet() puts it back 11 minutes
+  writeFileSync(dir('off', 'page.json'), readFileSync(dir('off', 'page.json'), 'utf8').replace(/"at": "[^"]+"/, `"at": "${new Date(Date.now() - 3_600_000).toISOString()}"`));
   const again = { ext: 'm4a', language: 'en', part: 'P01' };
   const counts = (x: TalkView) => `${x.parts[0].id} of ${1 + (x.parts[0].others?.length ?? 0)}`;
   await start('off', 'off-00002', again); await piece('off', 'off-00002', 0, ten.subarray(0, 30_000));
