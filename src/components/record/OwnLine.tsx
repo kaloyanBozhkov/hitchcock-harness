@@ -10,29 +10,11 @@ import { speltByEar } from './alike';
 import { differ, type Piece } from './differ';
 import { heardOf, type Which } from './heard';
 import { LineSoundChoice } from './HowItSounds';
-import { Choice, isMic, LIT, MicNote, Tap, Words } from './parts';
+import { Choice, isMic, LIT, Mark, Meter, MicNote, Tap, Words } from './parts';
 import type { Recorder, RecorderState } from './recorder';
 import type { Pending, RecordStore } from './useRecord';
-import { useRunning } from './useRecorder';
-
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 const WHICH = [['before', 'Before'], ['after', 'After']] as const;
-
-/** The seconds and how loud it is, drawn apart from the page. */
-function Meter({ recorder }: { recorder: Recorder }) {
-  const { seconds, level } = useRunning(recorder);
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-3">
-      <span role="timer" className="flex-none font-mono text-[15px] tabular-nums">{clock(seconds)}</span>
-      <span aria-hidden="true" data-level={level.toFixed(2)} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-edge">
-        <span className="block h-full origin-left rounded-full bg-bad" style={{ transform: `scaleX(${level})` }} />
-      </span>
-    </span>
-  );
-}
-
-const Mark = ({ stop }: { stop?: boolean }) => <span aria-hidden="true" className={cn('size-3 flex-none', stop ? 'rounded-[2px] bg-bg' : 'rounded-full bg-bad')} />;
 
 const Said = ({ pieces }: { pieces: Piece[] }) => pieces.map((p, i) => <span key={i} className={cn(p.differs ? 'font-medium text-ink' : 'text-sub')}>{i > 0 && ' '}{p.text}</span>);
 
