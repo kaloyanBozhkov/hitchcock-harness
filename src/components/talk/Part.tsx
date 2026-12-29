@@ -5,7 +5,7 @@ import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
-import { big, givenUp, partWords, STAY } from './say';
+import { big, farOf, givenUp, partWords, STAY } from './say';
 import type { Sending } from './sending';
 import { TalkText } from './TalkText';
 import type { TalkStore } from './useTalk';
@@ -13,8 +13,8 @@ import type { TalkStore } from './useTalk';
 const ROW = 'flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0';
 const SMALL = 'm-0 text-[13px] leading-normal [overflow-wrap:anywhere]';
 
-function Head({ name, seconds, more, dim }: { name: string; seconds: number; more?: string; dim?: boolean }) {
-  return <h3 className={cn('m-0 text-[15px] font-medium leading-snug', dim ? 'text-sub' : 'text-ink')}>{name} · <span className="tabular-nums">{clock(seconds)}</span>{more && ` · ${more}`}</h3>;
+function Head({ name, seconds, more, dim }: { name: string; /** 0: not known yet. */ seconds: number; more?: string; dim?: boolean }) {
+  return <h3 className={cn('m-0 text-[15px] font-medium leading-snug', dim ? 'text-sub' : 'text-ink')}>{name}{seconds > 0 && <> · <span className="tabular-nums">{clock(seconds)}</span></>}{more && ` · ${more}`}</h3>;
 }
 
 /** Try again, or let it go: that is asked once more, since nothing brings it back to this page. */
@@ -35,13 +35,14 @@ export function Refused({ name, onAgain, onRemove }: { /** Of what, for a screen
 
 /** Where a recording of this page stands on its way to the Mac. */
 function Way({ sending: s, name, store, onGone }: { sending: Sending; name: string; store: TalkStore; onGone?: () => void }) {
-  if (s.trouble !== 'refused' && s.trouble !== 'gone') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? 'Saving…' : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
+  if (s.trouble !== 'refused' && s.trouble !== 'gone') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? `Saving…${farOf(s)}` : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
   // removed now, it would be gone with the piece that has all the words
   if (!givenUp(s)) return <p role="status" className={cn(SMALL, 'text-warn')}>Your Mac can’t use it yet. The rest of it may still come: keep this page open.</p>;
   return (
     <>
-      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} {s.loose ? 'It stays here until you close the page.' : 'It stays on this phone.'}</p>
-      <Refused name={name} onAgain={() => store.tryAgain(s.take)} onRemove={() => { store.remove(s.take); onGone?.(); }} />
+      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'}{s.file ? '' : s.loose ? ' It stays here until you close the page.' : ' It stays on this phone.'}</p>
+      {/* a file is still where it was picked, and as it is it won't do */}
+      <Refused name={name} onAgain={s.file ? undefined : () => store.tryAgain(s.take)} onRemove={() => { store.remove(s.take); onGone?.(); }} />
     </>
   );
 }
@@ -50,7 +51,7 @@ function Way({ sending: s, name, store, onGone }: { sending: Sending; name: stri
 export function NewPart({ sending, again, store, onGone }: { sending: Sending; /** The number of the part that it is once more. */ again?: number; store: TalkStore; /** The owner removed it, and its buttons with it. */ onGone: () => void }) {
   const { ended } = sending;
   if (!ended) return null;
-  const name = again ? `${big(partWords(again))}, recorded again` : 'New part';
+  const name = again ? `${big(partWords(again))}, recorded again` : sending.file ? 'Added recording' : 'New part';
   return (
     <li className={ROW}>
       <Head name={name} seconds={ended.seconds} />

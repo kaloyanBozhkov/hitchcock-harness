@@ -50,9 +50,9 @@ const WRITE_MS = 5000;
 interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number; at: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true; /** Writes to the browser's storage that take too long. */ slow: number; /** One failed. */ torn?: true; /** The Mac knows that it is `spare`. */ told?: true }
 
 /** A recording on its way from one talk to another. */
-export interface Moved { take: string; ext: BeginBody['ext']; language: BeginBody['language']; ended: Pick<NonNullable<Sending['ended']>, 'how' | 'seconds'>; pieces: KeptPiece[] }
+export interface Moved { take: string; ext: BeginBody['ext']; language: BeginBody['language']; /** Made elsewhere. */ file?: true; ended: Pick<NonNullable<Sending['ended']>, 'how' | 'seconds'>; pieces: KeptPiece[] }
 
-const bodyOf = ({ is: { take, ext, language, part, spare } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}), ...(spare ? { spare } : {}) });
+const bodyOf = ({ is: { take, ext, language, part, spare, file } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}), ...(spare ? { spare } : {}), ...(file ? { file } : {}) });
 
 /** The page's addresses for its sound. */
 export interface Addresses { make: (b: Blob) => string; letGo: (url: string) => void }
@@ -248,9 +248,9 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
       show();
       if (h.is.ended) letGo(h.is.ended.url);
     },
-    /** One of another talk comes here, under a new id; over when it is stored, or can't be. */
-    bring: async ({ take, ext, language, ended, pieces }: Moved): Promise<void> => {
-      const h = fresh({ take, ext, language });
+    /** One of another talk comes here, under a new id, or one that was made elsewhere; over when it is stored, or can't be. */
+    bring: async ({ take, ext, language, file, ended, pieces }: Moved): Promise<void> => {
+      const h = fresh({ take, ext, language, ...(file ? { file } : {}) });
       held.set(take, h);
       pieces.forEach((p) => add(h, p.blob, p.upTo, p.at));
       h.is = { ...h.is, last: true, ended: { how: ended.how, seconds: ended.seconds, url: make(new Blob(h.blobs, { type: h.blobs[0]?.type })) } };
@@ -263,7 +263,7 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     /** All there is of one that has ended, for another talk. */
     whole: (take: string): Omit<Moved, 'take'> | undefined => {
       const h = held.get(take);
-      return h?.is.ended && { ext: h.is.ext, language: h.is.language, ended: h.is.ended, pieces: h.blobs.map((blob, i) => ({ blob, upTo: h.marks[i].upTo, at: h.marks[i].at })) };
+      return h?.is.ended && { ext: h.is.ext, language: h.is.language, ...(h.is.file ? { file: true as const } : {}), ended: h.is.ended, pieces: h.blobs.map((blob, i) => ({ blob, upTo: h.marks[i].upTo, at: h.marks[i].at })) };
     },
     look,
     elsewhere: () => elsewhere,

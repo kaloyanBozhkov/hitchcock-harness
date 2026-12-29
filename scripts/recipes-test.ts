@@ -88,15 +88,14 @@ for (const line of [`a blocky character is ${boxes.default.toFixed(1)} m tall an
   if (!model.includes(line)) fail(`model.md does not say: ${line}`);
 
 // The studio's tools as a recipe names them: every one is there and takes the command and the flags it is given, and every guide and
-// template it points to is there. `coming`: what the recipe itself says may not be there yet (recipes/talk.md, "Not there yet"), as it
-// writes it; a tool that is all missing has no command or flag to look at. Returns how much was looked at.
+// template it points to is there. A tool that is missing has no
+// command or flag to look at. Returns how much was looked at.
 const TOOLS = path.resolve('studio', 'tools');
 const PY = (readdirSync(TOOLS, { recursive: true }) as string[]).filter((f) => f.endsWith('.py'));
 const source = (f: string): string => readFileSync(path.join(TOOLS, f), 'utf8');
 const KIT = PY.filter((f) => f.startsWith('previz/kit/')).map(source).join('\n');
-function checkTools(name: string, recipe: string, coming = ''): { tools: number; flags: number } {
+function checkTools(name: string, recipe: string): { tools: number; flags: number } {
   const code = [...recipe.replace(/```(python|json|markdown)[\s\S]*?```/g, '').matchAll(/```sh\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2]);
-  const missing = (what: string, why: string): void => { if (!coming.includes(what)) fail(`${name}${why}`); };
   // a tool is named by its path from the studio folder or by its name alone; the film's own voices/spec.py is no tool
   const found = new Map<string, string>();
   const gone = new Set<string>();
@@ -104,7 +103,7 @@ function checkTools(name: string, recipe: string, coming = ''): { tools: number;
     const base = path.basename(named);
     if (base === 'spec.py') continue;
     const file = PY.find((f) => `tools/${f}` === named) ?? (named === base ? PY.find((f) => path.basename(f) === base) : undefined);
-    if (file) found.set(named, source(file)); else { gone.add(named); missing(base, ` names ${named}, which is not in studio/tools`); }
+    if (file) found.set(named, source(file)); else { gone.add(named); fail(`${name} names ${named}, which is not in studio/tools`); }
   }
   let flags = 0;
   for (const c of code) {
@@ -112,13 +111,13 @@ function checkTools(name: string, recipe: string, coming = ''): { tools: number;
     const here = [...found].filter(([named]) => c.includes(named));
     for (const [named, text] of here) {
       const command = c.split(named)[1].match(/^ ([a-z]+)\b/)?.[1];
-      if (command && !text.includes(`'${command}'`)) missing(`${path.basename(named)} ${command}`, `: ${named} has no command ${command}`);
+      if (command && !text.includes(`'${command}'`)) fail(`${name}: ${named} has no command ${command}`);
     }
     // a scene script takes the kit's flags, and a flag written alone is one of a tool the recipe names
     const text = [...(here.length ? here : [...found]).map(([, t]) => t), ...(!here.length || c.includes('blender_run.py') ? [KIT] : [])].join('\n');
     for (const [flag] of c.matchAll(/--[a-z][a-z-]+/g)) {
       flags++;
-      if (!text.includes(flag)) missing(flag, `: nothing takes ${flag} in "${c.slice(0, 80)}"`);
+      if (!text.includes(flag)) fail(`${name}: nothing takes ${flag} in "${c.slice(0, 80)}"`);
     }
   }
   for (const [doc] of recipe.matchAll(/\b(?:tools\/[\w/-]+|templates\/[\w/-]+)\.md\b/g)) if (!existsSync(path.resolve('studio', doc))) fail(`${name} points to ${doc}, which is not there`);
@@ -331,15 +330,13 @@ for (const n of ['take-faults.md', 'take-faults-mine.md', 'take-faults-owner.md'
 // …and nobody's own words are in the one that git tracks
 if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'utf8'))) fail('studio/take-faults-owner.md has entries: it ships empty, a user\'s own belong in take-faults-mine.md, which git ignores');
 
-// from a talk to a film (recipes/talk.md): read by whoever directs from the chat, so it is none of Alma's RECIPES. What it names is there,
-// or stands in its own table of what is still to come; a recipe it sends to has the part it names; and its plan keeps its own rule.
+// from a talk to a film (recipes/talk.md): read by whoever directs from the chat, so it is none of Alma's RECIPES. What it names is there;
+// a recipe it sends to has the part it names; and its plan keeps its own rule.
 {
   const name = 'talk.md';
   const talk = readFileSync(path.join(path.dirname(RECIPES.blender), name), 'utf8');
-  const [, later = ''] = talk.split('\n## Not there yet\n');
-  const coming = later.split('\n').filter((l) => l.startsWith('| `')).map((l) => l.split('|')[1]).join('\n');
-  const { tools, flags } = checkTools(name, talk, coming);
-  if (!coming || tools < 4 || flags < 8) fail(`${name}: only ${tools} tools and ${flags} flags found, or no "Not there yet" (it moved?)`);
+  const { tools, flags } = checkTools(name, talk);
+  if (tools < 4 || flags < 8) fail(`${name}: only ${tools} tools and ${flags} flags found`);
   for (const [, r, part] of talk.matchAll(/`recipes\/([\w-]+\.md)`(?:, from "([^"\n]+)")?/g)) {
     const file = path.join(path.dirname(RECIPES.blender), r);
     if (!existsSync(file)) fail(`${name} sends to recipes/${r}, which is not there`);

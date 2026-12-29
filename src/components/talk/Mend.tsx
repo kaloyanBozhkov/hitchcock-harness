@@ -19,7 +19,7 @@ export function MendField({ part, at, busy, onPlace, onSave, onBack, onClose }: 
   const [now, heard] = [textAt(part, at), heardAt(part, at)];
   const [typed, setTyped] = useState(bare(now));
   // in the tap itself, or a phone does not bring its keyboard
-  useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.select(); }, []);
+  useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
   // the field and its buttons in sight, also when a keyboard takes half of the page
   useLayoutEffect(() => {
     const see = () => { field.current?.scrollIntoView({ block: 'center' }); field.current?.form?.scrollIntoView({ block: 'nearest' }); };
@@ -32,11 +32,12 @@ export function MendField({ part, at, busy, onPlace, onSave, onBack, onClose }: 
   const mended = words.slice(i, j + 1).some((w) => w.heard !== undefined && w.heard !== w.text);
   const unsure = words.slice(i, j + 1).some((w) => w.unsure);
   const same = typed.trim() === bare(now);
-  // all of it marked again, or what is typed next stands behind it
-  useLayoutEffect(() => { if (same) field.current?.select(); }, [at.from, at.to]);
+  // all of it marked, also when a word was taken in, or what is typed next stands behind it
+  const mark = useRef(true);
+  useLayoutEffect(() => { if (mark.current) field.current?.select(); mark.current = false; });
   const take = (next: Place) => {
     // what is typed already stays; what is only what stood there takes the new word in
-    if (same) setTyped(bare(textAt(part, next)));
+    if (same) { setTyped(bare(textAt(part, next))); mark.current = true; }
     onPlace(next);
     field.current?.focus();
   };

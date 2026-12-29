@@ -173,14 +173,14 @@ class TheCut(Spoon):
         super().setUp(); self.sound = {}
         for p in SAID: self.record(p)
 
-    def record(self, p, room=0.002):
-        """The part's recording: each word a tone of its own over a hiss."""
+    def record(self, p, room=0.002, kind='m4a', how=('-c:a', 'alac', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '5000000')):
+        """The part's recording: each word a tone of its own over a hiss. As the page records it, or another kind of file."""
         R = np.random.default_rng(4); x = R.normal(0, room, 20 * self.RATE); t = np.arange(len(x)) / self.RATE
         for k, w in enumerate(self.words[p]):
             on = (t >= w['start']) & (t < w['end']); d = np.minimum(t[on] - w['start'], w['end'] - t[on]); x[on] += 0.2 * np.minimum(d / 0.01, 1) * np.sin(2 * np.pi * self.tone(k) * t[on])
         src = os.path.join(self.root, 'x.wav'); self.sound[p] = x
         subprocess.run([FFMPEG, '-y', '-v', 'error', '-f', 'f32le', '-ar', str(self.RATE), '-ac', '1', '-i', '-', '-c:a', 'pcm_s16le', src], input=x.astype('<f4').tobytes(), check=True)
-        subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', src, '-c:a', 'alac', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '5000000', os.path.join(self.talk, 'recordings', p + '-1.m4a')], check=True)
+        subprocess.run([FFMPEG, '-y', '-v', 'error', '-i', src, *how, os.path.join(self.talk, 'recordings', f'{p}-1.{kind}')], check=True)
 
     @staticmethod
     def tone(k): return 300 + 130 * (k % 8)
@@ -212,6 +212,18 @@ class TheCut(Spoon):
             a = round((W[i]['start'] - lead) * self.RATE); was = self.sound[p][a:a + len(y)]; k = self.RATE // 50; self.assertLess(np.abs(was - y)[k:-k].max(), 0.001); self.assertLess(np.abs(np.concatenate([y[:5], y[-5:]])).max(), 0.001)       # as it was, and no click at the edge
         self.assertEqual(self.folder(), before); self.assertEqual(sorted(os.listdir(os.path.join(self.film, 'audio', 'own'))), [f'V0{n}-talk-1.{e}' for n in (1, 2) for e in ('stt.json', 'wav')])
         self.assertEqual(self.cut('V01')['file'], 'audio/own/V01-talk-2.wav')       # never over another
+
+    def test_a_part_that_was_made_elsewhere(self):
+        """a voice memo, lossless or not, an mp3 of either kind, a wav (the page's Add a recording): cut out at the same place"""
+        self.lines(('V01', 'C01', 'And yes it was silver and it was mine.'), ('V02', 'C01', 'Yes.')); rec = self.page['parts'][1]['recordings'][0]; os.remove(os.path.join(self.talk, rec['file']))
+        for kind, *how in (('m4a', '-c:a', 'aac', '-b:a', '64k'), ('m4a', '-c:a', 'alac'), ('mp3', '-c:a', 'libmp3lame', '-q:a', '5'), ('mp3', '-c:a', 'libmp3lame', '-b:a', '128k', '-write_xing', '0'), ('wav', '-c:a', 'pcm_s16le')):
+            self.record('P02', kind=kind, how=how); rec['file'] = f'recordings/P02-1.{kind}'; self.put(self.talk, 'page.json', self.page); self.make('--own', 'C01', '--talk', SLUG); W = self.words['P02']
+            for lid, first, n in (('V01', 'And', 8), ('V02', 'Yes.', 1)):
+                got = self.cut(lid); self.assertEqual(got['state'], 'cut', (how, got)); y = self.read(got['file']); i = next(k for k, w in enumerate(W) if w['text'] == first); self.assertEqual(sorted(self.heard(y, 'P02')), sorted({(i + k) % 8 for k in range(n)}), how)
+                # where the first word begins: as in the recording, to 60 ms (an mp3 has a little silence of its own in front)
+                with open(os.path.join(self.film, got['file'][:-4] + '.stt.json'), encoding='utf-8') as fh: at = json.load(fh)['words'][0]['start']
+                loud = np.convolve(np.abs(y), np.ones(480) / 480, 'same'); self.assertAlmostEqual(np.argmax(loud > 0.05) / self.RATE, at, delta=0.06, msg=how)
+            os.remove(os.path.join(self.talk, rec['file']))
 
     def test_a_part_from_before_the_rests_were_noted(self):
         """they are measured then, and nothing is written into the talk"""

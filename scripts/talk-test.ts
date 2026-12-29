@@ -10,7 +10,7 @@
 // Needs ffmpeg, ffprobe and the studio's Python. The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   const start = (slug: string, take: string, more: object = {}) => post<{ have: number }>(slug, 'begin', { take, ext: 'm4a', language: 'en', ...more });
   const dir = (slug: string, ...rel: string[]) => path.join(talks, slug, ...rel);
   /** A whole recording as the page sends it. */
-  const record = async (slug: string, take: string, file: Buffer, { how = 'stop', step = 20_000, ...more }: { how?: string; step?: number; ext?: string; language?: string; part?: string } = {}) => {
+  const record = async (slug: string, take: string, file: Buffer, { how = 'stop', step = 20_000, ...more }: { how?: string; step?: number; ext?: string; language?: string; part?: string; file?: boolean } = {}) => {
     await start(slug, take, more);
     for (let at = 0; at < file.length; at += step) await piece(slug, take, at, file.subarray(at, at + step));
     return post(slug, 'end', { take, bytes: file.length, how });
@@ -489,10 +489,10 @@ async function main(): Promise<void> {
   // ---- what is no sound recording
   const no = async (take: string, file: Buffer, ext = 'm4a') => (await record('bad', take, file, { ext })).status;
   mkdirSync(dir('bad')); copyFileSync(dir('spoon', 'talk.json'), dir('bad', 'talk.json'));
-  check('refused by what it is, not by its name: text, a playlist, a film, two tracks, a plain wav', (await Promise.all([
+  check('refused by what it is, not by its name: text, a playlist, a film, two tracks, another kind', (await Promise.all([
     no('bad-00001', Buffer.from('hello, this is no sound at all')), no('bad-00002', Buffer.from(`#EXTM3U\n#EXTINF:1,\nfile://${path.join(root, 'ten.m4a')}\n`)),
     no('bad-00003', made('film.mp4', '-i', 'testsrc=d=1', '-pix_fmt', 'yuv420p')), no('bad-00004', made('two.m4a', '-i', 'sine=300:d=1', '-f', 'lavfi', '-i', 'sine=400:d=1', '-map', '0', '-map', '1')),
-  ])).every((x) => x === 422) && (await no('bad-00005', made('a.wav', '-i', 'sine=300:d=1'))) === 422);
+  ])).every((x) => x === 422) && (await no('bad-00005', made('a.aiff', '-i', 'sine=300:d=1'))) === 422);
   check('…no part, and all of them set aside as they came', (await look('bad')).parts.length === 0 && !existsSync(dir('bad', 'recordings')) && readFileSync(dir('bad', '.incoming/bad-00001.refused.m4a'), 'utf8').startsWith('hello'));
   check('nothing in it: refused, begin again', (await start('bad', 'bad-00006')).status === 200 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 422 && (await post('bad', 'end', { take: 'bad-00006', bytes: 0, how: 'stop' })).status === 410);
   e = await record('bad', 'bad-00007', webm);
@@ -500,7 +500,7 @@ async function main(): Promise<void> {
 
   // ---- limits
   for (const take of ['', 'short', '../../../x', 'take/0001', 'x'.repeat(65), 'take.0001', 7]) check(`no recording of the page's: "${String(take).slice(0, 12)}"`, (await start('bad', take as string)).status === 400 && (await post('bad', 'end', { take, bytes: 1, how: 'stop' })).status === 400);
-  check('…another kind, no language, no way to end', (await start('bad', 'bad-00008', { ext: 'mp3' })).status === 400 && (await start('bad', 'bad-00008', { language: 'xx' })).status === 400 && (await post('bad', 'end', { take: 'bad-00008', bytes: 1, how: 'x' })).status === 400);
+  check('…another kind, no language, no way to end', (await start('bad', 'bad-00008', { ext: 'ogg' })).status === 400 && (await start('bad', 'bad-00008', { language: 'xx' })).status === 400 && (await post('bad', 'end', { take: 'bad-00008', bytes: 1, how: 'x' })).status === 400);
   check('…a piece of one that was never begun', (await piece('bad', 'bad-00008', 0, six)).status === 410);
   await start('bad', 'bad-00009');
   for (const offset of ['', '-1', 'x', '1e3', '1.5']) check(`…a piece that begins at "${offset}"`, (await piece('bad', 'bad-00009', offset, six.subarray(0, 10))).status === 400);
@@ -578,11 +578,56 @@ async function main(): Promise<void> {
   check('…mended: nothing was lost', (await post('spoon', 'end', { take: 'take-0012', bytes: six.length, how: 'stop' })).body.parts.at(-1)?.take === 'take-0012');
   symlinkSync(path.join(root, 'elsewhere'), dir('linked'));
   check('a link to another folder is no talk', (await start('linked', 'take-0001')).status === 404 && outside() === there);
-  const names = readdirSync(root).filter((f) => !/\.(m4a|webm|mp4|wav)$|^(ffprobe|asked)$/.test(f)).sort();
+  const names = readdirSync(root).filter((f) => !/\.(m4a|webm|mp4|wav|mp3|aiff|png)$|^(ffprobe|asked)$/.test(f)).sort();
   check('nothing was written outside the talks but the app\'s own log', names.join() === 'assets,elsewhere,harness' && readdirSync(path.join(root, 'assets')).join() === 'talks' && readdirSync(path.join(root, 'harness')).join() === 'writes.log', names);
   const was = all(dir('spoon', 'recordings'));
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
   check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
+  // ---- made elsewhere (#251): picked on the page, or handed in by the director
+  mkdirSync(dir('else')); copyFileSync(dir('spoon', 'talk.json'), dir('else', 'talk.json'));
+  const [memo, wav, mp3] = [made('memo.m4a', '-i', 'sine=300:d=7', '-c:a', 'aac'), made('memo.wav', '-i', 'sine=350:d=3'), made('memo.mp3', '-i', 'sine=400:d=4')];
+  const lossless = made('alac.m4a', '-i', 'sine=300:d=2', '-c:a', 'alac');
+  const cover = (() => { made('cover.png', '-i', 'color=red:s=64x64:d=1', '-frames:v', '1'); const f = path.join(root, 'cover.mp3'); execFileSync(ffmpegBin(), ['-y', '-v', 'error', '-i', path.join(root, 'memo.mp3'), '-i', path.join(root, 'cover.png'), '-map', '0', '-map', '1', '-c:a', 'copy', '-disposition:v', 'attached_pic', f]); return readFileSync(f); })();
+  const kept_ = (rel: string, what: Buffer) => existsSync(dir('else', rel)) && readFileSync(dir('else', rel)).equals(what);
+  for (const [i, [what, file, ext, s]] of ([['a voice memo, its list at the end', memo, 'm4a', 7], ['a lossless one', lossless, 'm4a', 2], ['wav', wav, 'wav', 3], ['mp3', mp3, 'mp3', 4], ['mp3 with a cover', cover, 'mp3', 4]] as const).entries()) {
+    e = await record('else', `else-000${i}`, file, { ext, file: true });
+    const id = `P0${i + 1}-1`;
+    check(`a file becomes a part, byte for byte: ${what}`, e.status === 200 && Math.abs(e.body.parts[i].seconds - s) < 0.2 && kept_(`recordings/${id}.${ext}`, file) && (await play('else', id)).headers.get('content-type')?.startsWith('audio/') === true, e.body);
+  }
+  await start('else', 'else-0010', { file: true }); await piece('else', 'else-0010', 0, memo.subarray(0, 9000)); quiet('else', 'else-0010');
+  check('half of one, and its page is gone: no part', (await look('else')).parts.length === 5 && existsSync(dir('else', '.incoming/else-0010.refused.m4a')));
+  h = await start('else', 'else-0010', { file: true });
+  await piece('else', 'else-0010', h.body.have, memo.subarray(h.body.have));
+  e = await post('else', 'end', { take: 'else-0010', bytes: memo.length, how: 'stop' });
+  check('…the page is there again: it goes on, and is whole', h.body.have === 9000 && e.status === 200 && kept_('recordings/P06-1.m4a', memo), [h, e]);
+  const refused = async (take: string, file: Buffer, more: object = {}) => { const x = await record('else', take, file, { file: true, ...more }); return [x.status, x.body.error].join(' '); };
+  const why = await Promise.all([refused('else-0011', readFileSync(path.join(root, 'two.m4a'))), refused('else-0012', readFileSync(path.join(root, 'film.mp4'))), refused('else-0013', Buffer.from('no sound at all, by the name of mp3'), { ext: 'mp3' })]);
+  check('refused, with what to do: several tracks, a video that is called m4a, no sound', /^422 .*more than one track.*not as Editable/.test(why[0]) && /^422 That is a video/.test(why[1]) && /^422 .*m4a, mp3 and wav work/.test(why[2]) && (await look('else')).parts.length === 6, why);
+  const { pythonBin: python_ } = await import('../src/server/config');
+  const add = (f: string) => { try { return execFileSync(python_(), [path.resolve('studio/tools/voices/talk.py'), 'add', '--talk', 'else', path.join(root, f)], { encoding: 'utf8', stdio: 'pipe' }); } catch (x) { return `no: ${(x as { stderr: string }).stderr}`; } };
+  const box = () => readdirSync(dir('else', 'inbox')).sort();
+  await post('else', 'done', { rev: (await look('else')).rev });
+  made('handed.m4a', '-i', 'sine=700:d=5', '-c:a', 'aac'); add('handed.m4a');
+  writeFileSync(dir('else', 'inbox/.half-abc123'), memo.subarray(0, 9000)); writeFileSync(dir('else', 'inbox/by-hand.m4a'), memo.subarray(0, 9000));
+  await lookAfterTalks();
+  v = await look('else');
+  check('handed in by the director, with no page: a part, and the owner is still done', v.parts.length === 7 && v.parts[6].seconds > 4.8 && v.parts[6].cut === undefined && v.done && kept_(`recordings/${v.parts[6].id}.m4a`, readFileSync(path.join(root, 'handed.m4a'))), v.parts);
+  check('…half of a copy, and what nobody handed in: left alone', box().join() === '.half-abc123,by-hand.m4a', box());
+  add('handed.m4a'); await lookAfterTalks();
+  check('…the same once more is no other part', (await look('else')).parts.length === 7 && box().length === 2, box());
+  // four within a moment, and a link and a folder that are called like one
+  const four = [1.2, 1.4, 1.6, 1.8]; four.forEach((d, i) => { made(`in-${i}.wav`, '-i', `sine=${500 + 50 * i}:d=${d}`); add(`in-${i}.wav`); });
+  symlinkSync(path.join(root, 'memo.m4a'), dir('else', 'inbox/added-000000000001.m4a')); mkdirSync(dir('else', 'inbox/added-000000000002.m4a'));
+  await lookAfterTalks(); v = await look('else');
+  check('several at once: in the order in which they were handed in; a link and a folder stay where they are, and the page goes on', v.parts.slice(7).map((p) => p.seconds).join() === four.join() && box().filter((f) => f.startsWith('added-')).join() === 'added-000000000001.m4a,added-000000000002.m4a' && readdirSync(dir('else', '.incoming')).every((f) => !f.startsWith('added-')), [v.parts?.map((p) => p.seconds), box()]);
+  renameSync(dir('else', 'inbox'), dir('else', 'elsewhere')); symlinkSync(dir('else', 'elsewhere'), dir('else', 'inbox'));
+  check('…the inbox is a link itself: the page goes on, and the files are made', (await look('else')).parts?.length === 11 && execFileSync(python_(), [path.resolve('studio/tools/voices/talk.py'), 'write', '--talk', 'else'], { encoding: 'utf8' }) === '');
+  rmSync(dir('else', 'inbox')); renameSync(dir('else', 'elsewhere'), dir('else', 'inbox')); rmSync(dir('else', 'inbox/added-000000000001.m4a')); rmSync(dir('else', 'inbox/added-000000000002.m4a'), { recursive: true });
+  const said = add('two.m4a'); await lookAfterTalks();
+  const note = /inbox\/added-[0-9a-f]{12}\.txt/.exec(said)?.[0] ?? 'none';
+  check('…one that is refused: why stands where the tool said', (await look('else')).parts.length === 11 && existsSync(dir('else', note)) && readFileSync(dir('else', note), 'utf8').includes('not as Editable'), [said, box()]);
+  check('…the tool itself refuses another kind, and what is not there', /^no: .*m4a, webm, mp3, wav work/.test(add('a.aiff')) && /^no: there is no file/.test(add('nothing.m4a')));
+
   // ---- in the page's words
   const { unwrittenWords, wordsState } = await import('../src/components/talk/words');
   check('a voice without words: where, and what to do', unwrittenWords({ at: 0.4, to: 76 }) === 'From 0:00 to 1:16 your Mac heard a voice but wrote no words. Listen, and say it again if it matters.' && wordsState({ state: 'nothing', unwritten: [{ at: 0, to: 9 }] }) === '');
@@ -703,7 +748,13 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     await still();
     check('…no look tries it again by itself, also after a restart', times === 1 && ran().filter((x) => x === '+P04-1').length === 1 && (await look('told')).parts[3].state === 'failed');
     says({});
-    await post('told', 'again', { part: 'P04', rev: v.rev });
+    // the run that failed has not let go of the part yet, as one does that an app before this one began
+    const holds = spawn(process.env.HARNESS_PYTHON ?? 'python3', ['-c', 'import fcntl, sys; f = open(sys.argv[1], "r+b"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); sys.stdin.read()', hearing('P04-1')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise((done) => holds.stdout.once('data', done));
+    await post('told', 'again', { part: 'P04', rev: v.rev }); await still();
+    v = await look('told');
+    check('Try again, while the run before is just ending: it still has its turn coming', v.parts[3].state === 'waits', v.parts[3]);
+    holds.stdin.end(); await new Promise((done) => holds.once('exit', done));
     await until('…Try again does', (x) => x.parts[3].state === 'written');
     // ---- another language, left out, done
     v = await look('told'); hold(true);

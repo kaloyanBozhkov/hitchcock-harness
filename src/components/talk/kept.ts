@@ -28,7 +28,7 @@ export interface KeptPiece { blob: Blob; upTo: number; at: number }
 /** What a closed page left. Without `ended` it was cut off. */
 export interface Left { body: BeginBody; ended?: Note['ended']; pieces: KeptPiece[] }
 
-const TYPE: Record<BeginBody['ext'], string> = { m4a: 'audio/mp4', webm: 'audio/webm' };
+const TYPE: Record<BeginBody['ext'], string> = { m4a: 'audio/mp4', webm: 'audio/webm', mp3: 'audio/mpeg', wav: 'audio/wav' };
 const noteKey = (slug: string, take: string): string => `take/${slug}/${take}`;
 const bitsOf = (take: string): string => `piece/${take}/`;
 const wishKey = (slug: string, part: string): string => `wish/${slug}/${part}/`;

@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
 import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, lastWords, partWords, troubleWords, wishWords } from './say';
 import { Stray } from './Stray';
+import { ACCEPT } from './picked';
 import { useAsksBeforeClosing, useTalk, type TalkStore } from './useTalk';
 
 const QUIET_SECONDS = 20;
@@ -107,6 +108,24 @@ function Parts({ view, store, onRecord, onGone }: { view: TalkView; store: TalkS
   );
 }
 
+/** A voice memo that is there already, or any other recording. */
+function AddRecording({ store, room }: { store: TalkStore; room: boolean }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const { add, adding, addError } = store;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <input ref={picker} type="file" accept={ACCEPT} hidden aria-label="Add a recording" onChange={(e) => {
+        const file = e.target.files?.[0];
+        // the same file can be picked once more
+        e.target.value = '';
+        if (file) void add(file);
+      }} />
+      <Tap disabled={adding || !room} className="self-start px-4" onClick={() => picker.current?.click()}>{adding ? 'Reading the file…' : 'Add a recording'}</Tap>
+      <p role={addError ? 'alert' : undefined} className={cn(SMALL, addError ? 'text-bad' : 'text-sub')}>{addError ?? 'It becomes the next part. From Voice Memos: tap Share, then Save to Files.'}</p>
+    </div>
+  );
+}
+
 function Done({ view, store }: { view: TalkView; store: TalkStore }) {
   if (!view.parts.length) return null;
   if (view.done) return <Note>{doneWords(view, store.sending, store.elsewhere)}</Note>;
@@ -150,6 +169,7 @@ export function TalkPage() {
           <>
             <Stray slug={slug} sending={sending} />
             <Parts view={view} store={store} onRecord={recordAgain} onGone={() => button.current?.focus({ preventScroll: true })} />
+            <AddRecording store={store} room={view.room} />
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="text-[15px] text-sub">I speak</span>

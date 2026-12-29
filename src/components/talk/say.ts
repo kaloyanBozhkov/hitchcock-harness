@@ -46,10 +46,12 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
     if (mic.problem === 'silent') return { text: 'That was too short to keep.', bad: true };
     return mic.problem === 'cut' ? { text: 'It stopped before anything could be kept. Say it again.', bad: true } : undefined;
   }
-  const { take, seconds, how, old, never } = last;
+  const { take, how, old, never, file } = last;
   const part = onMac(sending, take) ? view.parts.find((p) => p.take === take || p.others?.some((o) => o.take === take)) : undefined;
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
+  // of a file the Mac has checked every byte
+  const seconds = file ? has ?? last.seconds : last.seconds;
   const whole = has !== undefined && has > seconds - NEAR;
   const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.n)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
   if (never) return { text: `${old ? big(partWords(view.parts.find((p) => p.part === old.part)?.n ?? old.n)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
@@ -57,7 +59,11 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
   return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds)}.` };
+
 }
+
+/** How far one that ended is on its way, in a hundred: said of a file from elsewhere, which begins from nothing. */
+export const farOf = ({ file, saved, ended }: Sending): string => (file && ended?.seconds && saved ? ` ${Math.min(99, Math.floor((100 * saved) / ended.seconds))}%` : '');
 
 /** The new recording of a part is much shorter than the old one: the question, and the new one's id once it can be answered. */
 export function askWhich(last: Last | undefined, view: TalkView, sending: readonly Sending[]): { text: string; id?: string } | undefined {

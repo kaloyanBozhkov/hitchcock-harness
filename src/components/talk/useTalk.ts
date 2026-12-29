@@ -11,6 +11,7 @@ import { freeSound, hush } from '@/components/media/Sound';
 import type { Keeping, Take } from '@/components/record/recorder';
 import { useRecorder } from '@/components/record/useRecorder';
 import { AWAY, fetchJson, post, roadTo } from './road';
+import { kindOf, piecesOf } from './picked';
 import { createKept, leftTalks, type Kept, type Wish } from './kept';
 import { createSending, type Sender, type Sending } from './sending';
 import { lock, shelf } from './shelf';
@@ -80,11 +81,24 @@ async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true; sa
   return { ok: false, error: data?.error ?? 'Your Mac did not take it.', ...(data?.stale ? { stale: true as const } : {}), ...(data?.saved ? { saved: true as const } : {}) };
 }
 
+/** How long a file is, as the browser says it at once; 0 when it can't: the Mac counts. */
+const LENGTH_MS = 3000;
+const lengthOf = (file: Blob): Promise<number> => new Promise((done) => {
+  const url = URL.createObjectURL(file);
+  const sound = new Audio();
+  const over = (seconds: number) => { clearTimeout(late); sound.removeAttribute('src'); URL.revokeObjectURL(url); done(Number.isFinite(seconds) ? seconds : 0); };
+  const late = setTimeout(() => over(0), LENGTH_MS);
+  sound.preload = 'metadata';
+  sound.onloadedmetadata = () => over(sound.duration);
+  sound.onerror = () => over(0);
+  sound.src = url;
+});
+
 /** What counted when a part was to be recorded again. */
 interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
-export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true }
+export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
 /** A new recording under this share of the old one's length does not take its place unasked. */
 const SHORT = 1 / 3;
 
@@ -204,6 +218,24 @@ export function useTalk(slug: string) {
     void recorder.start(take);
   }, [recorder]);
 
+  /** A recording made elsewhere is read; then it is on its way like any other. */
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string>();
+  const add = useCallback(async (file: File): Promise<void> => {
+    const kind = kindOf(file);
+    setAddError('error' in kind ? kind.error : undefined);
+    if ('error' in kind) return;
+    setAdding(true);
+    try {
+      const seconds = await lengthOf(file);
+      const pieces = await piecesOf(file, seconds);
+      const take = newPendingId();
+      setLast({ take, seconds, how: 'stop', file: true });
+      setNotice(undefined);
+      void sender.bring({ take, ext: kind.ext, language: seen.current?.language ?? 'en', file: true, ended: { how: 'stop', seconds }, pieces });
+    } catch { setAddError('That file could not be read. If it lies in iCloud, open it in Files first, then try again.'); } finally { setAdding(false); }
+  }, [sender]);
+
   /** Record again was not meant, or not now. */
   const neverMind = useCallback(() => {
     const { phase, line } = recorder.get();
@@ -249,12 +281,12 @@ export function useTalk(slug: string) {
   return useMemo(() => {
     const act = <A extends keyof TalkActs>(name: A, body: Omit<TalkActs[A], 'rev'>) => press(name, body);
     return {
-      view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, act,
+      view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, act, add, adding, addError,
       /** What came of a recording that nobody records any more. */
       keepWhatCame: (c: Coming) => press('end', { take: c.take, bytes: c.bytes, how: 'cut' }),
       tryAgain: sender.again,
       remove: sender.remove,
     };
-  }, [view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, press, sender]);
+  }, [view, error, notice, wish, sending, elsewhere, others, last, again, recorder, mic, record, neverMind, choose, use, add, adding, addError, press, sender]);
 }
 export type TalkStore = ReturnType<typeof useTalk>;
