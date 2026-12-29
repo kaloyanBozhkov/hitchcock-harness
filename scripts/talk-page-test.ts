@@ -4,7 +4,7 @@
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
-import { beforeDone, countWords, doneWords, lastWords, onMac, troubleWords } from '../src/components/talk/say';
+import { beforeDone, countWords, doneWords, givenUp, lastWords, onMac, troubleWords } from '../src/components/talk/say';
 import { createSending, SLICE, type Reply, type Sending } from '../src/components/talk/sending';
 
 let checks = 0;
@@ -191,6 +191,13 @@ async function main(): Promise<void> {
   m = mac(); m.on.refuse = 'There is no sound in it.'; m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle(); m.s.remove('t1');
   check('the owner removes one that was refused: gone, with its address', !m.s.get().length && m.freed.join() === 'blob:t1');
 
+  m = mac(); m.on.refuse = 'There is no sound in it.'; m.T('t1'); m.say('t1', 'head ', 0); m.over('t1', 'cut'); await settle();
+  check('refused, and the phone may have more of it: not given up', !givenUp(m.s.get()[0]));
+  m.s.last('t1'); check('…given up once it has not', givenUp(m.s.get()[0]));
+  m.s.remove('t1'); m.T('t2'); m.say('t2', 'next', 5); m.over('t2'); m.on.refuse = undefined; await settle();
+  m.say('t1', 'sound', 8); m.over('t1', 'cut'); await settle();
+  check('removed, and its last piece comes after all, with another one landed meanwhile: it is back, whole', m.landed.map((x) => x.bytes).join() === 'next,head sound' && !m.s.get().length, m.landed);
+
   // ---- several
   m = mac(); m.on.asleep = true;
   m.T('t1'); m.say('t1', 'a', 5); m.over('t1'); m.T('t2'); m.say('t2', 'b', 5); m.over('t2', 'cut'); m.T('t3'); m.say('t3', 'c', 5);
@@ -222,7 +229,7 @@ async function main(): Promise<void> {
   check('too short, and nothing came', /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk(), none)!.text) && /before anything could be kept/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk(), none)!.text));
   const done = talk({ done: true, parts: [part(1), part(2)] });
   check('done: no text is promised while nobody writes one', doneWords(done, none) === 'It’s all safe on your Mac. Go back to the chat and say you’re done.');
-  for (const [what, held] of [['on its way', s({ ended })], ['the Mac away', s({ ended, trouble: 'away' })], ['refused', s({ ended, trouble: 'refused' })]] as const) {
+  for (const [what, held] of [['on its way', s({ ended })], ['the Mac away', s({ ended, trouble: 'away' })], ['refused', s({ ended, trouble: 'refused', last: true })]] as const) {
     check(`…something is only in the page (${what}): not safe, not written down, and nobody is sent to the chat`, [done, { ...done, complete: true }].every((v) => /^Not everything is on your Mac yet/.test(doneWords(v, [held])) && !/safe|chat|written/.test(doneWords(v, [held]))) && !onMac([held]) && !/afterwards/.test(beforeDone([held])));
   }
   check('…or another tab still records', /still on its way/.test(doneWords({ ...done, coming: [{ take: 'z', part: 'P03', at: '', bytes: 5 }] }, none)));

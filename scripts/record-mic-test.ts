@@ -29,7 +29,7 @@ const TALK = 1800;
 function stage(odd: Odd = {}, talk = false) {
   const track = new Track();
   const got: Take[] = [];
-  const pieces: Piece[] = [], begun: string[] = [], nothing: string[] = [];
+  const pieces: Piece[] = [], begun: string[] = [], nothing: string[] = [], last: string[] = [];
   const on = { every: undefined as number | undefined, lost: undefined as (() => void) | undefined, lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
   class Fake {
     state = 'inactive'; mimeType = 'audio/mp4'; ondataavailable?: (e: { data: Blob }) => void; onstop?: () => void; onerror?: () => void;
@@ -52,11 +52,11 @@ function stage(odd: Odd = {}, talk = false) {
     now: () => clock,
   };
   let wait = false;
-  const r = createRecorder(mic, (t) => got.push(t), talk ? { longest: TALK, every: 5000, onBegin: (line, ext) => begun.push(`${line}.${ext}`), onPiece: (p) => pieces.push(p), onNothing: (line) => nothing.push(line) } : undefined);
+  const r = createRecorder(mic, (t) => got.push(t), talk ? { longest: TALK, every: 5000, onBegin: (line, ext) => begun.push(`${line}.${ext}`), onPiece: (p) => pieces.push(p), onNothing: (line) => nothing.push(line), onLast: (line) => last.push(line) } : undefined);
   /** The browser hands out what it has. */
   const gives = (text: string) => on.recorder!.ondataavailable!({ data: new Blob([text]) });
   const clean = () => (on.opened === 0 || !track.live) && on.lock === 0 && on.meter === 0 && !on.hide;
-  return { r, got, on, track, clean, pieces, begun, nothing, gives, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
+  return { r, got, on, track, clean, pieces, begun, nothing, last, gives, hold: () => { wait = true; }, start: async (line = 'V05') => { void r.start(line); await settle(); } };
 }
 
 async function main(): Promise<void> {
@@ -161,6 +161,7 @@ async function main(): Promise<void> {
   check('…its pieces come while it runs, each up to where it surely has everything, and no empty one', await words(s) === 'one |two ' && s.pieces.map((p) => Math.round(p.upTo)).join() === '0,15' && !s.got.length, s.pieces);
   s.r.stop(); await settle();
   check('…and the last with the stop, up to the end', await words(s) === 'one |two |sound' && Math.round(s.pieces[2].upTo) === 20, s.pieces);
+  check('…the browser said that this was the last', s.last.join() === 'T1');
   check('…then all of it, byte for byte the pieces', s.got.length === 1 && s.got[0].how === 'stop' && await s.got[0].blob.text() === 'one two sound' && !s.r.get().problem && s.clean(), s.got);
 
   for (const [what, cut] of CUTS) {
@@ -188,9 +189,15 @@ async function main(): Promise<void> {
   check('the phone slept while it stopped: the late clock alone ends nothing', s.r.get().phase === 'stopping' && !s.got.length);
   s.gives('two');
   pass(5); await settle();
+  check('…that is not the end of it yet', !s.last.length);
   check('…a recorder that never says it ended: what came is kept after a while', s.got.length === 1 && await s.got[0].blob.text() === 'one two' && s.clean() && Math.round(s.got[0].seconds) === 10, s.got);
   s.gives('late');
   check('…and a piece that comes even later is handed on, and all of it once more', s.pieces.length === 3 && s.got.length === 2 && s.got[1].line === 'T1' && await s.got[1].blob.text() === 'one twolate' && Math.round(s.got[1].seconds) === 10 && s.r.get().phase === 'idle', s.got);
+  pass(30); check('…one may still come', !s.last.length); s.on.recorder!.onstop!();
+  check('…until the browser says that it ended', s.last.join() === 'T1'); pass(90); check('…once', s.last.length === 1);
+  s = stage({ silentEnd: true }, true);
+  await s.start('T1'); pass(4); s.gives('one'); s.on.hide!(); pass(70);
+  check('a browser that never says so: after a minute nothing is waited for', s.last.join() === 'T1');
   s = stage({ silentEnd: true }, true);
   await s.start('T1'); pass(4); s.on.hide!(); pass(5); await settle();
   check('locked before its first piece, and none came: begun, and nothing in it', s.nothing.join() === 'T1' && !s.got.length && s.r.get().problem === 'cut' && s.clean());

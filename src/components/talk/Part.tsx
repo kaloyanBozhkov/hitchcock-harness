@@ -5,7 +5,7 @@ import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
-import { big, partWords } from './say';
+import { big, givenUp, partWords } from './say';
 import type { Sending } from './sending';
 import type { TalkStore } from './useTalk';
 
@@ -34,6 +34,8 @@ function Refused({ take, store, onGone }: { take: string; store: TalkStore; onGo
 /** Where a recording of this page stands on its way to the Mac. */
 function Way({ sending: s, store, onGone }: { sending: Sending; store: TalkStore; onGone?: () => void }) {
   if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{s.trouble ? 'Not on your Mac yet. Keep this page open.' : 'Saving…'}</p>;
+  // removed now, it would be gone with the piece that has all the words
+  if (!givenUp(s)) return <p role="status" className={cn(SMALL, 'text-warn')}>Your Mac can’t use it yet. The rest of it may still come: keep this page open.</p>;
   return (
     <>
       <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} It stays here until you close the page.</p>

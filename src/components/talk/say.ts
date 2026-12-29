@@ -26,6 +26,8 @@ export function troubleWords(sending: readonly Sending[], runs: boolean): string
 
 /** Whether all that was recorded on this page is on the Mac, or all of one recording. Whatever says safe, saved, kept or done asks this. */
 export const onMac = (sending: readonly Sending[], take?: string): boolean => !sending.some((s) => take === undefined || s.take === take);
+/** The Mac can't use it, and the phone has no more of it: only the owner can do something about it now. */
+export const givenUp = (s: Sending): boolean => s.trouble === 'refused' && !!s.last;
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
 
@@ -50,13 +52,13 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
 /** Under "I'm done", before it is pressed. */
 export function beforeDone(sending: readonly Sending[]): string {
   if (onMac(sending)) return 'You can still add a part afterwards.';
-  return sending.every((s) => s.trouble === 'refused') ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
+  return sending.every(givenUp) ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
 }
 
 /** After "I'm done". A text is promised only where somebody writes it, and nothing is safe that is only in this page. */
 export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   const back = 'Go back to the chat and say you’re done.';
-  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every((s) => s.trouble === 'refused') ? 'Try the recording above again, or remove it.' : 'Keep this page open.'}`;
+  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every(givenUp) ? 'Try the recording above again, or remove it.' : 'Keep this page open.'}`;
   if (view.coming.length) return 'A part is still on its way to your Mac.';
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);
