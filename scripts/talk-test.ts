@@ -785,7 +785,12 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     // ---- a voice where no words were written (test_talk.py has how that is told)
     const heard1 = dir('mend', 'recordings/P01-1.stt.json');
     writeFileSync(heard1, JSON.stringify({ ...(JSON.parse(readFileSync(heard1, 'utf8')) as object), without_words: [[4.5, 5.8]] })); rmSync(dir('mend', 'transcript.json'));
-    v = await until('it is named: on the page', (x) => both_(x) && JSON.stringify(x.parts[0].unwritten) === '[{"at":4.5,"to":5.8}]' && x.parts[1].unwritten === undefined, 'mend');
+    v = await until('it is named: on the page', (x) => {
+      const there = both_(x) && JSON.stringify(x.parts[0].unwritten) === '[{"at":4.5,"to":5.8}]' && x.parts[1].unwritten === undefined;
+      // one that was being made just then has read the words as they were, and nobody would make it again
+      if (!there) rmSync(dir('mend', 'transcript.json'), { force: true });
+      return there;
+    }, 'mend');
     check('…and for the director, at its place', /\n\[0:04-0:05\] \(a voice, and no words were written down/.test(files_()[0]), files_()[0]);
 
     rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), `import runpy, sys\nif 'hear' in sys.argv: sys.exit('no numpy here')\nrunpy.run_path(${JSON.stringify(path.resolve('studio/tools/voices/talk.py'))}, run_name='__main__')\n`);
@@ -798,4 +803,6 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
   }
 }
 
-main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { rmSync(root, { recursive: true, force: true }); console.error(e); process.exit(1); });
+// a transcript may still be on its way into the folder
+const GONE = { recursive: true, force: true, maxRetries: 20, retryDelay: 200 };
+main().then(() => { rmSync(root, GONE); process.exit(0); }, (e: unknown) => { rmSync(root, GONE); console.error(e); process.exit(1); });
