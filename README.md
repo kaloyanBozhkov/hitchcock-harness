@@ -141,6 +141,8 @@ Two things to know when you run other programs of your own over Tailscale:
 - **The port.** On a port it serves, Tailscale answers in place of the program that listens there. So the app never takes 443, the usual one: it takes 8443, or 10000 when 8443 is in use, or the one you name (`npm run dev:remote -- --phone-port 8444`).
 - **Names of your own,** such as `something.internal`. MagicDNS changes how names are looked up on all your devices with Tailscale: after switching it on, check on each device that yours still open.
 
+A talk (`/talk/<name>`) is a second way to begin: you tell the story first, in parts, and the scenes are found in what you said. The sound goes up in pieces while you record, so when the phone locks, a call comes in or the page is closed, your Mac keeps what came up to then as a part. It takes parts of up to 60 minutes and 200 MB (10 minutes are about 8.5 MB), 50 to a talk, and begins none when less than about 1 GB would stay free on its disk. `python3 studio/tools/voices/talk.py new --title "…"` makes one and prints its link.
+
 On a record page, tap **Turn on the microphone**, then Allow. Safari may ask again after a minute or so without recording. To allow it for good: the page menu in the address bar, Website Settings, Microphone, Allow.
 
 This opens the **whole app** to your phone, Alma included, and so to whoever holds it unlocked. A device with another account gets a refusal. Never use `tailscale funnel`: that is the open internet, and `npm run dev:remote` stops when it finds the app there.
@@ -154,6 +156,7 @@ By hand, for example for the built app (`docs/built-app.md`): run `tailscale ser
 | Where | What |
 |---|---|
 | `studio/assets/films/<film>/` | Each film: its story, script, pictures, voices, takes, the cut, the record of what was spent |
+| `studio/assets/talks/<talk>/` | What you told your phone before there was a film: every recording as it came, never changed or deleted, also one you left out or recorded again |
 | `studio/assets/library/` | Faces, voices, characters and places saved to use again in later films, and the Workshop's models (`models/`) |
 | `studio/assets/final-cuts/<date> <Title>/` | The finished films, ready to watch and post |
 | `studio/flow/` | The film rules Alma follows: a card of ten rules she is given at every start, a page for each kind of task (with the retake drawer and its tools), and one note per stage |
