@@ -119,6 +119,13 @@ export function problemOf(e: unknown): Problem {
 /** The bar: quiet speech shows, a loud voice does not stick to the end. */
 export const barOf = (rms: number): number => Math.min(1, Math.max(0, (20 * Math.log10(Math.max(rms, 1e-6)) + 60) / 50));
 
+/** One clock out of two, for a recording of many minutes: the page's own can stand still while the phone sleeps, and the one on the wall can be
+ *  set back. It takes the larger step of both, and never one backwards. */
+function steady({ now, wall = now }: Mic): () => number {
+  let [a, b, t] = [now(), wall(), 0];
+  return () => { const [x, y] = [now(), wall()]; t += Math.max(0, x - a, y - b); [a, b] = [x, y]; return t; };
+}
+
 export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Keeping) {
   const longest = keeping?.longest ?? MAX_SECONDS;
   let state: RecorderState = { phase: 'idle' };
@@ -194,7 +201,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     const chunks: Blob[] = [];
     let ending: 'stop' | 'full' | 'cut' | 'leave' | undefined;
     let loudest: number | undefined;
-    const clock = keeping ? mic.wall ?? mic.now : mic.now;
+    const clock = keeping ? steady(mic) : mic.now;
     let began = clock();
     let took = 0;
     /** Seconds in which the microphone gave nothing: the recorder leaves them out. */
@@ -203,6 +210,9 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     let holes: readonly Hole[] = [];
     let why = '';
     let lostAt = 0;
+    /** When the page ran last, and the last time it stood still. */
+    let wallTicked = began;
+    let stood = { from: -Infinity, to: -Infinity };
     let visible = true;
     const seen: Omit<Seen, 'by' | 'seconds' | 'end' | 'lock'> = { hidden: [], muted: [], still: [], dark: { pieces: 0, bytes: 0 }, bytes: 0 };
     /** By the clock on the wall, to the tenth. */
@@ -251,7 +261,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       const how = ending === 'stop' || ending === 'full' ? ending : 'cut';
       onTake({
         line, blob: new Blob(chunks, { type: recorder.mimeType || kind.mime }), ext: kind.ext, seconds: took, how, ...(holes.length ? { holes } : {}),
-        ...(how === 'cut' && ending !== 'leave' && why !== LEFT ? { taken: lostAt || clock() } : {}),
+        ...(how === 'cut' && ending !== 'leave' && why !== LEFT ? { taken: lostAt || (mic.wall ?? mic.now)() } : {}),
         seen: { by: mic.by?.() ?? '', seconds: endedAt, ...seen, lock: [...lock], end: how === 'cut' ? why || 'the recorder stopped by itself' : how },
       });
     };
@@ -301,7 +311,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave', because = '') => {
       if (keeping && ending) return;                       // its last piece is on its way, whatever comes now
-      lostAt = off?.since ?? clock();
+      lostAt = (mic.wall ?? mic.now)() - (off ? clock() - off.since : 0);
       if (off) back(how !== 'cut');
       if (ending) { if (how === 'leave') { ending = how; over(); } return; }     // stopped already: what comes now takes nothing away
       ending = how;
@@ -332,7 +342,15 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     for (const t of stream.getTracks()) {
       const gone = () => finish('cut', 'the microphone was taken away');
       const heard = () => back();
-      const silenced = keeping ? () => { if (off || ending) return; off = { at: sofar(), since: clock(), ran: 0 }; opens(seen.muted); set({ off: true }); } : gone;
+      const silenced = keeping ? () => {
+        if (off || ending) return;
+        // told only when the phone woke up: it is so since the page stood still
+        const [t, asleep] = [clock(), clock() - wallTicked >= STILL_MS ? wallTicked : clock() - stood.to < STILL_MS ? stood.from : undefined];
+        const since = asleep ?? t;
+        off = { at: sofar() - (t - since) / 1000, since, ran: 0 };
+        opens(seen.muted, Math.max(0, Math.round((since - began) / 100) / 10));
+        set({ off: true });
+      } : gone;
       t.addEventListener('ended', gone);
       t.addEventListener('mute', silenced);
       if (keeping) t.addEventListener('unmute', heard);
@@ -350,16 +368,21 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     started = true;
     began = clock();
     let ticked = mic.now();
-    let wallTicked = clock();
+    wallTicked = began;
     const tick = setInterval(() => {
       if (ending) return;
       if (keeping) {
         const ran = Math.min(1000, mic.now() - ticked);
         ticked = mic.now();
-        if (clock() - wallTicked >= STILL_MS && seen.still.length < MANY) { const to = wallAt(); seen.still.push([Math.max(0, Math.round((wallTicked - began) / 100) / 10), to]); if (!off) doubts(); }
+        if (clock() - wallTicked >= STILL_MS) {
+          stood = { from: wallTicked, to: clock() };
+          if (seen.still.length < MANY) seen.still.push([Math.max(0, Math.round((wallTicked - began) / 100) / 10), wallAt()]);
+          if (!off) doubts();
+        }
         wallTicked = clock();
         if (off && visible && (off.ran += ran) >= OFF_MS) { finish('cut', 'the microphone stayed off'); return; }
-        if (!off && came && (quietFor += ran) >= DEAD_MS) { finish('cut', 'no more sound came'); return; }
+        // in the dark a phone may hold them back until it is seen again
+        if (!off && visible && came && (quietFor += ran) >= DEAD_MS) { finish('cut', 'no more sound came'); return; }
       }
       const s = sofar();
       const level = barOf(listen());

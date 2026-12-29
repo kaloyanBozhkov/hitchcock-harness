@@ -41,6 +41,7 @@ export const givenUp = (s: Sending): boolean => (s.trouble === 'refused' && !!s.
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
 
+const FEW = 3;
 /** What the phone kept from us: nobody would know from the sound alone. `has`: how long it is on the Mac, which counts the sound itself; a
  *  guess that this proves wrong is not said. `took`: how long it is by the page's count. */
 export function holeWords(holes: readonly Hole[] | undefined, took?: number, has?: number): string | undefined {
@@ -48,7 +49,10 @@ export function holeWords(holes: readonly Hole[] | undefined, took?: number, has
   const real = (holes ?? []).filter((h) => !h.guess || has === undefined || took === undefined || has < took + missing / 2);
   if (!real.length) return undefined;
   const sure = real.every((h) => !h.guess);
-  return `Your phone ${sure ? 'switched' : 'seems to have switched'} the microphone off ${real.map((h) => `at ${clock(h.at)}, for ${h.guess ? 'about ' : ''}${clock(Math.max(1, h.seconds))}`).join(', and ')}. Say that bit again.`;
+  // of many short ones the longest, in their order
+  const least = [...real].sort((a, b) => b.seconds - a.seconds)[FEW - 1]?.seconds ?? 0;
+  const named = real.filter((h) => h.seconds >= least).slice(0, FEW);
+  return `Your phone ${sure ? 'switched' : 'seems to have switched'} the microphone off ${named.map((h) => `at ${clock(h.at)}, for ${h.guess ? 'about ' : ''}${clock(Math.max(1, h.seconds))}`).join(', and ')}${real.length > named.length ? `, and ${plural(real.length - named.length, 'more time')}` : ''}. Say that ${real.length > 1 ? 'again' : 'bit again'}.`;
 }
 /** The microphone was taken away in the middle, and the talk went on by itself. */
 export const gapWords = ({ seconds }: Gap): string => `Your phone took the microphone away for ${clock(Math.max(1, seconds))}. This is a new part, and it records. Say again what you said meanwhile.`;

@@ -284,6 +284,28 @@ async function main(): Promise<void> {
   s = stage({}, true);
   await s.start('T1'); pass(10); s.track.dispatchEvent(new Event('mute')); pass(3); s.r.stop(); await settle();
   check('Pause while the microphone is away: the hole is said there, too', s.got[0].how === 'stop' && Math.round(s.got[0].seconds) === 10 && Math.round(s.got[0].holes![0].seconds) === 3, s.got[0]);
+  s = stage({}, true);
+  await s.start('T1'); pass(27); s.gives('one '); s.on.see!(false); s.track.dispatchEvent(new Event('mute')); pass(30);
+  check('silenced in the dark for longer than it waits in sight, with the clocks going: it waits on', s.r.get().phase === 'recording' && s.r.get().off === true);
+  sleeps(150); s.r.stop(); await settle();
+  check('…and Pause says all of it', Math.round(s.got[0].seconds) === 27 && Math.round(s.got[0].holes![0].at) === 27 && Math.round(s.got[0].holes![0].seconds) === 180, s.got[0]);
+  s = stage({}, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); pass(100);
+  check('no piece for long in the dark: the phone may hold them back', s.r.get().phase === 'recording');
+  s.on.see!(true); s.gives('two '); pass(20); check('…and gives them when it is seen again', s.r.get().phase === 'recording'); s.r.leave(); await settle();
+  s = stage({}, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.track.dispatchEvent(new Event('mute')); sleeps(300); clock += 300_000; pass(1);
+  check('a tick that comes late counts for a second at most', s.r.get().phase === 'recording' && s.r.get().off === true); s.r.leave(); await settle();
+  for (const first of ['the events', 'a tick']) {
+    s = stage({}, true);
+    await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); sleeps(90); if (first === 'a tick') pass(0.1);
+    s.track.dispatchEvent(new Event('mute')); s.track.dispatchEvent(new Event('unmute')); s.on.see!(true); pass(1);
+    check(`silenced and back told together after a sleep, ${first} first: missing since it fell asleep`, s.r.get().holes?.length === 1 && Math.abs(s.r.get().holes![0].at - 10) < 0.2 && Math.abs(s.r.get().holes![0].seconds - 90) < 0.3 && s.r.running().seconds === 11, [s.r.get().holes, s.r.running()]);
+    s.r.leave(); await settle();
+  }
+  s = stage({}, true);
+  await s.start('T1'); pass(30); wall -= 3_600_000; pass(35); s.r.stop(); await settle();
+  check('the phone’s clock is set back: the recording is as long as it was', s.got.length === 1 && Math.round(s.got[0].seconds) === 65, s.got[0]?.seconds);
   // nobody tells of it: the phone just slept, and the recorder with it
   const kilo = (n: number) => 'x'.repeat(n * 100);
   const dark = async (after: number[], slept: number) => {

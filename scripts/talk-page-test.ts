@@ -376,6 +376,8 @@ const away = s({ trouble: 'away' });
   // ---- the screen goes dark
   const hole = [{ at: 27, seconds: 73 }]; const guess = [{ at: 27, seconds: 73, guess: true as const }];
   check('what the phone kept from us: where, how long, and what to do', holeWords(hole) === 'Your phone switched the microphone off at 0:27, for 1:13. Say that bit again.' && holeWords(undefined) === undefined && /seems to have switched the microphone off at 0:27, for about 1:13/.test(holeWords(guess)!));
+  const many = [2, 40, 3, 5, 60, 2].map((seconds, i) => ({ at: i * 100, seconds }));
+  check('…of many the longest few', holeWords(many) === 'Your phone switched the microphone off at 1:40, for 0:40, and at 5:00, for 0:05, and at 6:40, for 1:00, and 3 more times. Say that again.', holeWords(many));
   check('…a guess that the Mac proves wrong is not said, and what an event told is', holeWords(guess, 100, 173) === undefined && !!holeWords(guess, 100, 100.2) && !!holeWords(hole, 100, 173));
   check('…it went on by itself, as a new part', /took the microphone away for 1:13\. This is a new part, and it records/.test(gapWords({ at: 27, since: 0, seconds: 73 })));
   const phoneSaw = (p: Partial<Seen>): Seen => ({ by: '', seconds: 100, hidden: [[20, 80]], muted: [], still: [], lock: [[0, 'on']], dark: { pieces: 10, bytes: 820_000 }, bytes: 1_400_000, end: 'stop', ...p });
