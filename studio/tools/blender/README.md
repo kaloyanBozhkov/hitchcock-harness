@@ -2329,7 +2329,8 @@ and `take.py` calls it for every take (a later milestone).
 `spoken` is the recording's words (its `text` in `lines.json` without `[directions]` or `(beat)`s): what the line
 file says, and what lip-sync (#21) reads; `text` is the previz line's. `offset` is where the line file starts in the
 scene, `speech` its first and last word in scene seconds, `cut_head` and `cut_tail` the seconds the scene's start and
-end cut off it. `spans` lists each character's speech, sorted. `from` with `from_sha1`, and each `sha1`, tell a take
+end cut off it. A line that was said again in another voice (`tools/voices/voice_box.py`) also has `plain` and `plain_sha1`: the
+person's own voice at the same moments, which the mouth cues are made from. `spans` lists each character's speech, sorted. `from` with `from_sha1`, and each `sha1`, tell a take
 whether its track is older than the plan or a line re-recorded since; running `dialogue.py` again is always safe.
 Both files are written whole, the JSON last, and a write that fails leaves no part file. Exit codes: 0 written, 1 a
 line or a file refused (or the write failed), 2 no film, no such scene id, or no take JSON (or one with no frames).

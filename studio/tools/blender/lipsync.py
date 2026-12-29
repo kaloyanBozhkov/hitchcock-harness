@@ -4,7 +4,8 @@
 
 Reads the scene's dialogue track, <G>-dialogue.json (dialogue.py: run it first), and writes beside it, for each character
 who speaks, <G>-mouth-<CID>.json: its cues in scene seconds, covering the whole scene, each a Rhubarb letter (A to H, X).
-The shape: tools/blender/README.md, Mouth cues. Each line is heard in its own file, so nobody else's voice is in it.
+The shape: tools/blender/README.md, Mouth cues. Each line is heard in its own file, so nobody else's voice is in it; one that
+was said again in another voice (tools/voices/voice_box.py) in the person's own (the track's "plain"), at the same moments.
 How a line's cues are made follows the character's face (its pinned model's face, else the film's style):
     more mouths than loudness can show    Rhubarb Lip Sync, told the line's words (all nine; blocky's five)
     no more than those                    the line's loudness between 300 and 3000 Hz: D loud, B softer, A nearly shut
@@ -220,7 +221,7 @@ def track(F, G, d):
     take = os.path.join(F, T.get('from') or '')
     if os.path.isfile(take) and filehash.sha1(take) != T.get('from_sha1'):
         raise Refused(1, f'{G}: {T["from"]} has changed since the dialogue track was made: {again}')
-    for vid, _, _, file, sha1, *_ in lines:
+    for vid, _, _, file, sha1, *_ in lines + [(l['id'], 0, 0, l['plain'], l.get('plain_sha1')) for l in T['lines'] if l.get('plain')]:
         path = os.path.join(F, file)
         if not os.path.isfile(path):
             raise Refused(1, f'{G}: {vid}\'s line file {file} is missing: {again}')
@@ -240,7 +241,7 @@ def build(F, G, d, method=None, phonetic=False):
     for l in T['lines']:
         cid = l['character']; mode, usual = own.get(cid, style)
         c = out.setdefault(cid, dict(mode=mode, lines=[], talk=[], warnings=[]))
-        samples = decode(os.path.join(F, l['file']))
+        samples = decode(os.path.join(F, l.get('plain') or l['file']))
         pieces, silences = hear(samples)
         how = method or usual
         if not pieces:

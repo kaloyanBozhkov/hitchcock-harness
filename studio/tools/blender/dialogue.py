@@ -195,10 +195,15 @@ def build(F, G, take=None, src=None):
             if o + s1 > t1 + frame:
                 warnings.append(f'{tag}: the speech runs to {o + s1:.3f} s, {o + s1 - t1:.3f} s past its previz end {t1:.3f} s:'
                                 ' re-time the previz (Flow 5)')
+            # a line in another voice (tools/voices/voice_box.py): the mouth goes by the person's own, said at the same moments
+            plain = os.path.join(F, r['plain']) if r.get('plain') else None
+            if plain and not os.path.isfile(plain):
+                raise Refused(1, f'{G}: {r["id"]}\'s own voice, {r["plain"]}, is missing: build the line again (tools/voices/record.py --redo {r["id"]})')
             placed.append(dict(id=r['id'], character=r.get('character'), who=l['who'], text=l.get('text', ''),
                                spoken=spoken(r.get('text')), t=[t0, t1],
                                file=os.path.relpath(wav, F), sha1=filehash.sha1(wav), offset=round(o, 3), speech=speech,
-                               cut_head=round(i0 / RATE, 3), cut_tail=round((len(a) - i1) / RATE, 3)))
+                               cut_head=round(i0 / RATE, 3), cut_tail=round((len(a) - i1) / RATE, 3),
+                               **(dict(plain=r['plain'], plain_sha1=filehash.sha1(plain)) if plain else {})))
     peak = max(max(track, default=0), -min(track, default=0))
     gain_db = math.floor(20 * math.log10(PEAK / peak) * 100) / 100 if peak > PEAK else 0.0   # the gain applied is the one recorded
     gain = 10 ** (gain_db / 20)

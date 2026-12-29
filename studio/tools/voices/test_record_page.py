@@ -5,6 +5,7 @@ The list's tests need the standard library only, as the tool does: it is run wit
 through own_voice.py and record.py, so its tests need numpy and ffmpeg (skipped without numpy). Whisper never runs: a stand-in for
 uv gives each recording the words written beside it. Each case makes a tiny film in a temp folder, removed after."""
 import hashlib, json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 TOOL = os.path.join(HERE, 'record_page.py')
@@ -345,6 +346,26 @@ class Filing(Film):
                 else: self.assertTrue(busy())                                                    # nobody could stop it: the next run waits for it
         self.submit(9, l); nine = self.run_file(9); time.sleep(0.7); self.assertIsNone(nine.poll()); self.assertFalse(os.path.exists(os.path.join(self.film, 'voices/record/filed-9.json')))
         subprocess.run(['pkill', '-KILL', '-f', self.film + '.*V01-page-1']); os.remove(slow); nine.communicate(); self.assertEqual(self.filed(9)['lines'][0]['state'], 'in')
+
+    def test_a_line_said_in_another_voice_is_in(self):
+        """The recording had the right words: that nobody could listen to the line in its other voice makes it no failure."""
+        import voice_box, test_voice_box; box = os.path.join(self.root, 'box'); home = os.path.join(box, voice_box.CONVERTER); os.makedirs(os.path.join(home, 'env', 'bin')); py = os.path.join(home, 'env', 'bin', 'python')
+        with open(py, 'w') as fh: fh.write(test_voice_box.CHANGER.format(python=sys.executable, at=box, here=HERE))
+        os.chmod(py, 0o755)
+        with open(os.path.join(home, voice_box.MODEL['name']), 'wb') as fh: fh.truncate(voice_box.MODEL['size'])
+        with open(os.path.join(box, 'installed.json'), 'w') as fh: json.dump(dict(converter=voice_box.CONVERTER, model=voice_box.MODEL['sha256'], parts=voice_box._parts()), fh)
+        self.put('voices/polish.json', '{"C01": {"voice": "warm-girl"}}'); self.submit(1, self.record('V01', 'Who has my spoon?'))
+        with mock.patch.dict(os.environ, HARNESS_VOICE_BOX=box): self.file(1)
+        import film; l = film.load_lines(self.film)[0]; self.assertEqual((self.filed(1)['lines'][0]['state'], l['takes'][0]['polish']['said_as'], l['verified']), ('in', 'warm-girl', False))
+        with open(os.path.join(box, 'fails'), 'w'): pass                        # it can't be made: in, in the person's own voice
+        self.submit(2, self.record('V03', 'Come in. Who sent you?'))
+        with mock.patch.dict(os.environ, HARNESS_VOICE_BOX=box): self.file(2)
+        l = next(l for l in film.load_lines(self.film) if l['id'] == 'V03'); self.assertEqual((self.filed(2)['lines'][0]['state'], 'too short' in l['takes'][0]['polish']['no_voice']), ('in', True))
+
+    def test_the_wait_for_another_run_counts_for_no_line(self):
+        import film, record_page, threading; l = self.record('V01', 'Who has my spoon?'); held = film.lock_lines(self.film); threading.Timer(7, os.close, [held]).start(); began = time.time()
+        with mock.patch.dict(os.environ, HARNESS_UV=self.uv), mock.patch.object(record_page, 'LINE_SECONDS', 6): got = record_page.one_line(self.film, l, self.sheet(), self.sheet()['sums'])
+        self.assertEqual((got['state'], time.time() - began > 7), ('in', True), got); os.close(film.lock_lines(self.film, wait=False))      # and it let go of the lock
 
     def test_two_runs_never_write_the_lines_at_once(self):
         self.submit(1, self.record('V01', 'Who has my spoon?')); self.file(1)

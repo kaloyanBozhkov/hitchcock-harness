@@ -351,7 +351,8 @@ def main():
     if filed:
         if '--how' in opt: polish.choose(F, filed, opt['--how'][0])
         sys.stdout.flush()
-        code = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--redo', *filed], env=dict(os.environ, FILM=F)).returncode
+        code = subprocess.run([sys.executable, os.path.join(HERE, 'record.py'), '--redo', *filed], env=dict(os.environ, FILM=F),
+                              pass_fds=[int(x) for x in [os.environ.get('HARNESS_LINES_LOCK')] if x]).returncode
         if code: print(f'the takes are in audio/raw/, but record.py stopped: when that is put right, run record.py --redo {" ".join(filed)}')
     sys.exit(1 if code or set(other) & set(wanted) or not filed or absent else 0)
 

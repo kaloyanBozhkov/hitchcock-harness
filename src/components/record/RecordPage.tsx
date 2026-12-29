@@ -13,7 +13,7 @@ import { personOf } from '@/lib/person';
 import { cn } from '@/lib/utils';
 import { soundOfLine } from './heard';
 import { OwnLine } from './OwnLine';
-import { CharacterSound } from './HowItSounds';
+import { CharacterSound, WhoseVoice } from './HowItSounds';
 import { Choice, isMic, LIT, MicNote, Note, plural, Tap, Words } from './parts';
 import type { Recorder, RecorderState, Take } from './recorder';
 import { sceneWords } from './scene';
@@ -36,7 +36,7 @@ function Face({ who, className }: { who: RecordCharacter; className?: string }) 
 const VOICES = [['own', 'My voice'], ['ai', 'AI voice']] as const;
 
 /** Who speaks, in whose voice and how it sounds: a choice for the whole character, since one with two voices sounds like two people. */
-function Characters({ speakers, store, off, unread }: { speakers: RecordCharacter[]; store: RecordStore; off: boolean; unread: boolean }) {
+function Characters({ speakers, sheet: { voices, boxless, unread }, store, off }: { speakers: RecordCharacter[]; sheet: RecordSheet; store: RecordStore; off: boolean }) {
   return (
     <Card aria-label="Characters">
       <ul role="list" className="m-0 list-none p-0">
@@ -47,7 +47,9 @@ function Characters({ speakers, store, off, unread }: { speakers: RecordCharacte
               <span className="min-w-0 flex-[1_1_100px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
               <Choice name={`Who speaks ${c.name}`} options={VOICES} value={c.own ? 'own' : 'ai'} off={off} onPick={(voice) => void store.choose(c.id, voice)} className="flex-none" />
             </div>
-            {c.own && <CharacterSound who={c} store={store} off={off || unread} />}
+            {c.own && <CharacterSound who={c} store={store} off={off || !!unread} />}
+            {/* without the voice box there is nothing to choose for one who sounds like the owner */}
+            {c.own && voices && (c.as || !boxless) && <WhoseVoice who={c} voices={voices} boxless={boxless} store={store} off={off || !!unread} />}
             {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}
           </li>
         ))}
@@ -142,7 +144,7 @@ function Sheet({ sheet, all, tools, through }: { sheet: RecordSheet; all: People
       {sheet.unread && <Note alert>How your lines are to sound can’t be read: the file with the choices is broken. Tell Alma, or whoever gave you the link, before you send.</Note>}
       {!mine && <Note>Choose “My voice” for the character you want to speak.</Note>}
       {mine && (trouble ? <MicNote problem={trouble} onTry={() => void recorder.allow()} /> : before === 'ask' && !mic.used && <MicFirst recorder={recorder} asking={mic.phase === 'asking'} />)}
-      <Characters speakers={speakers} store={store} off={mic.phase !== 'idle'} unread={!!sheet.unread} />
+      <Characters speakers={speakers} sheet={sheet} store={store} off={mic.phase !== 'idle'} />
       {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} through={through} />)}
     </>
   );

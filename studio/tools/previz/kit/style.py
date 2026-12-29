@@ -438,11 +438,11 @@ def seen_at(tag):
 
 
 def posed(meshes):
-    """the meshes as they stand at the scene's frame, as Skins placed in the world"""
+    """the meshes as they stand at the scene's frame, as Skins placed in the world: those that show, or all of them when none does"""
     import bpy
     dg = bpy.context.evaluated_depsgraph_get(); out = []
-    for o in meshes:
-        e = o.evaluated_get(dg); c = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(e)); s = Skin(c).place(e.matrix_world.inverted()); s.body = c; out.append(s)
+    for o in [o for o in meshes if not o.hide_viewport] or meshes:
+        c = bpy.data.objects.new('look-posed', bpy.data.meshes.new_from_object(o.evaluated_get(dg))); s = Skin(c).place(place(o).inverted()); s.body = c; out.append(s)
     return out
 
 
@@ -875,11 +875,11 @@ def dress(style, L, tag, meshes, height):
     laid = None
     for o in sorted(cards, key=lambda o: o['hh_face'] == 'brows'):          # (the drawn brows last: they lie on their cover)
         if o['hh_face'] == 'brows':
-            if laid: skin.place(home.matrix_world.inverted() @ o.matrix_world); lay_brows(o, *laid)
+            if laid: skin.place(place(home).inverted() @ place(o)); lay_brows(o, *laid)
             continue
-        M = home.matrix_world.inverted() @ o.matrix_world; skin.place(M); patches = Patches(o)
+        M = place(home).inverted() @ place(o); skin.place(M); patches = Patches(o)
         if o['hh_face'] == 'lids' and mt['shader'] == 'toon':
-            eyes = painted_eyes(patches, skin, M, o.matrix_world.to_3x3().inverted() @ L['key_from'], o.get('hh_eye') or ()); home.add_rest_position_attribute = True
+            eyes = painted_eyes(patches, skin, M, place(o).to_3x3().inverted() @ L['key_from'], o.get('hh_eye') or ()); home.add_rest_position_attribute = True
         tear = o['hh_face'].startswith('tear'); pixel = redraw(o, patches, skin, gains)
         if pixel: eyes = []                                   # round lights on square pixels, over the brows drawn beside the eye: none
         onto = shut(home, o, patches, skin) if o['hh_face'] != 'mouth' and not tear and not pixel else None
@@ -905,9 +905,17 @@ def dress(style, L, tag, meshes, height):
 
 
 def _off(body, card):
+    """how far the middle of a face mesh lies off a body's own surface: read from its mesh as it is at rest, as Skin is, so it is told alike whether the
+    body shows at the scene's frame or is hidden there (Blender has no evaluated mesh of what is hidden)"""
     from mathutils import Vector
-    import numpy as np
-    M = body.matrix_world.inverted() @ card.matrix_world; hit = body.closest_point_on_mesh(M @ Vector(Patches(card).co.mean(0))); return (hit[1] - M @ Vector(Patches(card).co.mean(0))).length if hit[0] else math.inf
+    from mathutils.bvhtree import BVHTree
+    me = body.data; tree = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    at = tree.find_nearest(place(body).inverted() @ place(card) @ Vector(Patches(card).co.mean(0))); return at[3] if at[0] is not None else math.inf
+
+
+def place(o):
+    """where an object stands at the scene's frame, also while it is hidden: Blender leaves a hidden one's matrix_world as it was when it last showed"""
+    return place(o.parent) @ o.matrix_parent_inverse @ o.matrix_basis if o.hide_viewport and o.parent and o.parent_type == 'OBJECT' else o.matrix_world
 
 
 def apply(B):
