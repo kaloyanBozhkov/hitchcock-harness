@@ -11,8 +11,8 @@ export const PIECE_BYTES = 4 * 1024 * 1024;
 /** The page ends a part by itself here, and keeps it. */
 export const PART_SECONDS = 30 * 60;
 
-/** Where a recording's words stand. kept: here, and nobody writes it down (yet) · waits: its turn comes · writing: `percent` ·
- *  written: `text` · nothing: no words were heard in it · failed: `why`, and it can be tried again. */
+/** Where a recording's words stand. kept: here, and nobody writes it down (it is left out, say) · waits: its turn comes ·
+ *  writing: `percent`, or `why` it takes longer (a language's model comes to the Mac first, once) · written: `text` · nothing: no words were heard in it · failed: `why`, and it can be tried again. */
 export type WordsState = 'kept' | 'waits' | 'writing' | 'written' | 'nothing' | 'failed';
 
 export interface TalkRecording {

@@ -5,21 +5,11 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { LANGUAGES, type TalkPart, type TalkView } from '@/lib/talk';
 import { Tap } from '@/components/record/parts';
+import { wordsState, writtenSoFar } from './words';
 
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** What two lines on a phone hold; a longer one opens. */
 const SHORT = 90;
-
-/** How far a part's words are, in one sentence; nothing when they are there, or nobody writes them down. */
-export function wordsState({ state, percent, why }: Pick<TalkPart, 'state' | 'percent' | 'why'>): string {
-  switch (state) {
-    case 'waits': return 'Your Mac writes it down soon.';
-    case 'writing': return why ?? `Your Mac is writing it down: ${percent ?? 0} %`;
-    case 'nothing': return 'No words were heard in it.';
-    case 'failed': return `Not written down yet.${why ? ` ${why}` : ''} The recording is safe.`;
-    default: return '';
-  }
-}
 
 export function TalkText({ part, name, off, onAgain, className }: { part: TalkPart; /** "part 2", for a screen reader. */ name: string; off?: boolean; /** Write it down again. */ onAgain: () => void; className?: string }) {
   const [open, setOpen] = useState(false);
@@ -46,16 +36,7 @@ export function TalkText({ part, name, off, onAgain, className }: { part: TalkPa
   );
 }
 
-/** Once the owner is done: how many parts are written down, or what to do now that all are. */
-export function writtenSoFar({ done, complete, parts, coming }: Pick<TalkView, 'done' | 'complete' | 'parts' | 'coming'>): string {
-  if (!done) return '';
-  if (complete) return 'All written down. Go back to the chat and say you’re done.';
-  const counts = parts.filter((p) => !p.out);
-  const there = counts.filter((p) => p.state === 'written' || p.state === 'nothing').length;
-  if (counts.some((p) => p.state === 'waits' || p.state === 'writing') || coming.length) return `Your Mac is writing it down: ${there} of ${counts.length} parts.`;
-  // kept: this Mac writes nothing down; failed: it said so at the part
-  return counts.length ? 'Everything is on your Mac. Go back to the chat and say you’re done.' : '';
-}
+/** Once the owner is done: how much is written, and what to do then. */
 export function WrittenSoFar({ talk, className }: { talk: TalkView; className?: string }) {
   return <p role="status" className={cn('m-0 text-[15px] leading-normal empty:sr-only', className)}>{writtenSoFar(talk)}</p>;
 }

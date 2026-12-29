@@ -395,6 +395,12 @@ async function main(): Promise<void> {
   const was = all(dir('spoon', 'recordings'));
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
   check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
+  // ---- in the page's words
+  const { wordsState, writtenSoFar } = await import('../src/components/talk/words');
+  check('how far a part is', wordsState({ state: 'writing', percent: 40 }) === 'Your Mac is writing it down: 40 %' && wordsState({ state: 'nothing' }) === 'No words were heard in it.' && wordsState({ state: 'failed', why: 'It took too long.' }) === 'Not written down yet. It took too long. The recording is safe.' && !wordsState({ state: 'written' }) && !wordsState({ state: 'kept' }));
+  const of = (done: boolean, complete: boolean, ...xs: string[]) => writtenSoFar({ done, complete, coming: [], parts: xs.map((x) => ({ state: x.replace('-', ''), ...(x.startsWith('-') ? { out: true } : {}) })) as never });
+  check('how far the talk is, once the owner is done', [of(false, false, 'waits'), of(true, false, 'written', 'writing', 'nothing', '-kept'), of(true, true, 'written'), of(true, false, 'written', 'failed')].join('|') === '|Your Mac is writing it down: 2 of 3 parts.|All written down. Go back to the chat and say you’re done.|Everything is on your Mac. Go back to the chat and say you’re done.');
+
   await writtenDown();
   console.log(`\n${checks} checks passed`);
 
@@ -452,6 +458,12 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     v = await until('…both written down, once each and one after the other', (x) => states(x) === 'written,written');
     check('…with their words', v.parts[0].text?.[0].text === 'Where did my secret spoon go?' && ran().join() === '+P01-1,-P01-1,+P02-1,-P02-1', ran());
     check('…and the director\'s files', readFileSync(dir('told', 'transcript.md'), 'utf8').includes('[0:00] Where did my secret spoon go?') && transcript().parts.length === 2 && !transcript().complete);
+    // ---- a link in the place of what the tool wrote
+    rmSync(dir('told', 'transcript.json')); symlinkSync(path.join(out, 'secret.txt'), dir('told', 'transcript.json'));
+    const seen = outside();
+    check('a transcript that is a link: not read, not written through', !JSON.stringify(await look('told')).includes('a secret') && outside() === seen);
+    rmSync(dir('told', 'transcript.json'), { force: true }); restart();
+    await until('…without it, all is there again', (x) => states(x) === 'written,written');
     // ---- it dies
     hold(true); await record('told', 'told-0003', six);
     await until('a third one runs', (x) => x.parts[2].state === 'writing' && x.parts[2].percent === 40);
