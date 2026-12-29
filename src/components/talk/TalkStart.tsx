@@ -50,7 +50,7 @@ export function TalkStart() {
     setFailed(undefined);
     const about = title.trim();
     const { data } = await post<TalkView>('/api/talks', about ? { title: about } : {});
-    if (data?.slug) router.push(`/talk/${data.slug}`); else setFailed(data?.error ?? AWAY);
+    if (data?.slug) { setTitle(''); router.push(`/talk/${data.slug}`); } else setFailed(data?.error ?? AWAY);
     setStarting(false);
   };
 
