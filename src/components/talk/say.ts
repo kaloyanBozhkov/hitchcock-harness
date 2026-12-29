@@ -34,7 +34,8 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const beside = view.parts.find((p) => p.others?.some((o) => o.take === last.take));
   if (last.how === 'cut') return { text: `Your phone stopped the recording at ${clock(last.seconds)}. ${beside ? `It is kept under ${partWords(beside.part)}, where the longer one still counts.` : 'Everything up to there is kept.'}`, bad: true };
   if (last.how === 'full') return { text: 'This part is full, and kept.' };
-  return counts && { text: `${big(partWords(counts.part))} is saved, ${clock(last.seconds)}.` };
+  // a part that has less of it is not what was recorded last: the rest came as a part of its own (sending.ts)
+  return counts && counts.seconds > last.seconds - 2 ? { text: `${big(partWords(counts.part))} is saved, ${clock(last.seconds)}.` } : undefined;
 }
 
 /** After "I'm done". A text is promised only where somebody writes it. */

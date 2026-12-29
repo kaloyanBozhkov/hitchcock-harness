@@ -33,7 +33,8 @@ function Prompts({ prompts, large }: { prompts: string[]; large: boolean }) {
 /** What is to be known while it records: each line is there only when it is so. */
 function WhileItRuns({ store }: { store: TalkStore }) {
   const { recorder, mic, sending } = store;
-  const mine = sending.find((s) => s.take === mic.line);
+  // one at a time records, and the others have ended
+  const mine = sending.find((s) => !s.ended);
   const quiet = useQuiet(recorder);
   const trouble = troubleWords(sending, true);
   return (

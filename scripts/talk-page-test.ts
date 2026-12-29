@@ -1,6 +1,6 @@
 // npx tsx scripts/talk-page-test.ts
 // How a talk's recording gets from the page to the Mac (#247, src/components/talk/sending.ts), with a Mac stood in that answers as
-// src/lib/talk.ts says: in order and byte for byte, a lost answer, a gap, a recording closed meanwhile (410), the Mac away for minutes, no
+// src/lib/talk.ts says: in order and byte for byte, a lost answer, a gap, a recording closed meanwhile (410), also for good, the Mac away for minutes, no
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
@@ -68,7 +68,7 @@ function mac() {
   const say = (take: string, text: string, upTo: number) => s.piece(take, new Blob([text]), upTo);
   const over = (take: string, how: EndBody['how'] = 'stop') => s.end(take, { how, seconds: 60, url: `blob:${take}` });
   const last = () => on.calls.at(-1);
-  return { s, on, here, landed, freed, seen, T, say, over, last };
+  return { s, on, road, here, landed, freed, seen, T, say, over, last };
 }
 
 async function main(): Promise<void> {
@@ -128,6 +128,12 @@ async function main(): Promise<void> {
   m = mac(); m.T('t1'); await settle(); m.say('t1', 'one', 5); m.over('t1'); m.here.delete('t1'); await settle(); m.here.delete('t1');
   await pass(3);
   check('closed before the first piece: the same', m.landed.length === 1 && m.landed[0].bytes === 'one', m.on.calls);
+  m = mac(); m.T('t1'); m.say('t1', 'one ', 5); await settle();
+  await m.road.end({ take: 't1', bytes: 4, how: 'cut' });
+  // the Mac took that for all of it: begin only says what it has
+  const begin = m.road.begin; m.road.begin = async (b) => (b.take === 't1' ? { status: 200, have: 4 } : begin(b));
+  m.say('t1', 'two', 9); await settle(); await pass(3); m.say('t1', '!', 12); m.over('t1'); await settle();
+  check('another tab said that was all of it: the page brings its whole recording as one of its own', m.landed.length === 2 && m.landed[1].take !== 't1' && m.landed[1].bytes === 'one two!' && !m.s.get().length && m.on.calls.length < 14, [m.landed, m.on.calls]);
 
   // ---- not now, and not at all
   m = mac(); m.on.full = true;
@@ -166,6 +172,7 @@ async function main(): Promise<void> {
   check('cut off: when, and that it is kept', lastWords({ take: 'x', seconds: 252.4, how: 'cut' }, { ...idle, problem: 'cut' }, talk())!.text === 'Your phone stopped the recording at 4:12. Everything up to there is kept.');
   check('…recorded again and cut off sooner: where it is', /kept under part 2, where the longer one still counts/.test(lastWords({ take: 'x', seconds: 40, how: 'cut', part: 'P02' }, idle, talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x' })] })] }))!.text));
   check('full, saved, too short, never begun', lastWords({ take: 'x', seconds: 1800, how: 'full' }, idle, talk())!.text === 'This part is full, and kept.' && lastWords({ take: 'P01-1', seconds: 60, how: 'stop' }, idle, talk({ parts: [part(1)] }))!.text === 'Part 1 is saved, 1:00.' && lastWords({ take: 'x', seconds: 60, how: 'stop' }, idle, talk()) === undefined && /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk())!.text) && /before anything/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk())!.text));
+  check('a part with less of it is not called saved', lastWords({ take: 'P01-1', seconds: 90, how: 'stop' }, idle, talk({ parts: [part(1)] })) === undefined);
   check('done: no text is promised while nobody writes one', !/writ/.test(doneWords(talk({ done: true, parts: [part(1), part(2)] }))));
   check('…how far it is, and that all is there', /writing it down: 1 of 2 parts/.test(doneWords(talk({ done: true, parts: [part(1, { state: 'written' }), part(2, { state: 'waits' }), part(3, { out: true })] }))) && /^All written down/.test(doneWords(talk({ done: true, complete: true }))));
   console.log(`\n${checks} checks passed`);

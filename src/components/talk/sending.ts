@@ -4,11 +4,12 @@
 //   begin ─→ piece, piece, … ─→ (it ends) ─→ end ─→ landed: the talk has it, and the page lets go of the sound
 //     ↑          │  no answer (asleep, no connection, an answer that got lost): the same again, after a while, for as long as it takes
 //     │          │  a gap: on from what the Mac has · no room, or too many on their way: said, and tried again
-//     └── 410 ───┘  closed meanwhile: all of it again, under its own id
+//     └── 410 ───┘  closed meanwhile: begun again under its own id, and on from what is there; when that opens nothing, under a new one
 //
 // A recording is held here in whole until it has landed, also one the Mac refuses. One at a time, in the order they were recorded,
 // so that the parts come in that order.
 import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
+import { newPendingId } from '@/components/lib/uploads';
 
 /** What came back: `status` 0 when nothing did. */
 export interface Reply { status: number; have?: number; view?: TalkView; error?: string }
@@ -34,9 +35,10 @@ export const SLICE = 256 * 1024;
 const AWAY_MS = [1000, 2000, 4000, 8000];
 const LATER_MS = 10_000;
 
-interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** What it had of it when it closed it, up to this second: that stays there. */ closed: number }
+interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** What it had of it when it closed it, up to this second: that stays there. */ closed: number; /** How many bytes it had when it said so the last time. */ closedAt?: number }
 
 export function createSending(road: Road, letGo: (url: string) => void = () => undefined) {
+  /** By the id the page gave it first. */
   const held = new Map<string, Held>();
   let shown: readonly Sending[] = [];
   const listeners = new Set<() => void>();
@@ -82,15 +84,17 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     const ok = r.status >= 200 && r.status < 300;
     if (ok && r.view) {
       misses = 0;
-      held.delete(h.is.take);
+      for (const [k, x] of held) if (x === h) held.delete(k);
       show();
       landings.forEach((f) => f(r.view!));
       if (h.is.ended) letGo(h.is.ended.url);
       return;
     }
     if (r.status === 410 && begun) {
-      Object.assign(h, { begun: false, have: 0, closed: h.is.saved });
-      if (!had) await trouble(h, { status: 0 });            // closed with nothing in it, again and again: not at once
+      // begun again, and closed all the same (another tab said that this was all of it): what the page has becomes one of its own
+      const shut = h.closedAt === had;
+      Object.assign(h, { begun: false, have: 0, closed: h.is.saved, closedAt: shut ? undefined : had });
+      if (shut) { change(h, { take: newPendingId() }); await trouble(h, { status: 0 }); }
       return;
     }
     if ((ok || r.status === 409) && r.have !== undefined) {
@@ -133,7 +137,7 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     /** That was all of it. */
     end: (take: string, ended: NonNullable<Sending['ended']>) => { const h = held.get(take); if (h) { change(h, { ended }); void go(); } },
     /** Another go at one that was refused. */
-    again: (take: string) => { const h = held.get(take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
+    again: (take: string) => { const h = [...held.values()].find((x) => x.is.take === take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
     /** The connection may be back: no more waiting. */
     nudge: () => { skip?.(); },
     get: () => shown,
