@@ -4,8 +4,9 @@
 import { connection } from 'next/server';
 import { OFFSET_HEADER, PIECE_BYTES, TAKE_HEADER } from '@/lib/talk';
 import { bodyOf, change, refuse } from '@/server/talks/answer';
+import { TalkRefused } from '@/server/talks/files';
 import { begin, done, end, piece, viewOf } from '@/server/talks/pieces';
-import { press, TalkRefused } from '@/server/talks/store';
+import { press } from '@/server/talks/store';
 import { writeAgain } from '@/server/talks/write';
 
 type Input = Record<string, unknown>;

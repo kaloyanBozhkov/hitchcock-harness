@@ -3,9 +3,10 @@
 import path from 'node:path';
 import type { TalkPart } from '@/lib/talk';
 import { harnessConfig } from '../config';
-import { asNumber, asRecord, asString, exists, readText } from '../films/util';
+import { asNumber, asRecord, asString, exists } from '../films/util';
 import { alive, sinceStart } from '../record/alive';
 import { shared } from '../record/shared';
+import { readText } from './files';
 import type { PageFile, Recording, Talk } from './store';
 
 /** What this app is about to do: `wanted`: has its turn coming · `again`: also when its words are there · `broken`: the tool did not even begin. */
@@ -13,12 +14,13 @@ export const now = shared('__hhTalkWords', 1, { wanted: new Set<string>(), again
 export const keyOf = (t: Pick<Talk, 'slug'>, r: Pick<Recording, 'id' | 'language'>): string => `${t.slug}/${r.id}/${r.language}`;
 
 type Json = Record<string, unknown>;
-const json = async (file: string): Promise<Json | undefined> => { try { return asRecord(JSON.parse((await readText(file)) ?? '')); } catch { return undefined; } };
+/** One that is a link is not followed (files.ts), and is as if it were not there: the studio's tool refuses it, too, and says so. */
+const json = async (t: Talk, rel: string): Promise<Json | undefined> => { try { return asRecord(JSON.parse((await readText(t.dir, rel)) ?? '')); } catch { return undefined; } };
 const items = (x: unknown): Json[] => (Array.isArray(x) ? x : []).flatMap((i) => { const r = asRecord(i); return r ? [r] : []; });
 
 export interface Transcript { /** What it was made from: which recordings, left out or not, the page's `rev`, and whether it is done. */ of: string; complete: boolean; parts: Map<string, Json> }
 export async function readTranscript(t: Talk): Promise<Transcript | undefined> {
-  const T = await json(path.join(t.dir, 'transcript.json'));
+  const T = await json(t, 'transcript.json');
   if (!T) return undefined;
   const [parts, out] = [items(T.parts), items(T.left_out)];
   const ids = (xs: Json[]) => xs.map((p) => asString(p.recording) ?? '').join();
@@ -35,7 +37,7 @@ export const canWrite = (): Promise<boolean> => exists(path.join(harnessConfig()
 
 interface Hearing { pid?: number; since?: string; until?: string; percent?: number; fetching?: number; failed?: string; tries: number }
 async function hearingOf(t: Talk, r: Recording): Promise<Hearing | undefined> {
-  const h = await json(path.join(t.dir, 'recordings', `${r.id}.hearing.json`));
+  const h = await json(t, `recordings/${r.id}.hearing.json`);
   if (!h || h.language !== r.language) return undefined;
   return { pid: asNumber(h.pid), since: asString(h.since), until: asString(h.until), percent: asNumber(h.percent), fetching: asNumber(h.fetching), failed: asString(h.failed), tries: asNumber(h.tries) ?? 1 };
 }

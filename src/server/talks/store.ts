@@ -1,23 +1,18 @@
 // A talk (src/lib/talk.ts): studio/assets/talks/<slug>/, no film's. talk.json is what it is about, written once, by the studio's
 // talk.py or here for one that begins on the page. page.json is this module's alone: the parts, their recordings, which one counts.
 // Every press carries the `rev` it saw; a recording that arrives (pieces.ts) raises none, so a pause in one tab spoils no press in
-// another. A recording is never changed and never deleted: what is left out, or was recorded again, stays where it is.
+// another. files.ts opens and writes what is in the folder. A recording is never changed and never deleted: what is left out, or was recorded again, stays where it is.
+import { randomInt } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isLanguage, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
-import { latin } from '@/lib/latin';
-import { slugOf } from '@/lib/newFilm';
 import { showPathFor } from '../actions/film';
 import { Writer, type ShowPath } from '../actions/writes';
 import { harnessConfig } from '../config';
-import { asRecord, asString, readText } from '../films/util';
+import { asRecord, asString } from '../films/util';
 import { inTurnOf, shared } from '../record/shared';
+import { readText, TalkRefused, write } from './files';
 import { canWrite, readTranscript, wordsOf, type Words } from './words';
-
-/** A refusal, in words for the page; `have` and `stale` as src/lib/talk.ts TalkError has them. */
-export class TalkRefused extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409 | 410 | 413 | 422 | 507, readonly more: { have?: number; stale?: true } = {}) { super(message); }
-}
 
 const MAX_TITLE = 120;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -34,6 +29,7 @@ export const inTurn = inTurnOf(now.turns);
 
 const talksDir = (): string => path.join(harnessConfig().filmRepo, 'assets', 'talks');
 
+export const NO_ROOM = 'Your Mac has no room for a recording. Free some space first.';
 /** What a disk keeps free, whatever is recorded: 1 GB, and what one recording can take (pieces.ts). */
 const KEEP_FREE = 1.2e9;
 export async function hasRoom(): Promise<boolean> {
@@ -48,9 +44,9 @@ export async function openTalk(slug: string): Promise<Talk> {
   const none = new TalkRefused('There is no talk at this link. Ask for the link again.', 404);
   if (!SLUG.test(slug)) throw none;
   const dir = path.join(talksDir(), slug);
-  // a link to another folder is no talk: everything a page writes stays in here
+  // a link to another folder is no talk (files.ts has the same of what is in it)
   if (!(await fs.lstat(dir).catch(() => undefined))?.isDirectory()) throw none;
-  const text = await readText(path.join(dir, 'talk.json'));
+  const text = await readText(dir, 'talk.json');
   if (text === undefined) throw none;
   let t: Record<string, unknown> | undefined;
   try { t = asRecord(JSON.parse(text)); } catch { /* said below */ }
@@ -60,10 +56,10 @@ export async function openTalk(slug: string): Promise<Talk> {
 }
 
 export const PART = /^P(\d{2,3})$/;
-const pageFile = (t: Talk): string => path.join(t.dir, 'page.json');
+const PAGE = 'page.json';
 
 export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string }> {
-  const text = await readText(pageFile(t));
+  const text = await readText(t.dir, PAGE);
   if (text === undefined) return { page: { version: 1, rev: 0, parts: [] } };
   try {
     const p = JSON.parse(text) as PageFile;
@@ -73,11 +69,13 @@ export async function readPage(t: Talk): Promise<{ page: PageFile; text?: string
 }
 
 export async function savePage(t: Talk, text: string | undefined, page: PageFile, note: string): Promise<void> {
-  const w = new Writer('talk', t.show);
-  const next = `${JSON.stringify(page, null, 1)}\n`;
-  if (text === undefined) await w.writeNew(pageFile(t), next, note);
-  else await w.replaceWhole(pageFile(t), text, next, note);
+  // whoever changed it in the talk's turn read it in the same turn; this is for a hand from outside
+  if ((await readText(t.dir, PAGE)) !== text) throw new TalkRefused('This talk changed meanwhile. Look again.', 409, { stale: true });
+  await write(t.dir, PAGE, `${JSON.stringify(page, null, 1)}\n`, text === undefined);
+  await wrote(t, PAGE, note);
 }
+/** One line in the app's log of what it wrote: names and lengths, never a title or a word. */
+export const wrote = (t: Pick<Talk, 'dir' | 'show'>, rel: string, note: string): Promise<void> => new Writer('talk', t.show).wrote(t.show(path.join(t.dir, rel)), note);
 
 export const counting = (p: Part): Recording => p.recordings.find((r) => r.id === p.counts)!;
 
@@ -131,6 +129,11 @@ export async function listTalks(): Promise<TalkList> {
   return { talks: cards.flat().sort((a, b) => b.at.localeCompare(a.at)), room: await hasRoom() };
 }
 
+/** A folder's name says when and not what about: it stands in logs and addresses, and a title can be private. No letter in it can be
+ *  taken for another. As the studio's talk.py name_of(). */
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const nameOf = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('')}`;
+
 /** A new talk, for one that begins on the page. The studio's talk.py new makes the same. */
 export async function newTalk(input: { title?: unknown; language?: unknown }): Promise<string> {
   const said = input.title === undefined ? '' : asString(input.title)?.replace(/\s+/g, ' ').trim();
@@ -138,14 +141,14 @@ export async function newTalk(input: { title?: unknown; language?: unknown }): P
   if (input.language !== undefined && !isLanguage(input.language)) throw new TalkRefused('That language is not one of the page’s.', 400);
   const made = new Date();
   const title = said || `Talk of ${made.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  const base = (slugOf(latin(title)) || 'talk').slice(0, 60).replace(/-+$/, '');
   await fs.mkdir(talksDir(), { recursive: true });
   for (let n = 1; n < 1000; n++) {
-    const slug = n > 1 ? `${base}-${n}` : base;
+    const slug = nameOf(made);
     const dir = path.join(talksDir(), slug);
     // whoever makes the folder has the name
     try { await fs.mkdir(dir); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue; throw e; }
-    await new Writer('talk', showPathFor(harnessConfig().filmRepo, dir)).writeNew(path.join(dir, 'talk.json'), `${JSON.stringify({ version: 1, title, ask: [], language: input.language ?? 'en', made: made.toISOString() }, null, 1)}\n`, 'a new talk');
+    await write(dir, 'talk.json', `${JSON.stringify({ version: 1, title, ask: [], language: input.language ?? 'en', made: made.toISOString() }, null, 1)}\n`, true);
+    await wrote({ dir, show: showPathFor(harnessConfig().filmRepo, dir) }, 'talk.json', 'a new talk');
     return slug;
   }
   throw new Error('no free name for the talk');

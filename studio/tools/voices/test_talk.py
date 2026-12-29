@@ -1,9 +1,10 @@
-"""Offline tests of a talk's tool (talk.py): the folder it makes and the link it prints, the transcript, and a recording that is written
-down: how far it is, killed halfway, two runs at once, a limit, a language whose model is not there, words that nobody said.
+"""Offline tests of a talk's tool (talk.py): the folder it makes, the link it prints and the list; files written whole and by no link; the
+transcript; and a recording that is written down: how far it is, killed halfway, two runs at once, a limit, a language whose model is not
+there, words that nobody said.
     PYTHONDONTWRITEBYTECODE=1 python3 tools/voices/test_talk.py [-v]
-new and write are run with the standard library only, as they promise; hear needs numpy and ffmpeg (skipped without). Whisper never runs: a
-stand-in for uv gives each recording the words written beside it. Each case has a studio folder of its own in a temp folder, removed after."""
-import json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+new, list and write are run with the standard library only, as they promise; hear needs numpy and ffmpeg (skipped without). Whisper never runs:
+a stand-in for uv gives each recording the words written beside it. Each case has a studio folder of its own in a temp folder, removed after."""
+import json, os, pathlib, shutil, signal, subprocess, sys, tempfile, time, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, 'talk.py')
@@ -23,22 +24,24 @@ class Talks(unittest.TestCase):
 
 
 class New(Talks):
+    def made(self, out):
+        slug = os.path.basename(out.splitlines()[0]); return slug, self.talk(slug)
+
     def test_a_talk_with_prompts(self):
         out = self.run_('new', '--title', "lil jimmy  jim-jam's spoon", '--ask', 'Where did it go?', 'Who had it last?', '--ask', 'Why does it matter?', '--language', 'bg', HARNESS_URL='http://this-mac.example/')
-        t = self.talk('lil-jimmy-jim-jams-spoon'); made = t.pop('made')
+        slug, t = self.made(out); made = t.pop('made')
         self.assertEqual(t, dict(version=1, title="lil jimmy jim-jam's spoon", ask=['Where did it go?', 'Who had it last?', 'Why does it matter?'], language='bg'))
-        self.assertRegex(made, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
-        self.assertIn('\nhttp://this-mac.example/talk/lil-jimmy-jim-jams-spoon\n', out); self.assertIn('dev:remote', out)
-        self.assertEqual(os.listdir(os.path.join(self.root, 'assets', 'talks', 'lil-jimmy-jim-jams-spoon')), ['talk.json'])
+        self.assertRegex(made, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$'); self.assertRegex(slug, r'^\d{4}-\d\d-\d\d-[a-km-np-z2-9]{4}$')      # nothing of the title: it stands in logs
+        self.assertIn(f'\nhttp://this-mac.example/talk/{slug}\n', out); self.assertIn('dev:remote', out)
+        self.assertEqual(os.listdir(os.path.join(self.root, 'assets', 'talks', slug)), ['talk.json'])
 
     def test_the_phones_address(self):
         os.makedirs(os.path.join(self.root, 'harness'))
         with open(os.path.join(self.root, 'harness', 'phone-url'), 'w') as fh: fh.write('https://my-mac.example.ts.net:8443\n')
-        out = self.run_('new', '--title', 'Buns'); self.assertIn('\nhttps://my-mac.example.ts.net:8443/talk/buns\n', out); self.assertNotIn('dev:remote', out)
+        out = self.run_('new', '--title', 'Buns', '--slug', 'my-buns'); self.assertIn('\nhttps://my-mac.example.ts.net:8443/talk/my-buns\n', out); self.assertNotIn('dev:remote', out)
 
     def test_names(self):
-        for title, slug in (('Buns', 'buns'), ('Buns', 'buns-2'), ('Мой пекар: Zoë!', 'moy-pekar-zoe'), ('中', 'talk'), ('../../etc', 'etc'), ('x' * 100, 'x' * 60)):
-            self.run_('new', '--title', title); self.assertEqual(self.talk(slug)['title'], title)
+        self.assertEqual(len({self.made(self.run_('new', '--title', 'Buns'))[0] for _ in range(3)}), 3)
         self.run_('new', '--title', 'Buns', '--slug', 'my-buns'); self.talk('my-buns')
         self.assertIn('already', self.run_('new', '--title', 'Other', '--slug', 'my-buns', code=1)); self.assertEqual(self.talk('my-buns')['title'], 'Buns')
 
@@ -46,14 +49,39 @@ class New(Talks):
         for args in (['--title', ' '], ['--title', 'x' * 121], ['--title', 'a', '--slug', '../a'], ['--title', 'a', '--slug', 'A'], ['--title', 'a', '--ask', *'abcdefghi'], ['--title', 'a', '--ask', 'x' * 301]): self.run_('new', *args, code=1)
         self.run_('new', '--title', 'a', '--language', 'xx', code=2); self.assertFalse(os.path.exists(os.path.join(self.root, 'assets')) and os.listdir(os.path.join(self.root, 'assets', 'talks')))
 
+    def test_the_list(self):
+        self.assertEqual(self.run_('list').strip(), 'no talk yet'); T = os.path.join(self.root, 'assets', 'talks')
+        def put(slug, rel, d):
+            os.makedirs(os.path.join(T, slug), exist_ok=True)
+            with open(os.path.join(T, slug, rel), 'w', encoding='utf-8') as fh: fh.write(d if isinstance(d, str) else json.dumps(d))
+        rec = lambda rid, s: dict(id=rid, seconds=s)
+        for slug, title, made in (('a', 'Мой пекар', '2026-12-01T10:00:00.000Z'), ('b', 'The spoon', '2026-12-03T10:00:00.000Z')): put(slug, 'talk.json', dict(version=1, title=title, made=made))
+        put('b', 'page.json', dict(done='x', parts=[dict(part='P01', counts='P01-2', recordings=[rec('P01-1', 500), rec('P01-2', 60.5)]), dict(part='P02', counts='P02-1', out=True, recordings=[rec('P02-1', 70)]), dict(part='P03', counts='P03-1', recordings=[rec('P03-1', 10)])]))
+        put('half', 'talk.json', '{"title": "Ha'); os.symlink(os.path.join(T, 'b'), os.path.join(T, 'linked')); os.makedirs(os.path.join(T, 'c')); os.symlink(os.path.join(T, 'b', 'talk.json'), os.path.join(T, 'c', 'talk.json'))
+        self.assertEqual(self.run_('list', HARNESS_URL='http://mac').splitlines(), ['The spoon · 2026-12-03 · 2 parts, 1:10 · done · http://mac/talk/b', 'Мой пекар · 2026-12-01 · nothing recorded yet · open · http://mac/talk/a'])
 
+
+class Files(Talks):
+    def test_whole_or_not_at_all_and_by_no_link(self):
+        sys.path.insert(0, HERE); import talk
+        d = os.path.join(self.root, 'x'); os.makedirs(d); out = os.path.join(self.root, 'out'); os.makedirs(out); read = lambda p: pathlib.Path(p).read_text('utf-8')
+        talk.whole(d, 'a', 'one'); talk.whole(d, 'a', 'two'); self.assertEqual((read(os.path.join(d, 'a')), os.listdir(d)), ('two', ['a']))
+        with self.assertRaises(FileExistsError): talk.whole(d, 'a', 'three', fresh=True)
+        with self.assertRaises(UnicodeEncodeError): talk.whole(d, 'a', 'half \ud800')                       # it stops in the middle: the one before stays
+        self.assertEqual((read(os.path.join(d, 'a')), os.listdir(d)), ('two', ['a']))
+        with open(os.path.join(out, 'secret'), 'w') as fh: fh.write('{"a": 1}')
+        os.symlink(os.path.join(out, 'secret'), os.path.join(d, 'l')); os.symlink(out, os.path.join(d, 'sub'))
+        for rel in ('l', 'sub/secret'):
+            with self.assertRaises(talk.Linked): talk.whole(d, rel, 'x')
+            with self.assertRaises(talk.Linked): talk.read_json(d, rel)
+        self.assertEqual(read(os.path.join(out, 'secret')), '{"a": 1}')
 
 W = lambda *ws: [dict(text=t, start=a, end=b, type='word', probability=p) for t, a, b, p in ((*w, 0.9)[:4] for w in ws)]
 
 
 class Transcript(Talks):
     def setUp(self):
-        super().setUp(); self.run_('new', '--title', 'The spoon', '--ask', 'Where did it go?')
+        super().setUp(); self.run_('new', '--title', 'The spoon', '--ask', 'Where did it go?', '--slug', 'the-spoon')
         self.dir = os.path.join(self.root, 'assets', 'talks', 'the-spoon'); os.makedirs(os.path.join(self.dir, 'recordings'))
         self.parts = [self.part('P01', 65.2), self.part('P02', 10.0), self.part('P03', 5.0, cut=True)]; self.page()
 
@@ -82,7 +110,7 @@ class Transcript(Talks):
         self.assertEqual((T['done'], T['complete'], T['rev'], T['asked']), (False, False, 1, ['Where did it go?']))
         md = self.read('transcript.md')
         for has in ('# The spoon\n', 'done: no · complete: no · 2 of 3 parts written down · 1:20', '- Where did it go?', '## P01 · 1:05 · English\n\n[0:03] It went.\n\n[0:05] Then Neve (?) came\n\n[1:02] back\n', '## P02 · 0:10 · English\n\nNo words were heard in it.', '## P03 · 0:05 · English · cut off\n\nNot written down yet.'): self.assertIn(has, md)
-        self.assertNotIn('Thank', md); self.assertFalse([f for f in os.listdir(self.dir) if f.startswith('.transcript.') and f != '.transcript.lock'])
+        self.assertNotIn('Thank', md); self.assertFalse([f for f in os.listdir(self.dir) if f.startswith('.half')])
 
     def test_done_and_complete(self):
         for rid in ('P01-1', 'P02-1'): self.words(rid, W(('Yes.', 0, 1)))
@@ -102,6 +130,15 @@ class Transcript(Talks):
         os.remove(os.path.join(self.dir, 'page.json')); T = self.write(); self.assertEqual((T['parts'], T['complete'], T['rev']), ([], False, 0))
         with open(os.path.join(self.dir, 'page.json'), 'w') as fh: fh.write('{"parts": [')
         self.assertIn('does not read', self.run_('write', '--talk', 'the-spoon', code=1)); self.assertEqual(self.read()['parts'], [])
+
+    def test_no_link_is_followed(self):
+        self.words('P01-1', W(('Yes.', 0, 1))); out = pathlib.Path(self.root, 'secret.json'); out.write_text('{"language": "en", "words": [{"text": "secret", "start": 0, "end": 1}]}')
+        for rel in ('transcript.md', 'transcript.json', '.transcript.lock', 'recordings/P02-1.stt.json', 'recordings/P02-1.hearing.json'):
+            p = os.path.join(self.dir, rel); os.path.exists(p) and os.remove(p); os.symlink(out, p)
+            self.assertIn('is a link to another place', self.run_('write', '--talk', 'the-spoon', code=1), rel); os.remove(p); self.assertIn('secret', out.read_text())
+        self.assertEqual(self.write()['parts'][0]['state'], 'written')
+
+    def test_no_such_talk(self):
         for slug in ('nobody', '../talks/the-spoon', ''): self.assertIn('no talk', self.run_('write', '--talk', slug, code=1))
 
 
@@ -123,7 +160,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')
@@ -207,6 +244,10 @@ class Hear(Transcript):
         r = hear(9e9); self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(self.read()['parts'][1]['text'][0]['text'], 'Да.')
         with open(os.path.join(self.root, 'fetched')) as fh: self.assertEqual(fh.read().split(), ['large-v3-turbo'] * 2)
         self.assertIn('"--language", "bg"', self.ran('P02-1')[0]); self.model('mobiuslabsgmbh--faster-whisper-large-v3-turbo'); r = hear(1e9); self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_recording_that_is_a_link(self):
+        self.record('P02-1', []); p = os.path.join(self.dir, 'recordings', 'P02-1.m4a'); os.rename(p, os.path.join(self.root, 'x.m4a')); os.symlink(os.path.join(self.root, 'x.m4a'), p)
+        self.assertIn('is a link to another place', self.hear('P02-1', code=1)); self.assertEqual(self.ran('P02-1'), [])
 
     def test_no_such_recording(self):
         for rid in ('P02-9', '../page', ''): self.assertIn('no recording', self.hear(rid, code=1))

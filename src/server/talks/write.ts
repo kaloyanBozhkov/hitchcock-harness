@@ -4,7 +4,8 @@
 // process number, and one that died is begun again. Its words are never in the app's log.
 import { harnessConfig } from '../config';
 import { inQueue, RANK, voiceTool } from '../record/queue';
-import { counting, isComplete, openTalk, partsOf, readPage, TalkRefused, talkSlugs, type Recording, type Talk } from './store';
+import { TalkRefused } from './files';
+import { counting, isComplete, openTalk, partsOf, readPage, talkSlugs, type Recording, type Talk } from './store';
 import { canWrite, keyOf, now, pageOf, readTranscript, wordsOf, writes } from './words';
 
 const studio = () => ({ repo: harnessConfig().filmRepo });
