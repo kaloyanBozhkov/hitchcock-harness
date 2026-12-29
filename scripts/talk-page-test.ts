@@ -3,8 +3,9 @@
 // src/lib/talk.ts says: in order and byte for byte, a lost answer, a gap, a recording closed meanwhile (410), more of it after the end, the Mac away for minutes, no
 // room, one it refuses, several one after the other. And what the page says about it (say.ts). The microphone is record-mic-test.ts's.
 import { mock } from 'node:test';
-import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
-import { allOnMac, askWhich, beforeDone, countWords, doneWords, farOf, givenUp, lastWords, onMac, troubleWords, unsentWords } from '../src/components/talk/say';
+import type { BeginBody, EndBody, Seen, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
+import { allOnMac, askWhich, beforeDone, countWords, doneWords, farOf, givenUp, lastWords, gapWords, holeWords, onMac, screenWords, troubleWords, unsentWords } from '../src/components/talk/say';
+import { darkWorks, lockGiven } from '../src/components/talk/dark';
 import { createKept, leftTalks, type Kept, type Lock, type Shelf } from '../src/components/talk/kept';
 import { kindOf, piecesOf } from '../src/components/talk/picked';
 import { createSending, SLICE, SMALLEST, type Reply, type Sending } from '../src/components/talk/sending';
@@ -372,6 +373,18 @@ const away = s({ trouble: 'away' });
   check('…the last piece never came: up to where it is kept', says({ ...cut, seconds: 14.2 }, talk({ parts: [part(1, { seconds: 10.05 })] })) === 'Your phone stopped the recording at 0:14. It is kept up to 0:10.');
   const beside = (seconds: number) => talk({ parts: [part(2, { others: [recording('P02-2', { take: 'x', seconds })] })] });
   check('…recorded again and cut off: where it is, and how much', says({ take: 'x', seconds: 40, how: 'cut' }, beside(40))!.endsWith('It is kept under part 2, where the other one still counts.') && says({ take: 'x', seconds: 40, how: 'cut' }, beside(30))!.endsWith('kept under part 2, up to 0:30, where the other one still counts.'));
+  // ---- the screen goes dark
+  const hole = [{ at: 27, seconds: 73 }]; const guess = [{ at: 27, seconds: 73, guess: true as const }];
+  check('what the phone kept from us: where, how long, and what to do', holeWords(hole) === 'Your phone switched the microphone off at 0:27, for 1:13. Say that bit again.' && holeWords(undefined) === undefined && /seems to have switched the microphone off at 0:27, for about 1:13/.test(holeWords(guess)!));
+  check('…a guess that the Mac proves wrong is not said, and what an event told is', holeWords(guess, 100, 173) === undefined && !!holeWords(guess, 100, 100.2) && !!holeWords(hole, 100, 173));
+  check('…it went on by itself, as a new part', /took the microphone away for 1:13\. This is a new part, and it records/.test(gapWords({ at: 27, since: 0, seconds: 73 })));
+  const phoneSaw = (p: Partial<Seen>): Seen => ({ by: '', seconds: 100, hidden: [[20, 80]], muted: [], still: [], lock: [[0, 'on']], dark: { pieces: 10, bytes: 820_000 }, bytes: 1_400_000, end: 'stop', ...p });
+  check('a phone that goes on in the dark is known by what it did', darkWorks(phoneSaw({})) === true && darkWorks(phoneSaw({ muted: [[20, 81]] })) === false && darkWorks(phoneSaw({ dark: { pieces: 1, bytes: 60_000 } })) === false && darkWorks(phoneSaw({ still: [[21, 79]] })) === false);
+  check('…too short out of sight, or never: it proves nothing', darkWorks(phoneSaw({ hidden: [[20, 30]] })) === undefined && darkWorks(phoneSaw({ hidden: [] })) === undefined && darkWorks(phoneSaw({ hidden: [], muted: [[3, 9]] })) === undefined);
+  check('…and whether it gives the screen lock', lockGiven(phoneSaw({})) === true && lockGiven(phoneSaw({ lock: [[0, 'refused: NotAllowedError']] })) === false && lockGiven(phoneSaw({ lock: [] })) === undefined);
+  const screen = (known: Parameters<typeof screenWords>[0], dims?: boolean, can?: boolean) => screenWords(known, dims, can)?.text;
+  check('the screen, before: nothing, unless this phone could not keep it on, or can not', screen({}) === undefined && screen({ lock: true }) === undefined && /Auto-Lock, Never/.test(screen({ lock: false })!) && /Auto-Lock/.test(screen({}, undefined, false)!) && screen({ lock: false, dark: true }) === undefined);
+  check('…while it records: fine to go dark only where that was so', screen({ dark: true }, false) === 'You can let the screen go dark: the recording goes on.' && /That’s fine/.test(screen({ dark: true }, true)!) && /Auto-Lock/.test(screen({ dark: false }, true)!) && /Don’t lock/.test(screen({}, false)!));
   const old = { part: 'P02', n: 2, id: 'P02-1', seconds: 60 };
   const never = { take: 'x', seconds: 2, how: 'stop' as const, old, never: true as const };
   check('called off: the old one stays, and where the new one is', says(never) === 'Part 2 stays as it was.' && says(never, beside(2)) === 'Part 2 stays as it was. The new one, 0:02, is kept under it.');
@@ -381,7 +394,7 @@ const away = s({ trouble: 'away' });
   check('the list of talks: what of one is only here', unsentWords([]) === undefined && unsentWords([s({ ended }), s({ ended })]) === '0:10 of it is not on your Mac yet. It’s kept on this phone, and goes up from here.' && /Keep this page open/.test(unsentWords([s({ ended, loose: true })])!) && /^Something/.test(unsentWords([s({})])!));
   const [full, stop] = [{ ...cut, how: 'full' as const, seconds: 1800 }, { ...cut, how: 'stop' as const, seconds: 60 }];
   check('full: kept only when it is', says(full) === 'This part is full.' && says(full, talk({ parts: [part(1, { seconds: 1800 })] })) === 'This part is full, and kept.');
-  check('saved: only when all of it is', says(stop) === undefined && says(stop, talk({ parts: [part(1)] }), [s({ take: 'P01-1', ended })]) === undefined && says(stop, talk({ parts: [part(1)] })) === 'Part 1 is saved, 1:00.' && says({ ...stop, seconds: 90 }, talk({ parts: [part(1)] })) === 'Part 1 is kept up to 1:00. The rest did not come.');
+  check('saved: only when all of it is', says(stop) === undefined && says(stop, talk({ parts: [part(1)] }), [s({ take: 'P01-1', ended })]) === undefined && says(stop, talk({ parts: [part(1)] })) === 'Part 1 is saved, 1:00.' && says({ ...stop, seconds: 90 }, talk({ parts: [part(1)] })) === 'Part 1 is saved, but only 1:00 of 1:30 is in it. Listen to it.');
   check('a part is called by its number and not by its id', says(stop, talk({ parts: [part(1, { part: 'P04', n: 3 })] })) === 'Part 3 is saved, 1:00.' && says(never, talk({ parts: [part(2, { part: 'P02', n: 1, others: [recording('P02-2', { take: 'x', seconds: 2 })] })] }))!.startsWith('Part 1 stays'));
   check('too short, and nothing came', /too short/.test(lastWords(undefined, { ...idle, problem: 'silent' }, talk(), none)!.text) && /before anything could be kept/.test(lastWords(undefined, { ...idle, problem: 'cut' }, talk(), none)!.text));
   const done = talk({ done: true, parts: [part(1), part(2)] });

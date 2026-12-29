@@ -277,13 +277,31 @@ async function main(): Promise<void> {
   await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); s.track.dispatchEvent(new Event('mute')); sleeps(60); s.on.see!(true); pass(4);
   check('seen again, and the microphone stays off: a moment to come back', s.r.get().phase === 'recording');
   pass(1.5); await settle();
-  check('…then what is there is kept, and it says that it was taken away', s.got.length === 1 && s.got[0].how === 'cut' && s.got[0].taken === true && Math.round(s.got[0].seconds) === 10 && s.got[0].seen!.end === 'the microphone stayed off' && s.r.get().problem === 'cut' && s.clean(), s.got[0]);
+  check('…then what is there is kept, and it says that it was taken away', s.got.length === 1 && s.got[0].how === 'cut' && s.got[0].taken === wall - 65_500 && !s.got[0].holes && Math.round(s.got[0].seconds) === 10 && s.got[0].seen!.end === 'the microphone stayed off' && s.r.get().problem === 'cut' && s.clean(), s.got[0]);
   s = stage({}, true);
   await s.start('T1'); pass(8); s.track.dispatchEvent(new Event('mute')); pass(0.6); s.track.dispatchEvent(new Event('unmute')); pass(2);
   check('silenced for a moment: no word about it', s.r.get().phase === 'recording' && !s.r.get().holes); s.r.stop(); await settle(); check('…but written down', s.got[0].seen!.muted.length === 1);
   s = stage({}, true);
+  await s.start('T1'); pass(10); s.track.dispatchEvent(new Event('mute')); pass(3); s.r.stop(); await settle();
+  check('Pause while the microphone is away: the hole is said there, too', s.got[0].how === 'stop' && Math.round(s.got[0].seconds) === 10 && Math.round(s.got[0].holes![0].seconds) === 3, s.got[0]);
+  // nobody tells of it: the phone just slept, and the recorder with it
+  const kilo = (n: number) => 'x'.repeat(n * 100);
+  const dark = async (after: number[], slept: number) => {
+    const x = stage({}, true); await x.start('T1');
+    for (let i = 0; i < 4; i++) { pass(5); x.gives(kilo(5)); }
+    x.on.see!(false); if (slept) sleeps(slept); else for (let i = 0; i < 8; i++) { pass(5); x.gives(kilo(5)); }
+    x.on.see!(true); for (const n of after) { pass(5); x.gives(kilo(n)); }
+    return x;
+  };
+  s = await dark([5, 5, 5], 60);
+  check('a phone that slept without a word: too few bytes for the time, and that is said as a guess', s.r.get().holes?.length === 1 && s.r.get().holes![0].guess === true && Math.abs(s.r.get().holes![0].seconds - 60) < 1.5 && Math.abs(s.r.running().seconds - 35) <= 1, [s.r.get().holes, s.r.running()]); s.r.leave(); await settle();
+  s = await dark([5, 5, 5], 0);
+  check('…as many as before: nothing is missing, and nothing said', !s.r.get().holes && s.r.running().seconds >= 74, s.r.get()); s.r.leave(); await settle();
+  s = await dark([65, 5, 5], 60);
+  check('…all of it at once when the page is seen again: the same', !s.r.get().holes, s.r.get()); s.r.leave(); await settle();
+  s = stage({}, true);
   await s.start('T1'); pass(10); s.gives('one '); pass(31); await settle();
-  check('no more sound comes, and nobody says why: kept, and taken away', s.got.length === 1 && s.got[0].taken === true && s.got[0].seen!.end === 'no more sound came', s.got[0]);
+  check('no more sound comes, and nobody says why: kept, and taken away', s.got.length === 1 && !!s.got[0].taken && s.got[0].seen!.end === 'no more sound came', s.got[0]);
   s = stage({}, true);
   await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); sleeps(600); pass(0.2); await settle();
   check('the page stood still for ten minutes: that alone ends nothing', s.r.get().phase === 'recording'); s.on.hide!(); await settle();

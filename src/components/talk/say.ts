@@ -3,7 +3,8 @@ import type { TalkPart, TalkView } from '@/lib/talk';
 import { clock, plural } from '@/components/record/parts';
 import type { Hole, RecorderState } from '@/components/record/recorder';
 import type { Sending } from './sending';
-import type { Last } from './useTalk';
+import type { Learnt } from './dark';
+import type { Gap, Last } from './useTalk';
 
 /** "part 2", by the number the view gives it (`n`), never by its id. */
 export const partWords = (n: number): string => `part ${n}`;
@@ -40,10 +41,25 @@ export const givenUp = (s: Sending): boolean => (s.trouble === 'refused' && !!s.
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
 
-/** What the phone kept from us: nobody would know from the sound alone. */
-export const holeWords = (holes: readonly Hole[] | undefined): string | undefined => (holes?.length
-  ? `Your phone switched the microphone off ${holes.map((h) => `at ${clock(h.at)}, for ${clock(Math.max(1, h.seconds))}`).join(', and ')}. Say that bit again.`
-  : undefined);
+/** What the phone kept from us: nobody would know from the sound alone. `has`: how long it is on the Mac, which counts the sound itself; a
+ *  guess that this proves wrong is not said. `took`: how long it is by the page's count. */
+export function holeWords(holes: readonly Hole[] | undefined, took?: number, has?: number): string | undefined {
+  const missing = (holes ?? []).reduce((s, h) => s + h.seconds, 0);
+  const real = (holes ?? []).filter((h) => !h.guess || has === undefined || took === undefined || has < took + missing / 2);
+  if (!real.length) return undefined;
+  const sure = real.every((h) => !h.guess);
+  return `Your phone ${sure ? 'switched' : 'seems to have switched'} the microphone off ${real.map((h) => `at ${clock(h.at)}, for ${h.guess ? 'about ' : ''}${clock(Math.max(1, h.seconds))}`).join(', and ')}. Say that bit again.`;
+}
+/** The microphone was taken away in the middle, and the talk went on by itself. */
+export const gapWords = ({ seconds }: Gap): string => `Your phone took the microphone away for ${clock(Math.max(1, seconds))}. This is a new part, and it records. Say again what you said meanwhile.`;
+const AUTO_LOCK = 'To keep the screen on: Settings, Display & Brightness, Auto-Lock, Never.';
+/** What the owner needs to know of the screen. `dims`: it can't be kept on now, undefined when nobody has asked yet (then nothing is said but
+ *  what this phone has shown before). */
+export function screenWords({ dark, lock }: Learnt, dims: boolean | undefined, canLock = true): { text: string; bad?: true } | undefined {
+  if (dims === undefined) return dark || (lock !== false && canLock) ? undefined : { text: `Your screen may go dark while you talk. ${AUTO_LOCK}`, bad: true };
+  if (dark) return { text: dims ? 'Your screen may go dark. That’s fine: the recording goes on.' : 'You can let the screen go dark: the recording goes on.' };
+  return dims ? { text: `Your screen may go dark while you talk. ${AUTO_LOCK}`, bad: true } : { text: 'The screen stays on by itself. Don’t lock your phone while you talk.' };
+}
 
 /** What came of the last recording. `bad`: it isn't what the owner asked for. Kept is said when the Mac has it, and only up to where it has it. */
 export function lastWords(last: Last | undefined, mic: RecorderState, view: TalkView, sending: readonly Sending[]): { text: string; bad?: true } | undefined {
@@ -61,7 +77,7 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.n)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
   if (never) return { text: `${old ? big(partWords(view.parts.find((p) => p.part === old.part)?.n ?? old.n)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
-  if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
+  if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is saved, but only ${clock(has!)} of ${clock(seconds)} is in it. Listen to it.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
   return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds)}.` };
 

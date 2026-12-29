@@ -34,10 +34,11 @@ export interface RecorderState {
   /** …and did for so long, at this second of the recording: nothing of that is in it. */
   holes?: readonly Hole[];
 }
-export interface Hole { at: number; seconds: number }
+/** `guess`: no event told of it, only too few bytes for the time. */
+export interface Hole { at: number; seconds: number; guess?: true }
 /** What changes many times a second while it records, read apart so that only the bar is drawn again. */
 export interface Running { /** Since it began, in whole seconds. */ seconds: number; /** 0 to 1, for the bar. */ level: number; /** For so many whole seconds there was no sound at all; 0 where the meter does not run. */ quiet?: number }
-export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut'; /** The microphone was taken away: it was neither the owner nor the page that ended it. */ taken?: true; holes?: readonly Hole[]; seen?: Seen }
+export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut'; /** The microphone was taken away, at this moment on the wall's clock: it was neither the owner nor the page that ended it. */ taken?: number; holes?: readonly Hole[]; seen?: Seen }
 /** Sound that came while it records. `upTo`: it has everything up to this second at least. `at`: the second it came. */
 export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number; at: number }
 /** For a recording that can't be said again. The pieces together are the recording, byte for byte. They come by the clock (`every`) and at the end,
@@ -95,6 +96,9 @@ const STILL_MS = 3000;
 /** A silence under this is no hole worth a word. */
 const HOLE_SECONDS = 1;
 const MANY = 60;
+/** What a recorder gives a second is known after so long; and a guess at a hole is worth a word from so much on. */
+const STEADY_SECONDS = 8;
+const GUESS_SECONDS = 5;
 /** A recorder that does not end by then never will. */
 const END_MS = 4000;
 /** For a talk that time is counted in ticks. A phone that was locked stops every clock; unlocked, each one that is overdue runs once, at once, and
@@ -198,6 +202,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     let off: { at: number; since: number; ran: number } | undefined;
     let holes: readonly Hole[] = [];
     let why = '';
+    let lostAt = 0;
     let visible = true;
     const seen: Omit<Seen, 'by' | 'seconds' | 'end' | 'lock'> = { hidden: [], muted: [], still: [], dark: { pieces: 0, bytes: 0 }, bytes: 0 };
     /** By the clock on the wall, to the tenth. */
@@ -246,7 +251,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       const how = ending === 'stop' || ending === 'full' ? ending : 'cut';
       onTake({
         line, blob: new Blob(chunks, { type: recorder.mimeType || kind.mime }), ext: kind.ext, seconds: took, how, ...(holes.length ? { holes } : {}),
-        ...(how === 'cut' && ending !== 'leave' && why !== LEFT ? { taken: true as const } : {}),
+        ...(how === 'cut' && ending !== 'leave' && why !== LEFT ? { taken: lostAt || clock() } : {}),
         seen: { by: mic.by?.() ?? '', seconds: endedAt, ...seen, lock: [...lock], end: how === 'cut' ? why || 'the recorder stopped by itself' : how },
       });
     };
@@ -261,8 +266,43 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       let ticks = LAST_TICKS;
       waits = setInterval(() => { if (--ticks <= 0) last(); }, 1000);
     };
+    /** The microphone gives sound again: what is missing is said, and the recording goes on. */
+    const back = (missing = true) => {
+      if (!off) return;
+      const seconds = (clock() - off.since) / 1000;
+      const at = off.at;
+      away += seconds;
+      off = undefined;
+      closes(seen.muted);
+      heardAt = sofar();
+      if (missing && seconds >= HOLE_SECONDS) holes = [...holes, { at, seconds }];
+      set({ off: undefined, holes: holes.length ? holes : undefined });
+    };
+    /** Too few bytes for the time since the page went out of sight, or stood still, and nobody said why: a phone that sleeps gives no event.
+     *  Looked at with the second piece after that, since the first can still have what lay in the recorder. */
+    let even = { at: 0, bytes: 0 };
+    let first: { at: number; bytes: number } | undefined;
+    let doubt: { at: number; from: { at: number; bytes: number }; pieces: number } | undefined;
+    const doubts = () => { if (came && !doubt) doubt = { at: sofar(), from: even, pieces: 0 }; };
+    const weigh = () => {
+      const now = { at: sofar(), bytes: seen.bytes };
+      if (!first) first = now;
+      if (!doubt) { even = now; return; }
+      if (!visible || off || ++doubt.pieces < 2) return;
+      const { at, from } = doubt;
+      doubt = undefined;
+      const rate = from.at - first.at >= STEADY_SECONDS ? (from.bytes - first.bytes) / (from.at - first.at) : 0;
+      const missing = rate ? now.at - from.at - (now.bytes - from.bytes) / rate : 0;
+      even = now;
+      if (missing < GUESS_SECONDS || missing < (now.at - from.at) / 2) return;
+      away += missing;
+      holes = [...holes, { at, seconds: missing, guess: true }];
+      set({ holes });
+    };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave', because = '') => {
       if (keeping && ending) return;                       // its last piece is on its way, whatever comes now
+      lostAt = off?.since ?? clock();
+      if (off) back(how !== 'cut');
       if (ending) { if (how === 'leave') { ending = how; over(); } return; }     // stopped already: what comes now takes nothing away
       ending = how;
       why = because;
@@ -281,7 +321,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     recorder.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
       if (!keeping) return;
-      if (e.data.size) { quietFor = 0; came = true; seen.bytes += e.data.size; if (!visible) { seen.dark.pieces++; seen.dark.bytes += e.data.size; } }
+      if (e.data.size) { quietFor = 0; came = true; seen.bytes += e.data.size; if (!visible) { seen.dark.pieces++; seen.dark.bytes += e.data.size; } if (!ending) weigh(); }
       // what comes now was put together after the last time, so it has everything up to then; the last one has it all
       if (e.data.size) held.push({ line, blob: e.data, ext: kind.ext, upTo: ending ? took : lastAt, at: ending ? took : sofar() });
       lastAt = sofar();
@@ -289,29 +329,18 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
     };
     recorder.onstop = () => { stopped = true; if (end === finish) over(); else if (keeping) last(); };                               // without our asking (the microphone went), `ending` is empty: cut off
     recorder.onerror = () => finish('cut', 'the recorder failed');
-    /** The microphone gives sound again: what is missing is said, and the recording goes on. */
-    const back = () => {
-      if (!off) return;
-      const seconds = (clock() - off.since) / 1000;
-      const at = off.at;
-      away += seconds;
-      off = undefined;
-      closes(seen.muted);
-      heardAt = sofar();
-      if (seconds >= HOLE_SECONDS) holes = [...holes, { at, seconds }];
-      set({ off: undefined, holes: holes.length ? holes : undefined });
-    };
     for (const t of stream.getTracks()) {
       const gone = () => finish('cut', 'the microphone was taken away');
+      const heard = () => back();
       const silenced = keeping ? () => { if (off || ending) return; off = { at: sofar(), since: clock(), ran: 0 }; opens(seen.muted); set({ off: true }); } : gone;
       t.addEventListener('ended', gone);
       t.addEventListener('mute', silenced);
-      if (keeping) t.addEventListener('unmute', back);
-      undo.push(() => { t.removeEventListener('ended', gone); t.removeEventListener('mute', silenced); t.removeEventListener('unmute', back); });
+      if (keeping) t.addEventListener('unmute', heard);
+      undo.push(() => { t.removeEventListener('ended', gone); t.removeEventListener('mute', silenced); t.removeEventListener('unmute', heard); });
     }
     if (keeping && mic.sight) {
       undo.push(mic.sight({
-        see: (v) => { if (v === visible) return; visible = v; if (v) { closes(seen.hidden); meter.wake?.(); if (off) off.ran = 0; } else opens(seen.hidden); screen(v); },
+        see: (v) => { if (v === visible) return; visible = v; if (v) { closes(seen.hidden); meter.wake?.(); if (off) off.ran = 0; } else { opens(seen.hidden); doubts(); } screen(v); },
         left: () => finish('cut', LEFT),
       }));
     } else undo.push(mic.hidden(() => finish('cut', LEFT)));
@@ -327,7 +356,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       if (keeping) {
         const ran = Math.min(1000, mic.now() - ticked);
         ticked = mic.now();
-        if (clock() - wallTicked >= STILL_MS && seen.still.length < MANY) { const to = wallAt(); seen.still.push([Math.max(0, Math.round((wallTicked - began) / 100) / 10), to]); }
+        if (clock() - wallTicked >= STILL_MS && seen.still.length < MANY) { const to = wallAt(); seen.still.push([Math.max(0, Math.round((wallTicked - began) / 100) / 10), to]); if (!off) doubts(); }
         wallTicked = clock();
         if (off && visible && (off.ran += ran) >= OFF_MS) { finish('cut', 'the microphone stayed off'); return; }
         if (!off && came && (quietFor += ran) >= DEAD_MS) { finish('cut', 'no more sound came'); return; }
