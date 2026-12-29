@@ -1,11 +1,10 @@
 'use client';
-// What the Mac wrote down of a talk: under each part its words, or how far they are; and for the whole talk, once the owner is done,
-// whether it is all there.
+// What the Mac wrote down of a part of a talk: its words, or how far they are.
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { LANGUAGES, type TalkPart, type TalkView } from '@/lib/talk';
+import { LANGUAGES, type TalkPart } from '@/lib/talk';
 import { Tap } from '@/components/record/parts';
-import { wordsState, writtenSoFar } from './words';
+import { wordsState } from './words';
 
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** What two lines on a phone hold; a longer one opens. */
@@ -34,9 +33,4 @@ export function TalkText({ part, name, off, onAgain, className }: { part: TalkPa
       {long && <Tap aria-expanded={open} aria-controls={`words-${part.id}`} aria-label={`${open ? 'Show less' : 'Read all'} of ${name}`} onClick={() => setOpen(!open)} className="-ml-3 border-transparent text-sub">{open ? 'Show less' : 'Read all'}</Tap>}
     </div>
   );
-}
-
-/** Once the owner is done: how much is written, and what to do then. */
-export function WrittenSoFar({ talk, className }: { talk: TalkView; className?: string }) {
-  return <p role="status" className={cn('m-0 text-[15px] leading-normal empty:sr-only', className)}>{writtenSoFar(talk)}</p>;
 }

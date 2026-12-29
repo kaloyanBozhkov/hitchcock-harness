@@ -452,10 +452,8 @@ async function main(): Promise<void> {
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
   check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
   // ---- in the page's words
-  const { wordsState, writtenSoFar } = await import('../src/components/talk/words');
+  const { wordsState } = await import('../src/components/talk/words');
   check('how far a part is', wordsState({ state: 'writing', percent: 40 }) === 'Your Mac is writing it down: 40 %' && wordsState({ state: 'nothing' }) === 'No words were heard in it.' && wordsState({ state: 'failed', why: 'It took too long.' }) === 'Not written down yet. It took too long. The recording is safe.' && !wordsState({ state: 'written' }) && !wordsState({ state: 'kept' }));
-  const of = (done: boolean, complete: boolean, ...xs: string[]) => writtenSoFar({ done, complete, coming: [], parts: xs.map((x) => ({ state: x.replace('-', ''), ...(x.startsWith('-') ? { out: true } : {}) })) as never });
-  check('how far the talk is, once the owner is done', [of(false, false, 'waits'), of(true, false, 'written', 'writing', 'nothing', '-kept'), of(true, true, 'written'), of(true, false, 'written', 'failed')].join('|') === '|Your Mac is writing it down: 2 of 3 parts.|All written down. Go back to the chat and say you’re done.|Everything is on your Mac. Go back to the chat and say you’re done.');
 
   await writtenDown();
   console.log(`\n${checks} checks passed`);
