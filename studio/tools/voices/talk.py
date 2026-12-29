@@ -189,6 +189,11 @@ def joined(texts):
     return re.sub(r'(?<=\w) (?=-\w)', '', ' '.join(texts))
 
 
+def is_word(w):
+    """Whisper writes a lone "." over silence now and then."""
+    return w.get('type', 'word') == 'word' and any(c.isalnum() for c in w['text'])
+
+
 def part_of(folder, part):
     rec = counting(part); d = words_of(folder, rec); seconds = rec['seconds']
     out = dict(part=part['part'], recording=rec['id'], file=rec['file'], seconds=seconds, language=rec['language'], **({'cut': True} if rec.get('cut') else {}))
@@ -196,10 +201,13 @@ def part_of(folder, part):
         h = read_json(folder, f"recordings/{rec['id']}.hearing.json", {})
         return dict(out, state='waiting', **({'why': h['failed']} if h.get('failed') and h.get('language') == rec['language'] else {}), text=[], words=[])
     skip = set(d.get('invented', [])); times = d.get('times') or [[w['start'], w['end']] for w in d['words']]
-    W = [dict(n=n, text=w['text'], start=times[n][0], end=times[n][1], **({'unsure': True} if w.get('probability', 1) < UNSURE else {})) for n, w in enumerate(d['words']) if n not in skip and w.get('type', 'word') == 'word']
+    W = [dict(n=n, text=w['text'], start=times[n][0], end=times[n][1], **({'unsure': True} if w.get('probability', 1) < UNSURE else {})) for n, w in enumerate(d['words']) if n not in skip and is_word(w)]
     text = [dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p)) for p in paragraphs(W)]
     # nothing is left out without a trace
-    gone = [n for n, w in enumerate(d['words']) if n in skip]; runs = [[n for n in gone if n - gone.index(n) == k] for k in sorted({n - gone.index(n) for n in gone})]
+    gone, runs = sorted(skip), []
+    for n in gone:
+        if runs and runs[-1][-1] == n - 1 and times[n][0] - times[n - 1][1] < 1: runs[-1].append(n)
+        else: runs.append([n])
     nobodys = dict(count=len(gone), where=[dict(at=round(times[r[0]][0], 1), text=joined(d['words'][n]['text'] for n in r)) for r in runs]) if gone else None
     return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}))
 
@@ -289,7 +297,7 @@ def nobody_said(W, e):
         alone = (i == 0 or W[i]['start'] - W[i - 1]['end'] >= ALONE) and (i + n == len(W) or W[i + n]['start'] - W[i + n - 1]['end'] >= ALONE)
         return said in own_voice.INVENTED or (said == ('you',) and alone)
     for i, w in enumerate(W):
-        if i in out or w.get('probability', 1) >= ALL_BUT: continue
+        if i in out or w.get('probability', 1) >= ALL_BUT or not is_word(w): continue
         n = next((n for n in range(4, 0, -1) if i + n <= len(W) and known(i, n)), 0)
         if n and max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES: out += range(i, i + n)
     return out

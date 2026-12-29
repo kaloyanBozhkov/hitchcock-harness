@@ -220,8 +220,8 @@ class Hear(Transcript):
         p = self.read()['parts'][1]; self.assertEqual(' '.join(q['text'] for q in p['text']), 'Hello and Thank you.'); self.assertEqual(len(self.read('recordings/P02-1.stt.json')['words']), 7)
         self.assertEqual(p['nobody_said'], dict(count=3, where=[dict(at=4.0, text='Thank you.'), dict(at=13.0, text='You')])); self.assertIn('(3 words that Whisper wrote over silence left out, at 0:04, 0:13; transcript.json has them.)', self.read('transcript.md'))
         for rid, room in (('P01-1', 0.0002), ('P03-1', 0.02)):                                                       # a room alone, also a loud one
-            self.record(rid, W(*ty(3), *ty(7)), room=room); self.hear(rid); self.assertEqual(self.read('recordings/%s.stt.json' % rid)['invented'], [0, 1, 2, 3], rid)
-        self.assertEqual([p['state'] for p in self.read()['parts']], ['nothing', 'written', 'nothing'])
+            self.record(rid, W(('.', 1.0, 1.2, 0.5), *ty(3), *ty(4), *ty(7)), room=room); self.hear(rid); self.assertEqual(self.read('recordings/%s.stt.json' % rid)['invented'], [1, 2, 3, 4, 5, 6], rid)
+        self.assertEqual([p['state'] for p in self.read()['parts']], ['nothing', 'written', 'nothing']); self.assertEqual(self.read()['parts'][0]['nobody_said'], dict(count=6, where=[dict(at=3.0, text='Thank you. Thank you.'), dict(at=7.0, text='Thank you.')]))      # a "." is no word
 
     def test_what_was_said_stays(self):
         said = lambda rid: [p for p in self.read()['parts'] if p['recording'] == rid][0]; hello = [(f'word{k}', 1 + 0.5 * k, 1.4 + 0.5 * k) for k in range(10)]
