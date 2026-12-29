@@ -1,0 +1,78 @@
+'use client';
+// One part of a talk: listen, record it again, leave it out; its other recordings; and one that is not with the Mac yet.
+import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
+import { ListenButton } from '@/components/media/Sound';
+import { clock, Tap } from '@/components/record/parts';
+import { cn } from '@/lib/utils';
+import { big, partWords } from './say';
+import type { Sending } from './sending';
+import type { TalkStore } from './useTalk';
+
+const ROW = 'flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0';
+const SMALL = 'm-0 text-[13px] leading-normal [overflow-wrap:anywhere]';
+
+function Head({ name, seconds, more, dim }: { name: string; seconds: number; more?: string; dim?: boolean }) {
+  return <h3 className={cn('m-0 text-[15px] font-medium leading-snug', dim ? 'text-sub' : 'text-ink')}>{name} · <span className="tabular-nums">{clock(seconds)}</span>{more && ` · ${more}`}</h3>;
+}
+
+/** Where a recording of this page stands on its way to the Mac. */
+function Way({ sending: s, onAgain }: { sending: Sending; onAgain: (take: string) => void }) {
+  if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{s.trouble ? 'Not on your Mac yet. Keep this page open.' : 'Saving…'}</p>;
+  return (
+    <>
+      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} It stays here until you close the page.</p>
+      <Tap className="self-start px-4" onClick={() => onAgain(s.take)}>Try again</Tap>
+    </>
+  );
+}
+
+/** A recording that has ended, before the talk has it. */
+export function NewPart({ sending, onAgain }: { sending: Sending; onAgain: (take: string) => void }) {
+  const { ended, part } = sending;
+  if (!ended) return null;
+  const name = part ? `${big(partWords(part))}, recorded again` : 'New part';
+  return (
+    <li className={ROW}>
+      <Head name={name} seconds={ended.seconds} />
+      <div><ListenButton path={ended.url} seconds={ended.seconds} label={name} /></div>
+      <Way sending={sending} onAgain={onAgain} />
+    </li>
+  );
+}
+
+/** Some of it is on the Mac, and this page is not the one that records it. */
+export function ComingPart({ coming, onKeep }: { coming: Coming; onKeep: (c: Coming) => void }) {
+  return (
+    <li className={ROW}>
+      <h3 className="m-0 text-[15px] font-medium leading-snug">{big(partWords(coming.part))} has no end yet</h3>
+      <p className={cn(SMALL, 'text-sub')}>This page was closed in the middle of it, or it is being recorded in another tab. What your Mac has of it is safe.</p>
+      <Tap className="self-start px-4" onClick={() => onKeep(coming)}>Keep what is there</Tap>
+    </li>
+  );
+}
+
+export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /** The rest of it is still on its way. */ sending?: Sending; store: TalkStore; onRecord: (part: string) => void }) {
+  const name = partWords(p.part);
+  const language = p.language === 'en' ? undefined : LANGUAGES.find(([l]) => l === p.language)?.[1];
+  return (
+    <li data-part={p.part} data-out={p.out} className={ROW}>
+      <Head name={big(name)} seconds={p.seconds} more={[language, p.out && 'left out'].filter(Boolean).join(' · ')} dim={p.out} />
+      {p.cut && !sending && <p className={cn(SMALL, 'text-sub')}>It was cut off. What came before is here.</p>}
+      <div className="flex flex-wrap gap-2">
+        <ListenButton path={p.sound} seconds={p.seconds} label={name} />
+        {!p.out && <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
+        <Tap aria-label={p.out ? `Take ${name} back in` : `Leave ${name} out`} onClick={() => void store.act('out', { part: p.part, out: !p.out })}>{p.out ? 'Take it back in' : 'Leave out'}</Tap>
+      </div>
+      {sending && <Way sending={sending} onAgain={store.tryAgain} />}
+      {p.others?.map((o) => (
+        <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
+          <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}{o.cut && ', cut off'}</p>
+          <div className="flex flex-wrap gap-2">
+            <ListenButton path={o.sound} seconds={o.seconds} label={`the other recording of ${name}, ${clock(o.seconds)}`} />
+            <Tap aria-label={`Use the other recording of ${name}, ${clock(o.seconds)}`} onClick={() => void store.act('use', { part: p.part, id: o.id })}>Use this one</Tap>
+          </div>
+        </div>
+      ))}
+    </li>
+  );
+}

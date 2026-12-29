@@ -29,7 +29,7 @@ export interface RecorderState {
 }
 /** What changes many times a second while it records, read apart so that only the bar is drawn again. */
 export interface Running { /** Since it began, in whole seconds. */ seconds: number; /** 0 to 1, for the bar. */ level: number; /** For so many whole seconds there was no sound at all; 0 where the meter does not run. */ quiet?: number }
-export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): it was cut off. */ cut?: true }
+export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut' }
 /** Sound that came while it records. `upTo`: it has everything up to this second at least. */
 export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number }
 /** For a recording that can't be said again. The pieces together are the recording, byte for byte. */
@@ -149,13 +149,13 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       onTake({ line, blob, ext: kind.ext, seconds: took });
     };
     const kept = () => {
-      const cut = !ending || ending === 'cut' || ending === 'leave';
+      const how = ending === 'stop' || ending === 'full' ? ending : 'cut';
       if (!ending) took = sofar();                         // the browser stopped it by itself
       const blob = new Blob(chunks, { type: recorder.mimeType || kind.mime });
-      if (took < MIN_SECONDS || !blob.size) { rest(ending === 'leave' ? undefined : cut || !blob.size ? 'cut' : 'silent'); return; }
+      if (took < MIN_SECONDS || !blob.size) { rest(ending === 'leave' ? undefined : how === 'cut' || !blob.size ? 'cut' : 'silent'); return; }
       handOut();
-      rest(cut && ending !== 'leave' ? 'cut' : undefined, ending === 'full' ? true : undefined);
-      onTake({ line, blob, ext: kind.ext, seconds: took, ...(cut ? { cut: true as const } : {}) });
+      rest(how === 'cut' && ending !== 'leave' ? 'cut' : undefined, how === 'full' ? true : undefined);
+      onTake({ line, blob, ext: kind.ext, seconds: took, how });
     };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave') => {
       if (keeping && ending) return;                       // its last piece is on its way, whatever comes now

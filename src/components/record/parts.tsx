@@ -1,10 +1,11 @@
 'use client';
-// Small pieces of the record page: a note, a button for a finger, a line's words, and what is wrong with the microphone.
+// Small pieces of the record page, and of a talk's: a note, a button for a finger, a line's words, how loud it is, and what is wrong with the microphone.
 import { useState } from 'react';
 import type { RecordLine } from '@/server/record/state';
 import { Btn } from '@/components/shell/atoms';
 import { cn } from '@/lib/utils';
-import type { Problem } from './recorder';
+import type { Problem, Recorder } from './recorder';
+import { useRunning } from './useRecorder';
 
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const list = (words: (string | number)[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join(''));
@@ -32,6 +33,25 @@ export function Choice<T extends string>({ name, options, value, off, onPick, cl
     </span>
   );
 }
+
+/** Minutes and seconds, as a clock: 3:05. */
+export const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** The seconds and how loud it is, drawn apart from the page. */
+export function Meter({ recorder, className }: { recorder: Recorder; /** The size of the seconds. */ className?: string }) {
+  const { seconds, level } = useRunning(recorder);
+  return (
+    <span className={cn('flex min-w-0 flex-1 items-center gap-3 text-[15px]', className)}>
+      <span role="timer" className="flex-none font-mono tabular-nums">{clock(seconds)}</span>
+      <span aria-hidden="true" data-level={level.toFixed(2)} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-edge">
+        <span className="block h-full origin-left rounded-full bg-bad" style={{ transform: `scaleX(${level})` }} />
+      </span>
+    </span>
+  );
+}
+
+/** What a button with the microphone does: the round one records, the square one ends it. */
+export const Mark = ({ stop, className }: { stop?: boolean; className?: string }) => <span aria-hidden="true" className={cn('size-3 flex-none', stop ? 'rounded-[2px] bg-bg' : 'rounded-full bg-bad', className)} />;
 
 /** The words, with a written pause and a change of feeling set apart: neither is said. */
 export function Words({ line }: { line: RecordLine }) {
