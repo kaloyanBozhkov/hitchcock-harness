@@ -552,6 +552,35 @@ shows the one asked for; the previz has the same tag in its place, a little pale
   place and a `NOTE` says so; letters a font lacks come out as empty boxes, and a `WARN` names them. Only the letters' shapes go into the scene, so another machine opens the `.blend` as it is.
 - The take json lists them as `nametags`: `who`, `name`, `second`, `font`, `shown` and `left_out` (`shot`, `first` and `last` frame, `size` or `why`).
 
+## A thought over the head
+```python
+bubble(anna, prop_box('GIFT', (0.3, 0.3, 0.3)), t=1.2)           # after figure(), before the shots: pops up at 1.2 s and holds a thing of the scene
+bubble(anna, 'pictures/beach.png', t=3)                          # then a picture of the film's; or 'empty': there, and nothing in it
+bubble(anna, None, t=5)                                          # and pops away
+```
+A thought bubble goes with the head as a name does (`kit/bubble.py`), two dots leading down to it. Its paper gives off its own white; the thing in it is lit, shaded and
+outlined in the film's look, scaled to fit whatever its size, its front to -Y, and turns a little.
+
+- **`blur`** 0 to 1: how far out of focus what it holds is (0.4: one can still guess). A blurry thing is one small picture for each shot, taken before the take.
+- **`size`** `'small'`, `'normal'`, `'large'` or a number; **`lean`** `'left'` or `'right'` of the head, left out: to the picture's middle.
+- **Room.** In every cut it stands over the head and its name tag, off every face, inside the safe part of an upright picture (8 % free at the top, 5 % at the
+  sides). Several in one cut are all of one size, one higher than its neighbour. It shrinks to 0.55; where that does not fit it is left out of the whole shot,
+  and a line says so. `close_up()` and `two_shot()` leave no room for it yet: give it a `shot()` with some wall over the head.
+- The take json lists them as `bubbles`. In a beauty run the thing needs a material of its own (`mat()`), as every prop does.
+
+A thing of the scene that should have the characters' ink line without a bubble: `o['hh_lined'] = <its height in m>` on its mesh.
+
+## Words in the room
+A chapter's title in a picture frame of a place, and a word as large as the wall (`kit/titles.py`):
+```python
+R.picture('poster', 'pictures/beach.png'); R.fade('poster', 3.2)      # the picture bleaches to its bare paper, in patches; the frame stays
+title_in(R, 'poster', 'THE LOST KEYS', number=2, t0=3.7, t1=4.5, font='fonts/hand.ttf')     # its number small, the words as large as they fit
+shot('T2', 3.7, 4.5, in_frame=[], **frame_view(R, 'poster', 3.7, 4.5))                       # a camera that is moving from the first frame
+R.fade('poster', 4.5, to='picture')                                   # the paper turns into the picture again; or to='#000000'
+word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick letters before the back wall: their middle, how wide
+```
+`font` is a file in the film's folder or a font of this Mac by name, as a name tag's; no font file is in this repo, so check the licence of the one you take.
+
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
 shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place

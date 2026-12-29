@@ -24,6 +24,7 @@ if bpy is not None:
     from .movements import play
     from .nametag import nametag
     from .bubble import bubble
+    from .titles import *
     from .moods import feel
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements, _speech, _moods, _nametag, _bubble):

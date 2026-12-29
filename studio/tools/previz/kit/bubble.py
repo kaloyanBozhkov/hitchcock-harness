@@ -12,10 +12,10 @@ script, after figure() and before its shots:
 
 It is as large in every picture (WIDE of its short side), turned to the lens, and gives off its own paper white, so it reads on a phone before any wall. What it
 holds is the film's own look: lit, shaded and with a line round it as the characters are. In each cut fits() finds one place for it: clear
-over the head (and its name tag), over nobody's face and no other bubble, inside the safe part of the picture (SAFE); it gets smaller for that,
+over the head (and its name tag), over nobody's face and no other bubble (several in a cut are all of one size, one higher than its neighbour), inside the safe part of the picture (SAFE); it gets smaller for that,
 down to LEAST. Where nothing fits it is left out of the whole shot, and run() says so. The take JSON has it as `bubbles`.
 
-fits(), cloud() and the timing are plain Python: tools/previz/test_bubble.py."""
+fits(), dots(), cloud() and the timing are plain Python: tools/previz/test_bubble.py."""
 import json, math, os, sys
 
 from .nametag import soft, spans
@@ -28,10 +28,12 @@ SIZES = {'small': 0.75, 'normal': 1.0, 'large': 1.25}
 LEAST = 0.55                    # with little room it gets this small at most, of WIDE
 SAFE = 0.08, 0.05, 0.15         # what the apps lay over a picture: of its height at the top, of its width at the sides, of its height at the foot
 GAP = 0.21                      # from the head up to the bubble, of its width: the dots' way
-LEANS = 0.30, 0.42, 0.18, 0.55, 0.05     # how far beside the head's middle it stands, of its width: the first that has room
+RISES = 1.0, 2.2, 3.4, 4.9, 6.0         # how far up it stands, times GAP: higher where a neighbour's bubble is in the way
+LEANS = 0.30, 0.42, 0.18, 0.55, 0.06, 0.0     # how far beside the head's middle it stands, of its width: the first that has room
 DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
 HELD = 0.64, 0.58               # what it holds is at most so wide and so high, of its width
 PHOTO = 1.1                     # how much of it the picture of a blurry one covers, of its width
+ROOMY = 0.3                     # m: it keeps so far from the room's walls and ceiling, nearer to the lens where it has to
 RIM = 1.5                       # its line, times the look's round the characters
 PAPER, SHADE = '#fffaf0', '#ddd3ea'
 POP = 5                         # frames in which a part of it springs up
@@ -41,24 +43,62 @@ BUMPS = (-0.335, 0.045, 0.150), (-0.175, 0.205, 0.165), (0.045, 0.235, 0.165), (
 
 
 # ---------------------------------------------------------------- where and when (plain Python)
-def fits(head, others, taken, wide, high, gap, lean=None, least=LEAST):
-    """(how much of its full size it can have in a cut, how far beside the head's middle, of its width), or (None, why not). head: its figure's on every
-    frame, (left, right, top); others: the same of everyone else in the picture, whose faces go on below it; taken: every frame's (left, right, top,
-    foot) of the bubbles there already; wide, high, gap: its own at full size and the way up to it, as shares of the picture; lean: -1 or 1, its side"""
-    top, x = way(head); mean = sum(x) / len(x); side = lean or (1 if mean <= 0.52 else -1); up, edge, _ = SAFE; n = range(len(top))
-    if any(not 0 < v < 1 for v in x): return None, 'its head is not in the picture all the time'
-    if max(top) > 1 - SAFE[2]: return None, 'its head is under the safe part of the picture'
-    cross = lambda a, b, c, d: a < d and c < b
-    for k in [1 - i / 20 for i in range(20)]:
-        if k < least - 1e-9: break
-        w, h, g = k * wide, k * high, k * gap
-        for off in [s * q for q in LEANS for s in ((side,) if lean else (side, -side))]:
-            box = [(x[i] + off * w - w / 2, x[i] + off * w + w / 2, top[i] - g - h, top[i] - g) for i in n]
-            if min(b[0] for b in box) < edge or max(b[1] for b in box) > 1 - edge or min(b[2] for b in box) < up: continue
-            if any(cross(box[i][0], box[i][1], o[i][0], o[i][1]) and box[i][3] > o[i][2] for o in others for i in n): continue
-            if any(cross(box[i][0], box[i][1], o[i][0], o[i][1]) and cross(box[i][2], box[i][3], o[i][2], o[i][3]) for o in taken for i in n): continue
-            return k, off
-    return None, 'no room over its head'
+def refused(head):
+    """why a head can have no bubble in a cut, whatever its size, or None. head: a figure's on every frame, (left, right, top), as shares of the picture"""
+    top, x = way(head)
+    if any(not 0 < v < 1 for v in x): return 'its head is not in the picture all the time'
+    return 'its head is under the safe part of the picture' if max(top) > 1 - SAFE[2] else None
+
+
+def places(want, heads, k):
+    """[(how far beside the head's middle, of its width; how far up, times its gap; its boxes() on some frames)]: where one of k of its size has room, the
+    best first. want: dict(who, wide, high, gap, lean): its size as shares of the picture, -1 or 1 for a side; heads: {who: (left, right, top) on every
+    frame} of all in the picture, whose faces go on below that"""
+    top, x = way(heads[want['who']]); w, h, g = (k * want[q] for q in ('wide', 'high', 'gap')); side = want['lean'] or (1 if sum(x) / len(x) <= 0.52 else -1); n = sorted({*range(0, len(x), 4), len(x) - 1}); out = []
+    others = [[(*o[i][:2], o[i][2], 9.0) for i in n] for who, o in heads.items() if who != want['who']]
+    for rise, off in [(r, s * q) for r in RISES for q in LEANS for s in ((side,) if want['lean'] else (side, -side))]:
+        at = [boxes(x[i] + off * w, top[i] - rise * g - h / 2, x[i], top[i], w, h) for i in n]; b = [q[0] for q in at]
+        if min(q[0] for q in b) < SAFE[1] or max(q[1] for q in b) > 1 - SAFE[1] or min(q[2] for q in b) < SAFE[0]: continue
+        if not any(crossed(m, o[i]) for o in others for i, q in enumerate(at) for m in q): out.append((off, rise, at))
+    return out
+
+
+def crossed(a, b): return a[0] < b[1] and b[0] < a[1] and a[2] < b[3] and b[2] < a[3]
+
+
+def fits(wants, heads):
+    """({who: (how much of its size it has in a cut, how far beside the head's middle, how far up)}, {who: why it has no place}): all of them as large as they
+    can all be, none and none of its dots over another; when that can't be, without the one that has the least room. (places()'s words)"""
+    no = {w['who']: why for w in wants for why in [refused(heads[w['who']])] if why}; left = [w for w in wants if w['who'] not in no]
+    while left:
+        for k in [1 - i / 20 for i in range(20)]:
+            if any(k * w['size'] < LEAST - 1e-9 for w in left): break
+            may = [places(w, heads, k) for w in left]; got = _choose(may, [], [4000]) if all(may) else None
+            if got: return {w['who']: (k, *q[:2]) for w, q in zip(left, got)}, no
+        room = [len(places(w, heads, LEAST / w['size'])) for w in left]; no[left.pop(room.index(min(room)))['who']] = 'no room over its head'
+    return {}, no
+
+
+def _choose(may, got, tries):
+    """one place of each list so that no two are in each other's way, or None (or after so many tries)"""
+    if len(got) == len(may): return got
+    for q in may[len(got)]:
+        tries[0] -= 1
+        if tries[0] < 0: return None
+        if any(crossed(a, b) for o in got for m, n in zip(q[2], o[2]) for a in m for b in n): continue
+        out = _choose(may, got + [q], tries)
+        if out: return out
+    return None
+
+
+def dots(x, y, hx, hy, w, h):
+    """[(x, y, how far across)] of the two dots between a head, its middle and top hx and hy, and its bubble, w by h, its middle at x, y"""
+    u, v = x + (hx - x) * 0.45, y + h * 0.42; return [(hx + (u - hx) * k, hy + (v - hy) * k, 2 * r * w) for r, k in DOTS]
+
+
+def boxes(x, y, hx, hy, w, h):
+    """(left, right, top, foot) of a bubble and of its two dots"""
+    return [(x - w / 2, x + w / 2, y - h / 2, y + h / 2)] + [(a - d / 2, a + d / 2, b - d / 2 * h / w / HIGH, b + d / 2 * h / w / HIGH) for a, b, d in dots(x, y, hx, hy, w, h)]
 
 
 def way(head):
@@ -66,9 +106,9 @@ def way(head):
     n = 8; return soft([min(h[2] for h in head[max(0, i - n):i + n + 1]) for i in range(len(head))]), soft([(l + r) / 2 for l, r, _ in head])
 
 
-def lay(head, wide, high, gap, k, off):
+def lay(head, wide, high, gap, k, off, rise=1.0):
     """[(its middle's x and y, the head's x and top)] of the bubble on every frame of a cut (fits()'s words)"""
-    return [(x + off * k * wide, t - k * gap - k * high / 2, x, t) for t, x in zip(*way(head))]
+    return [(x + off * k * wide, t - rise * k * gap - k * high / 2, x, t) for t, x in zip(*way(head))]
 
 
 def sprung(f, first):
@@ -130,9 +170,9 @@ def _parts(o): return [q for q in [o, *o.children_recursive] if q.type in ('MESH
 def _ready(o, held):
     """a thing of any size hung on an empty, its middle there and 1 wide or high at most (HELD), marked for the look's line (kit/style.py)"""
     import bpy
-    from mathutils import Matrix, Vector
+    from mathutils import Matrix
     from .style import LINED
-    bpy.context.view_layer.update(); ps = _parts(o); c = [q.matrix_world @ Vector(v) for q in ps for v in q.bound_box]; lo, hi = ([f(p[i] for p in c) for i in range(3)] for f in (min, max))
+    bpy.context.view_layer.update(); ps = _parts(o); dg = bpy.context.evaluated_depsgraph_get(); c = [q.matrix_world @ v.co for q in ps for v in q.evaluated_get(dg).to_mesh().vertices]; lo, hi = ([f(p[i] for p in c) for i in range(3)] for f in (min, max))
     if not ps: sys.exit('previz kit: bubble(): %s has nothing to see on it' % o.name)
     k = min(HELD[0] / max(1e-6, hi[0] - lo[0]), HELD[1] / max(1e-6, hi[2] - lo[2])); o.parent = held; o.matrix_parent_inverse = Matrix.Scale(k, 4) @ Matrix.Translation([-(a + b) / 2 for a, b in zip(lo, hi)])
     for q in ps: q[LINED] = 1.0; q.visible_shadow = False
@@ -204,6 +244,20 @@ def _photo(objects, held, size, blur, d):
     me.materials.append(m); return me
 
 
+def _far(s_, t, box):
+    """how far from the lens a box of the picture is still well inside the scene's room (its walls and its ceiling), or no matter how far"""
+    from .cameras import cam_state, hfov, vfov
+    from .core import S
+    room = getattr(S.room, 'bounds', None)
+    if not room: return math.inf
+    pos, yaw, pitch, _, diag = cam_state(s_, t); y, p = math.radians(yaw), math.radians(pitch); f = math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p); r = math.sin(y), -math.cos(y), 0.0; u = -math.sin(p) * math.cos(y), -math.sin(p) * math.sin(y), math.cos(p); tx, ty = (math.tan(math.radians(q(diag) / 2)) for q in (hfov, vfov)); out = math.inf
+    for a in box[:2]:
+        for b in box[2:]:
+            way_ = [f[i] + r[i] * tx * (2 * a - 1) + u[i] * ty * (1 - 2 * b) for i in range(3)]
+            out = min([out] + [(room[w > 0][i] - math.copysign(ROOMY, w) - pos[i]) / w for i, w in enumerate(way_) if abs(w) > 1e-6 and (room[w > 0][i] - math.copysign(ROOMY, w) - pos[i]) / w > 0])
+    return max(0.5, out)
+
+
 def _lens(s_, f):
     """the shot's camera on frame f, as its keys have it (its hand's shake too): (place, turn)"""
     from mathutils import Euler, Vector
@@ -215,7 +269,6 @@ def build():
     """run()'s, after the name tags: every bubble in every cut it fits in, keyed on each frame. Returns the take JSON's `bubbles`"""
     import bpy
     from mathutils import Quaternion
-    from . import nametag as N
     from .cameras import PLAN, SHOTS, cam_state, hfov, vfov
     from .core import S, F, sec, set_interp
     from .figures import FIGS, clear_probes
@@ -223,7 +276,7 @@ def build():
     if not recs: return out
     ink, line = _colour(); ratio = S.aspect[0] / S.aspect[1]; short = min(1.0, ratio); view = S.sc.view_settings.view_transform; rim = RIM * line / (WIDE * short); from .backdrop import _painted
     paper, dark = _painted(_painting(), view), N._paint('bubble-line', ink); paper.name = 'bubble-paper'; shape = _flat('bubble', cloud(), cloud(rim), paper, dark); done = {}
-    ball = lambda r: [(r * math.cos(math.tau * i / 40), 0.86 * r * math.sin(math.tau * i / 40)) for i in range(40)]; dots = [_flat('bubble-dot', ball(r), ball(r + rim), paper, dark) for r, _ in DOTS]
+    ball = lambda r: [(r * math.cos(math.tau * i / 40), 0.86 * r * math.sin(math.tau * i / 40)) for i in range(40)]; rounds = [_flat('bubble-dot', ball(r), ball(r + rim), paper, dark) for r, _ in DOTS]
     def new(name, me=None, parent=None):
         o = bpy.data.objects.new(name, me); S.sc.collection.objects.link(o); o.parent = parent; o.visible_shadow = False; o['hh_bubble'] = True; return o
     def key(o, f, at, k, turn=None):
@@ -234,28 +287,32 @@ def build():
             for f, hidden in ((0, True), (frames[0], False), (frames[-1] + 1, True)): o.hide_render = hidden; o.keyframe_insert('hide_render', frame=f)
             set_interp(o, 'CONSTANT', 'hide_render')
     for lab, i, t0, t1 in PLAN:
-        s_ = SHOTS[i]; a, b = F(t0), max(F(t0) + 1, F(t1)); frames = range(a, b); taken = []; heads = {}
+        s_ = SHOTS[i]; a, b = F(t0), max(F(t0) + 1, F(t1)); frames = range(a, b); heads = {}; want = []
         for n in s_['in_frame']:
             if n not in FIGS: continue
             tag = N.tag_of(n); lift = N.tall(tag) + N.clear(tag) if tag else 0.0; heads[n] = [(l, r, top - lift) for l, r, top, z in N._heads(s_, n, frames)]
         for who in dict.fromkeys(r['who'] for r in recs):
             mine = [(r, max(a, F(since)), min(b, F(till) if till < math.inf else b)) for r, since, till in spans([r for r in recs if r['who'] == who])]; mine = [m for m in mine if m[1] < m[2] and m[0]['kind']]
             if not mine or who not in heads: continue
-            size = max(m[0]['size'] for m in mine); wide, high, gap = size * WIDE * short / ratio, size * WIDE * HIGH * short, size * WIDE * GAP * short; first, last = mine[0][1], mine[-1][2]; part = slice(first - a, last - a)
-            k, off = fits(heads[who][part], [h[part] for n, h in heads.items() if n != who], [q[part] for q in taken], wide, high, gap, mine[0][0]['lean'], LEAST / size)
-            if k is None: out.append(dict(who=who, shot=lab, why=off)); print('previz kit: bubble of %s: left out of shot %s (%s)' % (who, lab, off)); continue
-            spot = lay(heads[who][part], wide, high, gap, k, off); taken.append([(x - k * wide / 2, x + k * wide / 2, y - k * high / 2, y + k * high / 2) for x, y, _, _ in ([spot[0]] * (first - a) + spot + [spot[-1]] * (b - last))])
-            root = new('bubble-%s-%s' % (who, lab)); body = new(root.name + '-paper', shape, root); two = [new(root.name + '-dot', me, root) for me in dots]; comes, goes = first > a, last < b; geo = {}
+            size = max(m[0]['size'] for m in mine); want.append(dict(who=who, mine=mine, size=size, wide=size * WIDE * short / ratio, high=size * WIDE * HIGH * short, gap=size * WIDE * GAP * short, lean=mine[0][0]['lean']))
+        want.sort(key=lambda w: sum(h[0] + h[1] for h in heads[w['who']])); got, no = fits(want, heads) if want else ({}, {})
+        for who, why in no.items(): out.append(dict(who=who, shot=lab, why=why)); print('previz kit: bubble of %s: left out of shot %s (%s)' % (who, lab, why))
+        for w in want:
+            if w['who'] not in got: continue
+            who, mine, size, wide, high, gap = (w[q] for q in ('who', 'mine', 'size', 'wide', 'high', 'gap')); k, off, rise = got[who]; first, last = mine[0][1], mine[-1][2]; part = slice(first - a, last - a)
+            spot = lay(heads[who][part], wide, high, gap, k, off, rise)
+            root = new('bubble-%s-%s' % (who, lab)); body = new(root.name + '-paper', shape, root); two = [new(root.name + '-dot', me, root) for me in rounds]; comes, goes = first > a, last < b; geo = {}
+            far = min(_far(s_, sec(f), boxes(*p, k * wide, k * high)[0]) for f, p in zip(range(first, last), spot))
             for f, (x, y, hx, hy) in zip(range(first, last), spot):
-                diag = cam_state(s_, sec(f))[4]; d = N._sharp(s_, sec(f)); h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); W = k * size * WIDE * min(w_, h_); at, turn = _lens(s_, f); key(root, f, at, 1.0, turn)
-                lx = lambda u, v, z=0.0: ((u - 0.5) * w_, (0.5 - v) * h_, -d + z); up = lambda j: (sprung(f, first + LATER[j]) if comes else 1.0) * (burst(f, last - 1) if goes else 1.0); breath = 1 + 0.012 * math.sin(math.tau * 0.45 * sec(f)); near = x + (hx - x) * 0.45, y + k * high * 0.42
+                diag = cam_state(s_, sec(f))[4]; d = min(far, N._sharp(s_, sec(f))); h_ = 2 * d * math.tan(math.radians(vfov(diag) / 2)); w_ = 2 * d * math.tan(math.radians(hfov(diag) / 2)); W = k * size * WIDE * min(w_, h_); at, turn = _lens(s_, f); key(root, f, at, 1.0, turn)
+                lx = lambda u, v, z=0.0: ((u - 0.5) * w_, (0.5 - v) * h_, -d + z); up = lambda j: (sprung(f, first + LATER[j]) if comes else 1.0) * (burst(f, last - 1) if goes else 1.0); breath = 1 + 0.012 * math.sin(math.tau * 0.45 * sec(f))
                 key(body, f, lx(x, y), max(1e-4, W * up(2) * breath))
-                for j, (o, (_, u)) in enumerate(zip(two, DOTS)): key(o, f, lx(hx + (near[0] - hx) * u, hy + (near[1] - hy) * u + 0.004 * math.sin(2.2 * sec(f) + j), 0.01), max(1e-4, W * up(j)))
+                for j, (o, (u, v, _)) in enumerate(zip(two, dots(x, y, hx, hy, k * wide, k * high))): key(o, f, lx(u, v + 0.004 * math.sin(2.2 * sec(f) + j), 0.01), max(1e-4, W * up(j)))
                 geo[f] = lx, x, y, W, d
             seen([body, *two], range(first, last))
             for r, c, e in mine:
                 if r['kind'] == 'empty': continue
-                fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3], geo[c][4]
+                fs = range(c, e); held = bpy.data.objects[r['thing']] if r['kind'] == 'thing' else new(root.name + '-held', _card(r['thing'], view)); parts = _parts(held); parts += [q for o in parts for q in [bpy.data.objects.get(o.name + '-ink')] if q]; W, d = geo[c][3:]
                 if r['kind'] == 'thing' and len({*done.setdefault(held.name, []), lab}) > 1:              # (a second cut: its own copy, or one root would have two shots' keys)
                     held, parts = _again(held, parts, new)
                 done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + 14)) if r['kind'] == 'thing' else Quaternion()
@@ -281,7 +338,8 @@ def _again(held, parts, new):
     for o, c in twin.items():
         if o.parent in twin: c.parent = twin[o.parent]; c.matrix_parent_inverse = o.matrix_parent_inverse.copy()
         for md in c.modifiers:
-            if md.type == 'NODES':
-                for k in md.properties.inputs.bl_rna.properties.keys():
-                    if getattr(md.properties.inputs, k, None) in twin: setattr(md.properties.inputs, k, twin[getattr(md.properties.inputs, k)])
+            for q in (md.node_group.interface.items_tree if md.type == 'NODES' else ()):          # (the line's shell: round the second one)
+                if q.item_type != 'SOCKET' or q.in_out != 'INPUT' or q.socket_type != 'NodeSocketObject': continue
+                given = getattr(md.properties.inputs, q.identifier)
+                if given.value in twin: given.value = twin[given.value]
     return twin[held], [twin[o] for o in parts]
