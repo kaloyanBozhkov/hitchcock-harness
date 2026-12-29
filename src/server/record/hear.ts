@@ -63,9 +63,9 @@ export const chosen = ({ hows }: Choices, line: string, character: string): How 
 export const howOf = (c: Choices, line: string, character: string): How => chosen(c, line, character) ?? DEFAULT;
 
 /** How a line in the film was built. `as`: the voice it was to be in; `came`: the words that came out in it, which were others; `failed`: it could
- *  not be made. Either way the line has the owner's own voice. `kept`: the edit it could not be built with, as the voice box failed: it is the
- *  line from before, in its voice. */
-export interface Edit { how: How; as?: string; came?: string; failed?: true; kept?: How }
+ *  not be made. Either way the line has the owner's own voice. `kept`: the edit it could not be built with, and the
+ *  words that came out then, if any did: it is the line from before, in its voice. `unheard`: nobody checked the words it says in that voice. */
+export interface Edit { how: How; as?: string; came?: string; failed?: true; kept?: { how: How; came?: string }; unheard?: true }
 /** Whether a line is in the film with another edit, or in another voice, than it is to have (record.py wanted()). `edit`: the one it
  *  was built with; none for a line from before there was a choice, which stays as it is until somebody chooses. */
 export const differs = (c: Choices, line: string, character: string, edit: Edit | undefined): boolean => (chosen(c, line, character) ?? (edit && DEFAULT)) !== edit?.how || c.voices?.[character] !== edit?.as;

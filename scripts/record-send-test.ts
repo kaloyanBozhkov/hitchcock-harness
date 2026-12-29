@@ -626,9 +626,16 @@ async function main(): Promise<void> {
   check('…Try again says it once more: right', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && json<{ takes: { polish: { said_as: string } }[] }[]>('girl', 'audio/lines.json')[0].takes[0].polish.said_as === 'warm-girl', v);
 
   put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'warm-girl', not_built: { how: 'studio', why: 'it stopped', verified: true } } }] }]);
-  v = await look('girl');
+  v = await see('the end of that job', (x) => line(x, 'V01').film !== 'changing');      // it wrote the line a moment before it ended
   check('in its voice, and the new edit could not be built: in the film with the one before, and no word that the new one is', line(v, 'V01').step === 'in' && line(v, 'V01').how === 'studio' && line(v, 'V01').film === 'kept' && line(v, 'V01').came === undefined, v);
-  put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { how: 'clean', said_as: 'easy-man', not_built: { how: 'studio' } } }] }]);
+  const asBuilt = (polish: object) => put('girl', 'audio/lines.json', [{ id: 'V01', own: true, verified: false, character: 'C01', takes: [{ recording: 'audio/own/V01-page-1.m4a', polish: { said_as: 'warm-girl', ...polish } }] }]);
+  asBuilt({ how: 'clean', not_built: { how: 'studio', other_words: 'Who has my spool?' } });
+  v = await look('girl');
+  check('…or came out with other words: the same, with what was heard', line(v, 'V01').film === 'kept' && line(v, 'V01').came === 'Who has my spool?', v);
+  asBuilt({ how: 'studio', unheard: true });
+  v = await look('girl');
+  check('…a line nobody could check: said', line(v, 'V01').step === 'in' && line(v, 'V01').film === undefined && line(v, 'V01').unheard === true, v);
+  asBuilt({ how: 'clean', said_as: 'easy-man', not_built: { how: 'studio' } });
   check('…in another voice than the one chosen now: only as it sounded before', line(await look('girl'), 'V01').film === 'old');
 
   // several lines, and what waits for them

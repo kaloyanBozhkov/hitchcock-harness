@@ -77,9 +77,10 @@ const quoted = (words: string): string => `“${words.replace(/\.+$/, '')}”`;
 
 /** What the film has of a line that could not be built as chosen, and After with it: one sentence for both. */
 function notAsChosen({ film, came }: RecordLine, voice: string, after: boolean): string {
+  if (film === 'kept' && came !== undefined) return `With this sound, ${voice} said ${quoted(came)}: the film keeps the line from before${after ? ', and After plays your own voice' : ''}.`;
   if (film === 'kept') return `The new sound could not be made as ${voice}: the film keeps the line it had in that voice${after ? ', and After plays your own' : ''}.`;
   const too = after ? ', and After plays it too' : '';
-  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try again, or record it again.` : `${voice} could not be made${after ? ': the film' : ' for the film: it'} has your own voice here${too}.`;
+  return came !== undefined ? `As ${voice} it came out as ${quoted(came)}, so the film has your own voice here${too}. Try the voice again, or record it again.` : `${voice} could not be made${after ? ': the film' : ' for the film: it'} has your own voice here${too}.`;
 }
 
 /** Where the line stands, in one sentence. */
@@ -105,7 +106,7 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
     case 'mine': case 'said': return undefined;            // said under the answer (Asked)
     case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };
-    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film === 'own' || line.film === 'kept' ? notAsChosen(line, voice, after) : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : 'In the film.' };
+    case 'in': return { text: line.film === 'changing' ? 'In the film. Your Mac is changing how it sounds there.' : line.film === 'own' || line.film === 'kept' ? notAsChosen(line, voice, after) : line.film ? `In the film, still as it sounded before.${old ? ' It changes when the new list is here.' : ''}` : line.unheard ? `In the film. Your Mac could not check what ${voice} says there: listen to it.` : 'In the film.' };
     case 'words': return { text: `${line.another ? 'You said something else.' : 'You said it differently.'} What do you want to do?${stays}`, bad: true };
     case 'nothing': return { text: `No words were heard in it. Record it again.${stays}`, bad: true };
     case 'failed': return { text: 'Not in the film yet: your Mac could not put it in. The recording is safe.', bad: true };
@@ -137,7 +138,7 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
   const voiceless = line.sound?.state === 'ready' && !!line.sound.voiceless;
   const at = standing(line, pending, mic, filing, old, voice, voiceless);
   /** The film's sentence has After in it. */
-  const both = line.step === 'in' && (line.film === 'own' || line.film === 'kept');
+  const both = line.step === 'in' && (line.film === 'own' || line.film === 'kept' || !!line.unheard);
   /** Something of the line could not be made as chosen: one button for all of it. */
   const missing = !pending && line.film !== 'changing' && line.step !== 'failed' && line.step !== 'cut' && ((!!line.film && !old) || (line.sound?.state === 'ready' && voiceless && line.sound.came === undefined && !!who.as));
   const verdict = made && made.rating !== 'good' && line.step !== 'in' && line.step !== 'nothing' ? made : undefined;
@@ -159,7 +160,8 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           <Tap key="record" disabled={off && !mine} aria-disabled={waits || undefined} onClick={waits ? undefined : mine ? recorder.stop : record}
             aria-label={`${mine ? 'Stop recording' : sound ? 'Record again' : 'Record'} ${about}`}
             className={cn('aria-disabled:cursor-not-allowed aria-disabled:opacity-50', mine ? 'border-bad bg-bad px-6 text-bg hover:bg-bad' : !sound && 'px-6')}><Mark stop={mine} />{mine ? 'Stop' : asks || verdict?.rating === 'again' ? 'Record again' : sound ? 'Again' : 'Record'}</Tap>
-          {!mine && missing && <Tap disabled={off || filing} aria-label={`Try again to make the sound of ${about}`} onClick={() => void store.sayAgain(line.id)}>Try again</Tap>}
+          {!mine && missing && <Tap disabled={off || filing} aria-label={`Try the ${who.as ? 'voice' : 'sound'} again, ${about}`}
+            onClick={(e) => { e.currentTarget.parentElement?.querySelector('button')?.focus(); void store.sayAgain(line.id); }}>Try the {who.as ? 'voice' : 'sound'} again</Tap>}
           {mine && mic.phase === 'recording' && <Meter recorder={recorder} />}
         </div>
       )}
@@ -174,7 +176,7 @@ export function OwnLine({ line, n, who, cast, recorder, mic, store, old, lit }: 
           <LineSoundChoice line={line} who={who} about={about} store={store} off={off || !!store.view?.sheet?.unread} />
         </div>
       )}
-      {who.as && <p role="status" className="m-0 text-[13px] leading-normal text-sub empty:sr-only">{!mine && made && !(both && made.voiceless) ? otherVoice(made, voice) : ''}</p>}
+      {who.as && <p role="status" className="m-0 text-[13px] leading-normal text-sub empty:sr-only">{!mine && made && !(both && (made.voiceless || made.unheard)) ? otherVoice(made, voice) : ''}</p>}
       <p role="status" className={cn('m-0 text-[13px] leading-normal', at?.bad ? 'text-bad' : 'text-sub')}>{at?.text}</p>
       <p role="status" className="m-0 text-[13px] leading-normal text-ink-2 empty:sr-only">{!mine && verdict ? `${verdict.words}${verdict.rating === 'again' ? ' Or send it as it is.' : ''}` : ''}</p>
       {asks && <Asked line={line} about={about} alike={(who.language ?? 'en') === 'en' && speltByEar(line.words, line.heard ?? '', cast)} off={off || filing} onAnswer={(a) => void store.answer(line.id, a)} />}

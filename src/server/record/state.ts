@@ -41,7 +41,7 @@ export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: s
   /** What the film has of it, when it says these words: an AI voice, or the owner's own, where they speak the character. */ spoken?: Spoken;
   /** How it is to sound, and before and after that. */ how: How; sound?: LineSound; /** In the film it sounds as before: it is being built again, or could not be. own: it is there in the owner's own voice, as other words came
    *  out in the one chosen (`came`), or it could not be made. kept: it is there in the voice chosen, with the edit from before, as the new one could
-   *  not be made. */ film?: 'changing' | 'old' | 'own' | 'kept'; came?: string }
+   *  not be made, or came out with other words (`came`). */ film?: 'changing' | 'old' | 'own' | 'kept'; came?: string; /** Nobody checked the words that the film's line says in the voice chosen. */ unheard?: true }
 export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** How their lines sound, but for one with a choice of its own. */ how: How; /** The voice of the voice box their lines are said in (voices.ts); none: the owner's own. */ as?: string; /** So many of their lines are being made in it, in about so many seconds altogether (none: nobody measured it). */ making?: { lines: number; about?: number }; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; people: string[]; /** The place's picked background. */ picture?: string; /** The newest quick look at the scene, a 480p clip with sound (take.py --look). */ clip?: string; lines: RecordLine[] }
 export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Alma did not hear of the last lines. */ unheard?: true; /** How the lines sound can't be read or changed. */ unread?: true;
@@ -126,9 +126,10 @@ async function inFilm(film: FilmTarget): Promise<{ there: Map<string, string>; e
     const take = asRecord(Array.isArray(l?.takes) ? l.takes[0] : undefined);
     const [id, from, polish] = [asString(l?.id), asString(take?.recording), asRecord(take?.polish)];
     const [how, as, came, failed] = [polish?.how, asString(polish?.said_as), asString(polish?.other_words), polish?.no_voice !== undefined];
-    const kept = asRecord(polish?.not_built)?.how;
+    const no = asRecord(polish?.not_built);
+    const [wanted, said] = [no?.how, asString(no?.other_words)];
     // record.py marks one to check when Whisper did not hear its words in the other voice; the recording had them all the same
-    return l?.own === true && (l.verified === true || as) && id && from ? [{ id, from, ...(isHow(how) ? { edit: { how, ...(as && { as }), ...(came !== undefined && { came }), ...(failed && { failed: true as const }), ...(isHow(kept) && { kept }) } } : {}) }] : [];
+    return l?.own === true && (l.verified === true || as) && id && from ? [{ id, from, ...(isHow(how) ? { edit: { how, ...(as && { as }), ...(came !== undefined && { came }), ...(failed && { failed: true as const }), ...(isHow(wanted) && { kept: { how: wanted, ...(said !== undefined && { came: said }) } }), ...(polish?.unheard === true && { unheard: true as const }) } } : {}) }] : [];
   });
   const built = (Array.isArray(lines) ? lines : []).map(asRecord).flatMap((l): [string, Built][] => {
     const [id, file, text, seconds, start, end] = [asString(l?.id), asString(l?.file), asString(l?.text), asNumber(l?.seconds), asNumber(l?.speech_start), asNumber(l?.speech_end)];
@@ -187,8 +188,8 @@ export async function readRecord(slug: string) {
   /** In the film in the owner's own voice, though another was chosen: with the words that came out in that one, or none when it failed. */
   const came = (l: ListLine): { came?: string } | undefined => { const e = edits.get(l.id); return e && (e.came !== undefined || e.failed) && stand(l).step === 'in' && !sounds(l) ? { came: e.came } : undefined; };
   /** The new edit was tried for a line in this voice, and the film kept the one before. */
-  const kept = (l: ListLine): boolean => { const e = edits.get(l.id); return !!e?.as && e.as === choices.voices?.[l.character] && e.kept === howOf(choices, l.id, l.character); };
-  return { film, list, page, sent, stand, choices, sounds, came, kept, built, building, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
+  const kept = (l: ListLine): { came?: string } | undefined => { const e = edits.get(l.id); return e?.as && e.as === choices.voices?.[l.character] && e.kept?.how === howOf(choices, l.id, l.character) ? { came: e.kept.came } : undefined; };
+  return { film, list, page, sent, stand, choices, sounds, came, kept, unheard: (l: ListLine): boolean => !!edits.get(l.id)?.unheard, built, building, save: (next: PageFile, note: string) => savePage(film, text, next, note) };
 }
 type Read = Awaited<ReturnType<typeof readRecord>>;
 
@@ -202,7 +203,7 @@ async function clipOf(film: FilmTarget, scene: string): Promise<string | undefin
 /** How a line is to sound, and what it says. */
 const voiceOf = (list: List, choices: Parameters<typeof howOf>[0], l: ListLine) => ({ how: howOf(choices, l.id, l.character), as: choices.voices?.[l.character], words: l.words, language: list.characters.find((c) => c.id === l.character)?.language });
 
-async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choices, sounds, came, kept, built, building }: Read): Promise<RecordSheet> {
+async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choices, sounds, came, kept, unheard, built, building }: Read): Promise<RecordSheet> {
   const [has, old, here, voices] = await Promise.all([filmNow(film, list), isOld(film, list), boxHere(film), boxVoices(film)]);
   const told = new Set(sent.at(-1)?.ai);
   const theirs = (c: ListCharacter): boolean => c.own || has.own(c.id);
@@ -247,7 +248,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
           const at = { ...stand(line) };
           delete at.fold;
           const sound = heard.get(id);
-          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? { film: building ? 'changing' as const : kept(line) ? 'kept' as const : 'old' as const } : mine.has(character) && came(line) ? { film: building ? 'changing' as const : 'own' as const, ...came(line) } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
+          return { ...l, ...at, how: howOf(choices, id, character), ...(sound ? { sound } : {}), ...(mine.has(character) && sounds(line) ? building ? { film: 'changing' as const } : kept(line) ? { film: 'kept' as const, ...kept(line) } : { film: 'old' as const } : mine.has(character) && came(line) ? { film: building ? 'changing' as const : 'own' as const, ...came(line) } : mine.has(character) && at.step === 'in' && unheard(line) ? { unheard: true as const } : {}), ...(take && !at.was ? { recording: { path: film.show(path.join(film.dir, take.file)), seconds: take.seconds } } : {}) };
         }),
       };
     }),
