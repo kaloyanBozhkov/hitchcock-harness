@@ -237,7 +237,7 @@ rest of the folder is the app's, and only to be read:
 - `transcript.json`: the same for tools, each word with its number, start and end, what Whisper `heard` where the owner put it right, and the parts the owner left out apart (`left_out`). `talk.py`'s
   docstring has the fields.
 - `recordings/P02-1.stt.json`: what Whisper wrote, untouched. A word with `second` came from the second try: where somebody clearly speaks and
-  Whisper wrote nothing for 3 s and more, it hears that stretch again in pieces of 7 s at most, and a piece it is sure of counts. Beside it `invented`, the words nobody said ("Thank you." over silence; not in the
+  Whisper wrote nothing for 3 s and more, it hears that stretch again in pieces of 7 s at most, and a piece it is sure of counts. Beside it `invented`, the words nobody said ("Thank you." over silence or a beep; not in the
   transcript, which says how many were left out and where), `without_words`, the stretches of 3 s and
   more where somebody clearly speaks and that gave nothing either (both transcripts name them at their place), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
   is, or why it did not work.

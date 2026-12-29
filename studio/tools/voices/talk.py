@@ -29,7 +29,7 @@ transcript.json: {title, asked, rev, done: the owner said so, complete: and ever
 language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text, first: the
 place in words of its first one}], words: [{n, text, start, end, unsure; and to, heard when the owner put it right: it stands for Whisper's
 words n to to, which were heard}],
-nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence; without_words: [{at, to}], where
+nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence or a beep; without_words: [{at, to}], where
 somebody clearly speaks and Whisper wrote nothing}],
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; a word's n is its place in Whisper's. A part's n
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
@@ -258,7 +258,7 @@ def as_text(T):
         else: out += ['', 'No words were heard in it.' if p['state'] == 'nothing' else 'Not written down yet.' + (f" {p['why']}" if p.get('why') else '')]
         if p.get('nobody_said'):
             N = p['nobody_said']; where = [clock(w['at']) for w in N['where']]
-            out += ['', f"({N['count']} word{'' if N['count'] == 1 else 's'} that Whisper wrote over silence left out, at {', '.join(where[:5])}{' and later' if len(where) > 5 else ''}; transcript.json has them.)"]
+            out += ['', f"({N['count']} word{'' if N['count'] == 1 else 's'} that Whisper wrote where nobody spoke left out, at {', '.join(where[:5])}{' and later' if len(where) > 5 else ''}; transcript.json has them.)"]
     if T['left_out']: out += ['', 'Left out by the owner: ' + ', '.join(f"part {p['n']} ({p['part']}, {clock(p['seconds'])})" for p in T['left_out']) + '. Do not use it.']
     return '\n'.join(out) + '\n'
 
@@ -326,10 +326,29 @@ RISES = 10
 ALONE = 2.0                         # s: a single "You" is one of them only with nobody speaking this long on either side
 
 
-def nobody_said(W, e):
+STILL = 0.94                        # how much of a sound one spectrum explains, of 1: beeps 0.95 and more, somebody who speaks for a second 0.75, breath and a whisper 0.8
+
+
+def samples(path, start, length):
+    """A stretch of a recording, 16,000 samples a second."""
+    import numpy as np
+    raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{length:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True).stdout
+    return np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float32)
+
+
+def a_beep(path, start, end):
+    """Whether a stretch of a second or more is one sound that stays the same, as a beep does and nobody who speaks or whispers."""
+    import numpy as np
+    x = samples(path, start, min(end - start, 30)) if end - start >= 1 else ()
+    if len(x) < 16000: return False
+    F = np.lib.stride_tricks.sliding_window_view(x, 640)[::320]; S = np.abs(np.fft.rfft((F - F.mean(axis=1, keepdims=True)) * np.hanning(640))); G = S.T @ S
+    return np.linalg.eigvalsh(G)[-1] >= STILL * max(np.trace(G), 1)
+
+
+def nobody_said(W, e, path):
     """The places of the words nobody said. What is left out here is lost to whoever reads the transcript, so it takes all three: it is one of
-    the known phrases, Whisper is all but sure of nothing, and no sound rises over the room there. Loudness alone leaves nothing out; what
-    is in doubt stays, with its (?)."""
+    the known phrases, Whisper is all but sure of nothing, and no sound rises over the room there, or only a beep. Loudness alone leaves
+    nothing out; what is in doubt stays, with its (?)."""
     import own_voice, speech
     if not len(e): return []
     room = speech.room(e); at = lambda s: int(1000 * s / speech.HOP); out = []
@@ -340,7 +359,7 @@ def nobody_said(W, e):
     for i, w in enumerate(W):
         if i in out or w.get('probability', 1) >= ALL_BUT or not is_word(w): continue
         n = next((n for n in range(4, 0, -1) if i + n <= len(W) and known(i, n)), 0)
-        if n and max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES: out += range(i, i + n)
+        if n and (max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES or a_beep(path, w['start'], W[i + n - 1]['end'])): out += range(i, i + n)
     return out
 
 
@@ -353,10 +372,9 @@ SYLLABLE, PITCH, TOGETHER, UNWRITTEN = 120, 0.5, 2.0, 3.0
 def pitched(path, start, length):
     """For every 20 ms of a stretch, whether the sound there has a pitch, as a voice has."""
     import numpy as np
-    rate, size, hop = 16000, 640, 320; w = np.hanning(size); full = np.fft.irfft(np.abs(np.fft.rfft(w, 2048)) ** 2)[:230]; out = []
+    size, hop = 640, 320; w = np.hanning(size); full = np.fft.irfft(np.abs(np.fft.rfft(w, 2048)) ** 2)[:230]; out = []
     for at in np.arange(start, start + length, 60):
-        raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{at:.3f}', '-t', f'{min(60, start + length - at) + 0.04:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'], capture_output=True).stdout
-        x = np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float32); n = max(0, (len(x) - size) // hop + 1)
+        x = samples(path, at, min(60, start + length - at) + 0.04); n = max(0, (len(x) - size) // hop + 1)
         if not n: continue
         F = np.lib.stride_tricks.sliding_window_view(x, size)[::hop][:n]; F = (F - F.mean(axis=1, keepdims=True)) * w
         r = np.fft.irfft(np.abs(np.fft.rfft(F, 2048)) ** 2)[:, :230]; r = r / np.maximum(r[:, :1], 1) * (full[0] / full)
@@ -519,10 +537,10 @@ def hear(slug, rid, again=False):
             try: W = stt.stt_words(src, language=language, progress=far)
             finally: over.set(); t.join()
         W = [w for w in W if w.get('type', 'word') == 'word']
-        e = levels_of(src); nobodys = nobody_said(W, e); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+        e = levels_of(src); nobodys = nobody_said(W, e, src); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
         if gaps:
             with workplace(folder, rid) as tmp: more = once_more(src, language, W, gaps, e, os.path.join(tmp, 'progress'))
-            if len(more) > len(W): W = more; nobodys = nobody_said(W, e); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+            if len(more) > len(W): W = more; nobodys = nobody_said(W, e, src); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
         whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times, without_words=gaps), indent=1, ensure_ascii=False) + '\n')
     except SystemExit as e: return failed('Whisper did not run on your Mac.', str(e))         # stt.py's own words: uv's last lines
     except Refused: raise

@@ -223,9 +223,9 @@ class Hear(Transcript):
         d = os.path.join(self.hub, f'models--{name}', 'snapshots', 'x'); os.makedirs(d); open(os.path.join(d, 'model.bin'), 'w').close()
 
     def record(self, rid, words, voice=(), room=0.0, seconds=10, rate=48000, loud=9000, **more):
-        """A recording with a voice (a tone that swells) in these stretches, over a room."""
+        """A recording with a voice (a tone that swells, and goes up and down) in these stretches, over a room."""
         import wave; n = numpy.arange(rate * seconds); t = n / rate; x = numpy.random.default_rng(1).normal(0, 1, len(n)) * room * 32767
-        for a, b in voice: k = (t >= a) & (t < b); x[k] += loud * numpy.sin(2 * numpy.pi * 220 * t[k]) * (0.6 + 0.4 * numpy.sin(2 * numpy.pi * 4 * t[k]))
+        for a, b in voice: k = (t >= a) & (t < b); x[k] += loud * numpy.sin(2 * numpy.pi * 220 * t[k] + 30 * numpy.sin(2 * numpy.pi * 1.5 * t[k])) * (0.6 + 0.4 * numpy.sin(2 * numpy.pi * 4 * t[k]))
         with wave.open(os.path.join(self.dir, 'recordings', rid + '.m4a'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(x.astype('<i2').tobytes())
         with open(os.path.join(self.dir, 'recordings', rid + '.said.json'), 'w') as fh: json.dump(dict(words=words, **more), fh)
 
@@ -263,7 +263,7 @@ class Hear(Transcript):
         self.record('P02-1', W(('Hello', 1.0, 1.9), *ty(4), ('and', 6.0, 6.9), *ty(8), ('You', 13.0, 14.0, 0.03)), voice=[(1, 2), (6, 7), (8, 9)], room=0.0005, seconds=16); self.hear('P02-1')
         self.assertEqual(self.read('recordings/P02-1.stt.json')['invented'], [1, 2, 6])                              # with a voice under it, it was said
         p = self.read()['parts'][1]; self.assertEqual(' '.join(q['text'] for q in p['text']), 'Hello and Thank you.'); self.assertEqual(len(self.read('recordings/P02-1.stt.json')['words']), 7)
-        self.assertEqual(p['nobody_said'], dict(count=3, where=[dict(at=4.0, text='Thank you.'), dict(at=13.0, text='You')])); self.assertIn('(3 words that Whisper wrote over silence left out, at 0:04, 0:13; transcript.json has them.)', self.read('transcript.md'))
+        self.assertEqual(p['nobody_said'], dict(count=3, where=[dict(at=4.0, text='Thank you.'), dict(at=13.0, text='You')])); self.assertIn('(3 words that Whisper wrote where nobody spoke left out, at 0:04, 0:13; transcript.json has them.)', self.read('transcript.md'))
         for rid, room in (('P01-1', 0.0002), ('P03-1', 0.02)):                                                       # a room alone, also a loud one
             self.record(rid, W(('.', 1.0, 1.2, 0.5), *ty(3), *ty(4), *ty(7)), room=room); self.hear(rid); self.assertEqual(self.read('recordings/%s.stt.json' % rid)['invented'], [1, 2, 3, 4, 5, 6], rid)
         self.assertEqual([p['state'] for p in self.read()['parts']], ['nothing', 'written', 'nothing']); self.assertEqual(self.read()['parts'][0]['nobody_said'], dict(count=6, where=[dict(at=3.0, text='Thank you. Thank you.'), dict(at=7.0, text='Thank you.')]))      # a "." is no word
@@ -292,7 +292,7 @@ class Hear(Transcript):
             return 5000 * on * sum(numpy.sin(k * ph) / k for k in range(1, 12))
         make = dict(voice=voice, breath=lambda t: rng.normal(0, 2500, len(t)) * numpy.clip(numpy.sin(2 * numpy.pi * 0.3 * t), 0, 1), rain=lambda t: rng.normal(0, 3000, len(t)),
                     keys=lambda t: sum(rng.normal(0, 14000, len(t)) * numpy.exp(-((t - k) % 100) * 90) * (t >= k) for k in numpy.arange(0, len(t) / R, 0.13)), fridge=lambda t: 2500 * (numpy.sin(2 * numpy.pi * 100 * t) + 0.5 * numpy.sin(2 * numpy.pi * 200 * t)),
-                    thumps=lambda t: 12000 * numpy.sin(2 * numpy.pi * 90 * t) * numpy.exp(-(t % 0.8) * 25))
+                    beeps=lambda t: 9000 * numpy.sign(numpy.sin(2 * numpy.pi * 400 * t)) * (t % 0.5 < 0.05), thumps=lambda t: 12000 * numpy.sin(2 * numpy.pi * 90 * t) * numpy.exp(-(t % 0.8) * 25))
         for what, a, b in layers: k = (t >= a) & (t < b); x[k] += make[what](t[k] - a)
         with wave.open(os.path.join(self.dir, 'recordings', rid + '.m4a'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(R); w.writeframes(numpy.clip(x, -32767, 32767).astype('<i2').tobytes())
         with open(os.path.join(self.dir, 'recordings', rid + '.said.json'), 'w') as fh: json.dump(dict(words=words, **more), fh)
@@ -304,6 +304,14 @@ class Hear(Transcript):
         md = self.read('transcript.md'); self.assertLess(md.index('[0:01-0:1'), md.index('[0:16] word0')); self.assertLess(md.index('[0:16] word0'), md.index('(a voice, and no words were written down', md.index('[0:16] word0'))); self.assertEqual(md.count('(a voice, and no words'), 2)
         self.sound('P02-1', 12, [], ('voice', 2, 10)); self.hear('P02-1'); self.assertEqual(len(gaps('P02-1')), 1); self.assertNotIn('No words were heard', self.read('transcript.md'))          # not one word in it
         self.sound('P03-1', 12, said(1, 10) + said(7.5, 10), ('voice', 1, 5), ('voice', 7.5, 11.5)); self.hear('P03-1'); self.assertIsNone(gaps('P03-1'))         # words everywhere, and a pause
+
+    def test_words_over_a_beep(self):
+        ty = W(('Thanks', 10.0, 11.4, 0.005), ('for', 11.4, 11.4, 0.83), ('watching!', 11.4, 11.4, 0.95)); hello = W(*[(f'word{k}', 1 + 0.4 * k, 1.35 + 0.4 * k) for k in range(20)]); p = lambda: self.read()['parts'][0]
+        self.sound('P01-1', 12, hello + ty, ('voice', 1, 9), ('beeps', 9.5, 12)); self.hear('P01-1'); self.assertEqual((len(p()['words']), p()['nobody_said']), (20, dict(count=3, where=[dict(at=10.5, text='Thanks for watching!')])))
+        for what in ('voice', 'breath', 'rain'):                                                                     # breath and rain: a whisper sounds like them
+            self.sound('P01-1', 12, hello + ty, ('voice', 1, 9), (what, 9.5, 12)); self.hear('P01-1', '--again'); self.assertEqual([w['text'] for w in p()['words']][-3:], ['Thanks', 'for', 'watching!'], what)
+        self.sound('P01-1', 12, hello + W(('Beep', 10.0, 11.4, 0.05)), ('voice', 1, 9), ('beeps', 9.5, 12)); self.hear('P01-1', '--again'); self.assertEqual(len(p()['words']), 21)          # no known phrase
+        self.sound('P01-1', 12, hello + W(('Thanks', 10.0, 11.4, 0.2), ('for', 11.4, 11.4, 0.83), ('watching!', 11.4, 11.4, 0.95)), ('voice', 1, 9), ('beeps', 9.5, 12)); self.hear('P01-1', '--again'); self.assertEqual(len(p()['words']), 23)      # Whisper is surer
 
     def test_a_second_try(self):
         said = lambda a, n, p=0.9, name='word': W(*[(f'{name}{k}', a + 0.4 * k, a + 0.4 * k + 0.35, p) for k in range(n)]); part = lambda: self.read()['parts'][0]; only = os.path.join(self.dir, 'recordings', 'P01-1.said.json.only')
