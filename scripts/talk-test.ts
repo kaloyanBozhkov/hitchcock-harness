@@ -741,8 +741,16 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     v = await until('one that dies each time: not for ever; said, with Try again', (x) => x.parts[2].state === 'failed' && x.parts[2].why === 'It stopped 3 times before it was through.');
     await until('…and the director reads why, too', () => readFileSync(dir('told', 'transcript.md'), 'utf8').includes('Not written down yet. It stopped 3 times before it was through.'));
     check('…an older page can\'t press it', (await post('told', 'again', { part: 'P03', rev: v.rev + 1 })).body.stale === true && (await post('told', 'again', { part: 'P09', rev: v.rev })).status === 404);
+    // a Mac with much to do: the tool is started, and it takes a while before it says anything itself
+    const quick = process.env.HARNESS_PYTHON;
+    writeFileSync(file('late'), ''); writeFileSync(file('late-python'), `#!/bin/sh\ncase "$*" in *" hear "*) touch "${file('late-is')}"; while [ -e "${file('late')}" ]; do sleep 0.02; done;; esac\nexec "${quick ?? 'python3'}" "$@"\n`, { mode: 0o755 });
+    process.env.HARNESS_PYTHON = file('late-python');
     e = await post('told', 'again', { part: 'P03', rev: v.rev });
     check('…Try again: it waits its turn', ['waits', 'writing'].includes(e.body.parts[2].state) && e.body.rev === v.rev + 1, e.body.parts[2]);
+    for (let i = 0; i < 400 && !existsSync(file('late-is')); i++) await new Promise((done) => setTimeout(done, 25));
+    v = await look('told');
+    check('…and still, once the tool is started and has not said a word: the page goes on looking', existsSync(file('late-is')) && v.parts[2].state === 'waits', v.parts[2]);
+    rmSync(file('late')); if (quick) process.env.HARNESS_PYTHON = quick; else delete process.env.HARNESS_PYTHON;
     await until('…and is there', (x) => x.parts[2].state === 'written');
     // a process of that number that is not ours, and one that should have stopped itself long ago
     for (const [what, h] of [['from before the Mac was started', { since: '2020-01-01T00:00:00.000Z' }], ['far over its time', { until: new Date(Date.now() - 120_000).toISOString() }]] as [string, object][]) {

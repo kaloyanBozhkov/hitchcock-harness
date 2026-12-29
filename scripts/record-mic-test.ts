@@ -9,7 +9,7 @@
 // with sound going on, with the microphone silenced and back, or not back, with clocks that stood still.
 import { mock } from 'node:test';
 import { createRow, turnAfter } from '../src/components/record/heard';
-import { barOf, createRecorder, MAX_SECONDS, problemOf, type Mic, type Piece, type Take } from '../src/components/record/recorder';
+import { barOf, createRecorder, LONG_OFF_MS, MAX_SECONDS, problemOf, type Mic, type Piece, type Take } from '../src/components/record/recorder';
 
 let checks = 0;
 function check(what: string, ok: boolean, got?: unknown): void {
@@ -278,6 +278,30 @@ async function main(): Promise<void> {
   check('seen again, and the microphone stays off: a moment to come back', s.r.get().phase === 'recording');
   pass(1.5); await settle();
   check('…then what is there is kept, and it says that it was taken away', s.got.length === 1 && s.got[0].how === 'cut' && s.got[0].taken === wall - 65_500 && !s.got[0].holes && Math.round(s.got[0].seconds) === 10 && s.got[0].seen!.end === 'the microphone stayed off' && s.r.get().problem === 'cut' && s.clean(), s.got[0]);
+  // back, and away again a moment later: the sleep before is counted once, or the recording would be shorter than nothing, and thrown away
+  for (const [what, between] of [['told one after the other', 1], ['all told together', 0]] as const) {
+    s = stage({}, true);
+    await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); sleeps(600); s.on.see!(true);
+    s.track.dispatchEvent(new Event('mute')); s.track.dispatchEvent(new Event('unmute')); pass(between);
+    s.track.dispatchEvent(new Event('mute')); pass(2); s.track.dispatchEvent(new Event('unmute')); pass(5); s.r.stop(); await settle();
+    check(`silenced twice within a moment after a sleep (${what}): nothing is lost, and the sleep counts once`, s.got.length === 1 && !s.nothing.length && Math.abs(s.got[0].seconds - 15 - between) < 0.2 && s.got[0].holes!.map((h) => Math.round(h.seconds)).join() === '600,2', [s.nothing, s.got[0]?.seconds, s.got[0]?.holes]);
+  }
+  // silenced, and given back when nobody thinks of it any more
+  const half = LONG_OFF_MS / 1000;
+  s = stage({}, true);
+  await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); s.track.dispatchEvent(new Event('mute')); pass(1); sleeps(half - 30); s.track.dispatchEvent(new Event('unmute')); pass(5); await settle();
+  check('back after a little under half an hour: it goes on', s.r.get().phase === 'recording' && s.r.get().holes?.length === 1); s.r.leave(); await settle();
+  for (const [what, ends] of [
+    ['in the dark, by the microphone\'s own word', (x) => { sleeps(half + 600); x.track.dispatchEvent(new Event('unmute')); }],
+    ['seen again first', (x) => { sleeps(half + 600); x.on.see!(true); x.track.dispatchEvent(new Event('unmute')); }],
+    ['and the page ran all the time: at half an hour, not when it is given back', () => { pass(half); }],
+  ] as [string, (x: ReturnType<typeof stage>) => void][]) {
+    s = stage({}, true);
+    await s.start('T1'); pass(10); s.gives('one '); s.on.see!(false); s.track.dispatchEvent(new Event('mute')); pass(1);
+    ends(s); await settle(); pass(20); await settle();
+    const [one] = s.got;
+    check(`silenced for over half an hour (${what}): it doesn't go on by itself, and is kept up to there`, s.r.get().phase === 'idle' && s.on.opened === 1 && s.clean() && one.how === 'cut' && Math.round(one.seconds) === 10 && !one.holes && one.away! >= half && one.away! < half + 602 && wall - one.taken! >= LONG_OFF_MS, [s.r.get(), one]);
+  }
   s = stage({}, true);
   await s.start('T1'); pass(8); s.track.dispatchEvent(new Event('mute')); pass(0.6); s.track.dispatchEvent(new Event('unmute')); pass(2);
   check('silenced for a moment: no word about it', s.r.get().phase === 'recording' && !s.r.get().holes); s.r.stop(); await settle(); check('…but written down', s.got[0].seen!.muted.length === 1);

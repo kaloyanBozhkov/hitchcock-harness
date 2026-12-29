@@ -65,13 +65,19 @@ export function screenWords({ dark, lock }: Learnt, dims: boolean | undefined, c
   return dims ? { text: `Your screen may go dark while you talk. ${AUTO_LOCK}`, bad: true } : { text: 'The screen stays on by itself. Don’t lock your phone while you talk.' };
 }
 
+/** "42 minutes", "1 hour and 5 minutes". */
+const long = (seconds: number): string => {
+  const [h, m] = [Math.floor(Math.round(seconds / 60) / 60), Math.round(seconds / 60) % 60];
+  return [h && plural(h, 'hour'), (!h || m) && plural(m, 'minute')].filter(Boolean).join(' and ');
+};
+
 /** What came of the last recording. `bad`: it isn't what the owner asked for. Kept is said when the Mac has it, and only up to where it has it. */
 export function lastWords(last: Last | undefined, mic: RecorderState, view: TalkView, sending: readonly Sending[]): { text: string; bad?: true } | undefined {
   if (!last) {
     if (mic.problem === 'silent') return { text: 'That was too short to keep.', bad: true };
     return mic.problem === 'cut' ? { text: 'It stopped before anything could be kept. Say it again.', bad: true } : undefined;
   }
-  const { take, how, old, never, file } = last;
+  const { take, how, old, never, file, away } = last;
   const part = onMac(sending, take) ? view.parts.find((p) => p.take === take || p.others?.some((o) => o.take === take)) : undefined;
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
@@ -80,7 +86,7 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const whole = has !== undefined && has > seconds - near(seconds);
   const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.n)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
   if (never) return { text: `${old ? big(partWords(view.parts.find((p) => p.part === old.part)?.n ?? old.n)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
-  if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
+  if (how === 'cut') return { text: [away ? `Your phone switched the microphone off at ${clock(seconds)}, for ${long(away)}, so the recording ended there.` : `Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`)), away && 'Press Go on to talk on.'].filter(Boolean).join(' '), bad: true };
   if (part && !whole) return { text: where ?? `${big(partWords(part.n))} is saved, but only ${clock(has!)} of ${clock(seconds)} is in it. Listen to it.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
   return part && { text: where ?? `${big(partWords(part.n))} is saved, ${clock(seconds)}.` };

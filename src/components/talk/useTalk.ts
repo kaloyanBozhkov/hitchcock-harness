@@ -99,7 +99,7 @@ const lengthOf = (file: Blob): Promise<number> => new Promise((done) => {
 interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
-export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; holes?: readonly Hole[]; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
+export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; /** The phone kept the microphone for so many seconds, and the recording did not go on by itself. */ away?: number; holes?: readonly Hole[]; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
 /** The microphone was taken away at second `at` of a part, at this moment, for so many seconds. */
 export interface Gap { at: number; since: number; seconds: number }
 const AGAIN_MS = 500;
@@ -207,7 +207,7 @@ export function useTalk(slug: string) {
     onNothing: sender.drop,
     onLast: sender.last,
   }), [sender]);
-  const onTake = useCallback(({ line: take, blob, seconds, how = 'stop', holes, seen, taken }: Take) => {
+  const onTake = useCallback(({ line: take, blob, seconds, how = 'stop', holes, seen, taken, away }: Take) => {
     if (seen) learn(seen);
     const { old, never } = asked.current.get(take) ?? {};
     const ask = !never && how === 'stop' && !!old && seconds < old.seconds * SHORT;
@@ -216,7 +216,7 @@ export function useTalk(slug: string) {
     sender.end(take, { how, seconds, blob, ...(seen ? { seen } : {}) });
     // of a part that was recorded once more the owner says first which one counts
     setLost(taken !== undefined && !old ? { at: seconds, since: taken } : undefined);
-    setLast({ take, seconds, how, holes, old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
+    setLast({ take, seconds, how, holes, ...(away ? { away } : {}), old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
   }, [sender]);
   const { recorder, state: mic } = useRecorder(onTake, keeping);
 
