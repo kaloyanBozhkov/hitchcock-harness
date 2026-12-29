@@ -251,6 +251,13 @@ class Hear(Transcript):
         with open(os.path.join(self.root, 'fetched')) as fh: self.assertEqual(fh.read().split(), ['large-v3-turbo'] * 2)
         self.assertIn('"--language", "bg"', self.ran('P02-1')[0]); self.model('mobiuslabsgmbh--faster-whisper-large-v3-turbo'); r = hear(1e9); self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_what_nobody_foresaw_is_said(self):
+        self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)])
+        with open(os.path.join(self.root, 'numpy.py'), 'w') as fh: fh.write("raise ImportError('no numpy here')")                   # another Python than the studio's
+        self.hear('P02-1', code=1, PYTHONPATH=self.root); s = self.state('P02-1'); self.assertIn('Run setup.sh', s['failed']); self.assertIn('no numpy here', s['detail']); self.assertEqual(self.ran('P02-1'), [])
+        os.remove(os.path.join(self.root, 'numpy.py')); self.record('P02-1', [dict(text='Yes.')]); self.hear('P02-1', code=1); s = self.state('P02-1')         # words without their times
+        self.assertEqual(s['failed'], 'Something went wrong while it was written down.'); self.assertIn("KeyError: 'start'", s['detail']); self.assertNotIn('pid', s)
+
     def test_a_recording_that_is_a_link(self):
         self.record('P02-1', []); p = os.path.join(self.dir, 'recordings', 'P02-1.m4a'); os.rename(p, os.path.join(self.root, 'x.m4a')); os.symlink(os.path.join(self.root, 'x.m4a'), p)
         self.assertIn('is a link to another place', self.hear('P02-1', code=1)); self.assertEqual(self.ran('P02-1'), [])

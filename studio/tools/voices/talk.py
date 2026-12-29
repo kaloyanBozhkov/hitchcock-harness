@@ -336,6 +336,8 @@ def hear(slug, rid, again=False):
 
     since = now(); signal.signal(signal.SIGALRM, give_up)
     model = stt.model_for(language); size = stt.SIZES.get(model, 1.6)
+    try: import numpy, own_voice, speech                              # before minutes of Whisper, not after them
+    except ImportError as e: return failed('The studio\'s own Python is not complete. Run setup.sh in the app\'s folder, then try again.', repr(e))
     try:
         if not stt.is_here(model):
             home = stt.cache_dir()
@@ -357,6 +359,8 @@ def hear(slug, rid, again=False):
         nobodys, times = on_the_sound(W, src)
         whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times), indent=1, ensure_ascii=False) + '\n')
     except SystemExit as e: return failed('Whisper did not run on your Mac.', str(e))         # stt.py's own words: uv's last lines
+    except Refused: raise
+    except Exception as e: return failed('Something went wrong while it was written down.', f'{type(e).__name__}: {e}')      # never without a word: the app sees only that it ended
     signal.setitimer(signal.ITIMER_REAL, 0)
     H.put(**base, percent=100, written=now()); write(slug); return 0
 
