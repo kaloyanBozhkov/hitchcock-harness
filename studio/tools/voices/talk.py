@@ -347,15 +347,19 @@ def now(plus=0): return datetime.datetime.fromtimestamp(time.time() + plus, date
 
 
 def end_the_rest(before):
-    """Whisper of a run that was killed alone goes on, for nobody. Its group has the number of that run, which nobody else can have while the
-    group is there: so it is asked for only when the run itself is gone, and on the computer it was on."""
+    """Whisper of a run that was killed alone goes on, for nobody. It is ended by that run's number, which stays the number of its group. A
+    number is given out again after a while, and after every start of the computer: so only when the run began since then, is itself gone, and
+    Whisper is in the group."""
     pid = before.get('pid')
-    if before.get('on') != platform.node() or not isinstance(pid, int) or pid <= 1 or pid == os.getpgid(0): return
-    try: os.kill(pid, 0)
-    except ProcessLookupError:
-        try: os.killpg(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError): pass
-    except PermissionError: pass
+    try: began = datetime.datetime.fromisoformat(before['since'].replace('Z', '+00:00')).timestamp()
+    except (LookupError, AttributeError, ValueError): return
+    # monotonic() counts from the start; where it stops while the computer sleeps this is too careful, and Whisper ends by itself
+    if before.get('on') != platform.node() or not isinstance(pid, int) or pid <= 1 or began < time.time() - time.monotonic(): return
+    ps = subprocess.run(['ps', '-A', '-o', 'pid=,pgid=,command='], capture_output=True, text=True).stdout
+    group = [(int(m[1]), m[3]) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+(.*)$', ps, re.M) if int(m[2]) == pid]
+    if any(p == pid for p, _ in group) or not any('whisper_words.py' in c for _, c in group): return
+    try: os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError): pass
 
 
 @contextlib.contextmanager

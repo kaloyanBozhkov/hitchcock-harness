@@ -282,6 +282,21 @@ class Hear(Transcript):
         with open(os.path.join(self.dir, 'recordings', rid + '.said.json.pid')) as fh: pid = fh.read()
         stat = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
 
+    def test_somebody_elses_programs_are_left_alone(self):
+        sys.path.insert(0, HERE); import datetime, platform, talk
+        def group(name):
+            """A program that goes on in the group of one that is gone; (the group's number, whether the program is still there)."""
+            tool = os.path.join(self.root, name); pathlib.Path(tool).write_text('import time; time.sleep(60)'); r = subprocess.run([sys.executable, '-c', 'import os, subprocess, sys; print(os.getpid(), subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)', sys.executable, tool], capture_output=True, text=True, start_new_session=True)
+            pid, child = map(int, r.stdout.split()); self.addCleanup(lambda: subprocess.run(['kill', '-9', str(child)], capture_output=True))
+            def there():
+                stat = subprocess.run(['ps', '-o', 'stat=', '-p', str(child)], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
+            return pid, there
+        at = lambda ago: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=ago)).isoformat().replace('+00:00', 'Z'); long = time.monotonic() + 3600
+        mail, there = group('mail.py'); talk.end_the_rest(dict(pid=mail, on=platform.node(), since=at(1))); time.sleep(0.2); self.assertTrue(there())            # the number is a stranger's by now
+        pid, there = group('whisper_words.py')
+        for before in (dict(on=platform.node(), since=at(long)), dict(on='another-mac', since=at(1)), dict(on=platform.node()), dict(on=platform.node(), since='x')): talk.end_the_rest(dict(before, pid=pid)); time.sleep(0.1); self.assertTrue(there(), before)
+        talk.end_the_rest(dict(pid=pid, on=platform.node(), since=at(1))); self.until(lambda: not there())
+
     def test_two_studios_with_a_talk_of_one_name(self):
         other = os.path.join(self.root, 'other'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)], far=[10] * 3); shutil.copytree(os.path.join(self.root, 'assets'), os.path.join(other, 'assets'))
         runs = [self.start('P02-1'), self.start('P02-1', HARNESS_FILM_REPO=other)]; self.assertEqual([(r.communicate(timeout=60)[0], r.returncode) for r in runs], [('', 0)] * 2)
