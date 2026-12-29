@@ -30,8 +30,8 @@ export interface RecorderState {
 /** What changes many times a second while it records, read apart so that only the bar is drawn again. */
 export interface Running { /** Since it began, in whole seconds. */ seconds: number; /** 0 to 1, for the bar. */ level: number; /** For so many whole seconds there was no sound at all; 0 where the meter does not run. */ quiet?: number }
 export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut' }
-/** Sound that came while it records. `upTo`: it has everything up to this second at least. */
-export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number }
+/** Sound that came while it records. `upTo`: it has everything up to this second at least. `at`: the second it came. */
+export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number; at: number }
 /** For a recording that can't be said again. The pieces together are the recording, byte for byte. */
 export interface Keeping {
   /** It stops by itself after so many seconds. */
@@ -181,7 +181,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       if (e.data.size) chunks.push(e.data);
       if (!keeping) return;
       // what comes now was put together after the last time, so it has everything up to then; the last one has it all
-      if (e.data.size) held.push({ line, blob: e.data, ext: kind.ext, upTo: ending ? took : lastAt });
+      if (e.data.size) held.push({ line, blob: e.data, ext: kind.ext, upTo: ending ? took : lastAt, at: ending ? took : sofar() });
       lastAt = sofar();
       if (end === finish) handOut(); else if (e.data.size && took >= MIN_SECONDS) deliver();
     };

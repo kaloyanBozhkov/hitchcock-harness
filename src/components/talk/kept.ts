@@ -33,36 +33,39 @@ export function createKept(slug: string, shelf: Shelf, lock: Lock, now: () => nu
   /** What this page holds: its writes one after the other, and how to let go of its lock. */
   const mine = new Map<string, { note: Note; count: number; turn: Promise<void>; letGo: () => void }>();
 
-  function hold(note: Note, count: number): (() => void) {
+  /** From now on it is this page's; the promise is over when it lets go. */
+  const hold = (note: Note, count: number): Promise<void> => new Promise((over) => {
     const { take } = note.body;
-    let letGo: () => void = () => undefined;
-    const over = new Promise<void>((r) => { letGo = r; });
-    mine.set(take, { note, count, turn: Promise.resolve(), letGo });
-    void over.then(() => mine.delete(take));
-    return letGo;
-  }
+    // a late piece may have brought it back meanwhile, under a new hold that waits for this one's lock
+    const m = { note, count, turn: Promise.resolve(), letGo: () => { if (mine.get(take) === m) mine.delete(take); over(); } };
+    mine.set(take, m);
+  });
   /** After the writes before it; when one of those failed, not at all. */
   const then = (take: string, write: (m: { note: Note; count: number }) => Promise<void>): Promise<void> => {
     const m = mine.get(take);
     if (!m) return Promise.reject(new Error('not kept here'));
-    m.turn = m.turn.then(() => write(m));
-    return m.turn;
+    const turn = m.turn.then(() => write(m));
+    turn.catch(() => undefined);
+    m.turn = turn;
+    return turn;
   };
 
   return {
     begin: (body: BeginBody): Promise<void> => {
       const note: Note = { slug, body, at: now() };
-      const letGo = hold(note, 0);
-      const over = new Promise<void>((r) => { mine.get(body.take)!.letGo = () => { letGo(); r(); }; });
-      // the lock comes first: another tab that finds the note must find it held
-      return then(body.take, () => new Promise((written, failed) => { lock(body.take, async () => { shelf.write(noteKey(slug, body.take), note).then(written, failed); await over; }).catch(failed); }));
+      const over = hold(note, 0);
+      // the lock comes first: another tab that finds the note finds it held
+      return then(body.take, () => new Promise((written, failed) => {
+        lock(body.take, () => { shelf.write(noteKey(slug, body.take), note).then(written, failed); return over; }).catch(failed);
+      }));
     },
     piece: (take: string, { blob, upTo, at }: KeptPiece): Promise<void> => then(take, async (m) => {
       const bit: Bit = { bytes: await blob.arrayBuffer(), upTo, at };
-      await shelf.write(`${bitsOf(take)}${String(m.count++).padStart(6, '0')}`, bit);
+      await shelf.write(`${bitsOf(take)}${String(m.count).padStart(6, '0')}`, bit);
+      m.count++;
     }),
     end: (take: string, ended: NonNullable<Note['ended']>): Promise<void> => then(take, (m) => shelf.write(noteKey(slug, take), { ...m.note, ended })),
-    /** The Mac has it: nothing of it stays here. */
+    /** The Mac has it, or the owner wants nothing more of it: nothing of it stays here. */
     out: async (take: string): Promise<void> => {
       const m = mine.get(take);
       if (!m) return;
@@ -70,20 +73,21 @@ export function createKept(slug: string, shelf: Shelf, lock: Lock, now: () => nu
       // the note last: without it nobody would look for the pieces
       try { await shelf.clear(bitsOf(take)); await shelf.clear(noteKey(slug, take)); } finally { m.letGo(); }
     },
-    /** Hands over what closed pages left of this talk, the first recorded first; one that another tab still has, when that tab lets go. */
-    left: async (take: (l: Left) => void): Promise<void> => {
+    /** Hands over what closed pages left of this talk; one that another tab still has, when that tab lets go. */
+    left: async (hand: (l: Left) => void): Promise<void> => {
       const notes = (await shelf.read<Note>(`take/${slug}/`)).filter((n) => !mine.has(n.body.take)).sort((a, b) => a.at - b.at);
-      await Promise.all(notes.map(({ body }) => lock(body.take, async () => {
-        // it may have reached the Mac meanwhile
-        const [note] = await shelf.read<Note>(noteKey(slug, body.take));
-        if (!note) return;
-        const bits = await shelf.read<Bit>(bitsOf(body.take));
-        const letGo = hold(note, bits.length);
-        const over = new Promise<void>((r) => { mine.get(body.take)!.letGo = () => { letGo(); r(); }; });
-        take({ body: note.body, ended: note.ended, pieces: bits.map((b) => ({ blob: new Blob([b.bytes], { type: TYPE[note.body.ext] }), upTo: b.upTo, at: b.at })) });
+      await Promise.all(notes.map(({ body: { take } }) => lock(take, async () => {
+        const [note] = await shelf.read<Note>(noteKey(slug, take));
+        if (!note) return;                                  // the other tab brought it to the Mac
+        const bits = await shelf.read<Bit>(bitsOf(take));
+        const over = hold(note, bits.length);
+        hand({ body: note.body, ended: note.ended, pieces: bits.map((b) => ({ blob: new Blob([b.bytes], { type: TYPE[note.body.ext] }), upTo: b.upTo, at: b.at })) });
         await over;
       })));
     },
   };
 }
 export type Kept = ReturnType<typeof createKept>;
+
+/** The talks of which closed pages left something here. */
+export const leftTalks = async (shelf: Shelf): Promise<string[]> => [...new Set((await shelf.read<Note>('take/')).map((n) => n.slug))];

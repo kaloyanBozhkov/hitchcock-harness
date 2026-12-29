@@ -15,13 +15,17 @@ export function countWords(view: TalkView, sending: readonly Sending[]): string 
   return lengths.length ? `${plural(lengths.length, 'part')}, ${clock(lengths.reduce((a, b) => a + b, 0))}` : 'Nothing recorded yet';
 }
 
+/** Of sound that is in the page alone. */
+export const STAY = 'Keep this page open until it’s saved.';
+
 /** What keeps the sound from the Mac, and what to do. `runs`: it records now. */
 export function troubleWords(sending: readonly Sending[], runs: boolean): string | undefined {
   const s = sending.find((x) => x.trouble && x.trouble !== 'refused');
   const go = runs ? 'Recording goes on. ' : '';
-  if (s?.trouble === 'away') return `${go}Your Mac doesn’t answer: keep this page open.${runs ? '' : ' The rest goes up by itself.'}`;
-  if (s?.trouble === 'room') return `${go}Your Mac has no room for it. Free some space there, and keep this page open.`;
-  return s && `${go}${s.why ?? 'Your Mac can’t take it now.'} Keep this page open.`;
+  const loose = sending.some((x) => x.loose);
+  if (!s) return loose ? STAY : undefined;
+  const why = s.trouble === 'away' ? 'Your Mac doesn’t answer.' : s.trouble === 'room' ? 'Your Mac has no room for it: free some space there.' : s.why ?? 'Your Mac can’t take it now.';
+  return `${go}${why} ${loose ? STAY : runs ? 'What you say is kept on this phone.' : 'It’s kept on this phone, and goes up when this page is open and your Mac takes it.'}`;
 }
 
 /** Whether all that was recorded on this page is on the Mac, or all of one recording. Whatever says safe, saved, kept or done asks this. */
@@ -56,7 +60,7 @@ export function beforeDone(sending: readonly Sending[]): string {
 /** After "I'm done". A text is promised only where somebody writes it, and nothing is safe that is only in this page. */
 export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   const back = 'Go back to the chat and say you’re done.';
-  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every((s) => s.trouble === 'refused') ? 'Try the recording above again, or remove it.' : 'Keep this page open.'}`;
+  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every((s) => s.trouble === 'refused') ? 'Try the recording above again, or remove it.' : sending.some((s) => s.loose) ? STAY : 'The rest goes up while this page is open.'}`;
   if (view.coming.length) return 'A part is still on its way to your Mac.';
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);

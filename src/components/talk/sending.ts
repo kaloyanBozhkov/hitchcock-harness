@@ -8,8 +8,10 @@
 //
 // A recording is held here in whole until the talk has all of it, also one the Mac refuses; the last one a while longer, since a phone
 // that was locked may hand over its last piece after the end. One at a time, in the order they were recorded, so that the parts come
-// in that order.
+// in that order. It is kept in the browser's storage as well (kept.ts), beside the sending and never in its way: a write that fails, or hangs,
+// makes it `loose`, and the page has to stay open.
 import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
+import type { Kept, Left } from './kept';
 
 /** What came back: `status` 0 when nothing did. */
 export interface Reply { status: number; have?: number; view?: TalkView; error?: string }
@@ -27,6 +29,8 @@ export interface Sending extends BeginBody {
   saved: number;
   trouble?: Trouble;
   why?: string;
+  /** It is in this page only, and lost with it: the browser's storage did not take it. */
+  loose?: true;
   /** It is over: how, how long it is, and its address in this page, to listen to it. */
   ended?: { how: EndBody['how']; seconds: number; url: string };
 }
@@ -35,10 +39,17 @@ export interface Sending extends BeginBody {
 export const SLICE = 256 * 1024;
 const AWAY_MS = [1000, 2000, 4000, 8000];
 const LATER_MS = 10_000;
+/** A write to the browser's storage that takes longer counts as none, until it is done. */
+const WRITE_MS = 5000;
 
-interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true }
+interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number; at: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true; /** Writes to the browser's storage that take too long. */ slow: number; /** One failed. */ torn?: true }
 
-export function createSending(road: Road, letGo: (url: string) => void = () => undefined) {
+const bodyOf = ({ is: { take, ext, language, part } }: Held): BeginBody => ({ take, ext, language, ...(part ? { part } : {}) });
+
+/** The page's addresses for its sound. */
+export interface Addresses { make: (b: Blob) => string; letGo: (url: string) => void }
+
+export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kept) {
   const held = new Map<string, Held>();
   /** The last one that landed, or had nothing in it. */
   let landed: Held | undefined;
@@ -51,6 +62,18 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     h.is = { ...h.is, ...p };
     show();
   };
+
+  /** A write to the browser's storage; what does not get there is said. */
+  const guard = (h: Held, write: Promise<void> | undefined) => {
+    const fail = () => { h.torn = true; change(h, { loose: true }); };
+    if (!write) { fail(); return; }
+    let slow = false;
+    const late = setTimeout(() => { slow = true; h.slow++; change(h, { loose: true }); }, WRITE_MS);
+    void write.then(() => { if (slow && !--h.slow && !h.torn) change(h, { loose: undefined }); }, fail).finally(() => clearTimeout(late));
+  };
+  const keepPiece = (h: Held, i: number) => guard(h, kept?.piece(h.is.take, { blob: h.blobs[i], upTo: h.marks[i].upTo, at: h.marks[i].at }));
+  /** The Mac has it, or nobody wants it. */
+  const unkeep = (h: Held) => { kept?.out(h.is.take).catch(() => undefined); };
 
   let going = false;
   let misses = 0;
@@ -79,8 +102,8 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
 
   /** The next thing to say to the Mac about this one; undefined while there is nothing. */
   function next(h: Held): (() => Promise<Reply>) | undefined {
-    const { take, ext, language, part, ended } = h.is;
-    if (!h.begun) return () => road.begin({ take, ext, language, ...(part ? { part } : {}) });
+    const { take, ended } = h.is;
+    if (!h.begun) return () => road.begin(bodyOf(h));
     const at = h.have;
     if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + SLICE));
     return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
@@ -96,9 +119,12 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
       if (h.bytes > bytes) return;                          // more of it came meanwhile
       held.delete(h.is.take);
       landed = h;
+      const url = h.is.ended?.url;
+      h.is = { ...h.is, ended: undefined };
+      unkeep(h);
       show();
       landings.forEach((f) => f(r.view!));
-      if (h.is.ended) letGo(h.is.ended.url);
+      if (url) letGo(url);
       return;
     }
     if (r.status === 410 && begun) {
@@ -134,30 +160,55 @@ export function createSending(road: Road, letGo: (url: string) => void = () => u
     } finally { going = false; }
   }
 
+  const fresh = (b: BeginBody): Held => ({ is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0, slow: 0 });
+  const add = (h: Held, blob: Blob, upTo: number, at: number) => {
+    h.blobs.push(blob);
+    h.bytes += blob.size;
+    h.marks.push({ bytes: h.bytes, upTo, at });
+  };
+  /** What a closed page left goes up like any other. */
+  const takeOver = ({ body, ended, pieces }: Left) => {
+    const h = fresh(body);
+    held.set(body.take, h);
+    if (!pieces.length) { held.delete(body.take); unkeep(h); return; }
+    pieces.forEach((p) => add(h, p.blob, p.upTo, p.at));
+    h.is = { ...h.is, ended: { ...(ended ?? { how: 'cut', seconds: pieces.at(-1)!.at }), url: make(new Blob(h.blobs, { type: h.blobs[0].type })) } };
+    show();
+    void go();
+  };
+  void kept?.left(takeOver).catch(() => undefined);
+
   return {
     /** A recording runs. */
-    begin: (b: BeginBody) => { held.set(b.take, { is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0 }); show(); void go(); },
-    /** More of it. `upTo`: with this it is there up to this second. */
-    piece: (take: string, blob: Blob, upTo: number) => {
-      if (landed?.is.take === take) { held.set(take, landed); landed = undefined; }
+    begin: (b: BeginBody) => { const h = fresh(b); held.set(b.take, h); guard(h, kept?.begin(b)); show(); void go(); },
+    /** More of it. `upTo`: with this it is there up to this second. `at`: the second it came. */
+    piece: (take: string, blob: Blob, upTo: number, at = upTo) => {
+      if (landed?.is.take === take) {
+        // it was let go of here, too
+        const h = landed;
+        landed = undefined;
+        held.set(take, h);
+        guard(h, kept?.begin(bodyOf(h)));
+        h.blobs.forEach((_, i) => keepPiece(h, i));
+      }
       const h = held.get(take);
       if (!h) return;
-      h.blobs.push(blob);
-      h.bytes += blob.size;
-      h.marks.push({ bytes: h.bytes, upTo });
+      add(h, blob, upTo, at);
+      keepPiece(h, h.blobs.length - 1);
       if (h.is.trouble === 'refused') change(h, { trouble: undefined, why: undefined });
       void go();
     },
     /** It is over, and there was nothing in it so far. */
-    drop: (take: string) => { const h = held.get(take); if (h) { held.delete(take); landed = h; show(); } },
+    drop: (take: string) => { const h = held.get(take); if (h) { held.delete(take); landed = h; unkeep(h); show(); } },
     /** The owner wants nothing more of it. */
-    remove: (take: string) => { const h = held.get(take); if (h) { held.delete(take); show(); if (h.is.ended) letGo(h.is.ended.url); } },
+    remove: (take: string) => { const h = held.get(take); if (h) { held.delete(take); unkeep(h); show(); if (h.is.ended) letGo(h.is.ended.url); } },
     /** That was all of it; said once more when a late piece came. */
-    end: (take: string, ended: NonNullable<Sending['ended']>) => {
+    end: (take: string, { blob, ...how }: { how: EndBody['how']; seconds: number; blob: Blob }) => {
       const h = held.get(take);
       if (!h) return;
       const was = h.is.ended?.url;
-      change(h, { ended });
+      change(h, { ended: { ...how, url: make(blob) } });
+      guard(h, kept?.end(take, how));
       if (was) letGo(was);
       void go();
     },

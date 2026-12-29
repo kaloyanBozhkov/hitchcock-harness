@@ -111,8 +111,8 @@ export function TalkPage() {
   const store = useTalk(useParams<{ slug: string }>().slug);
   const { view, error, mic, sending, again, record } = store;
   const button = useRef<HTMLButtonElement>(null);
-  // sound that is not with the Mac yet is lost with the page
-  const open = mic.phase !== 'idle' || !onMac(sending);
+  // a recording that runs, or that the browser did not store, is lost with the page
+  const open = mic.phase !== 'idle' || sending.some((s) => s.loose);
   const warn = useRef(open);
   useEffect(() => { warn.current = open; }, [open]);
   useEffect(() => {

@@ -5,6 +5,7 @@
 import { mock } from 'node:test';
 import type { BeginBody, EndBody, TalkPart, TalkRecording, TalkView } from '../src/lib/talk';
 import { beforeDone, countWords, doneWords, lastWords, onMac, troubleWords } from '../src/components/talk/say';
+import { createKept, leftTalks, type Kept, type Lock, type Shelf } from '../src/components/talk/kept';
 import { createSending, SLICE, type Reply, type Sending } from '../src/components/talk/sending';
 
 let checks = 0;
@@ -23,7 +24,7 @@ const part = (n: number, p: Partial<TalkPart> = {}): TalkPart => ({ ...recording
 const talk = (p: Partial<TalkView> = {}): TalkView => ({ slug: 'a', title: 'The jam jar', prompts: [], language: 'en', rev: 1, parts: [], coming: [], done: false, complete: false, room: true, ...p });
 
 /** A Mac: it keeps bytes in order and says how many it has. */
-function mac() {
+function mac(kept?: Kept) {
   const here = new Map<string, { bytes: string; ext: string; part?: string }>();
   const landed: { take: string; bytes: string; how: string }[] = [];
   const on = { asleep: false, full: false, /** Does what it is asked, and the answer gets lost, so many times. */ deaf: 0, refuse: undefined as string | undefined, busy: false, calls: [] as string[] };
@@ -63,11 +64,12 @@ function mac() {
   };
   const freed: string[] = [];
   const seen: TalkView[] = [];
-  const s = createSending(road, (url) => freed.push(url));
+  let n = 0;
+  const s = createSending(road, { make: () => `blob:${++n}`, letGo: (url) => freed.push(url) }, kept);
   s.onLanded((v) => seen.push(v));
   const T = (take: string, more: Partial<BeginBody> = {}) => s.begin({ take, ext: 'm4a', language: 'en', ...more });
   const say = (take: string, text: string, upTo: number) => s.piece(take, new Blob([text]), upTo);
-  const over = (take: string, how: EndBody['how'] = 'stop') => s.end(take, { how, seconds: 60, url: `blob:${take}` });
+  const over = (take: string, how: EndBody['how'] = 'stop') => s.end(take, { how, seconds: 60, blob: new Blob(['']) });
   const self = { shut: '', s, on, road, here, landed, freed, seen, T, say, over };
   return self;
 }
@@ -82,7 +84,7 @@ async function main(): Promise<void> {
   check('…and the page knows up to where it is saved', m.s.get()[0].saved === 10);
   m.say('t1', 'three', 20); m.over('t1'); await settle();
   check('it ends: the last piece first, then the end with its size', m.on.calls.slice(-2).join() === 'piece t1 8,end t1 13 stop');
-  check('…landed, byte for byte, and the page lets go of it', m.landed[0].bytes === 'one two three' && !m.s.get().length && m.freed.join() === 'blob:t1' && m.seen.length === 1);
+  check('…landed, byte for byte, and the page lets go of it', m.landed[0].bytes === 'one two three' && !m.s.get().length && m.freed.join() === 'blob:1' && m.seen.length === 1);
   m = mac();
   m.T('t1', { part: 'P02', language: 'bg' }); m.over('t1', 'cut'); await settle();
   check('recorded again: the Mac is told which part, and that it was cut off', m.on.calls.join() === 'begin t1 P02,end t1 0 cut');
@@ -138,9 +140,9 @@ async function main(): Promise<void> {
   m = mac(); m.T('t1'); m.say('t1', 'one ', 5); m.over('t1', 'cut'); await settle();
   check('it landed', m.landed.length === 1 && !m.s.get().length);
   m.T('t2'); m.say('t2', 'x', 5); await settle(); m.on.calls.length = 0;
-  m.say('t1', 'late', 9); m.s.end('t1', { how: 'cut', seconds: 9, url: 'blob:new' }); await settle();
+  m.say('t1', 'late', 9); m.over('t1', 'cut'); await settle();
   check('a late piece: begun again, on from what is there, and ended, while the next one records', m.on.calls.join() === 'piece t1 4,begin t1,piece t1 4,end t1 8 cut' && m.landed[1].bytes === 'one late' && m.s.get().map((x) => x.take).join() === 't2', m.on.calls);
-  check('…and its addresses are given back', m.freed.includes('blob:t1') && m.freed.includes('blob:new'));
+  check('…and its addresses are given back', m.freed.join() === 'blob:1,blob:2');
   m = mac(); m.T('t1'); m.say('t1', 'one ', 5); await settle();
   const end = m.road.end; m.road.end = async (b) => { m.road.end = end; const r = await end(b); m.say('t1', 'late', 9); return r; };
   m.over('t1', 'cut'); await settle();
@@ -189,7 +191,7 @@ async function main(): Promise<void> {
     check('…it goes on trying by itself', m.landed.map((x) => x.bytes).join() === 'one', m.on.calls);
   }
   m = mac(); m.on.refuse = 'There is no sound in it.'; m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle(); m.s.remove('t1');
-  check('the owner removes one that was refused: gone, with its address', !m.s.get().length && m.freed.join() === 'blob:t1');
+  check('the owner removes one that was refused: gone, with its address', !m.s.get().length && m.freed.join() === 'blob:1');
 
   // ---- several
   m = mac(); m.on.asleep = true;
@@ -200,12 +202,74 @@ async function main(): Promise<void> {
   m.T('t1'); m.say('t1', 'one', 5); await settle();
   check('an answer that makes no sense is not asked for ever at once', m.on.calls.length < 4, m.on.calls.length);
 
+  // ---- a page that is closed
+  /** A phone's storage and locks, for any number of tabs. */
+  const phone = () => {
+    const rows = new Map<string, unknown>(); const queues = new Map<string, Promise<void>>();
+    const on = { refuses: false, room: Infinity, hangs: false };
+    const shelf: Shelf = {
+      read: async <T>(p: string) => { if (on.refuses) throw new Error('no storage'); return [...rows].filter(([k]) => k.startsWith(p)).sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => structuredClone(v) as T); },
+      write: async (k, v) => { if (on.hangs) await new Promise(() => undefined); if (on.refuses || rows.size >= on.room) throw new Error('full'); rows.set(k, structuredClone(v)); },
+      clear: async (p) => { for (const k of [...rows.keys()]) if (k.startsWith(p)) rows.delete(k); },
+    };
+    /** A tab: closed, it lets go of its locks and nothing of it goes on. */
+    const tab = () => {
+      let close = () => undefined as void;
+      const closed = new Promise<void>((r) => { close = r; });
+      const lock: Lock = (name, run) => { const mine = (queues.get(name) ?? Promise.resolve()).then(() => Promise.race([run(), closed])); queues.set(name, mine.catch(() => undefined)); return mine; };
+      return { kept: () => createKept('a', shelf, lock), close };
+    };
+    return { on, rows, shelf, tab };
+  };
+  let ph = phone(); let one = ph.tab();
+  m = mac(one.kept()); m.on.asleep = true;
+  m.T('t1', { part: 'P02', language: 'bg' }); m.say('t1', 'one ', 5); m.say('t1', 'two ', 15); await settle();
+  check('the Mac away: every piece is in the phone', ph.rows.size === 3 && !m.s.get()[0].loose, [...ph.rows.keys()]);
+  one.close(); let two = mac(ph.tab().kept()); await settle();
+  check('…the page closed in the middle, and opened again: it goes up by itself, as what it was, cut off', two.on.calls.join() === 'begin t1 P02,piece t1 0,end t1 8 cut' && two.landed[0].bytes === 'one two ' && two.freed.length === 1, two.on.calls);
+  check('…and nothing of it stays in the phone', ph.rows.size === 0, [...ph.rows.keys()]);
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.on.asleep = true;
+  m.T('t1'); m.say('t1', 'a', 5); m.over('t1'); m.T('t2'); m.say('t2', 'b', 5); m.over('t2', 'full'); await settle();
+  check('two talks’ worth: which ones are left', (await leftTalks(ph.shelf)).join() === 'a');
+  one.close(); two = mac(ph.tab().kept()); await settle();
+  check('two that had ended: in their order, and as they ended', two.landed.map((x) => `${x.take} ${x.bytes} ${x.how}`).join() === 't1 a stop,t2 b full' && ph.rows.size === 0, two.landed);
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.T('t1'); m.say('t1', 'one ', 5); await settle(); m.on.asleep = true; m.say('t1', 'two', 9); await settle();
+  one.close(); two = mac(ph.tab().kept()); two.on.calls.length = 0; two.here.set('t1', { bytes: 'one ', ext: 'm4a' }); await settle();
+  check('half of it is on the Mac already: on from there', two.on.calls.join() === 'begin t1,piece t1 4,end t1 7 cut' && two.landed[0].bytes === 'one two', two.on.calls);
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.T('t1'); m.say('t1', 'one ', 5); await settle();
+  two = mac(ph.tab().kept()); await settle();
+  check('two tabs: the one that records keeps it', !two.on.calls.length && !two.s.get().length);
+  m.say('t1', 'two', 9); m.over('t1'); await settle();
+  check('…it lands from there, once', m.landed[0].bytes === 'one two' && !two.on.calls.length && !two.s.get().length && ph.rows.size === 0);
+  m.on.asleep = true; m.T('t2'); m.say('t2', 'x', 5); await settle(); const three = mac(ph.tab().kept()); await settle(); one.close(); await settle();
+  check('…closed with sound in it: the tab that is still open takes over', three.landed.map((x) => x.bytes).join() === 'x' && ph.rows.size === 0, three.on.calls);
+  ph = phone(); ph.on.refuses = true; m = mac(ph.tab().kept()); m.T('t1'); m.say('t1', 'one', 5); await settle();
+  check('the browser stores nothing: said, and it is sent all the same', m.s.get()[0].loose === true && m.here.get('t1')!.bytes === 'one');
+  m.over('t1'); await settle(); check('…and lands', m.landed[0].bytes === 'one' && !m.s.get().length);
+  ph = phone(); ph.on.room = 2; one = ph.tab(); m = mac(one.kept()); m.on.asleep = true; m.T('t1'); m.say('t1', 'one ', 5); await settle();
+  check('room for the beginning', !m.s.get()[0].loose);
+  m.say('t1', 'two ', 15); await settle(); ph.on.room = 9; m.say('t1', 'three', 25); m.over('t1'); await settle();
+  check('…full in the middle: said, and nothing after the hole is stored', m.s.get()[0].loose === true && ph.rows.size === 2);
+  one.close(); two = mac(ph.tab().kept()); await settle();
+  check('…what is there goes up as a beginning that was cut off', two.landed[0].bytes === 'one ' && two.landed[0].how === 'cut' && ph.rows.size === 0, two.landed);
+  ph = phone(); ph.on.hangs = true; m = mac(ph.tab().kept()); m.T('t1'); m.say('t1', 'one', 5); await settle();
+  check('a storage that never answers holds nothing up', m.here.get('t1')!.bytes === 'one' && !m.s.get()[0].loose);
+  await pass(6); check('…and is taken for none', m.s.get()[0].loose === true); m.over('t1'); await settle(); check('…it lands', m.landed.length === 1);
+  ph = phone(); m = mac(ph.tab().kept()); m.T('t1'); m.say('t1', 'one ', 5); m.over('t1', 'cut'); await settle(); m.on.asleep = true; m.say('t1', 'late', 9); m.over('t1', 'cut'); await settle();
+  check('a late piece after it landed: all of it is in the phone again', ph.rows.size === 3 && !m.s.get()[0].loose, [...ph.rows.keys()]);
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.on.refuse = 'There is no sound in it.'; m.T('t1'); m.say('t1', 'one', 5); m.over('t1'); await settle();
+  check('one the Mac refuses stays in the phone', m.s.get()[0].trouble === 'refused' && ph.rows.size === 2);
+  m.s.remove('t1'); await settle(); check('…until the owner removes it', ph.rows.size === 0);
+
   // ---- what the page says
   const s = (p: Partial<Sending>): Sending => ({ take: 'x', ext: 'm4a', language: 'en', saved: 0, ...p });
   const ended = { how: 'stop' as const, seconds: 5, url: 'blob:x' };
   check('the count: what counts, with what is on its way', countWords(talk({ parts: [part(1, { seconds: 185 }), part(2, { out: true }), part(3, { seconds: 335 })] }), [s({ ended }), s({ take: 'P01-1', ended }), s({ take: 'y', part: 'P03', ended })]) === '3 parts, 8:45', countWords(talk({ parts: [part(1)] }), []));
   check('…and with nothing', countWords(talk(), [s({})]) === 'Nothing recorded yet');
-  check('trouble while it records, and after', /^Recording goes on\. Your Mac doesn’t answer: keep this page open\.$/.test(troubleWords([s({ trouble: 'away' })], true)!) && /goes up by itself/.test(troubleWords([s({ trouble: 'away' })], false)!) && troubleWords([s({ trouble: 'refused' }), s({})], true) === undefined);
+const away = s({ trouble: 'away' });
+  check('trouble while it records: it goes on, and where the sound is', troubleWords([away], true) === 'Recording goes on. Your Mac doesn’t answer. What you say is kept on this phone.' && troubleWords([{ ...away, loose: true }], true) === 'Recording goes on. Your Mac doesn’t answer. Keep this page open until it’s saved.');
+  check('…and after', /kept on this phone, and goes up when this page is open/.test(troubleWords([away], false)!) && /Keep this page open/.test(troubleWords([{ ...away, loose: true }], false)!) && troubleWords([s({ trouble: 'refused' }), s({})], true) === undefined);
+  check('the browser stores nothing: the page has to stay open, also with the Mac there', troubleWords([s({ loose: true })], true) === 'Keep this page open until it’s saved.');
   const idle = { phase: 'idle' as const };
   const none: Sending[] = [];
   const says = (last: Parameters<typeof lastWords>[0], view = talk(), sending = none) => lastWords(last, idle, view, sending)?.text;

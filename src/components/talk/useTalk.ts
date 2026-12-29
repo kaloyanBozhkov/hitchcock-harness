@@ -1,6 +1,7 @@
 'use client';
 // A talk's page: read from the app, changed by its presses, and recorded into (recorder.ts hands the sound out in pieces, sending.ts
-// brings them to the Mac). The talk's files on the Mac are the truth (/api/talks); the page keeps only sound that is not there yet.
+// brings them to the Mac). The talk's files on the Mac are the truth (/api/talks); the page keeps only sound that is not there yet, also
+// for the next page when this one is closed (kept.ts).
 // - Every press carries the `rev` it saw, one at a time and in order. An older page is refused, and looks again.
 // - Read again when the page comes back into view, and every few seconds while there is something to wait for.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -10,7 +11,9 @@ import { freeSound, hush } from '@/components/media/Sound';
 import type { Keeping, Take } from '@/components/record/recorder';
 import { useRecorder } from '@/components/record/useRecorder';
 import { AWAY, fetchJson, post, roadTo } from './road';
+import { createKept, leftTalks } from './kept';
 import { createSending, type Sender, type Sending } from './sending';
+import { lock, shelf } from './shelf';
 
 const AWAY_MS = 4000;
 const BUSY_MS = 1500;
@@ -18,12 +21,21 @@ const BUSY_MS = 1500;
 const PIECE_MS = 5000;
 
 const NONE: readonly Sending[] = [];
+const baseOf = (slug: string): string => `/api/talks/${encodeURIComponent(slug)}`;
 /** One for a talk, for as long as the app is open in this tab: what is on its way goes on when the owner looks at another page. */
 const senders = new Map<string, Sender>();
-function senderOf(slug: string, base: string): Sender {
-  const s = senders.get(slug) ?? createSending(roadTo(base), freeSound);
+function senderOf(slug: string): Sender {
+  const s = senders.get(slug) ?? createSending(roadTo(baseOf(slug)), { make: (b) => URL.createObjectURL(b), letGo: freeSound }, createKept(slug, shelf, lock));
   senders.set(slug, s);
   return s;
+}
+
+/** What closed pages left of any talk goes up, without that talk being opened. `landed`: some of it is on the Mac now. Returns what stops telling. */
+export function sendLeft(landed: () => void): () => void {
+  let live = true;
+  const offs: (() => void)[] = [];
+  void leftTalks(shelf).then((slugs) => { if (live) offs.push(...slugs.map((s) => senderOf(s).onLanded(landed))); }).catch(() => undefined);
+  return () => { live = false; offs.forEach((f) => f()); };
 }
 
 type Said = { ok: true; view: TalkView } | { ok: false; away?: true; stale?: true; error: string };
@@ -38,8 +50,8 @@ async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true }>>
 export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; part?: string }
 
 export function useTalk(slug: string) {
-  const base = `/api/talks/${encodeURIComponent(slug)}`;
-  const [sender] = useState(() => senderOf(slug, base));
+  const base = baseOf(slug);
+  const [sender] = useState(() => senderOf(slug));
   const sending = useSyncExternalStore(sender.subscribe, sender.get, () => NONE);
   const [view, setView] = useState<TalkView>();
   const [error, setError] = useState<string>();
@@ -106,11 +118,11 @@ export function useTalk(slug: string) {
   const keeping = useMemo((): Keeping => ({
     longest: PART_SECONDS, every: PIECE_MS,
     onBegin: (take, ext) => sender.begin({ take, ext, language: 'en', ...asked.current.get(take) }),
-    onPiece: (p) => sender.piece(p.line, p.blob, p.upTo),
+    onPiece: (p) => sender.piece(p.line, p.blob, p.upTo, p.at),
     onNothing: sender.drop,
   }), [sender]);
   const onTake = useCallback(({ line: take, blob, seconds, how = 'stop' }: Take) => {
-    sender.end(take, { how, seconds, url: URL.createObjectURL(blob) });
+    sender.end(take, { how, seconds, blob });
     setLast({ take, seconds, how, part: asked.current.get(take)?.part });
   }, [sender]);
   const { recorder, state: mic } = useRecorder(onTake, keeping);

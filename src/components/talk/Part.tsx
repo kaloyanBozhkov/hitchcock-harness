@@ -4,7 +4,7 @@ import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
-import { big, partWords } from './say';
+import { big, partWords, STAY } from './say';
 import type { Sending } from './sending';
 import type { TalkStore } from './useTalk';
 
@@ -17,10 +17,10 @@ function Head({ name, seconds, more, dim }: { name: string; seconds: number; mor
 
 /** Where a recording of this page stands on its way to the Mac. */
 function Way({ sending: s, store }: { sending: Sending; store: TalkStore }) {
-  if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{s.trouble ? 'Not on your Mac yet. Keep this page open.' : 'Saving…'}</p>;
+  if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? 'Saving…' : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
   return (
     <>
-      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} It stays here until you close the page.</p>
+      <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} {s.loose ? 'It stays here until you close the page.' : 'It stays on this phone.'}</p>
       <div className="flex flex-wrap gap-2">
         <Tap className="px-4" onClick={() => store.tryAgain(s.take)}>Try again</Tap>
         <Tap className="px-4" onClick={() => store.remove(s.take)}>Remove it</Tap>
