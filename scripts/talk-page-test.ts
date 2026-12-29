@@ -210,6 +210,16 @@ async function main(): Promise<void> {
   m.say('t1', 'sound', 8); m.over('t1', 'cut'); await settle();
   check('removed, and its last piece comes after all, with another one landed meanwhile: it is back, whole', m.landed.map((x) => x.bytes).join() === 'next,head sound' && !m.s.get().length, m.landed);
 
+  // ---- recorded again, and called off
+  m = mac(); m.T('t1', { part: 'P01' }); m.say('t1', 'one ', 5); await settle();
+  const told: BeginBody[] = []; const hears = m.road.begin; m.road.begin = async (b) => { told.push(b); return hears(b); };
+  m.on.calls.length = 0; m.s.spare('t1'); m.say('t1', 'two', 9); m.over('t1'); await settle();
+  check('called off: the Mac hears of it before anything else, once, and all of it is kept', m.on.calls.join() === 'begin t1 P01,piece t1 4,end t1 7 stop' && told.length === 1 && told[0].spare === true && m.landed[0].bytes === 'one two', m.on.calls);
+  m = mac(); m.on.asleep = true; m.T('t1', { part: 'P01' }); m.say('t1', 'one', 5); m.s.spare('t1'); m.over('t1');
+  const late: BeginBody[] = []; const all_ = m.road.begin; m.road.begin = async (b) => { const r = await all_(b); late.push(b); return r; };
+  await pass(3); m.on.asleep = false; await pass(9);
+  check('…with the Mac away: with the first word it hears', late.length === 1 && late[0].spare === true && m.landed.length === 1, late);
+
   // ---- several
   m = mac(); m.on.asleep = true;
   m.T('t1'); m.say('t1', 'a', 5); m.over('t1'); m.T('t2'); m.say('t2', 'b', 5); m.over('t2', 'cut'); m.T('t3'); m.say('t3', 'c', 5);
@@ -260,6 +270,9 @@ async function main(): Promise<void> {
   check('…it lands from there, once', m.landed[0].bytes === 'one two' && !two.on.calls.length && !two.s.get().length && ph.rows.size === 0);
   m.on.asleep = true; m.T('t2'); m.say('t2', 'x', 5); await settle(); const three = mac(ph.tab().kept()); await settle(); one.close(); await settle();
   check('…closed with sound in it: the tab that is still open takes over', three.landed.map((x) => x.bytes).join() === 'x' && ph.rows.size === 0, three.on.calls);
+  ph = phone(); one = ph.tab(); m = mac(one.kept()); m.T('t1', { part: 'P01' }); m.say('t1', 'one', 5); await settle(); m.on.asleep = true; m.s.spare('t1'); m.over('t1'); await settle();
+  one.close(); two = mac(ph.tab().kept()); const heard: BeginBody[] = []; const was_ = two.road.begin; two.road.begin = async (b) => { heard.push(b); return was_(b); }; await settle();
+  check('called off, the Mac away and the page closed: the next page still says so', heard[0]?.spare === true && two.landed[0]?.how === 'stop', heard);
   ph = phone(); ph.on.refuses = true; m = mac(ph.tab().kept()); m.T('t1'); m.say('t1', 'one', 5); await settle();
   check('the browser stores nothing: said, and it is sent all the same', m.s.get()[0].loose === true && m.here.get('t1')!.bytes === 'one');
   m.over('t1'); await settle(); check('…and lands', m.landed[0].bytes === 'one' && !m.s.get().length);
@@ -306,6 +319,7 @@ const away = s({ trouble: 'away' });
   check('called off: the old one stays, and where the new one is', says(never) === 'Part 2 stays as it was.' && says(never, beside(2)) === 'Part 2 stays as it was. The new one, 0:02, is kept under it.');
   const ask = { take: 'x', seconds: 2, how: 'stop' as const, old, ask: true as const };
   check('much shorter than the old one: asked, once it is on the Mac', askWhich(ask, beside(2), none)?.text === 'The new one is 0:02, and the old one 1:00. Which one do you want?' && askWhich(ask, beside(2), none)?.id === 'P02-2' && !askWhich(ask, beside(2), [s({ ended })])?.id && !askWhich({ ...ask, ask: undefined }, beside(2), none));
+  check('…one it can not use: no page has to stay open for it', !/open until/.test(unsentWords([s({ ended, trouble: 'refused', last: true })])!));
   check('the list of talks: what of one is only here', unsentWords([]) === undefined && unsentWords([s({ ended }), s({ ended })]) === '0:10 of it is not on your Mac yet. It’s kept on this phone, and goes up from here.' && /Keep this page open/.test(unsentWords([s({ ended, loose: true })])!) && /^Something/.test(unsentWords([s({})])!));
   const [full, stop] = [{ ...cut, how: 'full' as const, seconds: 1800 }, { ...cut, how: 'stop' as const, seconds: 60 }];
   check('full: kept only when it is', says(full) === 'This part is full.' && says(full, talk({ parts: [part(1, { seconds: 1800 })] })) === 'This part is full, and kept.');
