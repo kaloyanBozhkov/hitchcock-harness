@@ -10,6 +10,11 @@ import { shared } from './shared';
 
 const queue = shared('__hhRecordQueue', 1, { waiting: [] as { run: () => Promise<void>; rank: number }[], busy: false });
 
+/** What runs now, when something does; beside the queue, whose shape would change with it (shared.ts). */
+const running = shared('__hhRecordRunning', 1, { talk: false });
+/** Whether what waits, waits for a part of a talk: that takes minutes where the others take seconds. */
+export const isTalking = (): boolean => running.talk;
+
 /** What goes first: the sound of a recording that has just come up, whose owner waits to hear it; then other sounds, which take
  *  seconds; then the rest; what the voice box says, one line a job, as each can take a minute; and last a talk's part, which takes some minutes. */
 export const RANK = { talk: -2, voice: -1, rest: 0, sound: 1, newest: 2 } as const;
@@ -26,9 +31,10 @@ async function next(): Promise<void> {
   const [job] = queue.waiting.splice(i, 1);
   if (!job) return;
   queue.busy = true;
+  running.talk = job.rank === RANK.talk;
   try { await job.run(); }
   catch (e) { console.error('[record page]', e); }
-  finally { queue.busy = false; }
+  finally { queue.busy = false; running.talk = false; }
   void next();
 }
 

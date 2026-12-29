@@ -17,6 +17,7 @@ import { uploadPath } from '../uploads';
 import { hearing, listenTo, toBeHeard, type Check } from './check';
 import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type How, type LineSound } from './hear';
 import { alive, sinceStart } from './alive';
+import { isTalking } from './queue';
 import { inTurnOf, shared } from './shared';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
@@ -44,7 +45,7 @@ export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: s
    *  not be made, or came out with other words (`came`). */ film?: 'changing' | 'old' | 'own' | 'kept'; came?: string; /** Nobody checked the words that the film's line says in the voice chosen. */ unheard?: true }
 export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** How their lines sound, but for one with a choice of its own. */ how: How; /** The voice of the voice box their lines are said in (voices.ts); none: the owner's own. */ as?: string; /** So many of their lines are being made in it, in about so many seconds altogether (none: nobody measured it). */ making?: { lines: number; about?: number }; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; people: string[]; /** The place's picked background. */ picture?: string; /** The newest quick look at the scene, a 480p clip with sound (take.py --look). */ clip?: string; lines: RecordLine[] }
-export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Alma did not hear of the last lines. */ unheard?: true; /** How the lines sound can't be read or changed. */ unread?: true;
+export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Its checks wait for a part of a talk that is being written down. */ talk?: true; /** Alma did not hear of the last lines. */ unheard?: true; /** How the lines sound can't be read or changed. */ unread?: true;
   /** The voices of the voice box, where it is or was on this Mac, or one of them is chosen. */ voices?: BoxVoice[]; /** None can be made: the voice box is not here (any more), or has to be put right. */ boxless?: 'none' | 'broken' }
 /** `sheet`: null while there is no list yet. */
 export interface RecordView { film: { slug: string; title: string }; rev: number; sheet: RecordSheet | null }
@@ -246,7 +247,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
         }),
       };
     }),
-    ...(old ? { changed: true as const } : {}), ...(choices.broken ? { unread: true as const } : {}), ...((here !== 'none' || other) && voices.length ? { voices, ...(here !== 'here' ? { boxless: here } : {}) } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) && sent.some((s) => !s.running && s.submission > Math.max(page.told ?? 0, now.heard.get(film.slug) ?? 0)) ? { unheard: true as const } : {}),
+    ...(isTalking() ? { talk: true as const } : {}), ...(old ? { changed: true as const } : {}), ...(choices.broken ? { unread: true as const } : {}), ...((here !== 'none' || other) && voices.length ? { voices, ...(here !== 'here' ? { boxless: here } : {}) } : {}), ...(sent.some((s) => s.running) ? { filing: true as const } : {}), ...(now.unheard.has(film.slug) && sent.some((s) => !s.running && s.submission > Math.max(page.told ?? 0, now.heard.get(film.slug) ?? 0)) ? { unheard: true as const } : {}),
   };
 }
 
