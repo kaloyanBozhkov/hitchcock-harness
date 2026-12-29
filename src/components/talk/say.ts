@@ -30,6 +30,8 @@ export function troubleWords(sending: readonly Sending[], runs: boolean): string
 
 /** Whether all that was recorded on this page is on the Mac, or all of one recording. Whatever says safe, saved, kept or done asks this. */
 export const onMac = (sending: readonly Sending[], take?: string): boolean => !sending.some((s) => take === undefined || s.take === take);
+/** The Mac can't use it, and the phone has no more of it: only the owner can do something about it now. */
+export const givenUp = (s: Sending): boolean => s.trouble === 'refused' && !!s.last;
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
 
@@ -39,28 +41,43 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
     if (mic.problem === 'silent') return { text: 'That was too short to keep.', bad: true };
     return mic.problem === 'cut' ? { text: 'It stopped before anything could be kept. Say it again.', bad: true } : undefined;
   }
-  const { take, seconds, how } = last;
+  const { take, seconds, how, old, never } = last;
   const part = onMac(sending, take) ? view.parts.find((p) => p.take === take || p.others?.some((o) => o.take === take)) : undefined;
   const beside = part?.others?.find((o) => o.take === take);
   const has = part && (beside ?? part).seconds;
   const whole = has !== undefined && has > seconds - NEAR;
-  const where = part && beside && `It is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.part)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
+  if (never) return { text: `${old ? big(partWords(old.part)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };
   if (part && !whole) return { text: where ?? `${big(partWords(part.part))} is kept up to ${clock(has!)}. The rest did not come.`, bad: true };
   if (how === 'full') return { text: part ? 'This part is full, and kept.' : 'This part is full.' };
   return part && { text: where ?? `${big(partWords(part.part))} is saved, ${clock(seconds)}.` };
 }
 
+/** The new recording of a part is much shorter than the old one: the question, and the new one's id once it can be answered. */
+export function askWhich(last: Last | undefined, view: TalkView, sending: readonly Sending[]): { text: string; id?: string } | undefined {
+  if (!last?.ask || !last.old) return undefined;
+  const id = onMac(sending, last.take) ? view.parts.find((p) => p.part === last.old?.part)?.others?.find((o) => o.take === last.take)?.id : undefined;
+  return { text: `The new one is ${clock(last.seconds)}, and the old one ${clock(last.old.seconds)}. ${id ? 'Which one do you want?' : 'The old one counts until the new one is on your Mac.'}`, id };
+}
+
+/** On the list of talks: what of this one is only here. */
+export function unsentWords(sending: readonly Sending[]): string | undefined {
+  if (!sending.length) return undefined;
+  const long = sending.reduce((s, x) => s + (x.ended?.seconds ?? 0), 0);
+  return `${long >= 1 ? clock(long) : 'Something'} of it is not on your Mac yet. ${sending.some((s) => s.loose) ? STAY : 'It’s kept on this phone, and goes up from here.'}`;
+}
+
 /** Under "I'm done", before it is pressed. */
 export function beforeDone(sending: readonly Sending[]): string {
   if (onMac(sending)) return 'You can still add a part afterwards.';
-  return sending.every((s) => s.trouble === 'refused') ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
+  return sending.every(givenUp) ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
 }
 
 /** After "I'm done". A text is promised only where somebody writes it, and nothing is safe that is only in this page. */
 export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   const back = 'Go back to the chat and say you’re done.';
-  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every((s) => s.trouble === 'refused') ? 'Try the recording above again, or remove it.' : sending.some((s) => s.loose) ? STAY : 'The rest goes up while this page is open.'}`;
+  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every(givenUp) ? 'Try the recording above again, or remove it.' : sending.some((s) => s.loose) ? STAY : 'The rest goes up while this page is open.'}`;
   if (view.coming.length) return 'A part is still on its way to your Mac.';
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);

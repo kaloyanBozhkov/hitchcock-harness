@@ -76,8 +76,8 @@ const MIC: Record<Exclude<Problem, 'none' | 'silent' | 'cut'>, string> = {
   busy: 'The microphone did not start. Another app may be using it.',
 };
 /** What stands between the page and the microphone, and what to do. */
-export function MicNote({ problem, onTry }: { problem: Exclude<Problem, 'silent' | 'cut'>; onTry: () => void }) {
+export function MicNote({ problem, waits, onTry }: { problem: Exclude<Problem, 'silent' | 'cut'>; /** Sound is in this page that a reload would lose. */ waits?: boolean; onTry: () => void }) {
   if (problem === 'none') return <Note alert><span>There is no microphone to ask for here. Open this page in Safari.</span><CopyAddress /></Note>;
-  return <Note alert><span>{MIC[problem]}</span><Tap className="px-4" onClick={onTry}>Try again</Tap></Note>;
+  return <Note alert><span>{waits ? MIC[problem].replace('Then reload.', 'Then press Try again. Don’t reload: something you said is still in this page.') : MIC[problem]}</span><Tap className="px-4" onClick={onTry}>Try again</Tap></Note>;
 }
 export const isMic = (p: Problem | undefined): p is Exclude<Problem, 'silent' | 'cut'> => p === 'none' || p === 'refused' || p === 'missing' || p === 'busy';

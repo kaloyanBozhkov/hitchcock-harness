@@ -13,8 +13,8 @@ import type { Recorder } from '@/components/record/recorder';
 import { useMicBefore } from '@/components/record/useRecorder';
 import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
-import { beforeDone, big, countWords, doneWords, lastWords, onMac, partWords, troubleWords } from './say';
-import { useTalk, type TalkStore } from './useTalk';
+import { askWhich, beforeDone, big, countWords, doneWords, lastWords, onMac, partWords, troubleWords } from './say';
+import { useAsksBeforeClosing, useTalk, type TalkStore } from './useTalk';
 
 const QUIET_SECONDS = 20;
 const useQuiet = (recorder: Recorder): boolean => useSyncExternalStore(recorder.subscribe, () => (recorder.running().quiet ?? 0) >= QUIET_SECONDS, () => false);
@@ -52,24 +52,33 @@ function WhileItRuns({ store }: { store: TalkStore }) {
 
 /** The foot of the page, always there. */
 function Foot({ view, store, button }: { view: TalkView; store: TalkStore; button: React.RefObject<HTMLButtonElement | null> }) {
-  const { mic, recorder, sending, last, notice, record, again } = store;
+  const { mic, recorder, sending, last, notice, record, again, choose: chosen } = store;
   const before = useMicBefore();
+  // its buttons go with the answer: the focus goes to the one that is always there
+  const choose = (id?: string) => { button.current?.focus({ preventScroll: true }); chosen(id); };
   const runs = mic.phase === 'recording';
   const idle = mic.phase === 'idle';
   const trouble = before === 'none' ? before : isMic(mic.problem) ? mic.problem : undefined;
-  const at = idle ? lastWords(last, mic, view, sending) : undefined;
+  const which = idle ? askWhich(last, view, sending) : undefined;
+  const at = idle ? which ?? lastWords(last, mic, view, sending) : undefined;
   const stuck = idle ? troubleWords(sending, false) : undefined;
   const off = idle ? !view.room || trouble === 'none' : !runs;
   const some = view.parts.length > 0 || sending.length > 0;
   return (
     <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
       {notice && <p role="alert" className={cn(SMALL, 'text-bad')}>{notice}</p>}
-      {idle && trouble && <MicNote problem={trouble} onTry={() => record(again)} />}
+      {idle && trouble && <MicNote problem={trouble} waits={sending.some((s) => s.loose)} onTry={() => record(again)} />}
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
-      <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', at?.bad || stuck ? 'text-warn' : 'text-sub')}>
+      <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', (at && 'bad' in at && at.bad) || stuck ? 'text-warn' : 'text-sub')}>
         {[at?.text, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
       </p>
+      {which?.id && (
+        <div className="flex flex-wrap gap-2">
+          <Tap className="flex-1 justify-center" onClick={() => choose(which.id)}>Use the new one</Tap>
+          <Tap className="flex-1 justify-center" onClick={() => choose()}>Keep the old one</Tap>
+        </div>
+      )}
       {/* one button from Record to Pause and back, never `disabled` while it has the focus: a screen reader stays on it */}
       <button ref={button} type="button" aria-disabled={off || undefined} onClick={off ? undefined : runs ? recorder.stop : () => record()}
         className={cn('inline-flex min-h-16 w-full cursor-pointer items-center justify-center gap-3 rounded-full border-0 px-6 py-2 text-[20px] font-semibold text-bg aria-disabled:cursor-not-allowed aria-disabled:opacity-50', runs ? 'bg-bad' : 'bg-ink')}>
@@ -109,17 +118,10 @@ function Done({ view, store }: { view: TalkView; store: TalkStore }) {
 
 export function TalkPage() {
   const store = useTalk(useParams<{ slug: string }>().slug);
-  const { view, error, mic, sending, again, record } = store;
+  const { view, error, mic, sending, again, record, neverMind } = store;
   const button = useRef<HTMLButtonElement>(null);
   // a recording that runs, or that the browser did not store, is lost with the page
-  const open = mic.phase !== 'idle' || sending.some((s) => s.loose);
-  const warn = useRef(open);
-  useEffect(() => { warn.current = open; }, [open]);
-  useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => { if (warn.current) e.preventDefault(); };
-    window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
-  }, []);
+  useAsksBeforeClosing(mic.phase !== 'idle' || sending.some((s) => s.loose));
   const idle = mic.phase === 'idle';
   // the questions are at the top, and in sight from the first second
   useEffect(() => { if (!idle) window.scrollTo(0, 0); }, [idle]);
@@ -128,13 +130,18 @@ export function TalkPage() {
   const recordAgain = (part: string) => { button.current?.focus({ preventScroll: true }); record(part); };
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
-      <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 py-3">
+      <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
         <h1 className="m-0 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{view.title}</h1>
         <p className="m-0 text-[13px] text-sub">{countWords(view, sending)}</p>
         {error && idle && <p role="alert" className={cn(SMALL, 'mt-1.5 text-warn')}>{error} What you see here may be old.</p>}
       </header>
       <div className="flex flex-1 flex-col gap-5 px-4 pb-8 pt-4">
-        {!idle && again && <p className="m-0 text-[15px] leading-normal text-sub">{big(partWords(again))} again. The old one counts until the new one is there.</p>}
+        {!idle && again && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <p className="m-0 min-w-0 flex-[1_1_180px] text-[15px] leading-normal text-sub">{big(partWords(again))} again. The old one counts until the new one is there.</p>
+            <Tap className="px-4" aria-label={`Never mind: ${partWords(again)} stays as it was`} aria-disabled={mic.phase === 'stopping' || undefined} onClick={() => { button.current?.focus({ preventScroll: true }); neverMind(); }}>Never mind</Tap>
+          </div>
+        )}
         {view.prompts.length > 0 ? <Prompts prompts={view.prompts} large={!idle} /> : !idle && <p className="m-0 text-[20px] leading-snug text-sub">{HINT}</p>}
         {idle && (
           <>

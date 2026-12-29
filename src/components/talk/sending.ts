@@ -31,12 +31,15 @@ export interface Sending extends BeginBody {
   why?: string;
   /** It is in this page only, and lost with it: the browser's storage did not take it. */
   loose?: true;
+  /** No piece of it is to come any more, as far as the phone says. */
+  last?: true;
   /** It is over: how, how long it is, and its address in this page, to listen to it. */
   ended?: { how: EndBody['how']; seconds: number; url: string };
 }
 
-/** The most in one request: little enough for a slow connection to bring over before it is given up. */
+/** The most in one request, and the least: one that does not get through is halved for the next, and one that does is doubled. */
 export const SLICE = 256 * 1024;
+export const SMALLEST = 16 * 1024;
 const AWAY_MS = [1000, 2000, 4000, 8000];
 const LATER_MS = 10_000;
 /** A write to the browser's storage that takes longer counts as none, until it is done. */
@@ -51,8 +54,19 @@ export interface Addresses { make: (b: Blob) => string; letGo: (url: string) => 
 
 export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kept) {
   const held = new Map<string, Held>();
-  /** The last one that landed, or had nothing in it. */
-  let landed: Held | undefined;
+  /** Let go of, and there again when a piece still comes: the last one that landed or had nothing in it, and whatever the owner removed. */
+  const past = new Map<string, Held>();
+  let landed: string | undefined;
+  const putBy = (h: Held) => {
+    held.delete(h.is.take);
+    past.set(h.is.take, { ...h, slow: 0, torn: undefined, is: { ...h.is, ended: undefined, trouble: undefined, why: undefined, loose: undefined } });
+    kept?.out(h.is.take).catch(() => undefined);
+  };
+  const letLand = (h: Held) => {
+    if (landed) past.delete(landed);
+    landed = h.is.take;
+    putBy(h);
+  };
   let shown: readonly Sending[] = [];
   const listeners = new Set<() => void>();
   const landings = new Set<(v: TalkView) => void>();
@@ -72,11 +86,10 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     void write.then(() => { if (slow && !--h.slow && !h.torn) change(h, { loose: undefined }); }, fail).finally(() => clearTimeout(late));
   };
   const keepPiece = (h: Held, i: number) => guard(h, kept?.piece(h.is.take, { blob: h.blobs[i], upTo: h.marks[i].upTo, at: h.marks[i].at }));
-  /** The Mac has it, or nobody wants it. */
-  const unkeep = (h: Held) => { kept?.out(h.is.take).catch(() => undefined); };
 
   let going = false;
   let misses = 0;
+  let slice = SLICE;
   let skip: (() => void) | undefined;
   const pause = (ms: number) => new Promise<void>((done) => {
     const over = () => { clearTimeout(t); skip = undefined; done(); };
@@ -105,23 +118,23 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     const { take, ended } = h.is;
     if (!h.begun) return () => road.begin(bodyOf(h));
     const at = h.have;
-    if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + SLICE));
+    if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + slice));
     return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
   }
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
     const { begun, have: had, bytes, is: { ended } } = h;
+    const sound = begun && had < bytes;
     const r = await say().catch((): Reply => ({ status: 0 }));
+    if (sound && !r.status) slice = Math.max(SMALLEST, slice / 2);
+    else if (sound && r.status === 200 && r.have === had + slice) slice = Math.min(SLICE, slice * 2);
     const ok = r.status >= 200 && r.status < 300;
     if (ok && r.view) {
       if (!r.view.parts.some((p) => [p, ...(p.others ?? [])].some((x) => x.take === h.is.take))) { await trouble(h, { status: 0 }); return; }
       misses = 0;
       if (h.bytes > bytes) return;                          // more of it came meanwhile
-      held.delete(h.is.take);
-      landed = h;
       const url = h.is.ended?.url;
-      h.is = { ...h.is, ended: undefined };
-      unkeep(h);
+      letLand(h);
       show();
       landings.forEach((f) => f(r.view!));
       if (url) letGo(url);
@@ -170,9 +183,9 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
   const takeOver = ({ body, ended, pieces }: Left) => {
     const h = fresh(body);
     held.set(body.take, h);
-    if (!pieces.length) { held.delete(body.take); unkeep(h); return; }
+    if (!pieces.length) { putBy(h); return; }
     pieces.forEach((p) => add(h, p.blob, p.upTo, p.at));
-    h.is = { ...h.is, ended: { ...(ended ?? { how: 'cut', seconds: pieces.at(-1)!.at }), url: make(new Blob(h.blobs, { type: h.blobs[0].type })) } };
+    h.is = { ...h.is, last: true, ended: { ...(ended ?? { how: 'cut', seconds: pieces.at(-1)!.at }), url: make(new Blob(h.blobs, { type: h.blobs[0].type })) } };
     show();
     void go();
   };
@@ -183,13 +196,13 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     begin: (b: BeginBody) => { const h = fresh(b); held.set(b.take, h); guard(h, kept?.begin(b)); show(); void go(); },
     /** More of it. `upTo`: with this it is there up to this second. `at`: the second it came. */
     piece: (take: string, blob: Blob, upTo: number, at = upTo) => {
-      if (landed?.is.take === take) {
-        // it was let go of here, too
-        const h = landed;
-        landed = undefined;
-        held.set(take, h);
-        guard(h, kept?.begin(bodyOf(h)));
-        h.blobs.forEach((_, i) => keepPiece(h, i));
+      const was = past.get(take);
+      if (was) {
+        // it was let go of in the browser's storage, too
+        past.delete(take);
+        held.set(take, was);
+        guard(was, kept?.begin(bodyOf(was)));
+        was.blobs.forEach((_, i) => keepPiece(was, i));
       }
       const h = held.get(take);
       if (!h) return;
@@ -199,9 +212,17 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
       void go();
     },
     /** It is over, and there was nothing in it so far. */
-    drop: (take: string) => { const h = held.get(take); if (h) { held.delete(take); landed = h; unkeep(h); show(); } },
-    /** The owner wants nothing more of it. */
-    remove: (take: string) => { const h = held.get(take); if (h) { held.delete(take); unkeep(h); show(); if (h.is.ended) letGo(h.is.ended.url); } },
+    drop: (take: string) => { const h = held.get(take); if (h) { letLand(h); show(); } },
+    /** The phone has nothing more of it. */
+    last: (take: string) => { const h = held.get(take); if (h) change(h, { last: true }); },
+    /** The owner wants nothing more of it, as far as they have heard it. */
+    remove: (take: string) => {
+      const h = held.get(take);
+      if (!h) return;
+      putBy(h);
+      show();
+      if (h.is.ended) letGo(h.is.ended.url);
+    },
     /** That was all of it; said once more when a late piece came. */
     end: (take: string, { blob, ...how }: { how: EndBody['how']; seconds: number; blob: Blob }) => {
       const h = held.get(take);

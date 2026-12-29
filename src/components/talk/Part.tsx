@@ -5,7 +5,7 @@ import { LANGUAGES, type Coming, type TalkPart } from '@/lib/talk';
 import { ListenButton } from '@/components/media/Sound';
 import { clock, Tap } from '@/components/record/parts';
 import { cn } from '@/lib/utils';
-import { big, partWords, STAY } from './say';
+import { big, givenUp, partWords, STAY } from './say';
 import type { Sending } from './sending';
 import type { TalkStore } from './useTalk';
 
@@ -17,27 +17,29 @@ function Head({ name, seconds, more, dim }: { name: string; seconds: number; mor
 }
 
 /** Try again, or let it go: that is asked once more, since nothing brings it back to this page. */
-function Refused({ take, store, onGone }: { take: string; store: TalkStore; onGone?: () => void }) {
+function Refused({ take, name, store, onGone }: { take: string; /** Of what, for a screen reader. */ name: string; store: TalkStore; onGone?: () => void }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="flex flex-col gap-2">
       {sure && <p role="status" className={cn(SMALL, 'text-ink-2')}>Remove this recording? You can’t get it back here.</p>}
       <div className="flex flex-wrap justify-between gap-2">
         {/* a second tap in the same place keeps it */}
-        <Tap className={cn('px-4', sure && 'text-bad')} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
-        <Tap ghost={!sure} className="px-4" onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
+        <Tap className={cn('px-4', sure && 'text-bad')} aria-label={`${sure ? 'Yes, remove it' : 'Try again'}: ${name}`} onClick={() => { if (!sure) { store.tryAgain(take); return; } store.remove(take); onGone?.(); }}>{sure ? 'Yes, remove it' : 'Try again'}</Tap>
+        <Tap ghost={!sure} className="px-4" aria-label={`${sure ? 'Keep it' : 'Remove it'}: ${name}`} onClick={() => setSure(!sure)}>{sure ? 'Keep it' : 'Remove it'}</Tap>
       </div>
     </div>
   );
 }
 
 /** Where a recording of this page stands on its way to the Mac. */
-function Way({ sending: s, store, onGone }: { sending: Sending; store: TalkStore; onGone?: () => void }) {
+function Way({ sending: s, name, store, onGone }: { sending: Sending; name: string; store: TalkStore; onGone?: () => void }) {
   if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{!s.trouble ? 'Saving…' : `Not on your Mac yet. ${s.loose ? STAY : 'It’s kept on this phone.'}`}</p>;
+  // removed now, it would be gone with the piece that has all the words
+  if (!givenUp(s)) return <p role="status" className={cn(SMALL, 'text-warn')}>Your Mac can’t use it yet. The rest of it may still come: keep this page open.</p>;
   return (
     <>
       <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} {s.loose ? 'It stays here until you close the page.' : 'It stays on this phone.'}</p>
-      <Refused take={s.take} store={store} onGone={onGone} />
+      <Refused take={s.take} name={name} store={store} onGone={onGone} />
     </>
   );
 }
@@ -51,7 +53,7 @@ export function NewPart({ sending, store, onGone }: { sending: Sending; store: T
     <li className={ROW}>
       <Head name={name} seconds={ended.seconds} />
       <div><ListenButton path={ended.url} seconds={ended.seconds} label={name} /></div>
-      <Way sending={sending} store={store} onGone={onGone} />
+      <Way sending={sending} name={`${name}, ${clock(ended.seconds)}`} store={store} onGone={onGone} />
     </li>
   );
 }
@@ -62,7 +64,7 @@ export function ComingPart({ coming, onKeep }: { coming: Coming; onKeep: (c: Com
     <li className={ROW}>
       <h3 className="m-0 text-[15px] font-medium leading-snug">{big(partWords(coming.part))} has no end yet</h3>
       <p className={cn(SMALL, 'text-sub')}>This page was closed in the middle of it, or it is being recorded in another tab. What your Mac has of it is safe.</p>
-      <Tap className="self-start px-4" onClick={() => onKeep(coming)}>Keep what is there</Tap>
+      <Tap className="self-start px-4" aria-label={`Keep what is there of ${partWords(coming.part)}`} onClick={() => onKeep(coming)}>Keep what is there</Tap>
     </li>
   );
 }
@@ -76,17 +78,17 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
         <Head name={big(name)} seconds={p.seconds} more={[language, p.out && 'left out'].filter(Boolean).join(' · ')} dim={p.out} />
         {!p.out && <Tap ghost className="-mx-3" aria-label={`Leave ${name} out`} onClick={() => void store.act('out', { part: p.part, out: true })}>Leave out</Tap>}
       </div>
-      {p.cut && !sending && <p className={cn(SMALL, 'text-sub')}>It was cut off. What came before is here.</p>}
+      {p.cut && !sending && <p className={cn(SMALL, 'text-sub')}>It stopped early. What came up to then is here.</p>}
       <div className="flex flex-wrap gap-2">
         <ListenButton path={p.sound} seconds={p.seconds} label={name} />
         {p.out
           ? <Tap aria-label={`Take ${name} back in`} onClick={() => void store.act('out', { part: p.part, out: false })}>Take it back in</Tap>
           : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
-      {sending && <Way sending={sending} store={store} />}
+      {sending && <Way sending={sending} name={name} store={store} />}
       {p.others?.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
-          <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}{o.cut && ', cut off'}</p>
+          <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}</p>
           <div className="flex flex-wrap gap-2">
             <ListenButton path={o.sound} seconds={o.seconds} label={`the other recording of ${name}, ${clock(o.seconds)}`} />
             <Tap aria-label={`Use the other recording of ${name}, ${clock(o.seconds)}`} onClick={() => void store.act('use', { part: p.part, id: o.id })}>Use this one</Tap>

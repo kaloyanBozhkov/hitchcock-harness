@@ -32,7 +32,9 @@ export interface Running { /** Since it began, in whole seconds. */ seconds: num
 export interface Take { line: string; blob: Blob; ext: 'm4a' | 'webm'; seconds: number; /** Only where a recording is kept however it ends (`Keeping`): how it did. */ how?: 'stop' | 'full' | 'cut' }
 /** Sound that came while it records. `upTo`: it has everything up to this second at least. `at`: the second it came. */
 export interface Piece { line: string; blob: Blob; ext: 'm4a' | 'webm'; upTo: number; at: number }
-/** For a recording that can't be said again. The pieces together are the recording, byte for byte. */
+/** For a recording that can't be said again. The pieces together are the recording, byte for byte. They come by the clock (`every`) and at the end,
+ *  never by requestData(): pieces cut that way and joined did not play on an iPhone. Nor is the recorder ever paused: Safari has a fault after it
+ *  (WebKit 279432). scripts/record-mic-test.ts counts both. */
 export interface Keeping {
   /** It stops by itself after so many seconds. */
   longest: number;
@@ -43,6 +45,8 @@ export interface Keeping {
   onPiece: (p: Piece) => void;
   /** It was begun, and is over without any sound so far. */
   onNothing: (line: string) => void;
+  /** The browser said that it ended, or has said nothing for so long that no piece is waited for any more. One that comes all the same is still handed on. */
+  onLast: (line: string) => void;
 }
 
 /** What a recording needs of the browser. */
@@ -70,8 +74,11 @@ const FLAT = 0.001;
 const TICK_MS = 60;
 /** A recorder that does not end by then never will. */
 const END_MS = 4000;
-/** For a talk that time is counted in ticks: a phone that was locked runs a late clock first, and the last piece comes after it. */
+/** For a talk that time is counted in ticks. A phone that was locked stops every clock; unlocked, each one that is overdue runs once, at once, and
+ *  before the last piece comes. One long clock would end the recording there; of these, one tick is gone. */
 const END_TICKS = 8;
+/** So many seconds, counted in the same way, a talk's last piece may come after that. */
+const LAST_TICKS = 60;
 
 /** What a refused getUserMedia means. */
 export function problemOf(e: unknown): Problem {
@@ -137,6 +144,10 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       held.splice(0).forEach(keeping.onPiece);
     };
 
+    let stopped = false;
+    let waits: ReturnType<typeof setInterval> | undefined;
+    /** No piece is to come any more. */
+    const last = () => { clearInterval(waits); waits = undefined; if (begun) keeping?.onLast(line); };
     const over = () => {                                  // the one way out, once
       if (end !== finish) return;
       end = undefined;
@@ -161,6 +172,9 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       if (!some && begun) keeping?.onNothing(line);
       rest(ending === 'leave' || (asked && some) ? undefined : asked && chunks.length ? 'silent' : 'cut', ending === 'full' && some ? true : undefined);
       if (some) deliver();
+      if (stopped) { last(); return; }
+      let ticks = LAST_TICKS;
+      waits = setInterval(() => { if (--ticks <= 0) last(); }, 1000);
     };
     const finish = (how: 'stop' | 'full' | 'cut' | 'leave') => {
       if (keeping && ending) return;                       // its last piece is on its way, whatever comes now
@@ -185,7 +199,7 @@ export function createRecorder(mic: Mic, onTake: (t: Take) => void, keeping?: Ke
       lastAt = sofar();
       if (end === finish) handOut(); else if (e.data.size && took >= MIN_SECONDS) deliver();
     };
-    recorder.onstop = over;                               // without our asking (the microphone went), `ending` is empty: cut off
+    recorder.onstop = () => { stopped = true; if (end === finish) over(); else if (keeping) last(); };                               // without our asking (the microphone went), `ending` is empty: cut off
     recorder.onerror = () => finish('cut');
     for (const t of stream.getTracks()) {
       const gone = () => finish('cut');
