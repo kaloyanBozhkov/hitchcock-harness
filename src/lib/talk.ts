@@ -78,6 +78,8 @@ export interface TalkView {
   done: boolean;
   /** Done, and every part that counts is written down. */
   complete: boolean;
+  /** The files with the text are not as far as this page: look again. */
+  behind?: true;
   /** False: the Mac's disk is nearly full, and no recording can begin. */
   room: boolean;
 }
@@ -117,7 +119,7 @@ export interface TalkActs {
 }
 
 /** Every refusal, in words for the page. By status: 400 a bad field · 403 not the page · 404 no such talk, part or act · 409 `have`: a
- *  piece (or the end) that does not fit what is here, go on from there; `stale`: another tab changed something, look again; neither:
+ *  piece (or the end) that does not fit what is here, go on from there; `stale`: another tab changed something, look again; `saved`: it is made, and the text comes later (`behind`); none of them:
  *  not now (4 on their way that still move, 50 parts) · 410 no such recording was begun here (or its beginning was lost): begin it, and go on from `have` · 413 a
  *  piece over 4 MB, or a recording over 200 MB: end it · 422 not a sound recording, or no sound in it · 507 no room on the disk; try later. */
-export interface TalkError { error: string; have?: number; stale?: true }
+export interface TalkError { error: string; have?: number; stale?: true; saved?: true }

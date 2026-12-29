@@ -75,7 +75,7 @@ export function TalkText({ part, name, off, onAgain, onMend, all = [part], class
     const was = textAt(part, at);
     const change: Change = { part: part.part, id: part.id, ...at, text: dressed(was, typed) };
     const heard = heardAt(part, at);
-    const others = bare(change.text!) === bare(heard) ? [] : samePlaces(all, { part: part.part, ...at }, heard, change.text!);
+    const others = bare(change.text!) === bare(heard) ? [] : samePlaces(all, { part: part.part, ...at }, heard, typed);
     void run([change], { said: `“${bare(change.text!)}” it is.`, others, back: takesBack(all, [change]) }, at.from);
   };
   const back = (at: Place) => void run([{ part: part.part, id: part.id, ...at }], { said: `As it was heard again: “${bare(heardAt(part, at))}”.`, others: [], back: takesBack(all, [{ part: part.part, id: part.id, ...at }]) }, at.from);
@@ -107,8 +107,8 @@ export function TalkText({ part, name, off, onAgain, onMend, all = [part], class
                   </p>
                   {now?.at && tapped && under(p, now.where) && <MendField key={now.where} part={part} at={now.at} busy={busy} onPlace={(to) => go({ at: to, where: now.where })} onSave={(typed) => save(now.at, typed)} onBack={() => back(now.at)} onClose={close} />}
                   {now?.note && tapped && under(p, now.where) && (
-                    <MendDone note={now.note} parts={all} busy={busy} onClose={close}
-                      onOthers={() => void run(now.note.others, { said: `Changed in ${now.note.others.length + 1} places.`, others: [], back: [...takesBack(all, now.note.others), ...now.note.back] }, now.where)}
+                    <MendDone key={now.note.said} note={now.note} parts={all} busy={busy} onClose={close}
+                      onOthers={(ticked) => void run(ticked, { said: `Changed in ${ticked.length + 1} places.`, others: [], back: [...takesBack(all, ticked), ...now.note.back] }, now.where)}
                       onUndo={() => void run(now.note.back, { said: 'As it was before.', others: [], back: [] }, now.where)} />
                   )}
                 </Fragment>

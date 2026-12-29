@@ -653,15 +653,16 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     check('done, and all of it written: complete', e.body.done && e.body.complete && (await got<TalkList>(scoped(() => list.GET()))).body.talks.find((t) => t.slug === 'told')?.state === 'complete', e.body);
     await until('…the files say so, too', () => transcript().complete && transcript().done && transcript().parts.length === 4 && transcript().left_out[0].recording === 'P04-1' && transcript().rev === e.body.rev);
     // a transcript is being made, and has read all there is
-    rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('slow'), '');
-    writeFileSync(file('tools/voices/talk.py'), `import os, runpy, time\ntry: runpy.run_path(${JSON.stringify(path.resolve('studio/tools/voices/talk.py'))}, run_name='__main__')\nfinally:\n  open(${JSON.stringify(file('slow-is'))}, 'w').close()\n  while os.path.exists(${JSON.stringify(file('slow'))}): time.sleep(0.02)\n`);
+    const python = process.env.HARNESS_PYTHON;
+    writeFileSync(file('slow'), ''); writeFileSync(file('slow-python'), `#!/bin/sh\n"${python ?? 'python3'}" "$@"; r=$?\ntouch "${file('slow-is')}"; while [ -e "${file('slow')}" ]; do sleep 0.02; done; exit $r\n`, { mode: 0o755 });
+    process.env.HARNESS_PYTHON = file('slow-python');
     await post('told', 'out', { part: 'P04', out: true, rev: e.body.rev });
     for (let i = 0; i < 400 && !existsSync(file('slow-is')); i++) await new Promise((done) => setTimeout(done, 50));
     const wasComplete = transcript().complete;
     await start('told', 'told-0010'); rmSync(file('slow'));
     for (let i = 0; i < 200 && transcript().complete; i++) await new Promise((done) => setTimeout(done, 50));      // nobody looks
-    check('one more part begins, also while the files are made: they say at once that it is not all there', wasComplete && !transcript().complete, wasComplete);
-    rmSync(file('tools'), { recursive: true }); symlinkSync(path.resolve('studio/tools'), file('tools'));
+    check('one more part begins, also while the files are made: they say at once that it is not all there', wasComplete && !transcript().complete, [wasComplete, logged.slice(-2)]);
+    if (python) process.env.HARNESS_PYTHON = python; else delete process.env.HARNESS_PYTHON;
     await piece('told', 'told-0010', 0, six); quiet('told', 'told-0010'); rmSync(dir('told', '.incoming'), { recursive: true });
     hold(true); await record('told', 'told-0006', ten, { part: 'P01' });
     v = await until('a part recorded again: its old words are gone at once', (x) => x.parts[0].id === 'P01-2' && x.parts[0].state === 'writing' && x.parts[0].text === undefined && !x.complete);
@@ -705,9 +706,11 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     await until('…and both files have it', () => files_()[0].includes('And Jimmy went.') && files_()[1].includes('"rev": 8'), 'mend');
     rmSync(dir('mend', 'transcript.json')); mkdirSync(dir('mend', 'transcript.json'));
     const later_ = await mend(8, change('P02', 0, 0, 'Then'));
-    check('the text can\'t be written just now: said, and what was put right is safe', later_.status === 409 && later_.body.error?.startsWith('It is saved.') === true && later_.body.stale === undefined && readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'), later_);
+    check('the text can\'t be written just now: said, and what was put right is safe', later_.status === 409 && later_.body.saved === true && later_.body.error?.startsWith('It is saved.') === true && later_.body.stale === undefined && readFileSync(dir('mend', 'page.json'), 'utf8').includes('"text": "Then"'), later_);
+    v = await look('mend');
+    check('…the page knows that it is to look again, and its next press is no other tab\'s', v.behind === true && v.rev === 9, [v.behind, v.rev]);
     rmSync(dir('mend', 'transcript.json'), { recursive: true }); restart();
-    await until('…and it comes by itself', (x) => both_(x) && words(x, 1)[0]?.text === 'Then', 'mend');
+    await until('…and it comes by itself', (x) => both_(x) && words(x, 1)[0]?.text === 'Then' && x.behind === undefined, 'mend');
     // P01 is written down again, with two words more in front, half a second in all: the mends go with their words
     const [stt_, had_] = [dir('mend', 'recordings/P01-1.stt.json'), readFileSync(dir('mend', 'recordings/P01-1.stt.json'), 'utf8')];
     const heard_ = JSON.parse(had_) as { words: { text: string; start: number; end: number }[]; times: number[][] };

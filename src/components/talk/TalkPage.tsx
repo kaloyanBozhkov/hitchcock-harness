@@ -64,8 +64,9 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   const stuck = idle ? troubleWords(sending, false) : undefined;
   const off = idle ? !view.room || trouble === 'none' : !runs;
   const some = view.parts.length > 0 || sending.length > 0;
+  // on a page this low it would lie over the buttons of a word that is put right (Mend.tsx)
   return (
-    <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+    <footer className="sticky bottom-0 z-10 flex [@media(max-height:500px)]:group-has-[[data-mending]]/talk:static flex-col gap-2 border-t border-line bg-bg px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
       {notice && <p role="alert" className={cn(SMALL, 'text-bad')}>{notice}</p>}
       {idle && trouble && <MicNote problem={trouble} waits={!onMac(sending)} onTry={() => record(again?.part)} />}
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
@@ -129,7 +130,7 @@ export function TalkPage() {
   // its own button goes while it records: the one that ends it takes the focus
   const recordAgain = (part: string) => { button.current?.focus({ preventScroll: true }); record(part); };
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
+    <main className="group/talk mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
       <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
         <h1 className="m-0 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{view.title}</h1>
         <p className="m-0 text-[13px] text-sub">{countWords(view, sending)}</p>

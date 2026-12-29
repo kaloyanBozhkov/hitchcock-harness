@@ -106,22 +106,24 @@ function partOf(t: Talk, p: Part, n: number, words: Words): TalkPart {
 }
 
 /** The page's parts, each with how far its words are. One that is left out waits for nothing. */
-export async function partsOf(t: Talk, page: PageFile): Promise<TalkPart[]> {
-  const [transcript, can] = await Promise.all([readTranscript(t), canWrite()]);
+export async function partsOf(t: Talk, page: PageFile, made = readTranscript(t)): Promise<TalkPart[]> {
+  const [transcript, can] = await Promise.all([made, canWrite()]);
   return Promise.all(page.parts.map(async (p, i) => { const w = await wordsOf(t, counting(p), transcript); return partOf(t, p, i + 1, w.state === 'waits' && (p.out || !can) ? { state: 'kept' } : w); }));
 }
 
 /** A talk as the page shows it. `onTheWay`: pieces.ts knows. */
 export async function talkView(t: Talk, onTheWay: Omit<Coming, 'n'>[]): Promise<TalkView> {
   const [{ page }, room] = await Promise.all([readPage(t), hasRoom()]);
-  const parts = await partsOf(t, page);
+  const made = readTranscript(t);
+  const parts = await partsOf(t, page, made);
+  const behind = parts.length > 0 && ((await made)?.rev ?? -1) < page.rev && (await canWrite());
   // those that will be parts stand among the others by their ids, too
   const ids = [...new Set([...page.parts, ...onTheWay].map((x) => numberOf(x.part)))];
   const coming = onTheWay.map((c) => ({ ...c, n: ids.filter((id) => id < numberOf(c.part)).length + 1 }));
   const done = !!page.done;
   return {
     slug: t.slug, title: t.title, prompts: t.prompts, language: page.language ?? t.language, rev: page.rev, parts, coming, done,
-    complete: isComplete(done, parts, coming.length), room,
+    complete: isComplete(done, parts, coming.length), room, ...(behind ? { behind: true as const } : {}),
   };
 }
 export const isComplete = (done: boolean, parts: TalkPart[], coming: number): boolean => done && !coming && parts.some((p) => !p.out) && parts.every((p) => p.out || p.state === 'written' || p.state === 'nothing');
