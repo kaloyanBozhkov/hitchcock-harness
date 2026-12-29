@@ -31,9 +31,10 @@ GAP = 0.21                      # from the head up to the bubble, of its width: 
 RISES = 1.0, 2.2, 3.4, 4.9, 6.0         # how far up it stands, times GAP: higher where a neighbour's bubble is in the way
 LEANS = 0.30, 0.42, 0.18, 0.55, 0.06, 0.0     # how far beside the head's middle it stands, of its width: the first that has room
 DOTS = (0.055, 0.26), (0.088, 0.70)      # the two dots: how large, of its width; how far up from the head to the bubble
-HELD = 0.64, 0.58               # what it holds is at most so wide and so high, of its width
+HELD = 0.66, 0.60               # what it holds is at most so wide and so high, of its width
 PHOTO = 1.1                     # how much of it the picture of a blurry one covers, of its width
 ROOMY = 0.3                     # m: it keeps so far from the room's walls and ceiling, nearer to the lens where it has to
+FLAT = 0.6                      # what it holds is so deep, of its own depth: the bubble is large out there, and its front would come at the lens
 RIM = 1.5                       # its line, times the look's round the characters
 PAPER, SHADE = '#fffaf0', '#ddd3ea'
 POP = 5                         # frames in which a part of it springs up
@@ -113,7 +114,7 @@ def lay(head, wide, high, gap, k, off, rise=1.0):
 
 def sprung(f, first):
     """how large a part is on frame f that springs up from first on: nothing, a little too much, itself"""
-    u = (f - first + 1) / POP; return 0.0 if u <= 0 else 1.0 if u >= 1.6 else math.sin(min(u, 1.6) * math.pi / 1.6 * 0.5) * (1 + 0.32 * math.sin(math.pi * u / 1.6))
+    u = (f - first + 1) / POP; return 0.0 if u <= 0 else 1.0 if u >= 1.6 else math.sin(min(u, 1.6) * math.pi / 1.6 * 0.5) * (1 + 0.18 * math.sin(math.pi * u / 1.6))
 
 
 def burst(f, last):
@@ -229,10 +230,12 @@ def _photo(objects, held, size, blur, d):
     from .beauty import out_dir
     from .core import S
     px = 320; sc = bpy.data.scenes.new('bubble-photo'); cd = bpy.data.cameras.new('bubble-photo'); cd.type = 'ORTHO'; cd.ortho_scale = PHOTO * size; c = bpy.data.objects.new('bubble-photo', cd); path = os.path.join(out_dir(), 'bubble-photo.png'); r = sc.render
-    for o in [c, *objects, *held, *(o for o in S.sc.objects if o.type == 'LIGHT' and not o.hide_render and not o.get('hh_place'))]: sc.collection.objects.link(o)
+    lamps = [o.copy() for o in S.sc.objects if o.type == 'LIGHT' and not o.hide_render and not o.get('hh_place')]
+    for o in lamps: o.light_linking.receiver_collection = o.light_linking.blocker_collection = None        # (they name every character, which would all be worked out a second time)
+    for o in [c, *objects, *held, *lamps]: sc.collection.objects.link(o)
     c.location = (0, 0, d); sc.camera = c; sc.world = S.sc.world; r.engine = S.sc.render.engine; r.resolution_x = r.resolution_y = px; r.film_transparent = True; r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'; r.filepath = path
     sc.view_settings.view_transform = S.sc.view_settings.view_transform; sc.eevee.taa_render_samples = 16; sc.frame_set(1); bpy.ops.render.render(write_still=True, scene=sc.name)
-    im = bpy.data.images.load(path); a = np.empty(px * px * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(px, px, 4); bpy.data.images.remove(im); os.remove(path); bpy.data.scenes.remove(sc); bpy.data.objects.remove(c)
+    im = bpy.data.images.load(path); a = np.empty(px * px * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(px, px, 4); bpy.data.images.remove(im); os.remove(path); bpy.data.scenes.remove(sc); [bpy.data.objects.remove(o) for o in [c, *lamps]]
     from .picture import lin
     a = np.dstack([lin(a[..., :3]) * a[..., 3:], a[..., 3]]); s = px / PHOTO * (0.008 + 0.06 * blur); n = int(3 * s); g = np.exp(-0.5 * (np.arange(-n, n + 1) / s) ** 2); g /= g.sum()
     for axis in (0, 1): a = np.apply_along_axis(np.convolve, axis, a, g, 'same')
@@ -317,11 +320,11 @@ def build():
                     held, parts = _again(held, parts, new)
                 done.setdefault(held.name, []).append(lab); lean_ = Quaternion((1, 0, 0), math.radians(-90 + 14)) if r['kind'] == 'thing' else Quaternion()
                 if r['blur']:
-                    held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W,) * 3; me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
+                    held.parent = None; held.rotation_mode = 'QUATERNION'; held.rotation_quaternion = lean_; held.location = (0, 0, 0); held.scale = (W, W * FLAT, W); me = _photo(parts, [held], W, r['blur'], d); seen(parts, [-2, -1]); held = new(root.name + '-photo', me); parts = [held]; lean_ = Quaternion()
                 held.parent = root
                 for f in fs:
-                    lx, x, y, W, d = geo[f]; q = (sprung(f, c + (LATER[3] if c == first else 0)) if c > a else 1.0) * (burst(f, last - 1) if goes and e == last else 1.0); z = 0.36 * W; turn = Quaternion((0, 1, 0), math.radians(16) * math.sin(math.tau * 0.22 * (sec(f) - sec(c)) + 0.6)) if r['kind'] == 'thing' and not r['blur'] else Quaternion()
-                    key(held, f, lx(0.5 + (x - 0.5) * (d - z) / d, 0.5 + (y - 0.5) * (d - z) / d, z), max(1e-4, W * q * (d - z) / d), turn @ lean_)
+                    lx, x, y, W, d = geo[f]; q = (sprung(f, c + (LATER[3] if c == first else 0)) if c > a else 1.0) * (burst(f, last - 1) if goes and e == last else 1.0); z = 0.24 * W; q = min(q, 1.0) if r['blur'] else q; k_ = max(1e-4, W * q * (d - 1.5 * z) / d); turn = Quaternion((0, 1, 0), math.radians(16) * math.sin(math.tau * 0.22 * (sec(f) - sec(c)) + 0.6)) if r['kind'] == 'thing' and not r['blur'] else Quaternion()
+                    key(held, f, lx(0.5 + (x - 0.5) * (d - z) / d, 0.5 + (y - 0.5) * (d - z) / d, z), (k_, k_ * FLAT, k_) if r['kind'] == 'thing' and not r['blur'] else k_, turn @ lean_)
                 seen(parts, fs)
             out.append(dict(who=who, shot=lab, first=first, last=last - 1, size=round(k * size, 2), holds=[r['thing'] or r['kind'] for r, _, _ in mine])); print('previz kit: bubble of %s in shot %s, %.2f of its size' % (who, lab, k * size))
     for o in S.sc.objects:
