@@ -13,6 +13,7 @@ class WhisperModel:
         return [[t] for t in tokens]
     def transcribe(self, audio, **k):
         def segments():
+            if len(audio) != 16000: yield types.SimpleNamespace(end=0.2, words=[types.SimpleNamespace(word=str(len(audio)), start=0.1, end=0.2, probability=0.9)]); return
             for end, frames, text in ((30.0, 3000, ' Yes.'), (60.0, 1, ' You')):
                 if end == 60.0 and 'FAR' in os.environ: print(open(os.environ['FAR']).read())
                 yield types.SimpleNamespace(end=end, words=[types.SimpleNamespace(word=w, start=1.0, end=2.0, probability=0.9) for ws in self.find_alignment(None, [text], None, frames) for w in ws])
@@ -34,8 +35,12 @@ class Words(unittest.TestCase):
     def test_a_last_frame_with_a_word_in_it(self):
         self.assertEqual(self.run_()[0], ['Yes.'])
 
+    def test_these_seconds_only(self):
+        self.assertEqual(self.run_('--only', '0.25-0.75,0.5-0.6')[0], ['8000', '1600'])
+        with open(os.path.join(self.root, 'out.json')) as fh: self.assertEqual([(w['start'], w['end']) for w in json.load(fh)], [(0.35, 0.45), (0.6, 0.7)])      # as the whole counts
+
     def test_how_far_it_is(self):
-        far = os.path.join(self.root, 'far'); self.assertEqual(json.loads(self.run_('--progress', far, FAR=far)[1]), dict(heard=30.0, of=60.0))       # as it stands after the first stretch
+        far = os.path.join(self.root, 'far'); self.assertEqual(json.loads(self.run_('--progress', far, FAR=far)[1]), dict(heard=30.0, of=1.0))       # as it stands after the first stretch
         with open(far) as fh: self.assertEqual(json.load(fh)['heard'], 60.0)
 
 

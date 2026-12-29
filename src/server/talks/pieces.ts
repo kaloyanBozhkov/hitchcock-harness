@@ -19,7 +19,7 @@ import { shared } from '../record/shared';
 import { soundOf } from '../record/sound';
 import { append, folder, joined, named, namesIn, read, readText, realOf, remove, rename, same, statOf, TalkRefused, tidy, write } from './files';
 import { counting, hasRoom, NO_ROOM, numberOf, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
-import { lookAtWords, writeAgain } from './write';
+import { lookAtWords, writeAgain, writeNow } from './write';
 
 export const LIMITS = { bytes: 200 * 1024 * 1024, seconds: 60 * 60 };
 const MAX_PARTS = 50;
@@ -129,7 +129,8 @@ async function reopen(t: Held, take: string, was?: { part: Part; made: Recording
     const b = await begunOf(t, take, aside.name);
     const { page } = await readPage(t);
     // its number is its own (nextPart). One from before that was so can have been given to another since: then it is a part beside that
-    const own = b && (b.again || !page.parts.some((p) => p.part === b.part)) ? b.part : undefined;
+    const taken = [...page.parts, ...await begunIn(t)].some((p) => p.part === b?.part);
+    const own = b && (b.again || !taken) ? b.part : undefined;
     const back: Begun = { take, ext: aside.ext, part: own ?? await nextPart(t), ...(b?.again ? { again: true as const } : {}), language: b?.language ?? page.language ?? t.language, at: b?.at ?? new Date().toISOString(), ...(b?.spare === undefined ? {} : { spare: b.spare }), ...(b && !b.mended ? {} : { mended: true as const }) };
     if (aside.sound) await rename(t.dir, incoming(`${aside.name}.${aside.ext}`), soundIn(back));
     await writeBegun(t, back);
@@ -175,13 +176,18 @@ async function answerOf(t: Held): Promise<TalkView> {
 
 export const viewOf = (slug: string): Promise<TalkView> => withTurn(slug, async (t) => { await closeQuiet(t); return answerOf(t); });
 
-/** A press of the page. "I'm done" first closes what is on its way, so that it is in. */
-export const pressed = (slug: string, act: Parameters<typeof press>[1], input: Record<string, unknown>): Promise<TalkView> => withTurn(slug, async (t) => {
-  await closeQuiet(t, act === 'done' ? 0 : QUIET_MS);
-  await press(t, act, input);
-  if (act === 'again') await writeAgain(t, String(input.part));
-  return answerOf(t);
-});
+/** A press of the page. "I'm done" first closes what is on its way, so that it is in. The answer to a mend has the mended text. */
+export async function pressed(slug: string, act: Parameters<typeof press>[1], input: Record<string, unknown>): Promise<TalkView> {
+  const [t, view] = await withTurn(slug, async (held) => {
+    await closeQuiet(held, act === 'done' ? 0 : QUIET_MS);
+    await press(held, act, input);
+    if (act === 'again') await writeAgain(held, String(input.part));
+    return [held, act === 'mend' ? undefined : await answerOf(held)];
+  });
+  if (view) return view;
+  if (!(await writeNow(t))) throw new TalkRefused('It is saved. Your Mac could not write it into the text yet, and tries again in a minute.', 409, { saved: true });
+  return withTurn(slug, answerOf);
+}
 
 /** A recording begins; the page made its id. One that is known goes on from what is here, whatever became of it. */
 export async function begin(slug: string, input: Record<string, unknown>): Promise<Have> {
@@ -195,10 +201,15 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     await mend(t);
     const before = madeOf(page, take);
     const there = (await begunOf(t, take)) ?? (!before && (await setAside(t, take)).length ? await reopen(t, take) : undefined);
-    if (before && spare.spare && before.made.spare === undefined) await savePage(t, text, withSpare(page, before.part, take), `${before.made.id}: it is not to count`);
+    if (before && spare.spare && before.made.spare === undefined) {
+      await savePage(t, text, withSpare(page, before.part, take), `${before.made.id}: it is not to count`);
+      // another recording may count now, with other words
+      await lookAtWords(t, (await begunIn(t)).length);
+    }
     if (there) {
       // what a repair had to guess, its page knows
       if (there.mended || (spare.spare && there.spare === undefined)) await writeBegun(t, { ...there, ...spare, ...(there.mended ? { language, part: (part as string | undefined) ?? there.part, again: part !== undefined || there.again ? true : undefined, mended: undefined } : {}) });
+      if (page.done) await lookAtWords(t, (await begunIn(t)).length);
       return { have: await sizeOf(t, soundIn(there)) };
     }
     // it is taken up again when more of it comes (piece): a page that only asks once more, as its answer was lost, begins nothing
@@ -212,7 +223,7 @@ export async function begin(slug: string, input: Record<string, unknown>): Promi
     await folder(t.dir, INCOMING);
     // on the disk before the page hears of it. The sound's file comes with its first byte
     await writeBegun(t, { take, part: (part as string | undefined) ?? await nextPart(t), ...(part !== undefined ? { again: true as const } : {}), ext, language, at: new Date().toISOString(), ...spare });
-    // the files say that all of it is there: not any more
+    // the files say that all of it is there: not any more (and so above, for one that was set aside)
     if (now.done) await lookAtWords(t, others.length + 1);
     return { have: 0 };
   });

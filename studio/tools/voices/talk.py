@@ -19,13 +19,19 @@ new, list and write need Python's own library only, so whoever goes on with a ta
 The rest of the folder is the app's: page.json (the parts and which recording counts), recordings/ (each as it came, never changed or
 deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how. No link in the
 folder is followed, by the app or here, and a file is written whole or not at all. hear writes beside a recording:
-    P02-1.stt.json      {language, words: Whisper's, untouched, with their probability; invented: the places in words of those that
-                        nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it}
+    P02-1.stt.json      {language, words: Whisper's, untouched, with their probability (second: from a second try, in short pieces,
+                        where it had left out speech); invented: the places in words of those that
+                        nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it; without_words: [from, to] of each stretch
+                        with a voice and no words}
     P02-1.hearing.json  {language, tries, and pid, on (which computer), since, until, percent, fetching (a model's GB) while it runs, or failed: why}
 
 transcript.json: {title, asked, rev, done: the owner said so, complete: and every part is written, parts: [{part, n, recording, file, seconds,
-language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text}], words: [{n, text, start, end, unsure}],
-nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence}],
+language, cut, state: written | nothing (no words in it) | waiting (why, when it did not work), text: [{at, text, first: the
+place in words of its first one}], words: [{n, text, start, end, unsure; and to, heard when the owner put it right: it stands for Whisper's
+words n to to, which were heard}],
+nobody_said: {count, where: [{at, text}]}, when words are left out that Whisper wrote over silence or a beep; without_words: [{at, to}], where
+somebody clearly speaks and Whisper wrote nothing; mends_gone: [{at, was, text}], what the owner put right and is not there any more since
+the recording was written down again}],
 left_out: the same of the parts the owner left out}. Seconds count from the start of the recording; a word's n is its place in Whisper's. A part's n
 is the number a person reads, its place among all parts, left-out ones too, as on the page; `part` is its id, which has gaps.
 
@@ -189,7 +195,7 @@ def paragraphs(words):
     for w in words:
         last = out[-1] if out else None; gap = w['start'] - last[-1]['end'] if last else 0
         full = last and re.search(r'[.!?…]["”’)]*$', last[-1]['text'])
-        if not last or gap >= BREAK or (full and (gap >= REST or len(last) >= LONG)): out.append([w])
+        if not last or (w['n'] != last[-1]['n'] and (gap >= BREAK or (full and (gap >= REST or len(last) >= LONG)))): out.append([w])      # never inside what stands for one place
         else: last.append(w)
     return out
 
@@ -204,6 +210,32 @@ def is_word(w):
     return w.get('type', 'word') == 'word' and bool(w['text'].strip(' .,;:!?…-–—"“”\'‘’'))
 
 
+NEAR = 0.5                          # s: a word is still the one that was put right when it is said this near to there. The app's mends.ts has the same
+
+
+def mends_of(rec, raw, times):
+    """What the owner put right in a recording (page.json, by the app): [{from, to: places in Whisper's words, at: when it is said, was: what
+    stood there, text}], as (those that stand somewhere, those that don't). Written down anew, a recording can have other words, or more of them:
+    a mend goes with its word to where that is now, by the time, and never to the same word at another time."""
+    ok = lambda m: isinstance(m, dict) and all(type(m.get(k)) is int for k in ('from', 'to')) and 0 <= m['from'] <= m['to'] and type(m.get('at')) in (int, float) and isinstance(m.get('was'), str) and isinstance(m.get('text'), str) and m['text'].split()
+    word = lambda s: [t.strip('.,;:!?…-–—"“”„\'‘’«»()[]').casefold() for t in s.split()]
+    here, gone, free, starts = [], [], 0, [t[0] for t in times]
+    for m in sorted(filter(ok, rec.get('mends') or []), key=lambda m: m['at']):
+        k = m['to'] - m['from'] + 1; what = lambda i: ' '.join(w['text'] for w in raw[i:i + k])
+        first, end = bisect.bisect_left(starts, m['at'] - NEAR), bisect.bisect_right(starts, m['at'] + NEAR)
+        spots = [i for i in range(max(free, first), min(end, len(raw) - k + 1)) if word(what(i)) == word(m['was'])]
+        if not spots: gone.append(m); continue
+        i = min(spots, key=lambda i: abs(times[i][0] - m['at'])); here.append({**m, 'from': i, 'to': i + k - 1, 'was': what(i)}); free = i + k
+    return here, gone
+
+
+def mended(W, m, times):
+    """The words with one mend in them. Its words share the time of those they stand for, by their letters, and have the number of the first."""
+    a, b = m['from'], m['to']; said = m['text'].split(); start, end = times[a][0], times[b][1]; letters = sum(map(len, said)); at, new_ = 0, []
+    for s in said: new_.append(dict(n=a, to=b, text=s, start=round(start + (end - start) * at / letters, 3), end=round(start + (end - start) * (at + len(s)) / letters, 3), heard=m['was'])); at += len(s)
+    return [w for w in W if w['n'] < a] + new_ + [w for w in W if w['n'] > b]
+
+
 def part_of(folder, part, place):
     rec = counting(part); d = words_of(folder, rec); seconds = rec['seconds']
     out = dict(part=part['part'], n=place, recording=rec['id'], file=rec['file'], seconds=seconds, language=rec['language'], **({'cut': True} if rec.get('cut') else {}))
@@ -212,14 +244,19 @@ def part_of(folder, part, place):
         return dict(out, state='waiting', **({'why': h['failed']} if h.get('failed') and h.get('language') == rec['language'] else {}), text=[], words=[])
     skip = set(d.get('invented', [])); times = d.get('times') or [[w['start'], w['end']] for w in d['words']]
     W = [dict(n=n, text=w['text'], start=times[n][0], end=times[n][1], **({'unsure': True} if w.get('probability', 1) < UNSURE else {})) for n, w in enumerate(d['words']) if n not in skip and is_word(w)]
-    text = [dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p)) for p in paragraphs(W)]
+    here, lost = mends_of(rec, d['words'], times)
+    for m in here: W = mended(W, m, times)
+    text, first = [], 0
+    for p in paragraphs(W): text.append(dict(at=round(p[0]['start'], 1), text=joined(w['text'] for w in p), first=first)); first += len(p)
     # nothing is left out without a trace
     gone, runs = sorted(skip), []
     for n in gone:
         if runs and runs[-1][-1] == n - 1 and times[n][0] - times[n - 1][1] < 1: runs[-1].append(n)
         else: runs.append([n])
     nobodys = dict(count=len(gone), where=[dict(at=round(times[r[0]][0], 1), text=joined(d['words'][n]['text'] for n in r)) for r in runs]) if gone else None
-    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}))
+    unheard = [dict(at=a, to=b) for a, b in d.get('without_words') or []]
+    return dict(out, state='written' if W else 'nothing', text=text, words=W, **({'nobody_said': nobodys} if gone else {}), **({'without_words': unheard} if unheard else {}),
+                **({'mends_gone': [{k: m[k] for k in ('at', 'was', 'text')} for m in lost]} if lost else {}))
 
 
 def as_text(T):
@@ -229,11 +266,14 @@ def as_text(T):
     if T['asked']: out += ['', 'They were asked:'] + [f'- {a}' for a in T['asked']]
     for p in T['parts']:
         out += ['', f"## Part {p['n']} ({p['part']}) · {clock(p['seconds'])} · {NAMES.get(p['language'], p['language'])}{' · cut off' if p.get('cut') else ''}"]
-        if p['state'] == 'written': out += [x for q in paragraphs(p['words']) for x in ('', f"[{clock(q[0]['start'])}] " + joined(w['text'] + (' (?)' if w.get('unsure') else '') for w in q))]
+        gaps = [(g['at'], f"[{clock(g['at'])}-{clock(g['to'])}] (a voice, and no words were written down: ask, or listen)") for g in p.get('without_words', [])]
+        gaps += [(m['at'], f"[{clock(m['at'])}] (the owner put “{one_line(m['was'])}” right here: “{one_line(m['text'])}”. This part was written down again since, and that word is not there any more: what stands here may be wrong)") for m in p.get('mends_gone', [])]
+        said = [(q[0]['start'], f"[{clock(q[0]['start'])}] " + joined(w['text'] + (' (?)' if w.get('unsure') else '') for w in q)) for q in paragraphs(p['words'])]
+        if said or gaps: out += [x for _, line in sorted(said + gaps, key=lambda l: l[0]) for x in ('', line)]
         else: out += ['', 'No words were heard in it.' if p['state'] == 'nothing' else 'Not written down yet.' + (f" {p['why']}" if p.get('why') else '')]
         if p.get('nobody_said'):
             N = p['nobody_said']; where = [clock(w['at']) for w in N['where']]
-            out += ['', f"({N['count']} word{'' if N['count'] == 1 else 's'} that Whisper wrote over silence left out, at {', '.join(where[:5])}{' and later' if len(where) > 5 else ''}; transcript.json has them.)"]
+            out += ['', f"({N['count']} word{'' if N['count'] == 1 else 's'} that Whisper wrote where nobody spoke left out, at {', '.join(where[:5])}{' and later' if len(where) > 5 else ''}; transcript.json has them.)"]
     if T['left_out']: out += ['', 'Left out by the owner: ' + ', '.join(f"part {p['n']} ({p['part']}, {clock(p['seconds'])})" for p in T['left_out']) + '. Do not use it.']
     return '\n'.join(out) + '\n'
 
@@ -254,7 +294,7 @@ def write(slug, stopped=()):
         fcntl.flock(lock, fcntl.LOCK_EX)
         folder, talk, P = open_talk(slug)
         stopped = dict(stopped); all_ = [(p, part_of(folder, p, k)) for k, p in enumerate(P['parts'], 1)]; parts = [x for p, x in all_ if not p.get('out')]; done = bool(P.get('done'))
-        T = dict(version=1, title=talk['title'], asked=talk.get('ask', []), rev=P['rev'], done=done,
+        T = dict(version=2, title=talk['title'], asked=talk.get('ask', []), rev=P['rev'], done=done,
                  complete=done and bool(parts) and all(p['state'] != 'waiting' for p in parts) and not on_its_way(folder),
                  parts=parts, left_out=[x for p, x in all_ if p.get('out')])
         for p in parts:
@@ -301,10 +341,29 @@ RISES = 10
 ALONE = 2.0                         # s: a single "You" is one of them only with nobody speaking this long on either side
 
 
-def nobody_said(W, e):
+STILL = 0.94                        # how much of a sound one spectrum explains, of 1: beeps 0.95 and more, somebody who speaks for a second 0.75, breath and a whisper 0.8
+
+
+def samples(path, start, length):
+    """A stretch of a recording, 16,000 samples a second."""
+    import numpy as np
+    raw = subprocess.run([os.environ.get('HARNESS_FFMPEG') or 'ffmpeg', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{length:.3f}', '-i', path, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True).stdout
+    return np.frombuffer(raw[:len(raw) // 2 * 2], dtype='<i2').astype(np.float32)
+
+
+def a_beep(path, start, end):
+    """Whether a stretch of a second or more is one sound that stays the same, as a beep does and nobody who speaks or whispers."""
+    import numpy as np
+    x = samples(path, start, min(end - start, 30)) if end - start >= 1 else ()
+    if len(x) < 16000: return False
+    F = np.lib.stride_tricks.sliding_window_view(x, 640)[::320]; S = np.abs(np.fft.rfft((F - F.mean(axis=1, keepdims=True)) * np.hanning(640))); G = S.T @ S
+    return np.linalg.eigvalsh(G)[-1] >= STILL * max(np.trace(G), 1)
+
+
+def nobody_said(W, e, path):
     """The places of the words nobody said. What is left out here is lost to whoever reads the transcript, so it takes all three: it is one of
-    the known phrases, Whisper is all but sure of nothing, and no sound rises over the room there. Loudness alone leaves nothing out; what
-    is in doubt stays, with its (?)."""
+    the known phrases, Whisper is all but sure of nothing, and no sound rises over the room there, or only a beep. Loudness alone leaves
+    nothing out; what is in doubt stays, with its (?)."""
     import own_voice, speech
     if not len(e): return []
     room = speech.room(e); at = lambda s: int(1000 * s / speech.HOP); out = []
@@ -315,8 +374,83 @@ def nobody_said(W, e):
     for i, w in enumerate(W):
         if i in out or w.get('probability', 1) >= ALL_BUT or not is_word(w): continue
         n = next((n for n in range(4, 0, -1) if i + n <= len(W) and known(i, n)), 0)
-        if n and max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES: out += range(i, i + n)
+        if n and (max(e[at(w['start']):at(W[i + n - 1]['end']) + 1], default=room) - room < RISES or a_beep(path, w['start'], W[i + n - 1]['end'])): out += range(i, i + n)
     return out
+
+
+# A voice where Whisper wrote no words. SYLLABLE: ms, the shortest sound that can be one (a key on a keyboard is shorter); PITCH: how much a
+# piece of sound has to repeat itself, 70 to 400 times a second, of 1 (a voice 0.6 and more, breath, keys and rain under 0.3); TOGETHER: s, a
+# pause inside one stretch; UNWRITTEN: s, the shortest stretch that is named
+SYLLABLE, PITCH, TOGETHER, UNWRITTEN = 120, 0.5, 2.0, 3.0
+
+
+def pitched(path, start, length):
+    """For every 20 ms of a stretch, whether the sound there has a pitch, as a voice has."""
+    import numpy as np
+    size, hop = 640, 320; w = np.hanning(size); full = np.fft.irfft(np.abs(np.fft.rfft(w, 2048)) ** 2)[:230]; out = []
+    for at in np.arange(start, start + length, 60):
+        x = samples(path, at, min(60, start + length - at) + 0.04); n = max(0, (len(x) - size) // hop + 1)
+        if not n: continue
+        F = np.lib.stride_tricks.sliding_window_view(x, size)[::hop][:n]; F = (F - F.mean(axis=1, keepdims=True)) * w
+        r = np.fft.irfft(np.abs(np.fft.rfft(F, 2048)) ** 2)[:, :230]; r = r / np.maximum(r[:, :1], 1) * (full[0] / full)
+        out.append(r[:, 40:].max(axis=1) > PITCH)
+    return np.concatenate(out) if out else np.zeros(0, bool)
+
+
+def without_words(path, W, times, skip, e):
+    """[[from, to]] in seconds: where somebody clearly speaks and no words stand. Whisper leaves out speech now and then, and says nothing.
+    Somebody speaks: about as loud as the words that are there, in sounds as long as a syllable, with a pitch, and up and down (a fridge has
+    a pitch, too)."""
+    import numpy as np, speech
+    if not len(e): return []
+    at = lambda s: int(1000 * s / speech.HOP); said = np.zeros(len(e), bool); skip = set(skip); spans = [times[n] for n, w in enumerate(W) if n not in skip and is_word(w)]
+    for a, b in spans: said[at(a):at(b) + 1] = True
+    loud = np.percentile(e[said] if said.any() else e, 95); end = len(e) * speech.HOP / 1000; out = []
+    if loud - speech.FULL < speech.NOTHING or loud - speech.room(e) < speech.FLAT: return []
+    quiet = speech.silences(e - loud); sounds = [(a, b) for (_, a), (b, _) in zip([(0, 0), *quiet], [*quiet, (int(end * 1000),) * 2]) if b - a >= SYLLABLE]
+    for a, b in zip([0, *(s[1] for s in spans)], [*(s[0] for s in spans), end]):
+        if b - a < UNWRITTEN: continue
+        P = pitched(path, a, b - a); mine = []
+        for p, q in sounds:
+            p, q = max(p / 1000, a), min(q / 1000, b); f = P[int((p - a) / 0.02):int((q - a) / 0.02) + 1]
+            if q - p >= SYLLABLE / 1000 and len(f) and f.mean() >= 0.4: mine.append((p, q))
+        runs = []
+        for p, q in mine:
+            if runs and p - runs[-1][-1][1] <= TOGETHER: runs[-1].append((p, q))
+            else: runs.append([(p, q)])
+        for r in runs:
+            f, t = r[0][0], r[-1][1]; l = e[at(f):at(t)]
+            if t - f >= UNWRITTEN and sum(q - p for p, q in r) >= 0.4 * (t - f) and np.ptp(np.percentile(l, (10, 90))) >= speech.FLAT: out.append([round(float(f), 1), round(float(t), 1)])
+    return out
+
+
+# A second try at those: in pieces of so many s, cut where it is quiet, one Whisper hears what it left out (2 s of work a piece). At most so much
+# in all, and a piece whose words it is hardly sure of, as over music, counts for nothing
+PIECE, MOST, SURE = 7.0, 300, 0.6
+
+
+def pieces_of(stretches, e):
+    """[(from, to)] in seconds: the stretches with a little room round them, none longer than PIECE."""
+    import numpy as np, speech
+    end = len(e) * speech.HOP / 1000; out = []
+    for a, b in stretches:
+        a, b = max(0, a - 0.3), min(end, b + 0.3)
+        while b - a > PIECE:
+            l = e[int((a + 2) * 100):int((a + PIECE) * 100)]; k = 20; calm = np.convolve(l, np.ones(k) / k, 'valid')                 # the calmest fifth of a second
+            cut = a + 2 + (int(calm.argmin()) + k / 2) / 100; out.append((a, cut)); a = cut
+        out.append((a, b))
+    while sum(b - a for a, b in out) > MOST: out.pop()
+    return out
+
+
+def once_more(src, language, W, stretches, e, far):
+    """The words with those that a second try gives for these stretches, each marked `second`."""
+    pieces = pieces_of(stretches, e); new_ = [dict(w, second=True) for w in stt.stt_words(src, language=language, progress=far, only=pieces) if w.get('type', 'word') == 'word'] if pieces else []
+    good = []
+    for a, b in pieces:
+        mine = [w for w in new_ if a <= w['start'] < b]
+        if mine and sum(w.get('probability', 0) for w in mine) / len(mine) >= SURE: good += mine
+    return sorted(W + good, key=lambda w: w['start'])
 
 
 def times_of(W, e, skip):
@@ -347,15 +481,19 @@ def now(plus=0): return datetime.datetime.fromtimestamp(time.time() + plus, date
 
 
 def end_the_rest(before):
-    """Whisper of a run that was killed alone goes on, for nobody. Its group has the number of that run, which nobody else can have while the
-    group is there: so it is asked for only when the run itself is gone, and on the computer it was on."""
+    """Whisper of a run that was killed alone goes on, for nobody. It is ended by that run's number, which stays the number of its group. A
+    number is given out again after a while, and after every start of the computer: so only when the run began since then, is itself gone, and
+    Whisper is in the group."""
     pid = before.get('pid')
-    if before.get('on') != platform.node() or not isinstance(pid, int) or pid <= 1 or pid == os.getpgid(0): return
-    try: os.kill(pid, 0)
-    except ProcessLookupError:
-        try: os.killpg(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError): pass
-    except PermissionError: pass
+    try: began = datetime.datetime.fromisoformat(before['since'].replace('Z', '+00:00')).timestamp()
+    except (LookupError, AttributeError, ValueError): return
+    # monotonic() counts from the start; where it stops while the computer sleeps this is too careful, and Whisper ends by itself
+    if before.get('on') != platform.node() or not isinstance(pid, int) or pid <= 1 or began < time.time() - time.monotonic(): return
+    ps = subprocess.run(['ps', '-A', '-o', 'pid=,pgid=,command='], capture_output=True, text=True).stdout
+    group = [(int(m[1]), m[3]) for m in re.finditer(r'^\s*(\d+)\s+(\d+)\s+(.*)$', ps, re.M) if int(m[2]) == pid]
+    if any(p == pid for p, _ in group) or not any('whisper_words.py' in c for _, c in group): return
+    try: os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError): pass
 
 
 @contextlib.contextmanager
@@ -414,8 +552,11 @@ def hear(slug, rid, again=False):
             try: W = stt.stt_words(src, language=language, progress=far)
             finally: over.set(); t.join()
         W = [w for w in W if w.get('type', 'word') == 'word']
-        e = levels_of(src); nobodys = nobody_said(W, e)
-        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times_of(W, e, nobodys)), indent=1, ensure_ascii=False) + '\n')
+        e = levels_of(src); nobodys = nobody_said(W, e, src); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+        if gaps:
+            with workplace(folder, rid) as tmp: more = once_more(src, language, W, gaps, e, os.path.join(tmp, 'progress'))
+            if len(more) > len(W): W = more; nobodys = nobody_said(W, e, src); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times, without_words=gaps), indent=1, ensure_ascii=False) + '\n')
     except SystemExit as e: return failed('Whisper did not run on your Mac.', str(e))         # stt.py's own words: uv's last lines
     except Refused: raise
     except Exception as e: return failed('Something went wrong while it was written down.', f'{type(e).__name__}: {e}')      # never without a word: the app sees only that it ended

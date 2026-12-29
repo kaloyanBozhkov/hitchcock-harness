@@ -30,6 +30,12 @@ export interface TalkRecording {
   sound: string;
 }
 
+/** What stands at one place: Whisper's words `n` to `to` (the same when it is one), as the owner put them right, if they did: then `text` is
+ *  theirs, of one word or more, and `heard` is Whisper's. */
+export interface TalkWord { n: number; to: number; text: string; /** Whisper was not sure of it. */ unsure?: true; heard?: string }
+/** What one mend can hold, at most. */
+export const MEND_LETTERS = 80;
+
 /** `id` to `sound` are the recording that counts. */
 export interface TalkPart extends TalkRecording {
   /** "P02", for files and presses. Given once, when the recording begins, and never to another, so one can be missing. */
@@ -43,8 +49,10 @@ export interface TalkPart extends TalkRecording {
   state: WordsState;
   percent?: number;
   why?: string;
-  /** A paragraph and the second it begins at. */
-  text?: { at: number; text: string }[];
+  /** A paragraph and the second it begins at; its words one by one, to be tapped. */
+  text?: { at: number; text: string; words?: TalkWord[] }[];
+  /** Seconds where somebody clearly speaks and no words were written down. */
+  unwritten?: { at: number; to: number }[];
   /** Its other recordings: each stays, and any of them can count again (`use`). */
   others?: TalkRecording[];
 }
@@ -70,6 +78,8 @@ export interface TalkView {
   done: boolean;
   /** Done, and every part that counts is written down. */
   complete: boolean;
+  /** The files with the text are not as far as this page: look again. */
+  behind?: true;
   /** False: the Mac's disk is nearly full, and no recording can begin. */
   room: boolean;
 }
@@ -103,12 +113,15 @@ export interface TalkActs {
   use: { part: string; id: string; rev: number };
   /** I'm done. What is still on its way is closed with what came. */
   done: { rev: number };
+  /** Words put right, in any part: `id` is the recording that counts there, `from` and `to` are places as TalkWord has them. Without
+   *  `text` it is as it was heard again. All of them or none; the answer has the new text already. */
+  mend: { changes: { part: string; id: string; from: number; to: number; text?: string }[]; rev: number };
   /** Write it down again. */
   again: { part: string; rev: number };
 }
 
 /** Every refusal, in words for the page. By status: 400 a bad field · 403 not the page · 404 no such talk, part or act · 409 `have`: a
- *  piece (or the end) that does not fit what is here, go on from there; `stale`: another tab changed something, look again; neither:
+ *  piece (or the end) that does not fit what is here, go on from there; `stale`: another tab changed something, look again; `saved`: it is made, and the text comes later (`behind`); none of them:
  *  not now (4 on their way that still move, 50 parts) · 410 no such recording was begun here (or its beginning was lost): begin it, and go on from `have` · 413 a
  *  piece over 4 MB, or a recording over 200 MB: end it · 422 not a sound recording, or no sound in it · 507 no room on the disk; try later. */
-export interface TalkError { error: string; have?: number; stale?: true }
+export interface TalkError { error: string; have?: number; stale?: true; saved?: true }

@@ -72,12 +72,12 @@ export async function intoNewTalk(slug: string): Promise<{ slug: string } | { er
 }
 export const removeSound = (slug: string, take: string): void => senderOf(slug).remove(take);
 
-type Said = { ok: true; view: TalkView } | { ok: false; away?: true; stale?: true; error: string };
-async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true }>>): Promise<Said> {
+type Said = { ok: true; view: TalkView } | { ok: false; away?: true; stale?: true; saved?: true; error: string };
+async function said(a: ReturnType<typeof fetchJson<TalkView & { stale?: true; saved?: true }>>): Promise<Said> {
   const { status, data } = await a;
   if (status >= 200 && status < 300 && data?.parts) return { ok: true, view: data };
   if (status === 0 || (status >= 502 && status <= 504)) return { ok: false, away: true, error: AWAY };
-  return { ok: false, error: data?.error ?? 'Your Mac did not take it.', ...(data?.stale ? { stale: true as const } : {}) };
+  return { ok: false, error: data?.error ?? 'Your Mac did not take it.', ...(data?.stale ? { stale: true as const } : {}), ...(data?.saved ? { saved: true as const } : {}) };
 }
 
 /** What counted when a part was to be recorded again. */
@@ -108,7 +108,13 @@ export function useTalk(slug: string) {
   const changes = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const show = useCallback((v: TalkView) => { seen.current = v; setView(v); setError(undefined); setAway(false); }, []);
+  /** What was said last is that the text comes later: it is taken back when it is there. */
+  const later = useRef(false);
+
+  const show = useCallback((v: TalkView) => {
+    seen.current = v; setView(v); setError(undefined); setAway(false);
+    if (later.current && !v.behind) { later.current = false; setNotice(undefined); }
+  }, []);
   const read = useCallback(async () => {
     const at = changes.current;
     const a = await said(fetchJson(base));
@@ -135,7 +141,7 @@ export function useTalk(slug: string) {
   const others = useMemo(() => view?.coming.filter((c) => !sending.some((s) => s.take === c.take)) ?? [], [view, sending]);
   const writing = !!view?.parts.some((p) => p.state === 'waits' || p.state === 'writing');
   // after "I'm done" as well: another tab may still record, and then it isn't all there (say.ts doneWords)
-  const waits = away || others.length > 0 || view?.room === false || !!view?.done;
+  const waits = away || others.length > 0 || view?.room === false || !!view?.done || !!view?.behind;
   useEffect(() => {
     if (!waits && !writing) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, writing && !away ? BUSY_MS : AWAY_MS);
@@ -148,7 +154,7 @@ export function useTalk(slug: string) {
       const at = changes.current;
       const a = await said(post(`${base}/${act}`, { ...body, rev: seen.current?.rev }));
       if (a.ok) changed(a.view, at);
-      else if (a.stale || a.away) await read();
+      else if (a.stale || a.away || a.saved) await read();
       return a;
     });
     queue.current = mine;
@@ -163,7 +169,9 @@ export function useTalk(slug: string) {
     setNotice(undefined);
     const a = await change(act, body);
     pressing.current.delete(same);
-    if (!a.ok) setNotice(a.error);
+    // saved, and the text comes later: said for as long as it is so
+    later.current = !a.ok && !!a.saved && !!seen.current?.behind;
+    if (!a.ok && (!a.saved || later.current)) setNotice(a.error);
   }, [change]);
 
   /** What each recording is for, from the tap on. */
