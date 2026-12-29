@@ -211,6 +211,8 @@ export async function piece(slug: string, id: unknown, offset: number, bytes: Ui
       if (end <= have) return { have };
       begun = await reopen(t, take, was);
     }
+    // its page knows what a repair had to guess: it says so when it begins once more
+    if (begun.mended) throw new TalkRefused(GONE, 410);
     // from here on the file alone says how much there is
     const file = soundIn(begun);
     const have = await sizeOf(t, file);

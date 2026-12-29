@@ -245,6 +245,7 @@ async function main(): Promise<void> {
   // its part and its language are a guess until its page says them
   await start('late', 'lost-0004', { part: 'P01', language: 'bg' }); await piece('late', 'lost-0004', 0, six); rmSync(dir('late', '.incoming/lost-0004.json'));
   const guess = (await look('late')).coming[0];
+  check('a piece of it: begin once more, so that it can be put right', (await piece('late', 'lost-0004', six.length, Buffer.alloc(4))).status === 410);
   h = await start('late', 'lost-0004', { part: 'P77', language: 'bg' });
   check('looked at first, it seems a new part; its page can not make it a part that is not there', guess.part !== 'P01' && h.status === 404, [guess, h]);
   h = await start('late', 'lost-0004', { part: 'P01', language: 'bg' });
@@ -534,6 +535,10 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     check('a part that has come: its turn comes by itself', ['waits', 'writing'].includes(e.body.parts[0].state), e.body.parts[0]);
     await record('told', 'told-0002', six);
     let v = await until('…how far it is; the next one waits', (x) => states(x) === 'writing,waits' && x.parts[0].percent === 40);
+    await start('told', 'told-0099');
+    const [while_, ms] = await timed(async () => [await piece('told', 'told-0099', 0, ten), await piece('told', 'told-0099', ten.length, ten), await post('told', 'out', { part: 'P02', out: false, rev: 0 }), await look('told')]);
+    check('…and nobody waits for Whisper: a piece, a press and a look are answered at once', ms < 1000 && (while_[1] as Got<{ have: number }>).body.have === 2 * ten.length && ran().join() === '+P01-1', ms);
+    rmSync(dir('told', '.incoming'), { recursive: true });
     // ---- the app is stopped, and started again
     const pid = (JSON.parse(readFileSync(hearing('P01-1'), 'utf8')) as { pid: number }).pid;
     restart();
