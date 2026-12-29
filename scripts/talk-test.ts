@@ -4,7 +4,9 @@
 // recorded; the app stopped at any step loses nothing and doubles nothing; what stops coming is closed with what came, up to its last
 // whole block, and goes on if the page has more; one recorded again takes the old one's place, unless a call cut it short. What is no
 // sound recording is refused by ffprobe and set aside. Limits, bad ids, other files, no room, two at once, an older page, and no press.
-// Needs ffmpeg and ffprobe. The temp folder is deleted after.
+// Then what the Mac writes down of it (#248), by the studio's own talk.py with only Whisper stood in: one at a time, the app started again in
+// the middle, a run that dies or never ends, Try again, another language, and nothing said in any log. (test_talk.py has the tool alone.)
+// Needs ffmpeg, ffprobe and the studio's Python. The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -33,7 +35,7 @@ const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('he
 const all = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath, e.name); return [path.relative(dir, f), sha(readFileSync(f))]; }));
 
 async function main(): Promise<void> {
-  const { ffmpegBin } = await import('../src/server/config');
+  const { ffmpegBin, pythonBin } = await import('../src/server/config');
   const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
   const list = await import('../src/app/api/talks/route');
   const one = await import('../src/app/api/talks/[slug]/route');
@@ -117,7 +119,6 @@ async function main(): Promise<void> {
   h = await post<{ have: number }>('spoon', 'end', { take: 'take-0002', bytes: six.length, how: 'stop' });
   check('ended too early: what is missing is asked for', h.status === 409 && h.body.have === 8000, h);
   appendFileSync(dir('spoon', '.incoming/take-0002.m4a'), six.subarray(8000, 8500));
-  (globalThis as Record<string, unknown>).__hhTalks = undefined;
   h = await start('spoon', 'take-0002');
   check('the app stopped in the middle of a write: the page goes on from there', h.body.have === 8500, h);
   const rest = six.subarray(8500);
@@ -288,7 +289,117 @@ async function main(): Promise<void> {
   const was = all(dir('spoon', 'recordings'));
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
   check('no press touches a recording', JSON.stringify(all(dir('spoon', 'recordings'))) === JSON.stringify(was) && statSync(dir('spoon', 'recordings/P02-1.m4a')).size === six.length);
+  await writtenDown();
   console.log(`\n${checks} checks passed`);
+
+  // ---- written down (#248), by the studio's own talk.py; only uv, which would start Whisper, is stood in
+  async function writtenDown(): Promise<void> {
+    const G = globalThis as Record<string, unknown>;
+    /** As an app that has just begun: it remembers nothing of what it had begun. */
+    const restart = () => { for (const s of Object.values(G.__hhTalkWords as object) as Map<string, string>[]) s.clear(); Object.assign(G.__hhRecordQueue as object, { waiting: [], busy: false }); };
+    const file = (name: string) => path.join(root, name);
+    symlinkSync(path.resolve('studio/tools'), file('tools'));
+    // what it "hears" is in said.json, by recording; it waits while `hold` is there, and says when it began and ended
+    writeFileSync(file('uv'), `#!${pythonBin()}
+import json, os, sys, time
+a = sys.argv; R = ${JSON.stringify(root)}; at = lambda x: os.path.join(R, x)
+def wait():
+    while os.path.exists(at('hold')): time.sleep(0.02)
+if '-c' in a: open(at('fetched'), 'a').write(a[-1] + chr(10)); wait(); sys.exit(0)
+k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py')); rid = os.path.basename(a[k + 1]).split('.')[0]
+S = json.load(open(at('said.json'))).get(rid, {}); open(at('ran'), 'a').write('+' + rid + chr(10))
+json.dump(dict(heard=40, of=100), open(a[a.index('--progress') + 1], 'w')); wait()
+open(at('ran'), 'a').write('-' + rid + chr(10))
+if S.get('fails'): sys.exit(S['fails'])
+json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probability=0.9) for i, t in enumerate(S.get('text', 'My secret spoon.').split())], open(a[k + 2], 'w'))
+`, { mode: 0o755 });
+    const models = (name: string) => { const d = file(`hub/models--${name}/snapshots/x`); mkdirSync(d, { recursive: true }); writeFileSync(path.join(d, 'model.bin'), ''); };
+    models('Systran--faster-whisper-small.en');
+    Object.assign(process.env, { HARNESS_UV: file('uv'), HF_HUB_CACHE: file('hub'), HARNESS_APP: root });
+    const says = (x: object) => writeFileSync(file('said.json'), JSON.stringify(x));
+    const hold = (on: boolean) => (on ? writeFileSync(file('hold'), '') : rmSync(file('hold'), { force: true }));
+    const ran = () => (existsSync(file('ran')) ? readFileSync(file('ran'), 'utf8').trim().split('\n') : []);
+    const logged: string[] = [];
+    const until = async (what: string, ok: (v: TalkView) => boolean, slug = 'told'): Promise<TalkView> => { let v = await look(slug); for (let i = 0; i < 400 && !ok(v); i++) { await new Promise((done) => setTimeout(done, 50)); v = await look(slug); } check(what, ok(v), [v.parts?.map((p) => [p.id, p.state, p.percent, p.why]), logged, ran()]); return v; };
+    const states = (v: TalkView) => v.parts.map((p) => p.state).join();
+    const hearing = (id: string) => dir('told', `recordings/${id}.hearing.json`);
+    const transcript = () => JSON.parse(readFileSync(dir('told', 'transcript.json'), 'utf8')) as { done: boolean; complete: boolean; rev: number; parts: { recording: string; state: string; text: { at: number; text: string }[] }[]; left_out: { recording: string }[] };
+    const say = { log: console.log, error: console.error, warn: console.warn };
+    for (const k of ['error', 'warn'] as const) console[k] = (...x: unknown[]) => { logged.push(x.map(String).join(' ')); };
+    // the parts of the talks above would have their turn, too
+    const talk = readFileSync(dir('spoon', 'talk.json')); rmSync(talks, { recursive: true });
+    mkdirSync(dir('told'), { recursive: true }); writeFileSync(dir('told', 'talk.json'), talk);
+
+    says({ 'P01-1': { text: 'Where did my secret spoon go?' } }); hold(true);
+    e = await record('told', 'told-0001', six);
+    check('a part that has come: its turn comes by itself', ['waits', 'writing'].includes(e.body.parts[0].state), e.body.parts[0]);
+    await record('told', 'told-0002', six);
+    let v = await until('…how far it is; the next one waits', (x) => states(x) === 'writing,waits' && x.parts[0].percent === 40);
+    // ---- the app is stopped, and started again
+    const pid = (JSON.parse(readFileSync(hearing('P01-1'), 'utf8')) as { pid: number }).pid;
+    restart();
+    await lookAfterTalks();
+    v = await look('told');
+    await new Promise((done) => setTimeout(done, 300));
+    check('the app started again: the run goes on, found by its number, and no other begins beside it', v.parts[0].state === 'writing' && v.parts[1].state === 'waits' && ran().join() === '+P01-1' && (JSON.parse(readFileSync(hearing('P01-1'), 'utf8')) as { pid: number }).pid === pid, ran());
+    hold(false);
+    v = await until('…both written down, once each and one after the other', (x) => states(x) === 'written,written');
+    check('…with their words', v.parts[0].text?.[0].text === 'Where did my secret spoon go?' && ran().join() === '+P01-1,-P01-1,+P02-1,-P02-1', ran());
+    check('…and the director\'s files', readFileSync(dir('told', 'transcript.md'), 'utf8').includes('[0:00] Where did my secret spoon go?') && transcript().parts.length === 2 && !transcript().complete);
+    // ---- it dies
+    hold(true); await record('told', 'told-0003', six);
+    await until('a third one runs', (x) => x.parts[2].state === 'writing' && x.parts[2].percent === 40);
+    process.kill(-(JSON.parse(readFileSync(hearing('P03-1'), 'utf8')) as { pid: number }).pid, 'SIGKILL'); hold(false);
+    v = await until('killed halfway: written from its beginning, and not "being written" for ever', (x) => x.parts[2].state === 'written');
+    check('…it began twice', ran().filter((x) => x === '+P03-1').length === 2, ran());
+    rmSync(dir('told', 'recordings/P03-1.stt.json')); rmSync(dir('told', 'transcript.json'));
+    const dead = { language: 'en', pid: 999_999, since: new Date().toISOString(), until: new Date(Date.now() + 60_000).toISOString(), percent: 10 };
+    writeFileSync(hearing('P03-1'), JSON.stringify({ ...dead, tries: 3 }));
+    v = await until('one that dies each time: not for ever; said, with Try again', (x) => x.parts[2].state === 'failed' && x.parts[2].why === 'It stopped 3 times before it was through.');
+    check('…an older page can\'t press it', (await post('told', 'again', { part: 'P03', rev: v.rev + 1 })).body.stale === true && (await post('told', 'again', { part: 'P09', rev: v.rev })).status === 404);
+    e = await post('told', 'again', { part: 'P03', rev: v.rev });
+    check('…Try again: it waits its turn', ['waits', 'writing'].includes(e.body.parts[2].state) && e.body.rev === v.rev + 1, e.body.parts[2]);
+    await until('…and is there', (x) => x.parts[2].state === 'written');
+    // a process of that number that is not ours, and one that should have stopped itself long ago
+    for (const [what, h] of [['from before the Mac was started', { since: '2020-01-01T00:00:00.000Z' }], ['far over its time', { until: new Date(Date.now() - 120_000).toISOString() }]] as [string, object][]) {
+      rmSync(dir('told', 'recordings/P03-1.stt.json')); rmSync(dir('told', 'transcript.json')); writeFileSync(hearing('P03-1'), JSON.stringify({ ...dead, pid: process.pid, tries: 1, ...h }));
+      await until(`a run ${what} is none`, (x) => x.parts[2].state === 'written');
+    }
+    // ---- it does not work
+    says({ 'P04-1': { fails: 'uv: no space left' } });
+    await record('told', 'told-0004', six);
+    v = await until('Whisper does not run: said, and the recording is safe', (x) => x.parts[3].state === 'failed' && x.parts[3].why === 'Whisper did not run on your Mac.');
+    const times = ran().filter((x) => x === '+P04-1').length;
+    restart(); await lookAfterTalks(); await look('told'); await new Promise((done) => setTimeout(done, 300));
+    check('…no look tries it again by itself, also after a restart', times === 1 && ran().filter((x) => x === '+P04-1').length === 1 && (await look('told')).parts[3].state === 'failed');
+    says({});
+    await post('told', 'again', { part: 'P04', rev: v.rev });
+    await until('…Try again does', (x) => x.parts[3].state === 'written');
+    // ---- another language, left out, done
+    v = await look('told'); hold(true);
+    await post('told', 'language', { part: 'P04', language: 'bg', rev: v.rev });
+    v = await until('in another language: written once more, and its model comes first, which is said', (x) => x.parts[3].state === 'writing' && x.parts[3].why === 'A model of 1.6 GB comes to your Mac first, this once.');
+    await post('told', 'out', { part: 'P04', out: true, rev: v.rev }); hold(false);
+    v = await until('…it is there, though left out meanwhile', (x) => x.parts[3].state === 'written' && x.parts[3].language === 'bg');
+    says({ 'P05-1': { text: '' } });
+    await record('told', 'told-0005', six);
+    v = await until('nothing said in it: said so', (x) => x.parts[4].state === 'nothing' && x.parts[4].text === undefined);
+    e = await post('told', 'done', { rev: v.rev });
+    check('done, and all of it written: complete', e.body.done && e.body.complete && (await got<TalkList>(scoped(() => list.GET()))).body.talks.find((t) => t.slug === 'told')?.state === 'complete', e.body);
+    await until('…the files say so, too', () => transcript().complete && transcript().done && transcript().parts.length === 4 && transcript().left_out[0].recording === 'P04-1' && transcript().rev === e.body.rev);
+    hold(true); await record('told', 'told-0006', ten, { part: 'P01' });
+    v = await until('a part recorded again: its old words are gone at once', (x) => x.parts[0].id === 'P01-2' && x.parts[0].state === 'writing' && x.parts[0].text === undefined && !x.complete);
+    await post('told', 'use', { part: 'P01', id: 'P01-1', rev: v.rev }); hold(false);
+    const before = ran().filter((x) => x === '+P01-1').length;
+    await until('…the earlier one counts again: its words are still there', (x) => x.parts[0].id === 'P01-1' && x.parts[0].text?.[0].text === 'Where did my secret spoon go?');
+    check('…nobody listened to it twice', ran().filter((x) => x === '+P01-1').length === before);
+    rmSync(file('tools')); mkdirSync(file('tools/voices'), { recursive: true }); writeFileSync(file('tools/voices/talk.py'), 'import sys; sys.exit("no numpy here")');
+    await record('told', 'told-0007', six);
+    await until('the tool itself does not start: said once, and not tried at every look', (x) => x.parts[5].state === 'failed' && x.parts[5].why === 'Your Mac could not begin to write it down.');
+    Object.assign(console, say);
+    const all_ = [...logged, readFileSync(path.join(root, 'harness', 'writes.log'), 'utf8')].join('\n');
+    check('nothing that was said is in a log', logged.length > 0 && !/secret|spoon go|My /.test(all_), all_.split('\n').filter((l) => /secret|spoon go/.test(l)));
+  }
 }
 
 main().then(() => { rmSync(root, { recursive: true, force: true }); process.exit(0); }, (e: unknown) => { rmSync(root, { recursive: true, force: true }); console.error(e); process.exit(1); });

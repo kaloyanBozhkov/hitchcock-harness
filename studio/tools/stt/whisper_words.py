@@ -3,7 +3,8 @@
 Not run on the studio's own Python: transcribe.py starts it through uv, which brings its own Python and packages:
     uv run --quiet --no-project --python 3.12 --with faster-whisper==1.2.1 python tools/stt/whisper_words.py IN OUT.json [--model small.en]
 Writes OUT.json: a list of {"text", "start", "end", "type": "word", "probability"}, in seconds, in the order spoken.
-The first run downloads the model (small.en, about 480 MB) into the Hugging Face cache; later runs reuse it."""
+The first run downloads the model (small.en, about 480 MB) into the Hugging Face cache; later runs reuse it.
+--progress FILE: how far it is, after every stretch: {"heard": seconds, "of": seconds}."""
 import argparse, json, os, subprocess, sys
 
 ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -11,6 +12,7 @@ ap.add_argument('audio')
 ap.add_argument('out')
 ap.add_argument('--model', default='small.en')
 ap.add_argument('--language', default='en')
+ap.add_argument('--progress')
 A = ap.parse_args()
 
 import numpy as np
@@ -32,6 +34,9 @@ segments, info = model.transcribe(audio, language=A.language, word_timestamps=Tr
                                   condition_on_previous_text=False, vad_filter=False)
 words = []
 for seg in segments:
+    if A.progress:
+        with open(A.progress + '.new', 'w') as f: json.dump({'heard': round(seg.end, 1), 'of': round(info.duration, 1)}, f)
+        os.replace(A.progress + '.new', A.progress)
     for w in seg.words or []:
         t = w.word.strip()
         if t:

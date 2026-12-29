@@ -1,10 +1,9 @@
 // The work the record page gives this Mac behind the owner's back: listening to a recording (check.ts), making its sound to
-// hear and building a line again (hear.ts). One thing at a time for the whole app, under `nice`, since the computer renders and
+// hear and building a line again (hear.ts); and writing a talk down (talks/write.ts). One thing at a time for the whole app, under `nice`, since the computer renders and
 // films meanwhile. A tool that takes longer than its limit is stopped by its own process group, whose number we have from
 // starting it: Python, ffmpeg, uv and Whisper go together.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import type { FilmTarget } from '../actions/film';
 import { childEnv } from '../childEnv';
 import { pythonBin } from '../config';
 import { shared } from './shared';
@@ -12,8 +11,8 @@ import { shared } from './shared';
 const queue = shared('__hhRecordQueue', 1, { waiting: [] as { run: () => Promise<void>; rank: number }[], busy: false });
 
 /** What goes first: the sound of a recording that has just come up, whose owner waits to hear it; then other sounds, which take
- *  seconds; then the rest; and last what the voice box says, one line a job, as each can take a minute. */
-export const RANK = { voice: -1, rest: 0, sound: 1, newest: 2 } as const;
+ *  seconds; then the rest; what the voice box says, one line a job, as each can take a minute; and last a talk's part, which takes some minutes. */
+export const RANK = { talk: -2, voice: -1, rest: 0, sound: 1, newest: 2 } as const;
 
 /** Does this in its turn. */
 export function inQueue(run: () => Promise<void>, rank: number = RANK.rest): void {
@@ -33,14 +32,14 @@ async function next(): Promise<void> {
   void next();
 }
 
-/** One run of a voice tool of the studio on a film: what it printed, or why it came to nothing, with its exit code. `stop`: ends it, when
+/** One run of a voice tool of the studio, in its folder (`repo`): what it printed, or why it came to nothing, with its exit code. `stop`: ends it, when
  *  nobody wants what it makes any more. */
-export function voiceTool(film: FilmTarget, tool: string, args: string[], limitMs: number, stop?: AbortSignal): Promise<{ out: string } | { why: string; code?: number }> {
+export function voiceTool({ repo }: { repo: string }, tool: string, args: string[], limitMs: number, stop?: AbortSignal): Promise<{ out: string } | { why: string; code?: number }> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
-    const child = spawn('nice', ['-n', '10', pythonBin(), path.join(film.repo, 'tools', 'voices', tool), ...args],
-      { cwd: film.repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn('nice', ['-n', '10', pythonBin(), path.join(repo, 'tools', 'voices', tool), ...args],
+      { cwd: repo, env: childEnv({ PYTHONDONTWRITEBYTECODE: '1' }), stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let late = false;
     const end = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* it has just ended */ } };
     const timer = setTimeout(() => { late = true; end(); }, limitMs);

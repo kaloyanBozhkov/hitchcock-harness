@@ -12,6 +12,7 @@ import { Writer, type ShowPath } from '../actions/writes';
 import { harnessConfig } from '../config';
 import { asRecord, asString, readText } from '../films/util';
 import { inTurnOf, shared } from '../record/shared';
+import { canWrite, readTranscript, wordsOf, type Words } from './words';
 
 /** A refusal, in words for the page; `have` and `stale` as src/lib/talk.ts TalkError has them. */
 export class TalkRefused extends Error {
@@ -83,24 +84,30 @@ export const counting = (p: Part): Recording => p.recordings.find((r) => r.id ==
 const shown = (t: Talk, { id, take, seconds, at, cut }: Recording): TalkRecording =>
   ({ id, take, seconds, at, ...(cut ? { cut } : {}), sound: `/api/talks/${t.slug}/sound/${id}` });
 
-function partOf(t: Talk, p: Part): TalkPart {
+function partOf(t: Talk, p: Part, words: Words): TalkPart {
   const c = counting(p);
   // what was closed early and then came whole is in the whole one
   const others = p.recordings.filter((r) => r.take !== c.take);
-  return { ...shown(t, c), part: p.part, language: c.language, ...(p.out ? { out: true as const } : {}), state: 'kept', ...(others.length ? { others: others.map((r) => shown(t, r)) } : {}) };
+  return { ...shown(t, c), part: p.part, language: c.language, ...(p.out ? { out: true as const } : {}), ...words, ...(others.length ? { others: others.map((r) => shown(t, r)) } : {}) };
+}
+
+/** The page's parts, each with how far its words are. One that is left out waits for nothing. */
+export async function partsOf(t: Talk, page: PageFile): Promise<TalkPart[]> {
+  const [transcript, can] = await Promise.all([readTranscript(t), canWrite()]);
+  return Promise.all(page.parts.map(async (p) => { const w = await wordsOf(t, counting(p), transcript); return partOf(t, p, w.state === 'waits' && (p.out || !can) ? { state: 'kept' } : w); }));
 }
 
 /** A talk as the page shows it. `coming`: pieces.ts knows. */
 export async function talkView(t: Talk, coming: TalkView['coming']): Promise<TalkView> {
   const [{ page }, room] = await Promise.all([readPage(t), hasRoom()]);
-  const parts = page.parts.map((p) => partOf(t, p));
+  const parts = await partsOf(t, page);
   const done = !!page.done;
   return {
     slug: t.slug, title: t.title, prompts: t.prompts, language: page.language ?? t.language, rev: page.rev, parts, coming, done,
     complete: isComplete(done, parts, coming.length), room,
   };
 }
-const isComplete = (done: boolean, parts: TalkPart[], coming: number): boolean => done && !coming && parts.some((p) => !p.out) && parts.every((p) => p.out || p.state === 'written' || p.state === 'nothing');
+export const isComplete = (done: boolean, parts: TalkPart[], coming: number): boolean => done && !coming && parts.some((p) => !p.out) && parts.every((p) => p.out || p.state === 'written' || p.state === 'nothing');
 
 export async function talkSlugs(): Promise<string[]> {
   const names = await fs.readdir(talksDir(), { withFileTypes: true }).catch(() => []);
@@ -114,7 +121,7 @@ export async function listTalks(): Promise<TalkList> {
       const t = await openTalk(slug);
       const { page } = await readPage(t);
       const parts = page.parts.filter((p) => !p.out);
-      const complete = isComplete(!!page.done, page.parts.map((p) => partOf(t, p)), 0);
+      const complete = !!page.done && isComplete(true, await partsOf(t, page), 0);
       return [{ slug, title: t.title, at: t.at, seconds: Math.round(parts.reduce((s, p) => s + counting(p).seconds, 0) * 10) / 10, parts: parts.length, state: complete ? 'complete' : page.done ? 'done' : 'open' }];
     } catch (e) {
       if (e instanceof TalkRefused) return [];
@@ -151,7 +158,7 @@ const wrong = () => new TalkRefused('That does not fit this talk. Look again.', 
 const partIn = (page: PageFile, id: unknown): Part => { const p = page.parts.find((x) => x.part === id); if (!p) throw new TalkRefused('There is no such part.', 404); return p; };
 const withPart = (page: PageFile, p: Part): PageFile => ({ ...page, parts: page.parts.map((x) => (x.part === p.part ? p : x)) });
 
-export const ACTS: Omit<Act, 'again'> = {
+export const ACTS: Act = {
   out: (page, { part, out }) => {
     const p = partIn(page, part);
     if (typeof out !== 'boolean') throw wrong();
@@ -169,6 +176,8 @@ export const ACTS: Omit<Act, 'again'> = {
     if (!r) throw wrong();
     return { page: withPart(page, { ...p, counts: r.id }), note: `${p.part}: ${r.id} counts` };
   },
+  // nothing of the page's changes: write.ts has it done
+  again: (page, { part }) => ({ page, note: `${partIn(page, part).part}: to be written down again` }),
   done: (page) => ({ page: { ...page, done: new Date().toISOString() }, note: 'the owner is done' }),
 };
 

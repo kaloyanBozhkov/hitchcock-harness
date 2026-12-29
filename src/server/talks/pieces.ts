@@ -12,6 +12,7 @@ import { Writer } from '../actions/writes';
 import { asRecord, readText, sameFile } from '../films/util';
 import { RecordRefused } from '../record/sheet';
 import { soundOf } from '../record/sound';
+import { lookAtWords } from './write';
 import { counting, hasRoom, inTurn, openTalk, PART, press, readPage, savePage, TalkRefused, talkSlugs, talkView, type PageFile, type Part, type Recording, type Talk } from './store';
 
 export const LIMITS = { bytes: 200 * 1024 * 1024, seconds: 60 * 60 };
@@ -55,10 +56,17 @@ const madeOf = (page: PageFile, take: string): { part: Part; made: Recording } |
   return part && { part, made: part.recordings.findLast((r) => r.take === take)! };
 };
 
+/** The answer to a look and to every change; what is not written down yet has its turn behind it. */
+async function answerOf(t: Talk): Promise<TalkView> {
+  const coming = await comingIn(t);
+  await lookAtWords(t, coming.length, true);
+  return talkView(t, coming);
+}
+
 export async function viewOf(slug: string): Promise<TalkView> {
   const t = await openTalk(slug);
   await closeQuiet(t);
-  return talkView(t, await comingIn(t));
+  return answerOf(t);
 }
 
 /** A recording begins; the page made its id. */
@@ -143,7 +151,7 @@ export async function end(slug: string, input: Record<string, unknown>): Promise
     // closed with all of it, before its end came
     if (was.made.closed) await savePage(t, text, withRecording(page, was.part, ended(was.made, how === 'cut')), `${was.made.id}: its end came`);
   });
-  return talkView(t, await comingIn(t));
+  return answerOf(t);
 }
 
 const ended = (r: Recording, cut: boolean): Recording => ({ ...r, closed: undefined, cut: cut ? true : undefined });
@@ -272,10 +280,10 @@ export async function done(slug: string, input: Record<string, unknown>): Promis
   return press(slug, 'done', input);
 }
 
-/** Every talk, for recordings nobody ended: the page was closed, or the app was not running. */
+/** Every talk, for recordings that nobody ended and parts that nobody wrote down: the page was closed, or the app was not running. */
 export async function lookAfterTalks(): Promise<void> {
   for (const slug of await talkSlugs()) {
-    try { await closeQuiet(await openTalk(slug)); }
+    try { const t = await openTalk(slug); await closeQuiet(t); await lookAtWords(t, (await comingIn(t)).length); }
     catch (e) { if (!(e instanceof TalkRefused)) console.error(`[talk] ${slug}:`, e); }
   }
 }

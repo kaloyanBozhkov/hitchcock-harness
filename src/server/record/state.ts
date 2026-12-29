@@ -8,7 +8,6 @@
 // Where a line stands is worked out from these files each time, so it is the same after a reload, in another tab and after
 // the app stopped halfway. A change says which `rev` it saw; one that saw an older page is refused, and that page looks again.
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { personOf } from '@/lib/person';
 import { asNumber, asRecord, asString, exists, readText } from '../films/util';
@@ -17,6 +16,7 @@ import { Writer } from '../actions/writes';
 import { uploadPath } from '../uploads';
 import { hearing, listenTo, toBeHeard, type Check } from './check';
 import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type How, type LineSound } from './hear';
+import { alive, sinceStart } from './alive';
 import { inTurnOf, shared } from './shared';
 import { filmNow, isOld, openList, RecordRefused, type GoesOn, type List, type ListCharacter, type ListLine } from './sheet';
 import { soundOf } from './sound';
@@ -88,9 +88,6 @@ async function savePage(film: FilmTarget, text: string | undefined, page: PageFi
 
 /** No filing takes this long: a process of that number is another one by now. */
 const LONGEST_MS = 3 * 60 * 60 * 1000;
-/** How long ago something began on this Mac; for ever, when that was before it was last started. */
-const sinceStart = (at: string | undefined): number => { const ms = Date.now() - Date.parse(at ?? ''); return ms < os.uptime() * 1000 ? ms : Infinity; };
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
 const json = async (file: string): Promise<Record<string, unknown> | undefined> => { try { return asRecord(JSON.parse((await readText(file)) ?? '')); } catch { return undefined; } };
 
 /** Every press of Send so far, the last one last. */
