@@ -23,7 +23,12 @@ function makePlayer(): HTMLAudioElement {
   const a = new Audio();
   a.preload = 'none';
   const on = (type: string, f: () => void) => a.addEventListener(type, () => { if (a === audio) f(); });
-  on('timeupdate', () => { if (goesOnAt === undefined) set({ t: a.currentTime }); });
+  on('timeupdate', () => {
+    if (goesOnAt !== undefined) return;
+    const place = placeIn(now.src);
+    if (place && a.currentTime >= place.to) { a.pause(); a.currentTime = place.from; }      // a browser keeps to the end only the first time
+    set({ t: a.currentTime });
+  });
   on('durationchange', () => set({ d: Number.isFinite(a.duration) ? a.duration : 0 }));
   on('play', () => set({ playing: true, failed: false }));
   // a file that comes to its end is paused, too
@@ -76,7 +81,7 @@ export async function startSound(path: string): Promise<'plays' | 'dead' | 'refu
   }
 }
 
-/** The place a sound's address ends with, "#t=12.3,15.6" in seconds: a browser plays only that. */
+/** The place a sound's address ends with, "#t=12.3,15.6" in seconds: only that is played. */
 const placeIn = (src: string): { from: number; to: number } | undefined => { const m = /#t=([\d.]+),([\d.]+)$/.exec(src); return m ? { from: Number(m[1]), to: Number(m[2]) } : undefined; };
 
 function toggle(src: string, at?: number) {
@@ -93,7 +98,7 @@ function toggle(src: string, at?: number) {
     void a.play().catch(() => set({ playing: false }));
   } else if (at !== undefined && a.duration) { a.currentTime = at * a.duration; if (a.paused) void a.play().catch(() => set({ playing: false })); }
   else if (a.paused) {
-    if (place && a.currentTime >= place.to - 0.05) a.currentTime = place.from;        // heard to its end: again, and not on into what comes after
+    if (place && a.currentTime >= place.to - 0.05) a.currentTime = place.from;              // heard to its end: again
     void a.play().catch(() => set({ playing: false }));
   } else pauseSound();
 }
@@ -184,13 +189,14 @@ export function PlayButton({ path, label, disabled, className }: { path: string;
 export function ListenButton({ path, seconds, label, disabled, className }: { path: string; seconds: number; label: string; disabled?: boolean; className?: string }) {
   const src = srcOf(path);
   const s = useSound(src);
+  const heard = Math.max(0, s.t - (placeIn(src)?.from ?? 0));
   useDrawn(src);
   return (
     <button type="button" disabled={disabled} onClick={() => toggle(src)} aria-label={`${s.playing ? 'Pause' : 'Listen to'} ${label}`}
       className={cn('inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-edge-strong bg-transparent px-3 text-[15px] font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50', className)}>
       <svg width="11" height="11" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">{s.playing ? <><rect x="1.5" y="1" width="2.5" height="8" rx="0.5" /><rect x="6" y="1" width="2.5" height="8" rx="0.5" /></> : <path d="M2 1l7 4-7 4z" />}</svg>
       {s.failed ? 'It did not play' : s.playing ? 'Pause' : 'Listen'}
-      <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || s.t) ? Math.max(0, s.t - (placeIn(src)?.from ?? 0)) : seconds)}</span>
+      <span className="font-mono text-[13px] tabular-nums text-sub">{clock(s.src && (s.playing || heard > 0) ? heard : seconds)}</span>
     </button>
   );
 }

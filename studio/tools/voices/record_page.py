@@ -155,7 +155,7 @@ def happens(action):
 
 # what make says of a line that is in the talk, by talk.py span()'s word for it
 WHY = {'runs on': 'to record, as they run on there, without a stop or a comma and a pause at both ends (a passage beside it may do)',
-       'unwritten': 'to record, as somebody speaks there, in the line or right beside it, and no words were written down',
+       'unwritten': 'to record, as there is sound in it or right beside it that has no words: speech that Whisper left out, or a noise in the pause',
        'pause': 'to record, as there is a long pause in the middle',
        'unmeasured': 'in the talk, in a part that was written down before pauses were noted: the page says whether they can be cut out'}
 

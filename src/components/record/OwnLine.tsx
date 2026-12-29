@@ -68,7 +68,7 @@ function notAsChosen({ film, came }: RecordLine, voice: string, after: boolean):
 /** Why a line that is in the talk is to be recorded all the same. */
 const NOT_TAKEN: Record<NonNullable<RecordLine['notTaken']>['why'], string> = {
   'runs on': 'You said this in your talk, and ran on there without a pause. Record it once more.',
-  unwritten: 'You said this in your talk, but your Mac did not write down everything you said there. Record it once more.',
+  unwritten: 'You said this in your talk, with something in it or right beside it that your Mac has no words for. Record it once more.',
   pause: 'You said this in your talk, with a long pause in the middle. Record it once more.',
   gone: 'Your talk changed since this list was made. Record it here.',
   failed: 'You said this in your talk, but your Mac could not get it from there. Record it once more.',

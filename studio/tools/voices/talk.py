@@ -207,8 +207,8 @@ def rest_between(W, i, rests):
 
 def span(part, i, j):
     """(from, to) in s: where the words i to j of a part of part_of()'s are cut out of its recording, in the rest nearest to them on either side.
-    Else why they are to be recorded: "runs on" (into another word, or into what is no word), "unwritten" (there is speech that no word stands
-    for, inside or right beside them), "pause" (they thought for longer than THINKING in the middle)."""
+    Else why they are to be recorded: "runs on" (into another word, or into what is no word), "unwritten" (there is sound that no word stands
+    for, inside or right beside them: speech that Whisper left out, or a noise in the pause), "pause" (they thought for longer than THINKING in the middle)."""
     W, rests, end = part['words'], part.get('rests', []), part['seconds']; gaps = [(a['end'], b['start']) for a, b in zip(W[i:j], W[i + 1:j + 1])]
     if any(b - a - rest_in(a, b, rests) > UNHEARD for a, b in gaps) or any(map(too_long, W[i:j + 1])): return 'unwritten'
     if any(rest_in(a, b, rests) > THINKING for a, b in gaps): return 'pause'

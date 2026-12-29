@@ -268,7 +268,7 @@ python3 tools/voices/record_page.py make --film $FILM --own C01 --talk 2026-12-2
   passage may do: whole sentences mostly can be taken. Said twice, the last one that can be cut out counts.
 - Why so strict: Whisper's own times are more than 60 ms off at a third of the words that run on, and without a stop or a comma every second pause was
   the wrong one, since it likes to put a "to" or a "by" before the pause that is said after it. Measured on twelve readers of LibriSpeech (LibriVox readings with
-  known word times): 161 of 215 sentence ends were taken, 125 of 206 whole sentences, and of 524 ends one lost more than 20 ms of a word (21 ms). Free speech
+  known word times): 161 of 215 sentence ends were taken, 125 of 206 whole sentences, and of 524 ends one lost more than 20 ms of a word (21 ms). On 14 other readers, on whom nothing was set: 109 of 185 sentences, and one of 380 ends (64 ms). Free speech
   and other languages were not measured.
 - **When the page is looked at,** the app cuts each one out (`talk_lines.py cut --line V05`), one after the other, and shows it as recorded: "From your talk. Keep
   it, or record it again." Send files it like any other. It never takes the place of something the person recorded, on the page or in a chat, also when that came

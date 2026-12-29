@@ -18,7 +18,7 @@ import { abs, asNumber, asRecord, asString, readJson, readText, Warnings, type F
  *  compares them. */
 export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number; /** Where the talk the film is made from has it, word for word. */ talk?: InTalk }
 /** A line's place in the talk: `words`, its first and last there, as one word to know it by; `start` and `end` in seconds of that recording.
- *  `why`: it can't be cut out cleanly, and is to be recorded: it runs on into the next word there · there is speech that was not written down · a
+ *  `why`: it can't be cut out cleanly, and is to be recorded: it runs on into the next word there · there is sound in it or beside it that no word stands for · a
  *  long pause is in it (the studio's talk.py span()). */
 export interface InTalk { recording: string; words: string; start: number; end: number; why?: 'runs on' | 'unwritten' | 'pause' }
 export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
