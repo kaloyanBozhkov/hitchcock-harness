@@ -73,12 +73,34 @@ class InAVoice(InAFilm):
         self.tool('record.py', '--changed'); self.assertEqual({i: self.read(f'audio/lines/{i}-agnes.wav') for i in plain}, plain); self.assertEqual(('plain' in self.lines()['V01'], os.listdir(os.path.join(self.film, 'audio', 'plain'))), (False, []))
 
     def test_other_words_are_not_used(self):
-        self.tool('record.py'); plain = self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'easy-man'); self.mark('hears', 'Knots, once.\nNot once.'); self.tool('record.py', '--redo', 'V01')
-        self.assertEqual((self.lines()['V01']['verified'], self.count('says'), self.lines()['V01']['takes'][0]['polish']['seed']), (True, 2, 8)); self.assertNotEqual(self.read('audio/lines/V01-agnes.wav'), plain)       # the second go was right
-        self.mark('hears', 'Knots, once.'); out = self.tool('record.py', '--redo', 'V01'); self.assertIn('STILL IN THEIR OWN VOICE: as easy-man it said "Knots, once."', out)
-        self.assertEqual((self.lines()['V01']['verified'], self.read('audio/lines/V01-agnes.wav')), (False, plain)); says = self.count('says')
-        self.tool('record.py'); self.assertEqual(self.count('says'), says + 0)                               # it is not tried at every run
+        """A line that is new in its voice has the person's own then; the next --redo goes on where that one ended."""
+        self.tool('record.py'); plain = self.read('audio/lines/V01-agnes.wav'); self.tool('polish.py', 'voice', 'C01', 'easy-man'); self.mark('hears', 'Knots, once.')
+        for goes in (2, 4):
+            out = self.tool('record.py', '--redo', 'V01'); self.assertIn('STILL IN THEIR OWN VOICE: as easy-man it said "Knots, once."', out); l = self.lines()['V01']
+            self.assertEqual((l['verified'], l['takes'][0]['polish']['tries'], self.count('says'), self.read('audio/lines/V01-agnes.wav')), (False, {'clean': {'goes': goes}}, goes, plain))
+        self.tool('record.py'); self.assertEqual(self.count('says'), 4)                                      # it is not tried at every run
+        self.mark('hears', 'Knots, once.\nNot once.'); self.tool('record.py', '--redo', 'V01'); l = self.lines()['V01']; self.assertEqual((l['verified'], l['takes'][0]['polish']['seed']), (True, 12)); self.assertNotEqual(self.read('audio/lines/V01-agnes.wav'), plain)       # the sixth go was right
         self.env['HARNESS_UV'] = '/nowhere/uv'; self.assertIn('Whisper does not run here', self.tool('record.py', '--redo', 'V01')); self.assertEqual((self.lines()['V01']['verified'], polish.said_as(self.lines()['V01'])), (False, 'easy-man'))
+
+    def test_other_words_leave_the_line_in_its_voice(self):
+        """The film's line is in the voice already, from the same recording: another edit, or a plain --redo, that comes out with other
+        words takes nothing from it, and the edit it was good in begins with the go that was right."""
+        self.tool('polish.py', 'voice', 'C01', 'warm-girl'); self.mark('hears', 'Knots, once.\nNot once.'); self.tool('record.py', '--redo', 'V01'); files = ('audio/lines/V01-agnes.wav', 'audio/plain/V01-agnes.wav'); sound = [self.read(f) for f in files]
+        state = lambda: (lambda l, p: (l['verified'], p['how'], p['said_as'], p['seed'], 'other_words' in p, [self.read(f) for f in files] == sound))(self.lines()['V01'], self.lines()['V01']['takes'][0]['polish'])
+        ask = lambda: json.loads(self.tool('polish.py', 'preview', self.own, '--line', 'V01', '--words=Not once.')); good = (True, 'clean', 'warm-girl', 8, False, True); kept = (False, *good[1:]); self.assertEqual(state(), good)
+        self.tool('polish.py', 'choose', 'V01', 'studio'); self.mark('hears', 'Knots, once.'); out = self.tool('record.py', '--changed', '--redo', 'V01'); self.assertIn('NOT BUILT AGAIN, as warm-girl it said "Knots, once."', out); self.assertIn('still clean and not studio', out)
+        no = self.lines()['V01']['takes'][0]['polish']['not_built']; self.assertEqual((state(), no['how'], no['other_words'], no['verified']), (kept, 'studio', 'Knots, once.', True)); self.assertIn('0 built', self.tool('record.py', '--changed'))
+        got = ask(); self.assertEqual((got['how'], got['other_words'], got['in_film']), ('studio', 'Knots, once.', False))
+        self.tool('polish.py', 'choose', 'V01', 'default'); self.tool('record.py', '--changed'); self.assertEqual(state(), good); self.mark('hears', 'Not once.')
+        self.tool('record.py', '--redo', 'V01'); self.assertEqual(state(), good); got = ask(); self.assertTrue(got['in_film'])        # the go that was right, and not the one after the failed ones
+        with open(got['after_file'], 'rb') as fh: self.assertEqual(fh.read(), sound[0])
+        self.mark('hears', 'Knots, once.'); self.assertIn('NOT BUILT AGAIN', self.tool('record.py', '--redo', 'V01')); self.assertEqual(state(), kept); self.assertEqual(self.lines()['V01']['takes'][0]['polish']['tries'], {'clean': {'seed': 8, 'goes': 3}, 'studio': {'goes': 2}})
+        self.tool('polish.py', 'choose', 'V01', 'studio'); self.mark('hears', 'Not once.'); self.tool('record.py', '--redo', 'V01'); p = self.lines()['V01']['takes'][0]['polish']; self.assertEqual((self.lines()['V01']['verified'], p['how'], p['seed'], 'not_built' in p), (True, 'studio', 9, False))
+        self.tool('polish.py', 'choose', 'V01', 'default'); self.tool('record.py', '--changed'); self.assertEqual(state(), good)         # and back, through a line that was built with another edit
+        # a new recording has no line to keep
+        new = 'audio/raw/V01-agnes-2.own'; note = json.loads(self.read('audio/raw/V01-agnes-1.own.stt.json'))
+        with open(os.path.join(self.film, new + '.wav'), 'wb') as fh: fh.write(self.read('audio/raw/V01-agnes-1.own.wav'))
+        self.put(new + '.stt.json', json.dumps(dict(note, cut_from=note['cut_from'] - 0.1))); self.mark('hears', 'Knots, once.'); self.assertIn('STILL IN THEIR OWN VOICE', self.tool('record.py', '--redo', 'V01'))
 
     def test_a_box_that_fails_leaves_the_own_voice(self):
         """The film gets the line all the same, and the run and lines.json say why; the next one may work."""

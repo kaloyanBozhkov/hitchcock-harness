@@ -22,8 +22,8 @@ BEAT), edited by polish.py from the recording itself (raw, clean or studio: voic
 characters' lines. When a voice was chosen for the character (polish.py voice), the voice box says each line again in it after
 the edit, on this Mac, and Whisper checks its words: with other words twice, or when the voice box fails, the line is in the
 person's own voice, marked to check, and the next --redo has other goes at it. A line that is in that voice already, from the same
-recording, is never lost to a voice box that fails: it stays as it was, with the edit it had, marked to check ("not_built" in its
-polish: the edit that was wanted, and why not), until --redo. The line as it was before that is audio/plain/<VID>-<name>.wav ("plain" in lines.json): the mouth cues are made from it
+recording, is not lost to either: it stays as it was, with the edit it had, marked to check ("not_built" in its polish: the edit that was
+wanted, and why not), until --redo. The line as it was before that is audio/plain/<VID>-<name>.wav ("plain" in lines.json): the mouth cues are made from it
 (tools/blender/lipsync.py). A take filed before there was a choice is built as it was then. A recording whose words
 are not the line's is never built: the run says what was said and what the script says, and the line stays as it was.
 Writes audio/lines/<VID>-<name>.wav, audio/lines.json, audio/table-read-vN.wav/.mp3."""
@@ -117,10 +117,10 @@ def as_it_was(rec):
 
 
 def keeps(old, info):
-    """Whether the film's line is in the voice wanted already and from this very recording, when that voice can't be made now."""
-    now, t = info['polish'], next(iter((old or {}).get('takes') or []), {}); p = t.get('polish') or {}
-    same = [t.get(k) for k in ('recording', 'cut_from', 'cut_to')] == [info.get(k) for k in ('recording', 'cut_from', 'cut_to')] if info.get('recording') else t.get('raw') == info['raw']
-    return 'no_voice' in now and same and p.get('said_as') == now['said_as'] and not {'other_words', 'no_voice'} & set(p)
+    """Whether the film's line is in the voice wanted already and from this very recording, when it can't be made
+    now, or comes out with other words."""
+    now, p = info['polish'], polish.polished(old or {})
+    return bool({'other_words', 'no_voice'} & set(now)) and polish.same_take(old, info) and p.get('said_as') == now['said_as'] and not {'other_words', 'no_voice'} & set(p)
 
 
 def build_own(fn, info, wav, how, level, voice=None, words=(), language='en', plain=None, old=None):
@@ -129,7 +129,7 @@ def build_own(fn, info, wav, how, level, voice=None, words=(), language='en', pl
     may be heard then; plain: the file for the line before that; old: the line's record, which knows the goes it had."""
     src, cut = os.path.join(F, info.get('recording') or ''), (info.get('cut_from'), info.get('cut_to'))
     make = lambda **k: polish.polish(src, wav, how, *cut, level, **k) if os.path.isfile(src) else polish.polish(fn, wav, how, level=level, **k)
-    try: info['polish'] = polish.said_in(lambda voice=None, seed=None: (make(voice=voice, seed=seed, plain=plain), wav), voice, words, language, polish.edit_of(old, info['raw']), EQ) if voice else make()
+    try: info['polish'] = polish.said_in(lambda voice=None, seed=None: (make(voice=voice, seed=seed, plain=plain), wav), how, voice, words, language, polish.polished(old or {}) if polish.same_take(old, info) else {}, EQ) if voice else make()
     except ValueError as e: sys.exit(f'{info["raw"]}: {e}')
     return tuple(info['polish']['speech'])
 
@@ -235,11 +235,12 @@ def main():
             if not_so or info[0]['polish'].get('unheard'): oks = [False]
             if have and keeps(old, info[0]):
                 t, no = old['takes'][0], info[0]['polish']; had = t['polish']
-                had = dict(had, not_built=dict(how=no['how'], why=no['no_voice'], verified=had.get('not_built', old).get('verified')))
+                why = f'as {no["said_as"]} it said "{no["other_words"]}"' if 'other_words' in no else f'{no["said_as"]} could not be made: {no["no_voice"]}'
+                had = dict(had, tries=no['tries'], not_built=dict(how=no['how'], why=why, **{k: no[k] for k in ('other_words',) if k in no}, verified=had.get('not_built', old).get('verified')))
                 out.append(dict(old, text=text, tags=tags, sig=sig, verified=False, takes=[dict(t, polish=had), *old['takes'][1:]])); prev = plain
                 film.save_lines(F, out + [l for l in done.values() if l['id'] not in {o['id'] for o in out}])
-                print(f'{lid} {cast[cid]["name"]} CHECK: NOT BUILT AGAIN, {no["said_as"]} could not be made: {no["no_voice"]}\n  the film keeps the line it had in that voice'
-                      + (f', still {had["how"]} and not {no["how"]}' if had['how'] != no['how'] else '') + f'; when the voice box works: record.py --redo {lid}', flush=True)
+                print(f'{lid} {cast[cid]["name"]} CHECK: NOT BUILT AGAIN, {why}\n  the film keeps the line it had in that voice'
+                      + (f', still {had["how"]} and not {no["how"]}' if had['how'] != no['how'] else '') + f'; another go: record.py --redo {lid}', flush=True)
                 continue
         elif own:                                # a take from before: as loud as the others' lines, and nothing else done to it
             is_ = speech_level(joined); film.even(joined, new, level - is_ if is_ is not None else 0.0)

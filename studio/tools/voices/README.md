@@ -155,10 +155,10 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
   said at the same moments, and heard more clearly. When a voice was chosen for a line that a scene has already, run `dialogue.py`
   and `lipsync.py` for the scene again.
 - **Whisper checks the words.** With other words, the line is tried once more. With other words again, or when the voice box fails,
-  the line is in the film in the person's own voice, marked to check, and the run says why; `--redo` has other goes at it.
-  `takes[0].polish` has `said_as`, and then `other_words` or `no_voice`. A line that is in the voice already and can't be
-  built again, because another edit was chosen and the voice box fails, stays as it was: marked to check, with `not_built` (the edit
-  that was wanted, and why not). `--changed` leaves it, `--redo` tries again. A preview is checked in the same way.
+  a new recording is in the film in the person's own voice, marked to check, and the run says why; `--redo` has other goes at it.
+  `takes[0].polish` has `said_as`, and then `other_words` or `no_voice`. A line that is in the voice already, from the same
+  recording, stays as it was: marked to check, with `not_built` (the edit that was wanted, and why not). `tries` has what is known
+  of each edit: the seed that was right goes first the next time. `--changed` leaves it, `--redo` tries again. A preview is checked in the same way.
 - **How long it takes** differs from Mac to Mac: `voice_box.py measure` tries the graphics chip and the processor, and the quicker one
   is used from then on. The model is loaded once for all the lines of a run, and one run at a time uses it.
 - **Where it lives:** `voice-box/` in the app's harness folder. `voice_box.py remove` takes it off again; the lines it made stay.

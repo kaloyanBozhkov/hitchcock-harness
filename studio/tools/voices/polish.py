@@ -324,21 +324,24 @@ def in_voice(y, voice, seed=None):
     os.replace(fh.name, kept); return z
 
 
-def said_in(make, voice, words, language, was=None, eq=None):
+def said_in(make, how, voice, words, language, was=None, eq=None):
     """A line said in another voice, checked: make(voice=, seed=) builds its file and returns (what polish() does, the file); words: what
     may be heard in it. Two goes; with other words both times, or when the voice box fails, it is in the person's own voice, and says
-    so: {said_as, seed} or {said_as, other_words, goes} or {said_as, no_voice}, and unheard when Whisper does not run here. was: what
-    it was before, whose goes are not made again."""
+    so: {said_as, seed} or {said_as, other_words} or {said_as, no_voice}, and unheard when Whisper does not run here. was: what it was
+    before. tries: what is known of each edit in this voice, {how: {seed: the one that was right, goes: how many were made}}, since an
+    edit makes another sound of the same seed. The one that was right goes first, and none that was wrong is made again."""
     import voice_box
-    was = was if (was or {}).get('said_as') == voice else {}; first = was.get('goes', 0) if 'other_words' in was else (was.get('seed') or voice_box.SEED) - voice_box.SEED
+    tries = dict((was or {}).get('tries') or {}) if (was or {}).get('said_as') == voice else {}; mine = tries.get(how, {}); more = mine.get('goes', 0)
+    goes = ([mine['seed'] - voice_box.SEED] if 'seed' in mine else []); goes += [n for n in range(more, more + voice_box.GOES) if n not in goes][:voice_box.GOES - len(goes)]
     try:
-        for go in range(first, first + voice_box.GOES):
+        for go in goes:
             got, wav = make(voice=voice, seed=voice_box.SEED + go)
             try: heard = film.stt_text(wav, language) if words else None
             except (SystemExit, OSError, ValueError, subprocess.SubprocessError): heard = None
-            if heard is None or film.canon(heard, eq) in [film.canon(w, eq) for w in words]: return dict(got, seed=voice_box.SEED + go, **(dict(unheard=True) if heard is None else {}))
-        return dict(make()[0], said_as=voice, other_words=heard, goes=first + voice_box.GOES)
-    except NoVoice as e: return dict(make()[0], said_as=voice, no_voice=str(e))
+            if heard is None or film.canon(heard, eq) in [film.canon(w, eq) for w in words]:
+                return dict(got, seed=voice_box.SEED + go, tries={**tries, how: dict(seed=voice_box.SEED + go, goes=max(more, go + 1))}, **(dict(unheard=True) if heard is None else {}))
+        return dict(make()[0], said_as=voice, other_words=heard, tries={**tries, how: dict(mine, goes=max(more, goes[-1] + 1))})
+    except NoVoice as e: return dict(make()[0], said_as=voice, no_voice=str(e), tries=tries)
 
 
 def written(y, dst, level):
@@ -431,9 +434,10 @@ def said_as(l):
     return polished(l).get('said_as')
 
 
-def edit_of(l, raw):
-    """What polish() and said_in() said of a line when it was built from the take raw; {} for another take."""
-    return next((t['polish'] for t in (l or {}).get('takes') or [] if t.get('polish') and t.get('raw') == raw), {})
+def same_take(l, info):
+    """Whether a line was built from this very stretch of this recording, whatever its take is called."""
+    t = next(iter((l or {}).get('takes') or []), {}); of = ('recording', 'cut_from', 'cut_to') if info.get('recording') else ('raw',)
+    return bool(t) and [t.get(k) for k in of] == [info.get(k) for k in of]
 
 
 def edited(l):
@@ -486,7 +490,8 @@ def preview(F, src, line=None, how=None, voice=None, words=None, language='en'):
         line_ = next((l for l in film.load_lines(F) if l['id'] == line), None)
     how = how or chosen(F, line, (line_ or {}).get('character')) or DEFAULT; level = film_level(F, film.load_lines(F)); cut = note.get('cut_from'), note.get('cut_to')
     voice = (voice if voice != 'own' else None) if voice else voice_of(F, (line_ or {}).get('character'))
-    was = edit_of(line_, os.path.relpath(take, F)) if voice and note else {}; was = {k: was[k] for k in ('said_as', 'seed') if 'seed' in was}      # the go that the film has
+    was = polished(line_) if voice and note and line_ and same_take(line_, dict(note, raw=os.path.relpath(take, F))) else {}; right = (was.get('tries') or {}).get(how, {}).get('seed')
+    was = dict(said_as=was['said_as'], tries={how: dict(seed=right, goes=right - voice_box.SEED + 1)}) if right else {}      # the go that the film has, or had
     try: which = voice_box.key(voice) if voice else ()
     except voice_box.BoxError as e: raise ValueError(str(e)) from None
     with open(src, 'rb') as fh: key = hashlib.sha1(fh.read() + repr((VERSION, os.path.basename(F), how, cut, level, words_beside(src), *which, *([words, sorted(was.items())] if voice else []))).encode()).hexdigest()[:20]
@@ -502,7 +507,7 @@ def preview(F, src, line=None, how=None, voice=None, words=None, language='en'):
             polish(src, os.path.join(tmp, 'before.wav'), 'raw', *cut, level); after = os.path.join(tmp, 'after.wav')
             make = lambda voice=None, seed=None: (polish(src, after, how, *cut, level, voice, seed), after)
             heard = ' '.join(w['text'] for w in words_beside(src) or [] if (cut[0] or 0) <= (w['start'] + w['end']) / 2 <= (cut[1] or 1e9))
-            got = said_in(make, voice, [w for w in (words, heard) if w], language, was) if voice else make()[0]
+            got = said_in(make, how, voice, [w for w in (words, heard) if w], language, was) if voice else make()[0]
             if 'no_voice' in got: raise NoVoice(got['no_voice'])                # nothing to keep: the next one may work
             with open(os.path.join(tmp, 'preview.json'), 'w', encoding='utf-8') as fh: json.dump(dict(got, film=os.path.basename(F)), fh, indent=1, ensure_ascii=False)     # whose it is: the app gives it for no other
             shutil.rmtree(d, ignore_errors=True); os.replace(tmp, d)           # whole or not at all: the page may be reading it
