@@ -342,11 +342,12 @@ def apply(B):
         if face.get('mouth') in PLAYED:
             said, shown = play(face, C, B.fps, B.frames, st['min_hold_frames'], [moods.shows(w) for w in felt]); n = len(changes(shown)) - 1
             if C: modes.append(C['mode'])
+        held = moods.shut_frames(json.loads(S.sc.get(moods.SHUT) or '[]'), tag, B.fps, B.frames) if face.get('blink') not in (None, 'none') else closed          # (close_eyes())
         if st['blink'] and face.get('blink') not in (None, 'none'):
-            at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {g for f, u in enumerate(up, 1) if u for g in range(f - gap, f + gap + 1)}); shut = blink_frames(B.fps)
+            at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {g for f, u in enumerate(map(max, up, held), 1) if u for g in range(f - gap, f + gap + 1)}); shut = blink_frames(B.fps)
             closed = [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)]
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
-        if face.get('blink') not in (None, 'none'): closed = [int(a or b) for a, b in zip(closed, moods.shut_frames(json.loads(S.sc.get(moods.SHUT) or '[]'), tag, B.fps, B.frames))]
+        closed = [int(a or b) for a, b in zip(closed, held)]
         if face.get('mouth') == 'shape_keys':
             for name, values in key_tracks(face, shown, felt, C, B.fps, closed).items(): key_shape(m['meshes'], name, values)
         elif face.get('mouth') == 'texture': key_mouth(m['meshes'], shown)

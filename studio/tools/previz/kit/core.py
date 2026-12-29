@@ -299,14 +299,21 @@ def key_glow(m, t, strength=None, rgb=None, interp=None):
     if interp: set_interp(m.node_tree, interp, t0=t, t1=t)
 def show(objs, t, on=True):
     """key visibility of objects (and their children) from t s on; what the beauty pass keeps hidden (beauty_hidden: a bound
-    figure's grey parts, a path C rig's root, armature and Empties) is left as it is, and so is what a character's model has off (hh_off:
-    its glasses), unless it is asked for itself (part())"""
+    figure's grey parts, a path C rig's root, armature and Empties) is left as it is. What a character's model has off (hh_off: its glasses)
+    shows only once it is asked for itself (part()), and from then on goes and comes back with the character"""
     if not isinstance(objs, (list, tuple)): objs = [objs]
     for o in objs:
         for x in [o] + list(o.children_recursive):
-            if x.get('beauty_hidden') or (x.get('hh_off') and x not in objs): continue
+            if x.get('beauty_hidden'): continue
+            if x.get('hh_off'): _show_worn(x, F(t), on, itself=x is o); continue
             x.hide_render = not on; x.keyframe_insert('hide_render', frame=F(t)); _interp_at(x, 'hide_render', F(t), 'CONSTANT')
             x.hide_viewport = not on; x.keyframe_insert('hide_viewport', frame=F(t)); _interp_at(x, 'hide_viewport', F(t), 'CONSTANT')
+def _show_worn(x, f, on, itself):
+    """show() of a thing its character's model has off: from FRAME f on, the thing itself (part()) or the character that has it. Keyed anew from both (cast.seen())"""
+    from .cast import seen
+    said = json.loads(x.get('hh_shown') or '[{}, {}]'); said[0 if itself else 1][str(f)] = bool(on); x['hh_shown'] = json.dumps(said)
+    for g, there in seen(*({int(k): v for k, v in d.items()} for d in said)):
+        for path in ('hide_render', 'hide_viewport'): setattr(x, path, not there); x.keyframe_insert(path, frame=g); _interp_at(x, path, g, 'CONSTANT')
 def drift(o, path='location', idx=0, strength=0.5, period=8.0, phase=0.0):
     """slow random wander (an F-curve noise modifier) on o.<path>[idx] around its current value; period in s"""
     o.keyframe_insert(path, frame=1, index=idx); fc = fcurve(o, path, idx)
