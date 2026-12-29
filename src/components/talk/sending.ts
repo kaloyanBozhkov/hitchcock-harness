@@ -1,0 +1,198 @@
+// How a recording gets to the Mac while it runs: in pieces, in order, from what the Mac says it has (src/lib/talk.ts). Not React, and the
+// road to the Mac is handed in, so that each way it can go wrong is tested without one (scripts/talk-page-test.ts).
+//
+//   begin ─→ piece, piece, … ─→ (it ends) ─→ end ─→ landed: the talk has it, and the page lets go of the sound
+//     ↑          │  no answer (asleep, no connection, an answer that got lost): the same again, after a while, for as long as it takes
+//     │          │  a gap: on from what the Mac has · no room, or too many on their way: said, and tried again
+//     └── 410 ───┘  closed meanwhile, or ended and there is more: begun again under its own id, and on from what is there
+//
+// A recording is held here in whole until the talk has all of it, also one the Mac refuses; the last one a while longer, since a phone
+// that was locked may hand over its last piece after the end. One at a time, in the order they were recorded, so that the parts come
+// in that order.
+import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
+
+/** What came back: `status` 0 when nothing did. */
+export interface Reply { status: number; have?: number; view?: TalkView; error?: string }
+export interface Road {
+  begin: (b: BeginBody) => Promise<Reply>;
+  piece: (take: string, offset: number, bytes: Blob) => Promise<Reply>;
+  end: (b: EndBody) => Promise<Reply>;
+}
+/** away: the Mac does not answer · room: its disk is full · busy: not now, `why` says it · refused: it had all of this one and can't use it,
+ *  so only more of it, or a press, tries again. With any other, it is tried again by itself for as long as the page has it. */
+export type Trouble = 'away' | 'room' | 'busy' | 'refused';
+/** A recording that is not with the Mac yet. */
+export interface Sending extends BeginBody {
+  /** The Mac has it up to this second. */
+  saved: number;
+  trouble?: Trouble;
+  why?: string;
+  /** No piece of it is to come any more, as far as the phone says. */
+  last?: true;
+  /** It is over: how, how long it is, and its address in this page, to listen to it. */
+  ended?: { how: EndBody['how']; seconds: number; url: string };
+}
+
+/** The most in one request, and the least: one that does not get through is halved for the next, and one that does is doubled. */
+export const SLICE = 256 * 1024;
+export const SMALLEST = 16 * 1024;
+const AWAY_MS = [1000, 2000, 4000, 8000];
+const LATER_MS = 10_000;
+
+interface Held { is: Sending; blobs: Blob[]; bytes: number; /** The second up to which so many bytes have it. */ marks: { bytes: number; upTo: number }[]; begun: boolean; have: number; /** How many bytes it had when the Mac did not know it the last time. */ lostAt?: number; /** It was turned away, and the others go first for a while. */ rests?: true }
+
+export function createSending(road: Road, letGo: (url: string) => void = () => undefined) {
+  const held = new Map<string, Held>();
+  /** Let go of, and there again when a piece still comes: the last one that landed or had nothing in it, and whatever the owner removed. */
+  const past = new Map<string, Held>();
+  let landed: string | undefined;
+  const letLand = (h: Held) => {
+    const { take } = h.is;
+    if (landed) past.delete(landed);
+    landed = take;
+    held.delete(take);
+    past.set(take, { ...h, is: { ...h.is, ended: undefined, trouble: undefined, why: undefined } });
+  };
+  let shown: readonly Sending[] = [];
+  const listeners = new Set<() => void>();
+  const landings = new Set<(v: TalkView) => void>();
+  const show = () => { shown = [...held.values()].map((h) => h.is); listeners.forEach((f) => f()); };
+  const change = (h: Held, p: Partial<Sending>) => {
+    if ((Object.keys(p) as (keyof Sending)[]).every((k) => h.is[k] === p[k])) return;
+    h.is = { ...h.is, ...p };
+    show();
+  };
+
+  let going = false;
+  let misses = 0;
+  let slice = SLICE;
+  let skip: (() => void) | undefined;
+  const pause = (ms: number) => new Promise<void>((done) => {
+    const over = () => { clearTimeout(t); skip = undefined; done(); };
+    const t = setTimeout(over, ms);
+    skip = over;
+  });
+
+  /** Says what stands in the way, and waits. `all`: the Mac had the whole recording. */
+  async function trouble(h: Held, r: Reply, all = false): Promise<void> {
+    if (r.status === 507) { change(h, { trouble: 'room', why: r.error }); await pause(LATER_MS); return; }
+    if (r.status === 409) { change(h, { trouble: 'busy', why: r.error }); await pause(LATER_MS); return; }
+    if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
+      if (all && r.status === 422) { change(h, { trouble: 'refused', why: r.error }); return; }
+      change(h, { trouble: 'busy', why: r.error });
+      h.rests = true;
+      setTimeout(() => { h.rests = undefined; void go(); }, LATER_MS);
+      return;
+    }
+    // the first miss may be one lost answer: it is said from the second on
+    if (misses > 0) change(h, { trouble: 'away', why: undefined });
+    await pause(AWAY_MS[Math.min(misses++, AWAY_MS.length - 1)]);
+  }
+
+  /** The next thing to say to the Mac about this one; undefined while there is nothing. */
+  function next(h: Held): (() => Promise<Reply>) | undefined {
+    const { take, ext, language, part, ended } = h.is;
+    if (!h.begun) return () => road.begin({ take, ext, language, ...(part ? { part } : {}) });
+    const at = h.have;
+    if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + slice));
+    return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
+  }
+
+  async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
+    const { begun, have: had, bytes, is: { ended } } = h;
+    const sound = begun && had < bytes;
+    const r = await say().catch((): Reply => ({ status: 0 }));
+    if (sound && !r.status) slice = Math.max(SMALLEST, slice / 2);
+    else if (sound && r.status === 200 && r.have === had + slice) slice = Math.min(SLICE, slice * 2);
+    const ok = r.status >= 200 && r.status < 300;
+    if (ok && r.view) {
+      if (!r.view.parts.some((p) => [p, ...(p.others ?? [])].some((x) => x.take === h.is.take))) { await trouble(h, { status: 0 }); return; }
+      misses = 0;
+      if (h.bytes > bytes) return;                          // more of it came meanwhile
+      letLand(h);
+      show();
+      landings.forEach((f) => f(r.view!));
+      if (h.is.ended) letGo(h.is.ended.url);
+      return;
+    }
+    if (r.status === 410 && begun) {
+      const still = h.lostAt === had;
+      Object.assign(h, { begun: false, have: 0, lostAt: had });
+      change(h, { saved: 0 });
+      if (still) await trouble(h, { status: 0 });           // begun again, and unknown all the same: not at once for ever
+      return;
+    }
+    if ((ok || r.status === 409) && r.have !== undefined) {
+      h.begun = true;
+      h.have = Math.max(0, Math.min(r.have, h.bytes));
+      // an answer that brings nothing on is as good as none: it would be asked for ever, at once
+      if (begun && h.have === had) { await trouble(h, { status: 0 }); return; }
+      misses = 0;
+      change(h, { trouble: undefined, why: undefined, saved: h.marks.reduce((s, m) => (m.bytes <= h.have ? Math.max(s, m.upTo) : s), 0) });
+      return;
+    }
+    // what came while the Mac looked at it is not refused with it
+    await trouble(h, ok ? { status: 0 } : r, !!ended && begun && had >= bytes && h.bytes === bytes);
+  }
+
+  async function go(): Promise<void> {
+    if (going) return;
+    going = true;
+    try {
+      for (;;) {
+        // one that runs and has nothing new lets a late piece of an earlier one by
+        const h = [...held.values()].find((x) => x.is.trouble !== 'refused' && !x.rests && next(x));
+        if (!h) return;
+        await step(h, next(h)!);
+      }
+    } finally { going = false; }
+  }
+
+  return {
+    /** A recording runs. */
+    begin: (b: BeginBody) => { held.set(b.take, { is: { ...b, saved: 0 }, blobs: [], bytes: 0, marks: [], begun: false, have: 0 }); show(); void go(); },
+    /** More of it. `upTo`: with this it is there up to this second. */
+    piece: (take: string, blob: Blob, upTo: number) => {
+      const was = past.get(take);
+      if (was) { past.delete(take); held.set(take, was); }
+      const h = held.get(take);
+      if (!h) return;
+      h.blobs.push(blob);
+      h.bytes += blob.size;
+      h.marks.push({ bytes: h.bytes, upTo });
+      if (h.is.trouble === 'refused') change(h, { trouble: undefined, why: undefined });
+      void go();
+    },
+    /** It is over, and there was nothing in it so far. */
+    drop: (take: string) => { const h = held.get(take); if (h) { letLand(h); show(); } },
+    /** The phone has nothing more of it. */
+    last: (take: string) => { const h = held.get(take); if (h) change(h, { last: true }); },
+    /** The owner wants nothing more of it, as far as they have heard it. */
+    remove: (take: string) => {
+      const h = held.get(take);
+      if (!h) return;
+      held.delete(take);
+      past.set(take, { ...h, is: { ...h.is, ended: undefined, trouble: undefined, why: undefined } });
+      show();
+      if (h.is.ended) letGo(h.is.ended.url);
+    },
+    /** That was all of it; said once more when a late piece came. */
+    end: (take: string, ended: NonNullable<Sending['ended']>) => {
+      const h = held.get(take);
+      if (!h) return;
+      const was = h.is.ended?.url;
+      change(h, { ended });
+      if (was) letGo(was);
+      void go();
+    },
+    /** Another go at one that was refused. */
+    again: (take: string) => { const h = held.get(take); if (h) { change(h, { trouble: undefined, why: undefined }); void go(); } },
+    /** The connection may be back: no more waiting. */
+    nudge: () => { for (const h of held.values()) h.rests = undefined; if (skip) skip(); else void go(); },
+    get: () => shown,
+    subscribe: (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
+    /** The talk as it is with a recording that has just landed. */
+    onLanded: (f: (v: TalkView) => void) => { landings.add(f); return () => { landings.delete(f); }; },
+  };
+}
+export type Sender = ReturnType<typeof createSending>;

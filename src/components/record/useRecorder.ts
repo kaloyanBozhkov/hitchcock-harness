@@ -1,11 +1,11 @@
 'use client';
-// The record page's recorder (recorder.ts) with the browser behind it. What Safari needs, it needs here:
+// The recorder (recorder.ts) of the record page, and of a talk, with the browser behind it. What Safari needs, it needs here:
 // - mp4 first: Safari records nothing else, and an iPhone plays it back everywhere;
 // - no echo cancelling, noise suppression or automatic level: the studio cleans up lightly by itself;
 // - the level meter's AudioContext is made in the tap, before the microphone is asked for, or it never runs;
 // - the microphone is open for one recording only, so that playing goes to the loudspeaker.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { createRecorder, type Mic, type Recorder, type RecorderState, type Running, type Take } from './recorder';
+import { createRecorder, type Keeping, type Mic, type Recorder, type RecorderState, type Running, type Take } from './recorder';
 
 const TYPES: { mime: string; ext: 'm4a' | 'webm' }[] = [{ mime: 'audio/mp4', ext: 'm4a' }, { mime: 'audio/webm;codecs=opus', ext: 'webm' }, { mime: 'audio/webm', ext: 'webm' }];
 const SOUND: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
@@ -49,9 +49,9 @@ const browser: Mic = {
 const IDLE: RecorderState = { phase: 'idle' };
 const STILL: Running = { seconds: 0, level: 0 };
 
-/** The page's one recorder; `onTake` is the one of the first drawing. */
-export function useRecorder(onTake: (t: Take) => void): { recorder: Recorder; state: RecorderState } {
-  const [recorder] = useState(() => createRecorder(browser, onTake));
+/** The page's one recorder; `onTake` and `keeping` are those of the first drawing. */
+export function useRecorder(onTake: (t: Take) => void, keeping?: Keeping): { recorder: Recorder; state: RecorderState } {
+  const [recorder] = useState(() => createRecorder(browser, onTake, keeping));
   const state = useSyncExternalStore(recorder.subscribe, recorder.get, () => IDLE);
   useEffect(() => () => recorder.leave(), [recorder]);
   return { recorder, state };
