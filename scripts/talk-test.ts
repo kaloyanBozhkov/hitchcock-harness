@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { TalkError, TalkList, TalkView } from '../src/lib/talk';
@@ -22,7 +23,7 @@ import type { TalkError, TalkList, TalkView } from '../src/lib/talk';
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'talk-test-')));
 const talks = path.join(root, 'assets', 'talks');
 mkdirSync(path.join(root, 'assets'));
-Object.assign(process.env, { HARNESS_FILM_REPO: root, HARNESS_DRIVE_ROOT: path.join(root, 'assets'), HARNESS_LIBRARY: path.join(root, 'assets', 'library'), HARNESS_DIR: path.join(root, 'harness'), HARNESS_ALMA_DRYRUN: '1' });
+Object.assign(process.env, { HARNESS_FILM_REPO: root, HARNESS_DRIVE_ROOT: path.join(root, 'assets'), HARNESS_LIBRARY: path.join(root, 'assets', 'library'), HARNESS_DIR: path.join(root, 'harness'), HARNESS_ALMA_DRYRUN: '1', HARNESS_FFPROBE: path.join(root, 'ffprobe') });
 delete process.env.MOCK;
 
 let checks = 0;
@@ -36,7 +37,9 @@ const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('he
 const all = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath, e.name); return [path.relative(dir, f), sha(readFileSync(f))]; }));
 
 async function main(): Promise<void> {
-  const { ffmpegBin, pythonBin } = await import('../src/server/config');
+  const { ffmpegBin, pythonBin, onPath } = await import('../src/server/config');
+  // while `hangs` is there, ffprobe never ends and does not care about being told to; it says in `asked` that it was
+  writeFileSync(path.join(root, 'ffprobe'), `#!/bin/sh\ncd '${root}'\nif [ -e hangs ]; then echo x >> asked; trap '' TERM; while :; do sleep 0.2; done; fi\nexec '${onPath('ffprobe')}' "$@"\n`, { mode: 0o755 });
   const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external');
   const list = await import('../src/app/api/talks/route');
   const one = await import('../src/app/api/talks/[slug]/route');
@@ -435,6 +438,24 @@ async function main(): Promise<void> {
   check('…one that was begun goes on', (await piece('spoon', 'take-0010', 0, six)).status === 200 && (await post('spoon', 'end', { take: 'take-0010', bytes: six.length, how: 'stop' })).status === 200);
   fsp.statfs = statfs;
 
+  // ---- an ffprobe that hangs
+  const hangs = (on: boolean) => (on ? writeFileSync(path.join(root, 'hangs'), '') : rmSync(path.join(root, 'hangs')));
+  const timed = async <T>(run: () => Promise<T>): Promise<[T, number]> => { const t = Date.now(); return [await run(), Date.now() - t]; };
+  process.env.HARNESS_RECORD_PROBE_MS = '700';
+  mkdirSync(dir('blind')); copyFileSync(dir('spoon', 'talk.json'), dir('blind', 'talk.json'));
+  await start('blind', 'take-0001'); await piece('blind', 'take-0001', 0, six);
+  hangs(true);
+  const [stuck, took] = await timed(() => post('blind', 'end', { take: 'take-0001', bytes: six.length, how: 'stop' }));
+  check('it is stopped at its limit, though it does not listen; the recording stays as it is', stuck.status === 409 && stuck.body.have === undefined && took < 1500 && statSync(dir('blind', '.incoming/take-0001.m4a')).size === six.length, [stuck, took]);
+  const cp = (await import('node:child_process')).default;
+  const { execFile } = cp;
+  cp.execFile = (() => ({})) as never; syncBuiltinESMExports();
+  const [never, waited] = await timed(() => soundOf(path.join(root, 'six.m4a')).then(() => 'read', (x: Error) => x.message));
+  cp.execFile = execFile; syncBuiltinESMExports();
+  check('one that cannot be ended at all: nobody waits for it longer', never.includes('ffprobe did not run') && waited < 2500, [never, waited]);
+  hangs(false);
+  delete process.env.HARNESS_RECORD_PROBE_MS;
+
   // ---- broken files, and other folders
   const before = readFileSync(dir('spoon', 'page.json'), 'utf8');
   await start('spoon', 'take-0012');
@@ -446,7 +467,7 @@ async function main(): Promise<void> {
   check('…mended: nothing was lost', (await post('spoon', 'end', { take: 'take-0012', bytes: six.length, how: 'stop' })).body.parts.at(-1)?.take === 'take-0012');
   symlinkSync(path.join(root, 'elsewhere'), dir('linked'));
   check('a link to another folder is no talk', (await start('linked', 'take-0001')).status === 404 && outside() === there);
-  const names = readdirSync(root).filter((f) => !/\.(m4a|webm|mp4|wav)$/.test(f)).sort();
+  const names = readdirSync(root).filter((f) => !/\.(m4a|webm|mp4|wav)$|^(ffprobe|asked)$/.test(f)).sort();
   check('nothing was written outside the talks but the app\'s own log', names.join() === 'assets,elsewhere,harness' && readdirSync(path.join(root, 'assets')).join() === 'talks' && readdirSync(path.join(root, 'harness')).join() === 'writes.log', names);
   const was = all(dir('spoon', 'recordings'));
   await post('spoon', 'out', { part: 'P02', out: true, rev: (await look('spoon')).rev });
