@@ -36,3 +36,4 @@ Read by `tools/takes/verify_clip.py` (a take's `stt.json`), `tools/release/make_
   Another model: set `HARNESS_WHISPER_MODEL` (for example `medium.en`, slower and about 1.5 GB). For another language
   than English, `stt_words(path, language='bg')` adds `--language bg` and takes `large-v3-turbo`, since a model that ends in
   `.en` knows English only; a film says it in `voices/spec.py` (`LANGUAGE`), for the lines `record.py` and `own_voice.py` check.
+  `--only 0-6.5,6.5-12` hears only these seconds, each piece for itself, with the times of the whole file.

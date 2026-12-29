@@ -15,19 +15,28 @@ export function countWords(view: TalkView, sending: readonly Sending[]): string 
   return lengths.length ? `${plural(lengths.length, 'part')}, ${clock(lengths.reduce((a, b) => a + b, 0))}` : 'Nothing recorded yet';
 }
 
+/** Of sound that is in the page alone. */
+export const STAY = 'Keep this page open until it’s saved.';
+
 /** What keeps the sound from the Mac, and what to do. `runs`: it records now. */
 export function troubleWords(sending: readonly Sending[], runs: boolean): string | undefined {
-  const s = sending.find((x) => x.trouble && x.trouble !== 'refused');
+  const s = sending.find((x) => x.trouble && x.trouble !== 'refused' && x.trouble !== 'gone');
   const go = runs ? 'Recording goes on. ' : '';
-  if (s?.trouble === 'away') return `${go}Your Mac doesn’t answer: keep this page open.${runs ? '' : ' The rest goes up by itself.'}`;
-  if (s?.trouble === 'room') return `${go}Your Mac has no room for it. Free some space there, and keep this page open.`;
-  return s && `${go}${s.why ?? 'Your Mac can’t take it now.'} Keep this page open.`;
+  if (runs && sending.some((x) => x.trouble === 'gone')) return `${go}This talk is not on your Mac any more. ${sending.some((x) => x.loose) ? 'Keep this page open afterwards.' : 'What you say is kept on this phone.'}`;
+  const loose = sending.some((x) => x.loose);
+  if (!s) return loose ? STAY : undefined;
+  const why = s.trouble === 'away' ? 'Your Mac doesn’t answer.' : s.trouble === 'room' ? 'Your Mac has no room for it: free some space there.' : s.why ?? 'Your Mac can’t take it now.';
+  return `${go}${why} ${loose ? STAY : runs ? 'What you say is kept on this phone.' : 'It’s kept on this phone, and goes up when this page is open and your Mac takes it.'}`;
 }
 
 /** Whether all that was recorded on this page is on the Mac, or all of one recording. Whatever says safe, saved, kept or done asks this. */
 export const onMac = (sending: readonly Sending[], take?: string): boolean => !sending.some((s) => take === undefined || s.take === take);
-/** The Mac can't use it, and the phone has no more of it: only the owner can do something about it now. */
-export const givenUp = (s: Sending): boolean => s.trouble === 'refused' && !!s.last;
+/** Whether everything of this talk is on the Mac: nothing is held here, and nothing in another tab of this phone (`elsewhere`, unknown until the
+ *  first look). */
+export const allOnMac = (sending: readonly Sending[], elsewhere: number | undefined): boolean => onMac(sending) && elsewhere === 0;
+const ELSEWHERE = 'A recording is still in another tab of this page. Open that tab, or close it.';
+/** The Mac can't use it and the phone has no more of it, or its talk is gone: only the owner can do something about it now. */
+export const givenUp = (s: Sending): boolean => (s.trouble === 'refused' && !!s.last) || s.trouble === 'gone';
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
 
@@ -61,19 +70,23 @@ export function askWhich(last: Last | undefined, view: TalkView, sending: readon
 export function unsentWords(sending: readonly Sending[]): string | undefined {
   if (!sending.length) return undefined;
   const long = sending.reduce((s, x) => s + (x.ended?.seconds ?? 0), 0);
-  return `${long >= 1 ? clock(long) : 'Something'} of it is not on your Mac yet. Keep this page open.`;
+  if (sending.every(givenUp)) return 'A recording of it is not on your Mac. Open the talk to try it again.';
+  return `${long >= 1 ? clock(long) : 'Something'} of it is not on your Mac yet. ${sending.some((s) => s.loose) ? STAY : 'It’s kept on this phone, and goes up from here.'}`;
 }
 
 /** Under "I'm done", before it is pressed. */
-export function beforeDone(sending: readonly Sending[]): string {
-  if (onMac(sending)) return 'You can still add a part afterwards.';
+export function beforeDone(sending: readonly Sending[], elsewhere: number | undefined): string {
+  if (allOnMac(sending, elsewhere)) return 'You can still add a part afterwards.';
+  if (onMac(sending) && elsewhere) return ELSEWHERE;
   return sending.every(givenUp) ? 'A recording above is not on your Mac. Try it again, or remove it.' : 'First, everything has to be on your Mac.';
 }
 
 /** After "I'm done". A text is promised only where somebody writes it, and nothing is safe that is only in this page. */
-export function doneWords(view: TalkView, sending: readonly Sending[]): string {
+export function doneWords(view: TalkView, sending: readonly Sending[], elsewhere: number | undefined): string {
   const back = 'Go back to the chat and say you’re done.';
-  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every(givenUp) ? 'Try the recording above again, or remove it.' : 'Keep this page open.'}`;
+  if (!onMac(sending)) return `Not everything is on your Mac yet. ${sending.every(givenUp) ? 'Try the recording above again, or remove it.' : sending.some((s) => s.loose) ? STAY : 'The rest goes up while this page is open.'}`;
+  if (elsewhere === undefined) return 'Looking for sound that is still on this phone…';
+  if (elsewhere) return ELSEWHERE;
   if (view.coming.length) return 'A part is still on its way to your Mac.';
   if (view.complete) return `All written down. ${back}`;
   const mine = view.parts.filter((p) => !p.out);
@@ -81,3 +94,6 @@ export function doneWords(view: TalkView, sending: readonly Sending[]): string {
   if (!is('waits', 'writing')) return `It’s all safe on your Mac. ${is('failed') ? 'Not all of it is written down: press Try again at that part.' : back}`;
   return `Your Mac is writing it down: ${is('written', 'nothing')} of ${plural(mine.length, 'part')}.`;
 }
+
+/** After "Use the new one", until the Mac has heard of it. `loose`: only this page knows. */
+export const wishWords = (loose?: boolean): string => `The new one counts as soon as this page reaches your Mac.${loose ? ' Keep it open until then.' : ''}`;

@@ -8,7 +8,8 @@ import { Btn, Card } from '@/components/shell/atoms';
 import { clock, Note, plural } from '@/components/record/parts';
 import { AWAY, fetchJson, post } from './road';
 import { unsentWords } from './say';
-import { useAsksBeforeClosing, useUnsent } from './useTalk';
+import { Stray } from './Stray';
+import { sendLeft, useAsksBeforeClosing, useUnsent } from './useTalk';
 
 const AGAIN_MS = 4000;
 const STATE: Record<TalkCard['state'], string> = { open: 'not done yet', done: 'done', complete: 'written down' };
@@ -24,7 +25,7 @@ export function TalkStart() {
   const [starting, setStarting] = useState(false);
   const field = useId();
   const unsent = useUnsent();
-  useAsksBeforeClosing(unsent.size > 0);
+  useAsksBeforeClosing([...unsent.values()].flat().some((s) => s.loose));
 
   const read = useCallback(async () => {
     const { status, data } = await fetchJson<TalkList>('/api/talks');
@@ -43,6 +44,14 @@ export function TalkStart() {
     return () => clearInterval(t);
   }, [error, read]);
 
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible') sendLeft(); };
+    look();
+    document.addEventListener('visibilitychange', look);
+    const t = setInterval(look, AGAIN_MS);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); };
+  }, []);
+
   const start = async (e: React.FormEvent) => {
     e.preventDefault();
     if (starting) return;
@@ -55,7 +64,7 @@ export function TalkStart() {
   };
 
   // a talk with sound that is only here is named also when the Mac can't say which talks there are
-  const rows: (Pick<TalkCard, 'slug' | 'title'> & Partial<TalkCard>)[] = [...[...unsent.keys()].filter((s) => !list?.talks.some((t) => t.slug === s)).map((slug) => ({ slug, title: 'The talk you just recorded' })), ...(list?.talks ?? [])];
+  const rows: (Pick<TalkCard, 'slug' | 'title'> & Partial<TalkCard>)[] = [...[...unsent].filter(([s, x]) => !list?.talks.some((t) => t.slug === s) && x.some((y) => y.trouble !== 'gone')).map(([slug]) => ({ slug, title: 'The talk you just recorded' })), ...(list?.talks ?? [])];
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col gap-6 px-4 pb-8 pt-[max(24px,env(safe-area-inset-top))]">
       <header className="flex flex-col gap-1.5">
@@ -70,6 +79,7 @@ export function TalkStart() {
         {list?.room === false && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
         <Btn type="submit" primary disabled={starting} className="h-auto min-h-16 w-full justify-center rounded-full text-[20px] font-semibold">Start a talk</Btn>
       </form>
+      {[...unsent].map(([slug, sending]) => <Stray key={slug} slug={slug} sending={sending} />)}
       {rows.length > 0 && (
         <section aria-labelledby={`${field}-earlier`} className="flex flex-col gap-2">
           <h2 id={`${field}-earlier`} className="m-0 text-[15px] font-medium text-sub">Earlier talks</h2>
