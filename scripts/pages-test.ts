@@ -156,6 +156,13 @@ async function main(): Promise<void> {
     const b2 = buildScene({ ...s2, previz: { take: 2, lines: [] } }, READING_PACE, 24);
     ok('plan: a spoken line the previz lacks is still a mismatch', !!b2.timing.why, b2.timing);
 
+    // …and one marked *(off)*, a Blender film's narrator, is spoken in the take: a previz without it is a mismatch, one with it times it
+    const off = parseScript(SCRIPT.replace('*(over the picture)*', '*(off)*'))!.scenes.find((s) => s.id === 'S1')!;
+    ok('plan: a narrator marked (off) is no voice-over', off.items.some((x) => x.who === 'NARRATOR' && !x.vo), off.items);
+    ok('plan: a take without the (off) line is a mismatch', !!buildScene({ ...off, previz: { take: 3, lines: [] } }, READING_PACE, 24).timing.why);
+    const told = buildScene({ ...off, previz: { take: 3, lines: [{ who: 'NARRATOR', text: 'It had come a long way.', t: [1, 2.5] }] } }, READING_PACE, 24);
+    ok('plan: the (off) line sits where the take speaks it', !told.timing.why && told.lines.some((c) => c.who === 'NARRATOR' && c.at === 1), told.lines);
+
     // 10. the taste row's words
     ok('taste: Done picking', pickedWhere('the Done picking button') === 'with the Done picking button in Hitchcock Harness', pickedWhere('the Done picking button'));
     ok('taste: an older place that named the app', pickedWhere('Done picking, in Hitchcock Harness') === 'on Done picking in Hitchcock Harness', pickedWhere('Done picking, in Hitchcock Harness'));
