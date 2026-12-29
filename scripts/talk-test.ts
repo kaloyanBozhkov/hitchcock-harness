@@ -10,7 +10,7 @@
 // Needs ffmpeg, ffprobe and the studio's Python. The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
@@ -740,7 +740,13 @@ json.dump([dict(text=t, start=i * 0.5, end=i * 0.5 + 0.4, type='word', probabili
     await still();
     check('…no look tries it again by itself, also after a restart', times === 1 && ran().filter((x) => x === '+P04-1').length === 1 && (await look('told')).parts[3].state === 'failed');
     says({});
-    await post('told', 'again', { part: 'P04', rev: v.rev });
+    // the run that failed has not let go of the part yet, as one does that an app before this one began
+    const holds = spawn(process.env.HARNESS_PYTHON ?? 'python3', ['-c', 'import fcntl, sys; f = open(sys.argv[1], "r+b"); fcntl.flock(f, fcntl.LOCK_EX); print("held", flush=True); sys.stdin.read()', hearing('P04-1')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise((done) => holds.stdout.once('data', done));
+    await post('told', 'again', { part: 'P04', rev: v.rev }); await still();
+    v = await look('told');
+    check('Try again, while the run before is just ending: it still has its turn coming', v.parts[3].state === 'waits', v.parts[3]);
+    holds.stdin.end(); await new Promise((done) => holds.once('exit', done));
     await until('…Try again does', (x) => x.parts[3].state === 'written');
     // ---- another language, left out, done
     v = await look('told'); hold(true);
