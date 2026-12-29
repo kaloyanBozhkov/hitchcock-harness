@@ -21,6 +21,12 @@ ffmpeg = os.environ.get('HARNESS_FFMPEG') or 'ffmpeg'
 pcm = subprocess.run([ffmpeg, '-v', 'error', '-nostdin', '-i', A.audio, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'],
                      capture_output=True, check=True).stdout
 audio = np.frombuffer(pcm, dtype=np.float32)
+
+# faster-whisper 1.2.1 stops with an IndexError when what is left at the end is one frame, 10 ms, and it "hears" a word in that:
+# there is nothing to time it by. Such a piece has no words
+timed = WhisperModel.find_alignment
+WhisperModel.find_alignment = lambda self, tokenizer, tokens, encoded, frames, *a, **k: timed(self, tokenizer, tokens, encoded, frames, *a, **k) if frames >= 2 else [[] for _ in tokens]
+
 model = WhisperModel(A.model, device='cpu', compute_type='int8')
 segments, info = model.transcribe(audio, language=A.language, word_timestamps=True, beam_size=5,
                                   condition_on_previous_text=False, vad_filter=False)

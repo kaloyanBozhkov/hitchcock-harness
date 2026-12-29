@@ -51,6 +51,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### Fixed
 
+- **A recording that ends in silence is written down, too.** The program that writes down what is said (Whisper) stopped when only an instant of a recording was left at its end and it took that for a word. It could happen with any recording: a line on the record page, a take, a voice.
 - **The record page keeps looking until it knows.** A line whose check began or ended just as the page looked could stay at "Recorded." and never ask what to do about other words, most of all in a second tab. The same went for a line whose sound was being changed in the film.
 
 ## 0.6.0 (20 December 2026)
