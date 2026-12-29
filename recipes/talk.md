@@ -65,7 +65,7 @@ To the last word, before you think of pictures. Then write down for yourself:
 4. **What goes:** the run-up, side stories, whatever needs its own explanation, and what they say about other people in private. Said twice: take the better one, else the later one. A good side story is another reel: tell them.
 5. **Is it true?** Look up now what the hook and the thread rest on (how: step 6); the rest waits until you know what is in. A hook that isn't true is no hook: take the next best. One from their own life needs no source.
 
-A passage is unbroken. An "um" or a wrong start in the middle makes it two lines, with a cut of the picture between them. Best is one that starts and ends at a pause. Leave its words alone, also where the grammar slips: one changed word means recording it again. Only commas, full stops and capitals are yours.
+A passage is unbroken. An "um" or a wrong start in the middle makes it two lines, with a cut of the picture between them. **Choose one that starts and ends at a pause:** a whole sentence, or from a comma to a stop. Out of the middle of a sentence it can't be cut cleanly, and the owner has to record it again. Leave its words alone, also where the grammar slips: one changed word means recording it again. Only commas, full stops and capitals are yours.
 
 Ask about a word marked `(?)` only when it is in a passage you want. A name that is spelt wrong the owner puts right themselves: a tap on the word, on the talk's page, and both files have it within seconds, everywhere it comes. In `transcript.json` such a word has `heard`, what stood there before. Copy the names from the files after that, not from your first reading. When there is no hook, or a hole in the story, ask for one more part on the same link, with one question to answer.
 
@@ -121,7 +121,7 @@ Everything in a chosen passage or a new line that can be wrong is looked up befo
 
 ## 7. The plan
 
-Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Say that their passages need no new recording only when `record_page.py make` has `--talk` (last section). Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
+Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Their passages need no new recording when they start and end at a pause: say so, and that the record page has the last word on it. Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
 
 After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
 
@@ -181,17 +181,8 @@ The plan takes the place of a story, so there is no other round of drafts.
 3. **An unseen narrator** is a character with an ID and no model: `C01 Narrator, heard only` in the ID table, and `**NARRATOR** *(off)*: "…"` for each of their lines. Write `*(off)*` and nothing else there: with "over the picture" the app takes the line for one that is in no take. In the scene script their lines are in `LINES` like any other, with `who='NARRATOR'` and no `figure()`. `tools/previz/examples/talking/g_narrator.py` shows it.
 4. **The lines:** `$FILM/voices/spec.py` from `tools/voices/spec_template.py`: the same lines, the same words, the same order. `SPEC` is for the AI voices alone.
 5. **The owner's voice,** once for each character they speak: `python3 tools/voices/pick.py C01 --own --name Narrator --note '<their words>'`. The name is the one in the ID table.
-6. **The record page:** `python3 tools/voices/record_page.py make --own C01 --goes-on director --talk 2026-12-29-k7qd`, and send the link it prints. When it prints only a path, the app isn't open to the phone: ask the owner to start it with `npm run dev:remote` (the README, Your phone), and run it again. With `--talk`, the lines it finds in the talk are there already ("From your talk"), and it prints which. The owner records the others and presses Send.
+6. **The record page:** `python3 tools/voices/record_page.py make --own C01 --goes-on director --talk 2026-12-29-k7qd`, and send the link it prints. When it prints only a path, the app isn't open to the phone: ask the owner to start it with `npm run dev:remote` (the README, Your phone), and run it again. With `--talk`, the lines that are in the talk word for word are there already ("From your talk. Keep it, or record it again"), and it prints which. Look at that list. A passage that is "not in the talk word for word" has other words in `script.md`: mend that. One that is in the talk and to be recorded all the same runs on at one of its ends, has a long pause in it, or has a sound in it or beside it that Whisper has no words for: offer the owner the whole sentence or the one beside it, or leave it to them to say it once more, ten seconds on the page. Tell them to listen to each line, and that Send takes all of them along.
 7. **A new character** can be made while they record. The owner starts it in the Workshop (`/workshop`, **New model**): give them the words to put there, from the plan.
 8. When they say it is sent, `$FILM/voices/record/filed-<n>.json` has each line's file and length. From here it is `recipes/blender-film.md`, from "3. The characters" on. The shots are in `plan.md` and nowhere else: each scene's file and script take them from there, timed to the real recordings. The plan's seconds were a guess; 3 seconds a shot still holds.
 
 Casting a character and approving a new one are the owner's own presses, and anything that costs money has its own card with its price. The yes to the plan is neither.
-
-## Not there yet
-
-These come one after the other. A tool's `--help` lists what it can do: when it has the command, use it, whatever this table says.
-
-| Command | Until it is there |
-|---|---|
-| `record_page.py make --talk <slug>` | Leave `--talk` out. The passages are recorded again on the record page: say so when you send the link, and name the part and the time of each. **Listen** on the talk's page (`/talk/<slug>`) lets them hear how they said it |
-| `tools/previz/examples/talking/g_narrator.py` | Step 8, point 3, is all it needs |

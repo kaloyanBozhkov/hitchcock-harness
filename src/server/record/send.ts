@@ -43,7 +43,9 @@ export function send(slug: string, input: { rev?: unknown }): Promise<RecordView
     const asked = mine.filter((l) => l.step === 'words');
     if (asked.length) throw new RecordRefused(`Not sent. Answer first what you said differently: ${asked.map((l) => l.where).join('; ')}.`, 409, true);
     if (mine.some((l) => l.step === 'listening')) throw new RecordRefused('Not sent. Your Mac is still listening to the last recording. Send again in a moment.', 409, true);
-    const lines = mine.filter((l) => SENDABLE.includes(l.step)).map((l) => {
+    // (a cut out of the talk gives way to what the owner recorded, also when that came through the chat a moment ago)
+    const { page: last } = await readRecord(slug);
+    const lines = mine.filter((l) => SENDABLE.includes(l.step) && last.lines[l.id]?.file === page.lines[l.id].file).map((l) => {
       const take = page.lines[l.id];
       // words of theirs that the script has now are the script's
       return { line: l.id, character: l.character, recording: take.file, words: l.words, ...(take.answer && !l.yours ? { answer: take.answer, heard: take.check?.heard } : {}) };

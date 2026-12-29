@@ -64,7 +64,7 @@ export function useRecord(slug: string) {
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, [read]);
-  const working = !!view?.sheet?.filing || linesOf(view).some((l) => l.step === 'listening' || l.sound?.state === 'preparing' || (l.sound?.state === 'ready' && l.sound.making) || l.film === 'changing');
+  const working = !!view?.sheet?.filing || linesOf(view).some((l) => l.step === 'listening' || l.coming || l.sound?.state === 'preparing' || (l.sound?.state === 'ready' && l.sound.making) || l.film === 'changing');
   useEffect(() => {
     if (!away && !working) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, away ? AWAY_MS : BUSY_MS);
