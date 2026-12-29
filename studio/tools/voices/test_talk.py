@@ -133,7 +133,7 @@ class Transcript(Talks):
         self.parts[2]['out'] = True; self.page(done='2026-12-01T11:00:00.000Z'); T = self.write()
         self.assertEqual((T['complete'], [p['part'] for p in T['parts']], [p['part'] for p in T['left_out']]), (True, ['P01', 'P02'], ['P03'])); self.assertIn('Left out by the owner: P03 (0:05). Do not use it.', self.read('transcript.md'))
         os.makedirs(os.path.join(self.dir, '.incoming')); coming = os.path.join(self.dir, '.incoming', 'take-0001.refused.json'); open(coming, 'w').close(); self.assertTrue(self.write()['complete'])
-        
+
         for name, d in (('notes.json', {}), ('some-notes.json', {'a': 1}), ('take-0001.json', dict(take='other-01', part='P04', ext='m4a', language='en', at='x'))):
             with open(os.path.join(self.dir, '.incoming', name), 'w') as fh: json.dump(d, fh)
             self.assertTrue(self.write()['complete'], name)                                                         # no recording of the page's
@@ -276,7 +276,7 @@ class Hear(Transcript):
         stat = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
 
     def test_killed_alone(self):
-        self.record('P02-1', [], far=[10] * 50); tmp = os.path.join(self.root, 'tmp'); os.mkdir(tmp); run = self.start('P02-1', TMPDIR=tmp); self.until(lambda: self.state('P02-1')['percent'] == 10)
+        self.record('P02-1', [], far=[10], step=60); tmp = os.path.join(self.root, 'tmp'); os.mkdir(tmp); run = self.start('P02-1', TMPDIR=tmp); self.until(lambda: self.state('P02-1')['percent'] == 10)
         os.kill(run.pid, signal.SIGKILL); run.communicate(); self.assertTrue(self.whisper_runs('P02-1')); self.assertEqual(len(os.listdir(tmp)), 1); old = os.path.join(self.dir, 'recordings', 'P02-1.said.json.pid')
         os.rename(old, old + '.first'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1', TMPDIR=tmp); os.replace(old + '.first', old)
         self.until(lambda: not self.whisper_runs('P02-1')); self.assertEqual(os.listdir(tmp), [])                                      # its Whisper is ended, and what it left is cleared away
