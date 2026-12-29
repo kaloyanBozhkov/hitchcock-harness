@@ -19,7 +19,8 @@ new, list and write need Python's own library only, so whoever goes on with a ta
 The rest of the folder is the app's: page.json (the parts and which recording counts), recordings/ (each as it came, never changed or
 deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how. No link in the
 folder is followed, by the app or here, and a file is written whole or not at all. hear writes beside a recording:
-    P02-1.stt.json      {language, words: Whisper's, untouched, with their probability; invented: the places in words of those that
+    P02-1.stt.json      {language, words: Whisper's, untouched, with their probability (second: from a second try, in short pieces,
+                        where it had left out speech); invented: the places in words of those that
                         nobody said ("Thank you." over silence); times: [start, end] of each without the silence beside it; without_words: [from, to] of each stretch
                         with a voice and no words}
     P02-1.hearing.json  {language, tries, and pid, on (which computer), since, until, percent, fetching (a model's GB) while it runs, or failed: why}
@@ -390,6 +391,35 @@ def without_words(path, W, times, skip, e):
     return out
 
 
+# A second try at those: in pieces of so many s, cut where it is quiet, one Whisper hears what it left out (2 s of work a piece). At most so much
+# in all, and a piece whose words it is hardly sure of, as over music, counts for nothing
+PIECE, MOST, SURE = 7.0, 300, 0.6
+
+
+def pieces_of(stretches, e):
+    """[(from, to)] in seconds: the stretches with a little room round them, none longer than PIECE."""
+    import numpy as np, speech
+    end = len(e) * speech.HOP / 1000; out = []
+    for a, b in stretches:
+        a, b = max(0, a - 0.3), min(end, b + 0.3)
+        while b - a > PIECE:
+            l = e[int((a + 2) * 100):int((a + PIECE) * 100)]; k = 20; calm = np.convolve(l, np.ones(k) / k, 'valid')                 # the calmest fifth of a second
+            cut = a + 2 + (int(calm.argmin()) + k / 2) / 100; out.append((a, cut)); a = cut
+        out.append((a, b))
+    while sum(b - a for a, b in out) > MOST: out.pop()
+    return out
+
+
+def once_more(src, language, W, stretches, e, far):
+    """The words with those that a second try gives for these stretches, each marked `second`."""
+    pieces = pieces_of(stretches, e); new_ = [dict(w, second=True) for w in stt.stt_words(src, language=language, progress=far, only=pieces) if w.get('type', 'word') == 'word'] if pieces else []
+    good = []
+    for a, b in pieces:
+        mine = [w for w in new_ if a <= w['start'] < b]
+        if mine and sum(w.get('probability', 0) for w in mine) / len(mine) >= SURE: good += mine
+    return sorted(W + good, key=lambda w: w['start'])
+
+
 def times_of(W, e, skip):
     """Each word's start and end without the silence beside it. A word before a pause is stretched over it by Whisper, twelve seconds of
     thinking too."""
@@ -489,8 +519,11 @@ def hear(slug, rid, again=False):
             try: W = stt.stt_words(src, language=language, progress=far)
             finally: over.set(); t.join()
         W = [w for w in W if w.get('type', 'word') == 'word']
-        e = levels_of(src); nobodys = nobody_said(W, e); times = times_of(W, e, nobodys)
-        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times, without_words=without_words(src, W, times, nobodys, e)), indent=1, ensure_ascii=False) + '\n')
+        e = levels_of(src); nobodys = nobody_said(W, e); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+        if gaps:
+            with workplace(folder, rid) as tmp: more = once_more(src, language, W, gaps, e, os.path.join(tmp, 'progress'))
+            if len(more) > len(W): W = more; nobodys = nobody_said(W, e); times = times_of(W, e, nobodys); gaps = without_words(src, W, times, nobodys, e)
+        whole(folder, words_file(rid), json.dumps(dict(language=language, model=model, words=W, invented=nobodys, times=times, without_words=gaps), indent=1, ensure_ascii=False) + '\n')
     except SystemExit as e: return failed('Whisper did not run on your Mac.', str(e))         # stt.py's own words: uv's last lines
     except Refused: raise
     except Exception as e: return failed('Something went wrong while it was written down.', f'{type(e).__name__}: {e}')      # never without a word: the app sees only that it ended

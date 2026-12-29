@@ -200,6 +200,8 @@ if '-c' in a:
     open(os.environ['FETCHED'], 'a').write(a[-1] + chr(10)); sys.exit(os.environ.get('NO_NET') and 'no way to huggingface.co')
 k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py')); said = os.path.splitext(a[k + 1])[0] + '.said.json'
 S = json.load(open(said)); far = a[a.index('--progress') + 1]
+if '--only' in a:
+    open(said + '.only', 'w').write(a[a.index('--only') + 1]); json.dump(S.get('second', []), open(a[k + 2], 'w')); sys.exit(0)
 open(said + '.ran', 'a').write(json.dumps(a[k + 3:]) + chr(10)); open(said + '.pid', 'w').write(str(os.getpid()))
 for heard in S.get('far', []): json.dump(dict(heard=heard, of=100), open(far, 'w')); time.sleep(S.get('step', 1.2))
 if S.get('fails'): sys.exit(S['fails'])
@@ -302,6 +304,16 @@ class Hear(Transcript):
         md = self.read('transcript.md'); self.assertLess(md.index('[0:01-0:1'), md.index('[0:16] word0')); self.assertLess(md.index('[0:16] word0'), md.index('(a voice, and no words were written down', md.index('[0:16] word0'))); self.assertEqual(md.count('(a voice, and no words'), 2)
         self.sound('P02-1', 12, [], ('voice', 2, 10)); self.hear('P02-1'); self.assertEqual(len(gaps('P02-1')), 1); self.assertNotIn('No words were heard', self.read('transcript.md'))          # not one word in it
         self.sound('P03-1', 12, said(1, 10) + said(7.5, 10), ('voice', 1, 5), ('voice', 7.5, 11.5)); self.hear('P03-1'); self.assertIsNone(gaps('P03-1'))         # words everywhere, and a pause
+
+    def test_a_second_try(self):
+        said = lambda a, n, p=0.9, name='word': W(*[(f'{name}{k}', a + 0.4 * k, a + 0.4 * k + 0.35, p) for k in range(n)]); part = lambda: self.read()['parts'][0]; only = os.path.join(self.dir, 'recordings', 'P01-1.said.json.only')
+        self.sound('P01-1', 30, said(16, 34), ('voice', 1, 29.6), second=said(1.2, 36, name='new')); self.hear('P01-1')
+        with open(only) as fh: pieces = [tuple(map(float, p.split('-'))) for p in fh.read().split(',')]
+        self.assertGreaterEqual(len(pieces), 3); self.assertTrue(all(0 < b - a <= 7.01 for a, b in pieces), pieces); self.assertEqual([b for _, b in pieces[:-1]], [a for a, _ in pieces[1:]])       # short, and nothing between them
+        self.assertEqual([w['text'] for w in part()['words']], [f'new{k}' for k in range(36)] + [f'word{k}' for k in range(34)]); self.assertNotIn('without_words', part()); self.assertEqual(sum(w.get('second', False) for w in self.read('recordings/P01-1.stt.json')['words']), 36)
+        # nothing came of it, or nothing that it is sure of: named as before
+        for second in ([], said(1.2, 36, p=0.4, name='la')): self.sound('P01-1', 30, said(16, 34), ('voice', 1, 29.6), second=second); self.hear('P01-1', '--again'); self.assertEqual((len(part()['words']), len(part()['without_words'])), (34, 1))
+        os.remove(only); self.sound('P01-1', 14, said(1, 32), ('voice', 1, 13.8), second=said(1, 3)); self.hear('P01-1', '--again'); self.assertFalse(os.path.exists(only))                           # words everywhere: no second try
 
     def test_what_is_no_voice_is_not_named(self):
         said = W(*[(f'word{k}', 1 + 0.4 * k, 1.35 + 0.4 * k) for k in range(20)])

@@ -32,11 +32,11 @@ def model_for(language):
     return MODEL if language == 'en' or not MODEL.endswith('.en') else MANY
 
 
-def whisper_cmd(audio, out_json, model=None, language='en', progress=None):
+def whisper_cmd(audio, out_json, model=None, language='en', progress=None, only=None):
     """The exact command that runs Whisper on one file and writes the words to out_json."""
     return [uv_bin(), 'run', '--quiet', '--no-project', '--python', PYTHON, '--with', 'faster-whisper==1.2.1',
             'python', HELPER, audio, out_json, '--model', model or model_for(language)] + (['--language', language] if language != 'en' else []) \
-        + (['--progress', progress] if progress else [])
+        + (['--progress', progress] if progress else []) + (['--only', ','.join(f'{a:.2f}-{b:.2f}' for a, b in only)] if only else [])
 
 
 # what a model takes on the disk, in GB, once
@@ -59,13 +59,13 @@ def fetch(model):
     if r.returncode != 0: sys.exit(f'the model {model} did not come: ' + ((r.stderr or r.stdout).strip().splitlines() or ['no word why'])[-1])
 
 
-def stt_words(path, model=None, language='en', progress=None):
+def stt_words(path, model=None, language='en', progress=None, only=None):
     """Word-level transcript of an audio or video file: a list of {text, start, end, type, probability}. progress: a file that
-    says how far it is meanwhile (whisper_words.py)."""
+    says how far it is meanwhile. only: [(from, to)] in seconds, each heard for itself (whisper_words.py)."""
     fd, out = tempfile.mkstemp(suffix='.json', prefix='whisper-')
     os.close(fd)
     try:
-        r = subprocess.run(whisper_cmd(os.path.abspath(path), out, model, language, progress), capture_output=True, text=True)
+        r = subprocess.run(whisper_cmd(os.path.abspath(path), out, model, language, progress, only), capture_output=True, text=True)
         if r.returncode != 0:
             tail = '\n'.join((r.stderr or r.stdout).strip().splitlines()[-6:])
             sys.exit(f'Whisper failed on {path} (exit {r.returncode}):\n{tail}')
