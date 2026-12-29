@@ -293,6 +293,38 @@ def swap_rig(arm, key, blend, data, label, kind='external'):
     return rig
 
 
+def worn(meshes, name, key, face=()):
+    """(those of a character's meshes that are of the material called name (Blender's own .001 aside), the other materials that go along with them).
+    CastError when none is, with the names there are, or when one is of the face (face.py's own mesh, or one of the shape keys face moves it): that is no thing to take off"""
+    own = lambda o: {m.name.rpartition('.')[0] if m.name[-4:-3] == '.' and m.name[-3:].isdigit() else m.name for m in o.data.materials if m}
+    def moved(o):
+        ks = o.data.shape_keys
+        return bool(ks) and any(k.name in face and k != ks.reference_key and _apart(k, ks.reference_key) for k in ks.key_blocks)
+    out = [o for o in meshes if name in own(o)]
+    if not out: raise CastError('%s wears nothing called %s: its model has %s' % (key, name, ', '.join(sorted(set().union(*map(own, meshes)))) or 'no materials'))
+    if any(o.get('hh_face') or moved(o) for o in out): raise CastError('%s of %s is a part of its face, with %s: that cannot be hidden' % (name, key, ', '.join(sorted(set().union(*map(own, out)) - {name})) or 'the mouth'))
+    return out, sorted(set().union(*map(own, out)) - {name})
+
+
+def _apart(key, rest):
+    """whether a shape key moves any point of its mesh by more than a hundredth of a millimetre (a file may give every mesh every key)"""
+    import numpy as np
+    a, b = (np.empty(3 * len(k.data), np.float32) for k in (key, rest)); key.data.foreach_get('co', a); rest.data.foreach_get('co', b); return bool(np.abs(a - b).max(initial=0) > 1e-5)
+
+
+def face_keys(data):
+    """the names of the shape keys a model's face speaks, blinks and feels with, in its record"""
+    def names(x): return {x} if isinstance(x, str) else set().union(*map(names, x)) if isinstance(x, (list, tuple)) else set(x).union(*(names(v) for v in x.values() if isinstance(v, (dict, list)))) if isinstance(x, dict) else set()
+    f = data.get('face') or {}; return set().union(*(names(v) for v in (f.get('shapes') or {}).values()), names(f.get('blink_key') or ()), *(names(m.get(k) or {}) for m in (f.get('moods') or {}).values() for k in ('brows', 'lids', 'mouth', 'talk')))
+
+
+def there_first(objs, keyed, show):
+    """what may come off or on later is there from the first frame: a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
+    for o in objs:
+        if not keyed(o): show(o, 0.0, True)
+    return objs
+
+
 def quiet_keys(meshes):
     """the author's own clips on these meshes' shape keys off (action, NLA): the scene plays the character, and a clip would
     play over it and over a face's keys (#22). Those keys at 0, the rest (their values may be a frame of the clip's); a driver

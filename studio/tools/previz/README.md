@@ -293,6 +293,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point (a `WARN` past the arm's reach) |
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
+| `part(fig, name)` | a thing the character's model wears as a mesh of its own, by its material's name, for `show()`: `show(part(who, 'glasses'), 3.0, False)` takes the sunglasses off at 3 s, and they are on before. One that comes later: `show(..., 0.0, False)` first. Never a part of the face. Only a take shows it, so a wrong name is said there, not in the grey previz |
 | `place(fig, F(t), loc, rot)`, `pose_bone(fig, bone, F(t), rx, ry, rz)`, `tgt(fig, key, F(t), local)` | the low-level keyers (frames) |
 | `act(fig, t0, verb, t1=None, loop=None, layer=None)` | an own rig's clip by its verb (below); refused on a humanoid |
 
