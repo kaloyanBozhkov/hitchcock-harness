@@ -23,7 +23,7 @@ if bpy is not None:
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
     from .movements import play
     from .nametag import nametag
-    from .bubble import bubble
+    from .bubble import bubble, thinking_shot
     from .titles import *
     from .moods import feel
     from .film import Film

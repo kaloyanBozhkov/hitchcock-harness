@@ -24,5 +24,9 @@ class Lines(unittest.TestCase):
         self.assertEqual(len(fill('OH NO', (1.0, 0.46))[1]), 1)
 
 
+    def test_lines_that_are_given_stay(self):
+        for lines in ([2, 4], [1, 2, 3], [5, 1]): self.assertEqual([len(r) for r in T.broken(wide('THE BAKER WHO LOST HIS KEYS'), 0.7, (0.4, 0.5), 0.3, lines=lines)[1]], lines)
+
+
 if __name__ == '__main__':
     unittest.main()

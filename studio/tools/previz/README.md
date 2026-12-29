@@ -565,7 +565,8 @@ outlined in the film's look, scaled to fit whatever its size, its front to -Y, a
 - **`size`** `'small'`, `'normal'`, `'large'` or a number; **`lean`** `'left'` or `'right'` of the head, left out: to the picture's middle.
 - **Room.** In every cut it stands over the head and its name tag, off every face, inside the safe part of an upright picture (8 % free at the top, 5 % at the
   sides). Several in one cut are all of one size, one higher than its neighbour. It shrinks to 0.55; where that does not fit it is left out of the whole shot,
-  and a line says so. `close_up()` and `two_shot()` leave no room for it yet: give it a `shot()` with some wall over the head.
+  and a line says so. `close_up()` and `two_shot()` leave no room for it: `thinking_shot(anna, 1, 5)`, after her bubbles, is a close view that does, her face in the
+  lower two thirds.
 - The take json lists them as `bubbles`. In a beauty run the thing needs a material of its own (`mat()`), as every prop does.
 
 A thing of the scene that should have the characters' ink line without a bubble: `o['hh_lined'] = <its height in m>` on its mesh.
@@ -574,7 +575,7 @@ A thing of the scene that should have the characters' ink line without a bubble:
 A chapter's title in a picture frame of a place, and a word as large as the wall (`kit/titles.py`):
 ```python
 R.picture('poster', 'pictures/beach.png'); R.fade('poster', 3.2)      # the picture bleaches to its bare paper, in patches; the frame stays
-title_in(R, 'poster', 'THE LOST KEYS', number=2, t0=3.7, t1=4.5, font='fonts/hand.ttf')     # its number small, the words as large as they fit
+title_in(R, 'poster', 'THE LOST KEYS', number=2, t0=3.7, t1=4.5, font='fonts/hand.ttf')     # its number small, the words as large as they fit; '\n' breaks a line
 shot('T2', 3.7, 4.5, in_frame=[], **frame_view(R, 'poster', 3.7, 4.5))                       # a camera that is moving from the first frame
 R.fade('poster', 4.5, to='picture')                                   # the paper turns into the picture again; or to='#000000'
 word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick letters before the back wall: their middle, how wide
