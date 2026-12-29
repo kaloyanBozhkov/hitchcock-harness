@@ -5,7 +5,7 @@
 import { randomInt } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { isLanguage, SOUND_KINDS, type Coming, type Language, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
+import { isLanguage, SOUND_KINDS, type Coming, type Language, type Seen, type TalkActs, type TalkCard, type TalkList, type TalkPart, type TalkRecording, type TalkView } from '@/lib/talk';
 import { showPathFor } from '../actions/film';
 import { Writer, type ShowPath } from '../actions/writes';
 import { harnessConfig } from '../config';
@@ -22,7 +22,7 @@ export interface Mend { from: number; to: number; at: number; was: string; text:
 /** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
  *  stands beside it (`tail`). `spare`: it takes no other's place by itself; false once the owner chose it all
  *  the same. `over`: the one it took the place of; `wasOut`: in a part that was left out. */
-export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; spare?: boolean; over?: string; wasOut?: true; /** mends.ts */ mends?: Mend[] }
+export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; spare?: boolean; over?: string; wasOut?: true; /** mends.ts */ mends?: Mend[]; /** What the phone did while it recorded (lib/talk.ts). */ seen?: Seen }
 export interface Part { part: string; counts: string; out?: true; recordings: Recording[] }
 export interface PageFile { version: 1; rev: number; language?: Language; /** When the owner said so. */ done?: string; parts: Part[] }
 export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }

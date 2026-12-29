@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { PART_SECONDS, type Coming, type Language, type TalkActs, type TalkView } from '@/lib/talk';
 import { newPendingId } from '@/components/lib/uploads';
 import { freeSound, hush } from '@/components/media/Sound';
-import type { Keeping, Take } from '@/components/record/recorder';
+import type { Hole, Keeping, Take } from '@/components/record/recorder';
 import { useRecorder } from '@/components/record/useRecorder';
 import { AWAY, fetchJson, post, roadTo } from './road';
 import { kindOf, piecesOf } from './picked';
@@ -98,7 +98,7 @@ const lengthOf = (file: Blob): Promise<number> => new Promise((done) => {
 interface Old { part: string; n: number; id: string; seconds: number }
 /** What the owner recorded last on this page, and how it ended. `old`: it is that part again. `never`: they called it off. `ask`: it is so
  *  much shorter than the old one that they are asked which one counts; until then the old one does. */
-export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
+export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'cut'; holes?: readonly Hole[]; old?: Old; never?: true; ask?: true; /** Made elsewhere: how long it is the Mac knows, and the browser guesses. */ file?: true }
 /** A new recording under this share of the old one's length does not take its place unasked. */
 const SHORT = 1 / 3;
 
@@ -197,13 +197,13 @@ export function useTalk(slug: string) {
     onNothing: sender.drop,
     onLast: sender.last,
   }), [sender]);
-  const onTake = useCallback(({ line: take, blob, seconds, how = 'stop' }: Take) => {
+  const onTake = useCallback(({ line: take, blob, seconds, how = 'stop', holes, seen }: Take) => {
     const { old, never } = asked.current.get(take) ?? {};
     const ask = !never && how === 'stop' && !!old && seconds < old.seconds * SHORT;
     // the old one goes on counting until the owner has answered, also when this page is gone before that
     if (ask) sender.spare(take);
-    sender.end(take, { how, seconds, blob });
-    setLast({ take, seconds, how, old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
+    sender.end(take, { how, seconds, blob, ...(seen ? { seen } : {}) });
+    setLast({ take, seconds, how, holes, old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
   }, [sender]);
   const { recorder, state: mic } = useRecorder(onTake, keeping);
 

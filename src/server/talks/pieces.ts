@@ -12,7 +12,7 @@
 //  - sound is taken away in one place only (discard), and only when a kept recording holds the very same bytes. It is never emptied or
 //    written over. What is no sound recording is set aside (<take>.refused.m4a), and what nobody can explain is moved to .incoming/aside/.
 import path from 'node:path';
-import { isLanguage, isSoundKind, PART_BYTES, PIECE_BYTES, SOUND_KINDS, type SoundKind, type Coming, type Have, type Language, type TalkView } from '@/lib/talk';
+import { isLanguage, isSoundKind, PART_BYTES, PIECE_BYTES, SOUND_KINDS, type SoundKind, type Coming, type Have, type Language, type Seen, type TalkView } from '@/lib/talk';
 import { asRecord } from '../films/util';
 import { RecordRefused } from '../record/sheet';
 import { shared } from '../record/shared';
@@ -271,6 +271,24 @@ export async function piece(slug: string, id: unknown, offset: number, bytes: Ui
   });
 }
 
+/** What the phone did, as its page tells it: numbers and a few short words, and nothing else of what came. A page that tells it wrong loses
+ *  nothing but this. */
+function seenOf(x: unknown): { seen?: Seen } {
+  const s = asRecord(x);
+  if (!s) return {};
+  const second = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n < 1e6;
+  const count = (n: unknown): number => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0);
+  const words = (w: unknown): string => (typeof w === 'string' ? w.replace(/[^\w .:,-]/g, '').slice(0, 60) : '');
+  const list = (l: unknown): unknown[] => (Array.isArray(l) ? l.slice(0, 60) : []);
+  const spans = (l: unknown): [number, number?][] => list(l).flatMap((p): [number, number?][] => (Array.isArray(p) && second(p[0]) ? [second(p[1]) ? [p[0], p[1]] : [p[0]]] : []));
+  const dark = asRecord(s.dark);
+  return { seen: {
+    by: words(s.by), seconds: second(s.seconds) ? s.seconds : 0, hidden: spans(s.hidden), muted: spans(s.muted), still: spans(s.still),
+    lock: list(s.lock).flatMap((p): [number, string][] => (Array.isArray(p) && second(p[0]) ? [[p[0], words(p[1])]] : [])),
+    dark: { pieces: count(dark?.pieces), bytes: count(dark?.bytes) }, bytes: count(s.bytes), end: words(s.end),
+  } };
+}
+
 /** The recording has all of its bytes, and why it ended. */
 export async function end(slug: string, input: Record<string, unknown>): Promise<TalkView> {
   const take = takeOf(input.take);
@@ -281,7 +299,7 @@ export async function end(slug: string, input: Record<string, unknown>): Promise
     if (b) {
       const have = await sizeOf(t, soundIn(b));
       if (have < bytes) throw new TalkRefused('Some of it is not here yet.', 409, { have });
-      await keep(t, b, how === 'cut' ? { cut: true } : {});
+      await keep(t, b, { ...(how === 'cut' ? { cut: true as const } : {}), ...seenOf(input.seen) });
       return answerOf(t);
     }
     const { page, text } = await readPage(t);
@@ -289,7 +307,7 @@ export async function end(slug: string, input: Record<string, unknown>): Promise
     if (!was) throw new TalkRefused(GONE, 410);
     if (was.made.bytes < bytes) throw new TalkRefused('Some of it is not here yet.', 409, { have: was.made.bytes });
     // closed with all of it, before its end came
-    if (was.made.closed) await savePage(t, text, withRecording(page, was.part, ended(was.made, how === 'cut')), `${was.made.id}: its end came`);
+    if (was.made.closed) await savePage(t, text, withRecording(page, was.part, { ...ended(was.made, how === 'cut'), ...seenOf(input.seen) }), `${was.made.id}: its end came`);
     return answerOf(t);
   });
 }
@@ -319,7 +337,7 @@ const probe = shared('__hhTalkProbe', 1, { until: 0 });
 const REST_MS = 60 * 1000;
 
 /** What came becomes a part's recording. */
-async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true }): Promise<void> {
+async function keep(t: Held, b: Begun, how: { cut?: true; closed?: true; seen?: Seen }): Promise<void> {
   const from = soundIn(b);
   const bytes = await sizeOf(t, from);
   // its .json first: sound alone is only looked at again (mend)

@@ -10,7 +10,7 @@
 // that was locked may hand over its last piece after the end. One at a time, in the order they were recorded, so that the parts come
 // in that order. It is kept in the browser's storage as well (kept.ts), beside the sending and never in its way: a write that fails, or hangs,
 // makes it `loose`, and the page has to stay open.
-import type { BeginBody, EndBody, TalkView } from '@/lib/talk';
+import type { BeginBody, EndBody, Seen, TalkView } from '@/lib/talk';
 import type { Kept, KeptPiece, Left } from './kept';
 
 /** What came back: `status` 0 when nothing did. */
@@ -36,7 +36,7 @@ export interface Sending extends BeginBody {
   /** No piece of it is to come any more, as far as the phone says. */
   last?: true;
   /** It is over: how, how long it is, and its address in this page, to listen to it. */
-  ended?: { how: EndBody['how']; seconds: number; url: string };
+  ended?: { how: EndBody['how']; seconds: number; url: string; /** What the phone did meanwhile. */ seen?: Seen };
 }
 
 /** The most in one request, and the least: one that does not get through is halved for the next, and one that does is doubled. */
@@ -129,7 +129,7 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
     if (!h.begun || untold(h)) return () => road.begin(bodyOf(h));
     const at = h.have;
     if (at < h.bytes) return () => road.piece(take, at, new Blob(h.blobs).slice(at, at + slice));
-    return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how }));
+    return ended && (() => road.end({ take, bytes: h.bytes, how: ended.how, ...(ended.seen ? { seen: ended.seen } : {}) }));
   }
 
   async function step(h: Held, say: () => Promise<Reply>): Promise<void> {
@@ -276,7 +276,7 @@ export function createSending(road: Road, { make, letGo }: Addresses, kept?: Kep
       void go();
     },
     /** That was all of it; said once more when a late piece came. */
-    end: (take: string, { blob, ...how }: { how: EndBody['how']; seconds: number; blob: Blob }) => {
+    end: (take: string, { blob, ...how }: { how: EndBody['how']; seconds: number; blob: Blob; seen?: Seen }) => {
       const h = held.get(take);
       if (!h) return;
       const was = h.is.ended?.url;

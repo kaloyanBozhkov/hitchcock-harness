@@ -66,6 +66,16 @@ class New(Talks):
                                           (t, dict(parts=[dict(part='P01', counts='P01-1')])), (t, dict(parts=[dict(part, recordings=[dict(id='P01-1')])])), (t, dict(parts=[dict(part, recordings=None)])), (t, dict(parts=[dict(part, recordings=[rec('P01-1', 'x')])])), (t, '{"parts": ['), (t, [])]):
             put('odd', 'talk.json', talk); put('odd', 'page.json', page); lines = self.run_('list', HARNESS_URL='http://mac').splitlines(); self.assertEqual((lines[:-1], lines[-1][-5:]), (good, ': odd'), i)
 
+    def test_what_the_phone_did(self):
+        T = os.path.join(self.root, 'assets', 'talks', 'a'); os.makedirs(T)
+        put = lambda rel, d: pathlib.Path(T, rel).write_text(json.dumps(d), 'utf-8')
+        put('talk.json', dict(version=1, title='The dark', made='2026-12-29T10:00:00.000Z')); self.assertIn('nothing recorded yet', self.run_('seen', '--talk', 'a'))
+        seen = dict(by='Chrome 143 on iOS 18.5', seconds=87, hidden=[[10, 83]], muted=[[10]], still=[], lock=[[0, 'on'], [10, 'taken back']], dark=dict(pieces=2, bytes=4000), bytes=90000, end='stop')
+        put('page.json', dict(rev=0, parts=[dict(part='P01', counts='P01-1', recordings=[dict(id='P01-1', file='recordings/P01-1.m4a', seconds=13.2, seen=seen), dict(id='P01-2', file='recordings/P01-2.m4a', seconds=5, cut=True)])]))
+        out = self.run_('seen', '--talk', 'a')
+        for x in ('P01-1: 0:13 of sound', 'Chrome 143 on iOS 18.5; ran 1:27; ended: stop', 'out of sight: 0:10 to 1:23; the recorder gave 2 pieces, 4 kB of 90', 'silenced: 0:10 on; page stood still: never', 'screen lock: on at 0:00, taken back at 0:10', 'P01-2: 0:05 of sound, cut off', 'did not say'): self.assertIn(x, out)
+        self.assertIn('there is no talk', self.run_('seen', '--talk', 'b', code=1))
+
 
 class Files(Talks):
     def test_whole_or_not_at_all_and_by_no_link(self):

@@ -403,6 +403,18 @@ async function main(): Promise<void> {
   check('…cut off, and longer: it counts', e.body.parts[0].id === 'P01-4' && e.body.parts[0].cut === true, e.body.parts[0]);
   check('no such part to record again', (await start('spoon', 'again-004', { part: 'P77' })).status === 404 && (await start('spoon', 'again-004', { part: '../P1' })).status === 400);
 
+  // ---- what the phone did, as the page tells it
+  mkdirSync(dir('seen')); writeFileSync(dir('seen', 'talk.json'), JSON.stringify({ version: 1, title: 'The dark', ask: [], language: 'en', made: '2026-12-29T09:00:00.000Z' }));
+  const sees = { by: 'Chrome 143 on iOS 18.5', seconds: 87, hidden: [[10, 83]], muted: [[10, 84]], still: [[11, 83.1]], lock: [[0, 'on'], [10, 'taken back'], [83, 'refused: NotAllowedError']], dark: { pieces: 1, bytes: 4000 }, bytes: 9000, end: 'stop' };
+  const seenIn = (n: number) => (JSON.parse(readFileSync(dir('seen', 'page.json'), 'utf8')) as { parts: { recordings: { seen?: unknown }[] }[] }).parts[n].recordings[0].seen;
+  await start('seen', 'seen-0001'); await piece('seen', 'seen-0001', 0, six);
+  e = await post('seen', 'end', { take: 'seen-0001', bytes: six.length, how: 'stop', seen: sees });
+  check('what the phone did stands with the recording, and not on the page', e.status === 200 && JSON.stringify(seenIn(0)) === JSON.stringify(sees) && !JSON.stringify(e.body).includes('NotAllowed'), seenIn(0));
+  await start('seen', 'seen-0002'); await piece('seen', 'seen-0002', 0, six);
+  e = await post('seen', 'end', { take: 'seen-0002', bytes: six.length, how: 'cut', seen: { by: '<b>x</b>'.repeat(99), seconds: 'long', hidden: [[1, 'x'], 'no', [-1]], lock: Array.from({ length: 999 }, () => [1, 'on']), dark: 7, words: 'secret' } });
+  const strange = seenIn(1) as typeof sees & { words?: string };
+  check('…only numbers and a few short words of it, whatever came', e.status === 200 && strange.by.length <= 60 && !/[<>]/.test(strange.by) && strange.seconds === 0 && JSON.stringify(strange.hidden) === '[[1]]' && strange.lock.length === 60 && strange.dark.bytes === 0 && strange.words === undefined, strange);
+
   // ---- recorded again, and called off: never in the old one's place, however long it is
   mkdirSync(dir('off')); writeFileSync(dir('off', 'talk.json'), JSON.stringify({ version: 1, title: 'The lid', ask: [], language: 'en', made: '2026-12-29T09:00:00.000Z' }));
   await record('off', 'off-00001', six);

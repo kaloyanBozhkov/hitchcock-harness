@@ -32,6 +32,7 @@ const browser: Mic = {
         analyser.getFloatTimeDomainData(samples);
         return Math.sqrt(samples.reduce((a, x) => a + x * x, 0) / samples.length);
       },
+      wake: () => { void ctx?.resume().catch(() => undefined); },
       close: () => { void ctx?.close().catch(() => undefined); },
     };
   },
@@ -44,6 +45,20 @@ const browser: Mic = {
     return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('pagehide', cb); };
   },
   now: () => performance.now(),
+  sight: ({ see, left }) => {
+    const look = () => see(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('pagehide', left);
+    look();
+    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('pagehide', left); };
+  },
+  wall: () => Date.now(),
+  by: () => {
+    const ua = navigator.userAgent;
+    const [, ios] = /OS (\d+[_\d]*) like Mac/.exec(ua) ?? [];
+    const [, name, version] = /(CriOS|FxiOS|EdgiOS|Chrome|Firefox|Version)\/(\d+[.\d]*)/.exec(ua) ?? [];
+    return `${name === 'CriOS' ? 'Chrome' : name === 'FxiOS' ? 'Firefox' : name === 'EdgiOS' ? 'Edge' : name === 'Version' ? 'Safari' : name ?? 'another browser'} ${version ?? ''}${ios ? ` on iOS ${ios.replaceAll('_', '.')}` : ''}`.trim();
+  },
 };
 
 const IDLE: RecorderState = { phase: 'idle' };

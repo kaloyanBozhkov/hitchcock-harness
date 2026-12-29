@@ -13,7 +13,7 @@ import type { Recorder } from '@/components/record/recorder';
 import { useMicBefore } from '@/components/record/useRecorder';
 import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
-import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, lastWords, partWords, troubleWords, wishWords } from './say';
+import { allOnMac, askWhich, beforeDone, big, countWords, doneWords, holeWords, lastWords, partWords, troubleWords, wishWords } from './say';
 import { Stray } from './Stray';
 import { ACCEPT } from './picked';
 import { useAsksBeforeClosing, useTalk, type TalkStore } from './useTalk';
@@ -46,7 +46,9 @@ function WhileItRuns({ store }: { store: TalkStore }) {
       <div role="status" className={cn(SMALL, 'flex flex-col gap-1 text-warn empty:sr-only')}>
         {quiet && <span>I hear nothing. Is the microphone covered?</span>}
         {trouble && <span>{trouble}</span>}
-        {mic.dims && <span>Your phone may lock while you talk. Touch the screen now and then.</span>}
+        {mic.off && <span>Your phone keeps the microphone from this page just now.</span>}
+        {!mic.off && mic.holes && <span>{holeWords(mic.holes)}</span>}
+        {mic.dims && <span>Your phone may lock by itself while you talk. To stop that: Settings, Display &amp; Brightness, Auto-Lock, Never.</span>}
       </div>
     </>
   );
@@ -74,7 +76,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
       <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', (at && 'bad' in at && at.bad) || stuck ? 'text-warn' : 'text-sub')}>
-        {[at?.text, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
+        {[at?.text, idle && !which && !wish ? holeWords(last?.holes) : undefined, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
       </p>
       {which?.id && (
         <div className="flex flex-wrap gap-2">

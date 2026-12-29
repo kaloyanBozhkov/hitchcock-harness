@@ -1,7 +1,7 @@
 // What a talk's page says about how things stand, in words. Plain functions (scripts/talk-page-test.ts).
 import type { TalkPart, TalkView } from '@/lib/talk';
 import { clock, plural } from '@/components/record/parts';
-import type { RecorderState } from '@/components/record/recorder';
+import type { Hole, RecorderState } from '@/components/record/recorder';
 import type { Sending } from './sending';
 import type { Last } from './useTalk';
 
@@ -39,6 +39,11 @@ const ELSEWHERE = 'A recording is still in another tab of this page. Open that t
 export const givenUp = (s: Sending): boolean => (s.trouble === 'refused' && !!s.last) || s.trouble === 'gone';
 /** A recording's own length is this near to the time it took, when nothing of it is missing. */
 const NEAR = 1;
+
+/** What the phone kept from us: nobody would know from the sound alone. */
+export const holeWords = (holes: readonly Hole[] | undefined): string | undefined => (holes?.length
+  ? `Your phone switched the microphone off ${holes.map((h) => `at ${clock(h.at)}, for ${clock(Math.max(1, h.seconds))}`).join(', and ')}. Say that bit again.`
+  : undefined);
 
 /** What came of the last recording. `bad`: it isn't what the owner asked for. Kept is said when the Mac has it, and only up to where it has it. */
 export function lastWords(last: Last | undefined, mic: RecorderState, view: TalkView, sending: readonly Sending[]): { text: string; bad?: true } | undefined {
