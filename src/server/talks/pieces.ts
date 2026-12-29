@@ -18,7 +18,7 @@ import { RecordRefused } from '../record/sheet';
 import { shared } from '../record/shared';
 import { soundOf } from '../record/sound';
 import { append, folder, joined, named, namesIn, read, readText, realOf, remove, rename, same, statOf, TalkRefused, tidy, write } from './files';
-import { counting, hasRoom, NO_ROOM, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
+import { counting, hasRoom, NO_ROOM, numberOf, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
 import { lookAtWords, writeAgain } from './write';
 
 export const LIMITS = { bytes: 200 * 1024 * 1024, seconds: 60 * 60 };
@@ -57,7 +57,7 @@ async function begunIn(t: Talk): Promise<Begun[]> {
   return (await Promise.all(takes.map((x) => begunOf(t, x)))).filter((b) => b !== undefined).sort((a, b) => a.at.localeCompare(b.at));
 }
 
-async function comingIn(t: Held): Promise<Coming[]> {
+async function comingIn(t: Held): Promise<Omit<Coming, 'n'>[]> {
   return Promise.all((await begunIn(t)).map(async (b) => ({ take: b.take, part: b.part, at: b.at, bytes: await sizeOf(t, soundIn(b)) })));
 }
 
@@ -73,7 +73,7 @@ async function nextPart(t: Talk): Promise<string> {
   const { page } = await readPage(t);
   const aside = (await namesIn(t.dir, INCOMING)).flatMap((f) => { const m = /^(([A-Za-z0-9-]+)\.refused(?:-\d+)?)\.json$/.exec(f); return m ? [[m[2], m[1]]] : []; });
   const others = [...await begunIn(t), ...(await Promise.all(aside.map(([take, name]) => begunOf(t, take, name)))).filter((b) => b !== undefined)];
-  return `P${String(Math.max(0, ...[...page.parts, ...others].map((x) => Number(PART.exec(x.part)![1]))) + 1).padStart(2, '0')}`;
+  return `P${String(Math.max(0, ...[...page.parts, ...others].map((x) => numberOf(x.part))) + 1).padStart(2, '0')}`;
 }
 
 const ASIDE = incoming('aside');
@@ -355,7 +355,7 @@ function withKept(page: PageFile, id: string, made: Recording): PageFile {
   const { done, ...rest } = page;
   // what was begun before the owner was done belongs to what they were done with
   const next: PageFile = done && done >= made.at ? page : rest;
-  if (!p) return { ...next, parts: [...next.parts, { part: id, counts: made.id, recordings: [made] }].sort((a, b) => Number(a.part.slice(1)) - Number(b.part.slice(1))) };
+  if (!p) return { ...next, parts: [...next.parts, { part: id, counts: made.id, recordings: [made] }].sort((a, b) => numberOf(a.part) - numberOf(b.part)) };
   const had = counting(p);
   const again = had.take !== made.take;
   const counts = takesOver(had, made);

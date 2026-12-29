@@ -32,8 +32,11 @@ export interface TalkRecording {
 
 /** `id` to `sound` are the recording that counts. */
 export interface TalkPart extends TalkRecording {
-  /** "P02". Given once, when the recording begins, and never to another, so one can be missing: the page counts what it shows. */
+  /** "P02", for files and presses. Given once, when the recording begins, and never to another, so one can be missing. */
   part: string;
+  /** The number a person reads, the same everywhere: its place among all parts of the talk, also the ones left out. A late part that goes
+   *  back to its place moves those after it. */
+  n: number;
   language: Language;
   /** Left out by the owner. */
   out?: true;
@@ -47,7 +50,7 @@ export interface TalkPart extends TalkRecording {
 }
 
 /** A recording on its way: some of it is here and its end is not. */
-export interface Coming { take: string; part: string; at: string; bytes: number }
+export interface Coming { take: string; part: string; /** The place it has, or gets. */ n: number; at: string; bytes: number }
 
 /** `slug`: the talk's folder and address, 2026-12-29-k7qd: a day and some letters, never its title, which can be private.
  *  `GET /api/talks/<slug>`, and the answer to `end` and to every press. */

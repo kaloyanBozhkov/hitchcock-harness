@@ -115,7 +115,7 @@ class Transcript(Talks):
         self.assertEqual([(w['n'], w['text'], w.get('unsure')) for w in T['parts'][0]['words']], [(0, 'It', None), (1, 'went.', None), (2, 'Then', None), (3, 'Neve', True), (4, 'came', None), (7, 'back', None)])
         self.assertEqual((T['done'], T['complete'], T['rev'], T['asked']), (False, False, 1, ['Where did it go?']))
         md = self.read('transcript.md')
-        for has in ('# The spoon\n', 'done: no · complete: no · 2 of 3 parts written down · 1:20', '- Where did it go?', '## P01 · 1:05 · English\n\n[0:03] It went.\n\n[0:05] Then Neve (?) came\n\n[1:02] back\n', '## P02 · 0:10 · English\n\nNo words were heard in it.', '## P03 · 0:05 · English · cut off\n\nNot written down yet.'): self.assertIn(has, md)
+        for has in ('# The spoon\n', 'done: no · complete: no · 2 of 3 parts written down · 1:20', '- Where did it go?', '## Part 1 (P01) · 1:05 · English\n\n[0:03] It went.\n\n[0:05] Then Neve (?) came\n\n[1:02] back\n', '## Part 2 (P02) · 0:10 · English\n\nNo words were heard in it.', '## Part 3 (P03) · 0:05 · English · cut off\n\nNot written down yet.'): self.assertIn(has, md)
         self.assertNotIn('Thank', md); self.assertFalse([f for f in os.listdir(self.dir) if f.startswith('.half')])
 
     def test_the_one_to_read_is_never_behind(self):
@@ -125,13 +125,13 @@ class Transcript(Talks):
 
     def test_why_a_part_stopped(self):
         self.run_('write', '--talk', 'the-spoon', '--stopped', 'P02-1', 'It stopped 3 times.', '--stopped', 'P09-1', 'x'); self.assertEqual([p.get('why') for p in self.read()['parts']], [None, 'It stopped 3 times.', None])
-        self.assertIn('## P02 · 0:10 · English\n\nNot written down yet. It stopped 3 times.', self.read('transcript.md'))
+        self.assertIn('## Part 2 (P02) · 0:10 · English\n\nNot written down yet. It stopped 3 times.', self.read('transcript.md'))
 
     def test_done_and_complete(self):
         for rid in ('P01-1', 'P02-1'): self.words(rid, W(('Yes.', 0, 1)))
         self.page(done='2026-12-01T11:00:00.000Z'); T = self.write(); self.assertEqual((T['done'], T['complete']), (True, False))
         self.parts[2]['out'] = True; self.page(done='2026-12-01T11:00:00.000Z'); T = self.write()
-        self.assertEqual((T['complete'], [p['part'] for p in T['parts']], [p['part'] for p in T['left_out']]), (True, ['P01', 'P02'], ['P03'])); self.assertIn('Left out by the owner: P03 (0:05). Do not use it.', self.read('transcript.md'))
+        self.assertEqual((T['complete'], [p['part'] for p in T['parts']], [p['part'] for p in T['left_out']]), (True, ['P01', 'P02'], ['P03'])); self.assertIn('Left out by the owner: part 3 (P03, 0:05). Do not use it.', self.read('transcript.md'))
         os.makedirs(os.path.join(self.dir, '.incoming')); coming = os.path.join(self.dir, '.incoming', 'take-0001.refused.json'); open(coming, 'w').close(); self.assertTrue(self.write()['complete'])
 
         for name, d in (('notes.json', {}), ('some-notes.json', {'a': 1}), ('take-0001.json', dict(take='other-01', part='P04', ext='m4a', language='en', at='x'))):
@@ -139,6 +139,11 @@ class Transcript(Talks):
             self.assertTrue(self.write()['complete'], name)                                                         # no recording of the page's
         with open(os.path.join(self.dir, '.incoming', 'take-0001.json'), 'w') as fh: json.dump(dict(take='take-0001', part='P04', ext='m4a', language='en', at='x'), fh)
         self.assertFalse(self.write()['complete'])
+
+    def test_the_number_a_person_reads(self):
+        self.parts = [self.part('P01', 5.0, out=True), self.part('P03', 185.0), self.part('P04', 7.0)]; self.page(); T = self.write()
+        self.assertEqual([(p['n'], p['part']) for p in T['left_out'] + T['parts']], [(1, 'P01'), (2, 'P03'), (3, 'P04')]); md = self.read('transcript.md')
+        for has in ('## Part 2 (P03) · 3:05 · English', '## Part 3 (P04) · 0:07', 'Left out by the owner: part 1 (P01, 0:05).'): self.assertIn(has, md)
 
     def test_a_part_done_again_and_another_language(self):
         self.words('P01-1', W(('Old.', 0, 1))); again = self.part('P01', 4.0, n=2); self.parts[0]['recordings'] += again['recordings']; self.parts[0]['counts'] = 'P01-2'; self.page()
@@ -189,7 +194,7 @@ json.dump(S['words'], open(a[k + 2], 'w'))
 
 @unittest.skipUnless(numpy, 'needs numpy')
 class Hear(Transcript):
-    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
 
     def setUp(self):
         super().setUp(); self.uv = os.path.join(self.root, 'uv')
@@ -292,7 +297,7 @@ class Hear(Transcript):
         self.assertEqual(s['failed'], 'It took too long, and was stopped.'); self.assertNotIn('pid', s); self.until(lambda: not self.whisper_runs('P02-1'))      # with its children
         self.record('P02-1', [], fails='no space left'); self.hear('P02-1', code=1); s = self.state('P02-1')
         self.assertEqual((s['failed'], s['tries']), ('Whisper did not run on your Mac.', 1)); self.assertIn('no space left', s['detail'])
-        self.assertIn('## P02 · 0:10 · English\n\nNot written down yet. Whisper did not run on your Mac.', self.read('transcript.md'))
+        self.assertIn('## Part 2 (P02) · 0:10 · English\n\nNot written down yet. Whisper did not run on your Mac.', self.read('transcript.md'))
         self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1', '--again'); self.assertNotIn('failed', self.state('P02-1'))
 
     def test_another_language(self):
