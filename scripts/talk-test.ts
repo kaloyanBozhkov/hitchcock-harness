@@ -548,7 +548,7 @@ async function main(): Promise<void> {
   async function writtenDown(): Promise<void> {
     const G = globalThis as Record<string, unknown>;
     /** As an app that has just begun: it remembers nothing of what it had begun. */
-    const restart = () => { for (const s of Object.values(G.__hhTalkWords as object) as Map<string, string>[]) s.clear(); Object.assign(G.__hhRecordQueue as object, { waiting: [], busy: false }); };
+    const restart = () => { for (const s of Object.values(G.__hhTalkWords2 as object) as Map<string, string>[]) s.clear(); Object.assign(G.__hhRecordQueue as object, { waiting: [], busy: false }); };
     const file = (name: string) => path.join(root, name);
     symlinkSync(path.resolve('studio/tools'), file('tools'));
     // what it "hears" is in said.json, by recording; it waits while `hold` is there, and says when it began and ended

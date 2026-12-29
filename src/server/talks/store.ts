@@ -12,13 +12,16 @@ import { harnessConfig } from '../config';
 import { asRecord, asString } from '../films/util';
 import { inTurnOf, shared } from '../record/shared';
 import { readText, TalkRefused, write } from './files';
+import { mended } from './mends';
 import { canWrite, readTranscript, wordsOf, type Words } from './words';
 
 const MAX_TITLE = 120;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
+/** Whisper's words `from` to `to`, which were `was`, are `text`. */
+export interface Mend { from: number; to: number; was: string; text: string }
 /** `closed`: its end never came, so it was closed with what was here. `bytes`: all that came, also where the last block was not whole and
  *  stands beside it (`tail`). */
-export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string }
+export interface Recording { id: string; file: string; take: string; seconds: number; bytes: number; at: string; language: Language; cut?: true; closed?: true; tail?: string; /** mends.ts */ mends?: Mend[] }
 export interface Part { part: string; counts: string; out?: true; recordings: Recording[] }
 export interface PageFile { version: 1; rev: number; language?: Language; /** When the owner said so. */ done?: string; parts: Part[] }
 export interface Talk { slug: string; dir: string; title: string; prompts: string[]; language: Language; at: string; show: ShowPath }
@@ -172,7 +175,7 @@ export async function newTalk(input: { title?: unknown; language?: unknown }): P
 
 // ---- the presses
 
-type Act = { [K in keyof TalkActs]: (page: PageFile, input: Record<string, unknown>) => { page: PageFile; note: string } };
+type Act = { [K in Exclude<keyof TalkActs, 'mend'>]: (page: PageFile, input: Record<string, unknown>) => { page: PageFile; note: string } };
 const wrong = () => new TalkRefused('That does not fit this talk. Look again.', 400);
 const partIn = (page: PageFile, id: unknown): Part => { const p = page.parts.find((x) => x.part === id); if (!p) throw new TalkRefused('There is no such part.', 404); return p; };
 const withPart = (page: PageFile, p: Part): PageFile => ({ ...page, parts: page.parts.map((x) => (x.part === p.part ? p : x)) });
@@ -187,7 +190,7 @@ export const ACTS: Act = {
     if (!isLanguage(language)) throw wrong();
     if (part === undefined) return { page: { ...page, language }, note: `the next part is in ${language}` };
     const p = partIn(page, part);
-    return { page: withPart(page, { ...p, recordings: p.recordings.map((r) => (r.id === p.counts ? { ...r, language } : r)) }), note: `${p.part}: in ${language}` };
+    return { page: withPart(page, { ...p, recordings: p.recordings.map((r) => (r.id === p.counts ? { ...r, language, mends: r.language === language ? r.mends : undefined } : r)) }), note: `${p.part}: in ${language}` };
   },
   use: (page, { part, id }) => {
     const p = partIn(page, part);
@@ -201,9 +204,9 @@ export const ACTS: Act = {
 };
 
 /** One press, on the state the page saw. */
-export async function press(t: Held, act: keyof typeof ACTS, input: Record<string, unknown>): Promise<void> {
+export async function press(t: Held, act: keyof TalkActs, input: Record<string, unknown>): Promise<void> {
   const { page, text } = await readPage(t);
   if (input.rev !== page.rev) throw new TalkRefused('This page changed in another tab. Look again.', 409, { stale: true });
-  const next = ACTS[act](page, input);
+  const next = act === 'mend' ? await mended(t, page, input) : ACTS[act](page, input);
   await savePage(t, text, { ...next.page, rev: page.rev + 1 }, next.note);
 }

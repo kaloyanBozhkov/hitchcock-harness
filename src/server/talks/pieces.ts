@@ -19,7 +19,7 @@ import { shared } from '../record/shared';
 import { soundOf } from '../record/sound';
 import { append, folder, joined, named, namesIn, read, readText, realOf, remove, rename, same, statOf, TalkRefused, tidy, write } from './files';
 import { counting, hasRoom, NO_ROOM, numberOf, openTalk, PART, press, readPage, savePage, talkSlugs, talkView, withTurn, wrote, type Held, type PageFile, type Part, type Recording, type Talk } from './store';
-import { lookAtWords, writeAgain } from './write';
+import { lookAtWords, writeAgain, writeNow } from './write';
 
 export const LIMITS = { bytes: 200 * 1024 * 1024, seconds: 60 * 60 };
 const MAX_PARTS = 50;
@@ -176,13 +176,18 @@ async function answerOf(t: Held): Promise<TalkView> {
 
 export const viewOf = (slug: string): Promise<TalkView> => withTurn(slug, async (t) => { await closeQuiet(t); return answerOf(t); });
 
-/** A press of the page. "I'm done" first closes what is on its way, so that it is in. */
-export const pressed = (slug: string, act: Parameters<typeof press>[1], input: Record<string, unknown>): Promise<TalkView> => withTurn(slug, async (t) => {
-  await closeQuiet(t, act === 'done' ? 0 : QUIET_MS);
-  await press(t, act, input);
-  if (act === 'again') await writeAgain(t, String(input.part));
-  return answerOf(t);
-});
+/** A press of the page. "I'm done" first closes what is on its way, so that it is in. The answer to a mend has the mended text. */
+export async function pressed(slug: string, act: Parameters<typeof press>[1], input: Record<string, unknown>): Promise<TalkView> {
+  const [t, view] = await withTurn(slug, async (held) => {
+    await closeQuiet(held, act === 'done' ? 0 : QUIET_MS);
+    await press(held, act, input);
+    if (act === 'again') await writeAgain(held, String(input.part));
+    return [held, act === 'mend' ? undefined : await answerOf(held)];
+  });
+  if (view) return view;
+  await writeNow(t);
+  return withTurn(slug, answerOf);
+}
 
 /** A recording begins; the page made its id. One that is known goes on from what is here, whatever became of it. */
 export async function begin(slug: string, input: Record<string, unknown>): Promise<Have> {

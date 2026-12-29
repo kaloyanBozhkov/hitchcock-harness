@@ -2,6 +2,7 @@
 // waits for (record/queue.ts). Which one is next is worked out from the files at each look: after a recording has come, after a press,
 // when the app starts, and once a minute. So nothing has to be remembered: a run that went on while the app was stopped is found by its
 // process number, and one that died is begun again. Its words are never in the app's log.
+import type { TalkPart } from '@/lib/talk';
 import { harnessConfig } from '../config';
 import { inQueue, RANK, voiceTool } from '../record/queue';
 import { TalkRefused } from './files';
@@ -33,21 +34,43 @@ export async function lookAtWords(t: Held, coming: number): Promise<void> {
   const made = await readTranscript(t);
   // while a part is being written its run makes the transcript in the end
   const settled = !parts.some((p) => p.state === 'waits' || p.state === 'writing');
-  // what stopped a part stands in it, too: the director reads that and not the page
-  const stopped = parts.flatMap((p): [string, string][] => (p.state === 'failed' && !p.out ? [[p.id, p.why ?? '']] : []));
+  const stopped = stoppedIn(parts);
   const unsaid = stopped.some(([id, why]) => made?.parts.get(id)?.why !== why);
-  if (made?.of !== pageOf(page) || unsaid || (settled && made.complete !== isComplete(!!page.done, parts, coming))) void write(t, stopped).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
+  if (made?.of !== pageOf(page) || unsaid || (settled && made.complete !== isComplete(!!page.done, parts, coming))) {
+    // one is being made, and the next look sees whether it is the right one; or it did not work, and a page looks every second or two
+    if (now.writing.has(t.slug) || now.next.has(t.slug) || Date.now() - (now.tried.get(t.slug) ?? 0) < 60_000) return;
+    void write(t, stopped).catch((e: unknown) => console.error(`[talk] ${t.slug}:`, e));
+  }
 }
 
-/** The transcript, once more. Two asked for at once are one: talk.py reads the files as they are when it runs. */
-async function write(t: Talk, stopped: [string, string][]): Promise<void> {
-  if (now.writing.has(t.slug)) return;
-  now.writing.add(t.slug);
-  const got = await voiceTool(studio(), 'talk.py', ['write', '--talk', t.slug, ...stopped.flatMap(([id, why]) => ['--stopped', id, why])], 60_000);
-  if ('out' in got) { now.writing.delete(t.slug); return; }
-  console.error(`[talk] ${t.slug}: no transcript: ${got.why}`);
-  // a page that looks every second or two does not start it as often
-  setTimeout(() => now.writing.delete(t.slug), 60_000).unref();
+/** What stopped a part stands in the transcript, too: the director reads that and not the page. */
+const stoppedIn = (parts: TalkPart[]): [string, string][] => parts.flatMap((p) => (p.state === 'failed' && !p.out ? [[p.id, p.why ?? '']] : []));
+
+/** The transcript with what the owner has just put right, for an answer that waits for it: without the talk's turn, so that nothing else
+ *  waits, too. */
+export async function writeNow(t: Talk): Promise<void> {
+  if (await canWrite()) await write(t, stoppedIn(await partsOf(t, (await readPage(t)).page)));
+}
+
+/** The transcript, once more. One at a time; whoever asks while one is made gets the next, which has what they changed. Resolves when that
+ *  is there, or could not be made (the log says why). */
+function write(t: Talk, stopped: [string, string][]): Promise<void> {
+  const waits = now.next.get(t.slug);
+  if (waits) return waits;
+  const before = now.writing.get(t.slug);
+  const mine = (async () => {
+    await before;
+    now.next.delete(t.slug);
+    const run = (async () => {
+      const got = await voiceTool(studio(), 'talk.py', ['write', '--talk', t.slug, ...stopped.flatMap(([id, why]) => ['--stopped', id, why])], 60_000);
+      if ('why' in got) { console.error(`[talk] ${t.slug}: no transcript: ${got.why}`); now.tried.set(t.slug, Date.now()); } else now.tried.delete(t.slug);
+    })();
+    now.writing.set(t.slug, run);
+    await run;
+    if (now.writing.get(t.slug) === run) now.writing.delete(t.slug);
+  })();
+  now.next.set(t.slug, mine);
+  return mine;
 }
 
 async function hear(t: Talk, r: Recording, key: string): Promise<void> {
