@@ -346,11 +346,12 @@ def apply(B):
             at = blinks('%s %s' % (B.gen, tag), B.fps, strains(said, cuts), taken | {g for f, u in enumerate(up, 1) if u for g in range(f - gap, f + gap + 1)}); shut = blink_frames(B.fps)
             closed = [int(any(b <= f < b + shut for b in at)) for f in range(1, B.frames + 1)]
             taken |= {f for b in at for f in range(b - gap, b + shut + gap)}; shut = len(at)
+        if face.get('blink') not in (None, 'none'): closed = [int(a or b) for a, b in zip(closed, moods.shut_frames(json.loads(S.sc.get(moods.SHUT) or '[]'), tag, B.fps, B.frames))]
         if face.get('mouth') == 'shape_keys':
             for name, values in key_tracks(face, shown, felt, C, B.fps, closed).items(): key_shape(m['meshes'], name, values)
         elif face.get('mouth') == 'texture': key_mouth(m['meshes'], shown)
-        if face.get('blink') == 'texture' and st['blink']: key_blinks(m['meshes'], closed)
-        elif face.get('blink') == 'shape_keys' and face.get('mouth') != 'shape_keys' and st['blink']:       # (with a shape-key mouth they are key_tracks()')
+        if face.get('blink') == 'texture' and (st['blink'] or any(closed)): key_blinks(m['meshes'], closed)
+        elif face.get('blink') == 'shape_keys' and face.get('mouth') != 'shape_keys' and (st['blink'] or any(closed)):       # (with a shape-key mouth they are key_tracks()')
             for name in names_of(face['blink_key']): key_shape(m['meshes'], name, [float(v) for v in closed])
         if face.get('moods') and face['mouth'] == 'texture': key_moods(m['meshes'], felt, up, closed, [1, *cuts], 0.5 if B.style['materials']['texture_filter'] == 'Closest' else 0)
         cries = [bool((face.get('moods') or {}).get(moods.shows(w) or '', {}).get('tears')) for w in felt]

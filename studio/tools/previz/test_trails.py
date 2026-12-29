@@ -83,6 +83,11 @@ class Felt(unittest.TestCase):
         self.assertLess(way['cry'][2], way['sad'][2]); self.assertLess(way['sad'][2], way[None][2] - 0.3); self.assertGreater(way['happy'][2], way[None][2]); self.assertGreater(way['angry'][1], way[None][1] + 0.3, 'back'); self.assertGreater(way['sad'][0], way[None][0], 'outward')
         right = [(np.diag([-1.0, 1, 1, 1]) @ m @ np.diag([-1.0, 1, 1, 1]), l) for m, l in LUG]; self.assertLess(run(dict(EAR, side=-1), [matrix()] * 60, right, {'sad': 1.0})[0][30:, -1, 0].mean(), -way[None][0], 'the right one to the right')
 
+    def test_loose_hair_swings_and_feels_nothing(self):
+        hang = [(matrix(trails.about([1, 0, 0], -math.pi / 2), (0.1, 0, 0.1)), 0.1), LUG[1]]; hair = dict(kind='hair', bones=['a', 'b'], side=1); still = run(hair, [matrix()] * 96, hang)[1][:, -1]
+        np.testing.assert_allclose(run(hair, [matrix()] * 96, hang, {'cry': 1.0})[1][:, -1], still); self.assertGreater(np.ptp(still[:, 0]), 0.002, 'a little, from side to side')
+        nod = [matrix(trails.about([1, 0, 0], 0.3 * math.sin(f / 5))) for f in range(96)]; t = turns(hair, nod, hang); self.assertLess(max(trails.fastest(t[f:f + 2]) for f in range(95)), 7.0)
+
     def test_ears_that_hang_already_stay_down(self):
         hang = [(matrix(trails.about([1, 0, 0], math.pi)) @ LUG[0][0], LUG[0][1])] + LUG[1:]; way = {m: run(EAR, [matrix()] * 60, hang, {m: 1.0} if m else None)[0][30:, -1].mean(0) for m in (None, 'sad', 'cry')}
         self.assertLess(way[None][2], -0.6); [self.assertLess(np.degrees(trails.angle(way[None], way[m])), 4, m) for m in ('sad', 'cry')]

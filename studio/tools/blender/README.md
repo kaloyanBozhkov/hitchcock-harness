@@ -949,7 +949,7 @@ stay on the landmarks' leg line, since an apron in front of the legs is part of 
      themselves in a finished take (`tools/previz/README.md`, `kit/trails.py`): `rig.trails`, `ear.L`, `ear.R`, `tail`. They are held as the file has them, or
      as `--rest` says, in degrees to the character's left and up for each bone from its root on: `--rest tail=-40:-10,-30:0,-15:15` curls a
      tail that points straight back to its right and up, where the front view shows it. `--trail` has the last word on the names: `--trail ear.L=Lug1,Lug2` for bones called something else,
-     `--trail tail=` for one that is none, `--trail none` for none at all. A version rigged before this has none: rig a new one. The maps:
+     `--trail hair.L=Strand1,Strand2` for a loose strand of hair or a bun, which is never found by itself, `--trail tail=` for one that is none, `--trail none` for none at all. A version rigged before this has none: rig a new one. The maps:
      `meshy`, `mixamo` (any `mixamorig[N]:` prefix; the eyes, the head's top and the toes' ends ride their parents),
      `vrm` (`humanoid: vrm`: VRM humanoid names, VRM 0.x and 1.0, through the file's table; VRoid-shaped: the neck and
      the toes, optional in VRM 1.0, required; chest, upperChest and the shoulders riding the spine) and `rigify` (the

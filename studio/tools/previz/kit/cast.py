@@ -319,9 +319,9 @@ def face_keys(data):
 
 
 def there_first(objs, keyed, show):
-    """what may come off or on later is there from the first frame: a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
+    """what may come off or on later is as the model has it from the first frame, there or off (hh_off): a lone key holds backwards too, and would take it away from the start. keyed(o): has it a key"""
     for o in objs:
-        if not keyed(o): show(o, 0.0, True)
+        if not keyed(o): show(o, 0.0, not o.get('hh_off'))
     return objs
 
 

@@ -258,7 +258,7 @@ def hide_figure(fig, hidden=True):
 def part(fig, name):
     """something a pinned character wears that is a mesh of its own in its model, by the name of its material: its sunglasses, a hat, a drop of sweat.
     For show(): show(part(who, 'glasses'), 3.0, False) takes them off at 3 s; before that they are on (one that is to come: show(..., 0.0, False)
-    first). Empty in the grey previz, where nobody wears anything: a wrong name is only said in the take"""
+    first), but for what the model has off (hh_off), which is off until it is shown. Empty in the grey previz, where nobody wears anything: a wrong name is only said in the take"""
     from . import cast as _cast
     from .core import show
     arm = _fig(fig)[0]
@@ -268,6 +268,23 @@ def part(fig, name):
     except _cast.CastError as e: sys.exit('previz kit: part: %s' % e)
     if along: print('previz kit: part: %s of %s goes with %s: one mesh' % (name, arm.name, ', '.join(along)))
     return _cast.there_first(objs, lambda o: fcurve(o, 'hide_render') is not None, show)
+def morph(fig, key, t, value=1.0, over=0.2):
+    """a shape of a pinned character's own, a shape key of its model by name (a hand that points, glasses pushed up), at value at t s; it leaves what it was `over` s
+    before. Not for the face's keys: talk(), feel() and the blinks play those. Nothing in the grey previz"""
+    from . import cast as _cast
+    arm = _fig(fig)[0]
+    if not _cast.beauty(): return
+    pin = _cast.pinned(S.film, arm.name); blocks = [o.data.shape_keys for o in arm.children_recursive if o.type == 'MESH' and o.data.shape_keys]; mine = sorted({k.name for b in blocks for k in b.key_blocks if k != b.reference_key} - (_cast.face_keys(pin['data']) if pin else set()))
+    if key not in mine: sys.exit('previz kit: morph: %s has no shape %s of its own: %s' % (arm.name, key, ', '.join(m for m in mine if not m.startswith(('viseme_', 'mood_', 'eyeBlink'))) or 'none'))
+    for b in blocks:
+        k = b.key_blocks.get(key)
+        if k is None: continue
+        fc = fcurve(b, k.path_from_id('value')); was = fc.evaluate(F(t - over)) if fc else k.value
+        if t - over > 0: k.value = was; k.keyframe_insert('value', frame=F(t - over))
+        k.value = value; k.keyframe_insert('value', frame=max(1, F(t)))
+def hand_shape(fig, side, shape, t0, t1, over=0.15):
+    """hand side ('L'/'R') of a model that has the shapes (its keys hand_<shape>_<side>: point, two, fist) in one of them from t0 to t1, at rest outside"""
+    morph(fig, 'hand_%s_%s' % (shape, side), t0, 1.0, over); morph(fig, 'hand_%s_%s' % (shape, side), t1 + over, 0.0, over)
 def remove_figure(fig):
     """take a figure (and the props it holds) out of the scene altogether: for someone of the location's shared file who is not
     in this scene. Cheaper than hiding: a hidden rig is still evaluated on every frame change."""

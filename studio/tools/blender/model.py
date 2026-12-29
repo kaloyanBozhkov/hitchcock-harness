@@ -247,7 +247,7 @@ RIG = {
 }
 OWN = ('root', 'feet', 'look', 'hold', 'clips')                 # rig keys only an own rig has
 TRAIL = {
-    'kind': one_of(REQUIRED, 'ear', 'tail'),
+    'kind': one_of(REQUIRED, 'ear', 'tail', 'hair'),
     'bones': Leaf(REQUIRED, f'a list of different bone names from its root to its tip, each a string of 1 to {NAME} characters',
                   _is(list, lambda v: v and all(map(_BONE, v)) and len(set(v)) == len(v)), None),
     'rest': or_null(Leaf(None, 'a [turn, lift] in degrees, -180 to 180, for each of its bones',

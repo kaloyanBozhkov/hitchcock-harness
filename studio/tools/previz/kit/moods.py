@@ -12,14 +12,15 @@ import json, math, os
 __all__ = ['feel']
 
 MOODS = ('happy', 'sad', 'angry', 'laugh', 'cry')      # tools/blender/style.py's, one name on every kind of face
+SHUT = 'eyes_shut'                             # the scene's property: close_eyes()
 FEELS = 'feels'                                # the scene's property
 LIKE = {'cry': 'sad'}                          # (a face made before there was a cry)
 SEEN = 0.5                                     # from this strength on a mood has the mouth and the eyes too; under it only the brows
 TOUCH = 0.05                                   # s between two moods that still follow each other: the first gives way as the next comes in
-CALLS, TOLD = [], set()
+CALLS, CLOSED, TOLD = [], [], set()
 
 
-def _reset(): CALLS.clear(); TOLD.clear()
+def _reset(): CALLS.clear(); CLOSED.clear(); TOLD.clear()
 
 
 def smooth(x):
@@ -101,6 +102,20 @@ def feel(who, mood, t0, t1, much=1.0, ease=0.25):
             'its model %s v%d has no tears, so it cries without: run tools/blender/face.py --again for tears' % (pin['cid'], pin['version']) if mood == 'cry' and dry(pin) else
             None if cast.beauty() else 'what it feels shows in the finished take, not on the grey figure')
     if said and (key, said) not in TOLD: TOLD.add((key, said)); print('previz kit: %s: %s' % (key, said))
+
+
+def close_eyes(who, t0, t1):
+    """who has the eyes shut from t0 to t1 (s), longer than a blink: to think, to sleep, to picture something. It goes on talking and feeling meanwhile. Shown in
+    a beauty run, on a model that can blink"""
+    from .core import S
+    from .figures import fig_name
+    if not 0 <= t0 < t1: raise SystemExit('previz kit: close_eyes(): %s: from %s to %s s is no time' % (fig_name(who), t0, t1))
+    CLOSED.append(dict(who=fig_name(who), t0=float(t0), t1=float(t1))); S.sc[SHUT] = json.dumps(CLOSED)
+
+
+def shut_frames(calls, who, fps, frames):
+    """1 for each frame who has the eyes shut on by close_eyes(), else 0, frame 1 first"""
+    return [int(any(c['who'] == who and c['t0'] <= f / fps + 1e-6 < c['t1'] for c in calls)) for f in range(frames)]
 
 
 def moods_of(model):

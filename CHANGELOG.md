@@ -41,6 +41,7 @@ What changed in each version of Hitchcock Harness, newest first.
 - **Alma has a guide for Blender films.** Say that a film is made in Blender, and she takes it from the idea to the finished 1080p by one short recipe: your characters from the Workshop, one or more, their voices, a place behind them, one yes on a version with sound, and the takes. It leaves out the faces, sheets, painted views, prompts, drafts and paid 1080p that only a Higgsfield film needs.
 - **Finishing a Blender film costs no credits.** The Finish page says a Blender film's takes are full size and leads to Render master; a take that isn't full size is rendered again in Blender. In a film with Blender in it, the paid 1080p is offered only for a take known to be Higgsfield's; one whose maker isn't on record says so, with a button to ask Alma, and a title card or added clip gets a full-size copy made on your computer. Higgsfield films finish as before.
 - **What a character wears can come off.** On a Blender film, sunglasses, a hat or a drop of sweat that is a part of its own in the character's model can be hidden and shown at any second. Ask Alma.
+- **People in the cast.** On a Blender film, a character's loose hair swings a little, it can keep its eyes shut for as long as you say, and one with fingers can point, count or make a fist. What it wears can also start off, like glasses that it puts on later. Ask Alma.
 
 ### Changed
 
