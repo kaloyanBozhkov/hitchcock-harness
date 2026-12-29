@@ -8,7 +8,7 @@ Whisper is faster-whisper, started through uv (`tools/stt/whisper_words.py`), so
 Python version. `tools/setup/install_local.sh` warms it. Set HARNESS_WHISPER_MODEL to use another model (default
 small.en). Another language than English needs a model of many languages: MANY, which the first such run downloads, unless
 HARNESS_WHISPER_MODEL names one of those. A run that fails stops the script with uv's last lines."""
-import json, os, shutil, subprocess, sys, tempfile
+import glob, json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -32,18 +32,40 @@ def model_for(language):
     return MODEL if language == 'en' or not MODEL.endswith('.en') else MANY
 
 
-def whisper_cmd(audio, out_json, model=None, language='en'):
+def whisper_cmd(audio, out_json, model=None, language='en', progress=None):
     """The exact command that runs Whisper on one file and writes the words to out_json."""
     return [uv_bin(), 'run', '--quiet', '--no-project', '--python', PYTHON, '--with', 'faster-whisper==1.2.1',
-            'python', HELPER, audio, out_json, '--model', model or model_for(language)] + (['--language', language] if language != 'en' else [])
+            'python', HELPER, audio, out_json, '--model', model or model_for(language)] + (['--language', language] if language != 'en' else []) \
+        + (['--progress', progress] if progress else [])
 
 
-def stt_words(path, model=None, language='en'):
-    """Word-level transcript of an audio or video file: a list of {text, start, end, type, probability}."""
+# what a model takes on the disk, in GB, once
+SIZES = {'small.en': 0.5, MANY: 1.6}
+
+
+def is_here(model):
+    """Whether a model has been downloaded: Hugging Face's cache has its folder, whoever converted it."""
+    return bool(os.path.isdir(model) or glob.glob(os.path.join(cache_dir(), f'models--*--faster-whisper-{model}', 'snapshots', '*', 'model.bin')))
+
+
+def cache_dir():
+    return os.environ.get('HF_HUB_CACHE') or os.path.join(os.environ.get('HF_HOME') or os.path.expanduser('~/.cache/huggingface'), 'hub')
+
+
+def fetch(model):
+    """Downloads a model, and runs nothing. Stops the script when it does not come."""
+    r = subprocess.run([uv_bin(), 'run', '--quiet', '--no-project', '--python', PYTHON, '--with', 'faster-whisper==1.2.1',
+                        'python', '-c', 'import sys; from faster_whisper import download_model; download_model(sys.argv[1])', model], capture_output=True, text=True)
+    if r.returncode != 0: sys.exit(f'the model {model} did not come: ' + ((r.stderr or r.stdout).strip().splitlines() or ['no word why'])[-1])
+
+
+def stt_words(path, model=None, language='en', progress=None):
+    """Word-level transcript of an audio or video file: a list of {text, start, end, type, probability}. progress: a file that
+    says how far it is meanwhile (whisper_words.py)."""
     fd, out = tempfile.mkstemp(suffix='.json', prefix='whisper-')
     os.close(fd)
     try:
-        r = subprocess.run(whisper_cmd(os.path.abspath(path), out, model, language), capture_output=True, text=True)
+        r = subprocess.run(whisper_cmd(os.path.abspath(path), out, model, language, progress), capture_output=True, text=True)
         if r.returncode != 0:
             tail = '\n'.join((r.stderr or r.stdout).strip().splitlines()[-6:])
             sys.exit(f'Whisper failed on {path} (exit {r.returncode}):\n{tail}')

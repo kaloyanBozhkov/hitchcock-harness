@@ -1,6 +1,6 @@
 // What the talk page sends (src/lib/talk.ts has each body and answer, and what every status asks of the page).
 // POST /api/talks/<slug>/begin, /piece and /end: a recording, while it runs (server/talks/pieces.ts).
-// POST /api/talks/<slug>/out | language | use | done {…, rev}: a press → the page's new state.
+// POST /api/talks/<slug>/out | language | use | again | done {…, rev}: a press → the page's new state.
 import { connection } from 'next/server';
 import { OFFSET_HEADER, PIECE_BYTES, TAKE_HEADER } from '@/lib/talk';
 import { bodyOf, change, refuse } from '@/server/talks/answer';
@@ -10,7 +10,7 @@ import { begin, end, piece, pressed } from '@/server/talks/pieces';
 type Input = Record<string, unknown>;
 const press = (act: Parameters<typeof pressed>[1]) => (slug: string, input: Input) => pressed(slug, act, input);
 const ACTS: Record<string, (slug: string, input: Input) => Promise<unknown>> = {
-  begin, end, out: press('out'), language: press('language'), use: press('use'), done: press('done'),
+  begin, end, out: press('out'), language: press('language'), use: press('use'), again: press('again'), done: press('done'),
 };
 
 async function pieceOf(slug: string, req: Request): Promise<unknown> {

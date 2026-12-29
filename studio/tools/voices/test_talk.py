@@ -1,8 +1,10 @@
-"""Offline tests of a talk's tool (talk.py): the folder it makes, the link it prints and the list; files written
-whole and by no link. The standard library only, as the tool.
+"""Offline tests of a talk's tool (talk.py): the folder it makes, the link it prints and the list; files written whole and by no link; the
+transcript; and a recording that is written down: how far it is, killed halfway, two runs at once, a limit, a language whose model is not
+there, words that nobody said.
     PYTHONDONTWRITEBYTECODE=1 python3 tools/voices/test_talk.py [-v]
-Each case has a studio folder of its own in a temp folder, removed after."""
-import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+new, list and write are run with the standard library only, as they promise; hear needs numpy and ffmpeg (skipped without). Whisper never runs:
+a stand-in for uv gives each recording the words written beside it. Each case has a studio folder of its own in a temp folder, removed after."""
+import json, os, pathlib, shutil, signal, subprocess, sys, tempfile, time, unittest
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, 'talk.py')
@@ -79,5 +81,247 @@ class Files(Talks):
             with self.assertRaises(talk.Linked): talk.whole(d, rel, 'x')
             with self.assertRaises(talk.Linked): talk.read_json(d, rel)
         self.assertEqual(read(os.path.join(out, 'secret')), '{"a": 1}')
+
+W = lambda *ws: [dict(text=t, start=a, end=b, type='word', probability=p) for t, a, b, p in ((*w, 0.9)[:4] for w in ws)]
+
+
+class Transcript(Talks):
+    def setUp(self):
+        super().setUp(); self.run_('new', '--title', 'The spoon', '--ask', 'Where did it go?', '--slug', 'the-spoon')
+        self.dir = os.path.join(self.root, 'assets', 'talks', 'the-spoon'); os.makedirs(os.path.join(self.dir, 'recordings'))
+        self.parts = [self.part('P01', 65.2), self.part('P02', 10.0), self.part('P03', 5.0, cut=True)]; self.page()
+
+    def part(self, pid, seconds, language='en', n=1, out=False, **more):
+        rec = dict(id=f'{pid}-{n}', file=f'recordings/{pid}-{n}.m4a', take=f'take-{pid}-{n}', seconds=seconds, bytes=1, at='2026-12-01T10:00:00.000Z', language=language, **more)
+        return dict(part=pid, counts=rec['id'], recordings=[rec], **({'out': True} if out else {}))
+
+    def page(self, rev=1, **more):
+        with open(os.path.join(self.dir, 'page.json'), 'w') as fh: json.dump(dict(version=1, rev=rev, parts=self.parts, **more), fh)
+
+    def words(self, rid, words, language='en', invented=()):
+        with open(os.path.join(self.dir, 'recordings', rid + '.stt.json'), 'w') as fh: json.dump(dict(language=language, words=words, invented=list(invented)), fh)
+
+    def read(self, rel='transcript.json'):
+        with open(os.path.join(self.dir, rel), encoding='utf-8') as fh: return fh.read() if rel.endswith('.md') else json.load(fh)
+
+    def write(self): self.run_('write', '--talk', 'the-spoon'); return self.read()
+
+    def test_what_is_there(self):
+        self.words('P01-1', W(('It', 3.2, 3.4), ('went.', 3.4, 3.9), ('Then', 5.4, 5.6), ('Neve', 5.6, 6.0, 0.2), ('came', 6.0, 6.2), ('Thank', 9.0, 9.5), ('you.', 9.5, 9.9), ('back', 62.0, 62.5)), invented=(5, 6))
+        self.words('P02-1', [])
+        T = self.write()
+        self.assertEqual([(p['part'], p['state']) for p in T['parts']], [('P01', 'written'), ('P02', 'nothing'), ('P03', 'waiting')])
+        self.assertEqual(T['parts'][0]['text'], [dict(at=3.2, text='It went.'), dict(at=5.4, text='Then Neve came'), dict(at=62.0, text='back')])
+        self.assertEqual([(w['n'], w['text'], w.get('unsure')) for w in T['parts'][0]['words']], [(0, 'It', None), (1, 'went.', None), (2, 'Then', None), (3, 'Neve', True), (4, 'came', None), (7, 'back', None)])
+        self.assertEqual((T['done'], T['complete'], T['rev'], T['asked']), (False, False, 1, ['Where did it go?']))
+        md = self.read('transcript.md')
+        for has in ('# The spoon\n', 'done: no · complete: no · 2 of 3 parts written down · 1:20', '- Where did it go?', '## Part 1 (P01) · 1:05 · English\n\n[0:03] It went.\n\n[0:05] Then Neve (?) came\n\n[1:02] back\n', '## Part 2 (P02) · 0:10 · English\n\nNo words were heard in it.', '## Part 3 (P03) · 0:05 · English · cut off\n\nNot written down yet.'): self.assertIn(has, md)
+        self.assertNotIn('Thank', md); self.assertFalse([f for f in os.listdir(self.dir) if f.startswith('.half')])
+
+    def test_the_one_to_read_is_never_behind(self):
+        self.words('P01-1', W(('Yes.', 0, 1))); self.write(); self.parts[0]['out'] = True; self.page(rev=2)
+        p = os.path.join(self.dir, 'transcript.md'); os.remove(p); os.makedirs(p); self.run_('write', '--talk', 'the-spoon', code=1); self.assertEqual(self.read()['rev'], 1)       # the app goes by this one, and tries again
+        os.rmdir(p); self.assertEqual(self.write()['rev'], 2); self.assertNotIn('Yes.', self.read('transcript.md'))
+
+    def test_why_a_part_stopped(self):
+        self.run_('write', '--talk', 'the-spoon', '--stopped', 'P02-1', 'It stopped 3 times.', '--stopped', 'P09-1', 'x'); self.assertEqual([p.get('why') for p in self.read()['parts']], [None, 'It stopped 3 times.', None])
+        self.assertIn('## Part 2 (P02) · 0:10 · English\n\nNot written down yet. It stopped 3 times.', self.read('transcript.md'))
+
+    def test_done_and_complete(self):
+        for rid in ('P01-1', 'P02-1'): self.words(rid, W(('Yes.', 0, 1)))
+        self.page(done='2026-12-01T11:00:00.000Z'); T = self.write(); self.assertEqual((T['done'], T['complete']), (True, False))
+        self.parts[2]['out'] = True; self.page(done='2026-12-01T11:00:00.000Z'); T = self.write()
+        self.assertEqual((T['complete'], [p['part'] for p in T['parts']], [p['part'] for p in T['left_out']]), (True, ['P01', 'P02'], ['P03'])); self.assertIn('Left out by the owner: part 3 (P03, 0:05). Do not use it.', self.read('transcript.md'))
+        os.makedirs(os.path.join(self.dir, '.incoming')); coming = os.path.join(self.dir, '.incoming', 'take-0001.refused.json'); open(coming, 'w').close(); self.assertTrue(self.write()['complete'])
+
+        for name, d in (('notes.json', {}), ('some-notes.json', {'a': 1}), ('take-0001.json', dict(take='other-01', part='P04', ext='m4a', language='en', at='x'))):
+            with open(os.path.join(self.dir, '.incoming', name), 'w') as fh: json.dump(d, fh)
+            self.assertTrue(self.write()['complete'], name)                                                         # no recording of the page's
+        with open(os.path.join(self.dir, '.incoming', 'take-0001.json'), 'w') as fh: json.dump(dict(take='take-0001', part='P04', ext='m4a', language='en', at='x'), fh)
+        self.assertFalse(self.write()['complete'])
+
+    def test_the_number_a_person_reads(self):
+        self.parts = [self.part('P01', 5.0, out=True), self.part('P03', 185.0), self.part('P04', 7.0)]; self.page(); T = self.write()
+        self.assertEqual([(p['n'], p['part']) for p in T['left_out'] + T['parts']], [(1, 'P01'), (2, 'P03'), (3, 'P04')]); md = self.read('transcript.md')
+        for has in ('## Part 2 (P03) · 3:05 · English', '## Part 3 (P04) · 0:07', 'Left out by the owner: part 1 (P01, 0:05).'): self.assertIn(has, md)
+
+    def test_a_part_done_again_and_another_language(self):
+        self.words('P01-1', W(('Old.', 0, 1))); again = self.part('P01', 4.0, n=2); self.parts[0]['recordings'] += again['recordings']; self.parts[0]['counts'] = 'P01-2'; self.page()
+        self.assertEqual(self.write()['parts'][0]['state'], 'waiting'); self.words('P01-2', W(('New.', 0, 1))); T = self.write(); self.assertEqual((T['parts'][0]['recording'], T['parts'][0]['text'][0]['text']), ('P01-2', 'New.'))
+        self.parts[0]['recordings'][1]['language'] = 'bg'; self.page(); self.assertEqual(self.write()['parts'][0]['state'], 'waiting')         # its words are not Bulgarian ones
+        self.words('P01-2', W(('Да.', 0, 1)), language='bg'); self.assertEqual(self.write()['parts'][0]['state'], 'written'); self.assertIn('Bulgarian', self.read('transcript.md'))
+
+    def test_nothing_recorded_and_broken_files(self):
+        os.remove(os.path.join(self.dir, 'page.json')); T = self.write(); self.assertEqual((T['parts'], T['complete'], T['rev']), ([], False, 0))
+        with open(os.path.join(self.dir, 'page.json'), 'w') as fh: fh.write('{"parts": [')
+        self.assertIn('does not read', self.run_('write', '--talk', 'the-spoon', code=1)); self.assertEqual(self.read()['parts'], [])
+
+    def test_no_link_is_followed(self):
+        self.words('P01-1', W(('Yes.', 0, 1))); out = pathlib.Path(self.root, 'secret.json'); out.write_text('{"language": "en", "words": [{"text": "secret", "start": 0, "end": 1}]}')
+        for rel in ('transcript.md', 'transcript.json', '.transcript.lock', 'recordings/P02-1.stt.json', 'recordings/P02-1.hearing.json'):
+            p = os.path.join(self.dir, rel); os.path.exists(p) and os.remove(p); os.symlink(out, p)
+            self.assertIn('is a link to another place', self.run_('write', '--talk', 'the-spoon', code=1), rel); os.remove(p); self.assertIn('secret', out.read_text())
+        self.assertEqual(self.write()['parts'][0]['state'], 'written')
+
+    def test_no_way_out_of_the_folder(self):
+        with open(os.path.join(self.root, 'memo.m4a'), 'w') as fh: fh.write('private')
+        for key, value in (('file', '../../../memo.m4a'), ('file', 'recordings/../../x.m4a'), ('file', '/etc/passwd'), ('file', 'recordings/P02-1.m4a'), ('file', ''), ('id', '../x'), ('id', 'P01-1/..'), ('id', 7)):
+            self.parts = [self.part('P01', 5.0)]; rec = self.parts[0]['recordings'][0]; rec[key] = value; self.parts[0]['counts'] = rec['id']; self.page()
+            for args in (('write',), ('hear', '--take', str(rec['id']))): self.assertIn('page.json does not read', self.run_(args[0], '--talk', 'the-spoon', *args[1:], code=1), (key, value))
+        self.assertEqual(sorted(os.listdir(self.root)), ['assets', 'memo.m4a']); sys.path.insert(0, HERE); import talk
+        for rel in ('../x', 'a/../../x', '/etc/passwd', 'a//b', './a', ''):
+            with self.assertRaises(talk.Linked): talk.own(self.dir, rel)
+
+    def test_no_such_talk(self):
+        for slug in ('nobody', '../talks/the-spoon', ''): self.assertIn('no talk', self.run_('write', '--talk', slug, code=1))
+
+
+try: import numpy
+except ImportError: numpy = None
+UV = """#!{python}
+import json, os, sys, time
+a = sys.argv
+if '-c' in a:
+    open(os.environ['FETCHED'], 'a').write(a[-1] + chr(10)); sys.exit(os.environ.get('NO_NET') and 'no way to huggingface.co')
+k = next(i for i, x in enumerate(a) if x.endswith('whisper_words.py')); said = os.path.splitext(a[k + 1])[0] + '.said.json'
+S = json.load(open(said)); far = a[a.index('--progress') + 1]
+open(said + '.ran', 'a').write(json.dumps(a[k + 3:]) + chr(10)); open(said + '.pid', 'w').write(str(os.getpid()))
+for heard in S.get('far', []): json.dump(dict(heard=heard, of=100), open(far, 'w')); time.sleep(S.get('step', 1.2))
+if S.get('fails'): sys.exit(S['fails'])
+json.dump(S['words'], open(a[k + 2], 'w'))
+"""
+
+
+@unittest.skipUnless(numpy, 'needs numpy')
+class Hear(Transcript):
+    test_what_is_there = test_done_and_complete = test_a_part_done_again_and_another_language = test_nothing_recorded_and_broken_files = test_the_number_a_person_reads = test_no_link_is_followed = test_no_such_talk = test_no_way_out_of_the_folder = test_the_one_to_read_is_never_behind = test_why_a_part_stopped = None
+
+    def setUp(self):
+        super().setUp(); self.uv = os.path.join(self.root, 'uv')
+        with open(self.uv, 'w') as fh: fh.write(UV.format(python=sys.executable))
+        os.chmod(self.uv, 0o755); self.hub = os.path.join(self.root, 'hub')
+        for m in ('Systran--faster-whisper-small.en',): self.model(m)
+
+    def model(self, name):
+        d = os.path.join(self.hub, f'models--{name}', 'snapshots', 'x'); os.makedirs(d); open(os.path.join(d, 'model.bin'), 'w').close()
+
+    def record(self, rid, words, voice=(), room=0.0, seconds=10, rate=48000, loud=9000, **more):
+        """A recording with a voice (a tone that swells) in these stretches, over a room."""
+        import wave; n = numpy.arange(rate * seconds); t = n / rate; x = numpy.random.default_rng(1).normal(0, 1, len(n)) * room * 32767
+        for a, b in voice: k = (t >= a) & (t < b); x[k] += loud * numpy.sin(2 * numpy.pi * 220 * t[k]) * (0.6 + 0.4 * numpy.sin(2 * numpy.pi * 4 * t[k]))
+        with wave.open(os.path.join(self.dir, 'recordings', rid + '.m4a'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(x.astype('<i2').tobytes())
+        with open(os.path.join(self.dir, 'recordings', rid + '.said.json'), 'w') as fh: json.dump(dict(words=words, **more), fh)
+
+    def env(self, **more): return {**{k: v for k, v in os.environ.items() if not k.startswith('HARNESS_') or k in ('HARNESS_FFMPEG',)}, 'HARNESS_APP': self.root, 'HARNESS_FILM_REPO': self.root, 'HARNESS_UV': self.uv, 'HF_HUB_CACHE': self.hub, 'FETCHED': os.path.join(self.root, 'fetched'), **more}
+    def start(self, rid, *args, **env): return subprocess.Popen([sys.executable, TOOL, 'hear', '--talk', 'the-spoon', '--take', rid, *args], env=self.env(**env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+    def hear(self, rid, *args, code=0, **env):
+        r = self.start(rid, *args, **env); out = r.communicate(timeout=60)[0]; self.assertEqual(r.returncode, code, out); return out
+
+    def state(self, rid): return self.read(f'recordings/{rid}.hearing.json')
+    def ran(self, rid):
+        try:
+            with open(os.path.join(self.dir, 'recordings', rid + '.said.json.ran')) as fh: return fh.read().splitlines()
+        except OSError: return []
+
+    def until(self, what):
+        for _ in range(200):
+            try:
+                if what(): return
+            except (OSError, ValueError, KeyError): pass
+            time.sleep(0.05)
+        self.fail('it did not come to it')
+
+    def test_written_down_and_how_far_it_is(self):
+        said = W(('Who', 1.0, 1.3), ('has', 1.3, 1.5), ('it?', 1.5, 2.0)); self.record('P02-1', said, voice=[(1, 2)], room=0.0005, far=[20, 60, 100])
+        run = self.start('P02-1'); self.until(lambda: self.state('P02-1')['percent'] >= 60); s = self.state('P02-1')
+        self.assertEqual((s['pid'], s['language'], s['tries']), (run.pid, 'en', 1)); self.assertLess(s['since'], s['until'])
+        self.assertEqual(self.hear('P02-1', code=75).strip(), 'another run is writing it down')                      # two at once
+        out = run.communicate()[0]; self.assertEqual((run.returncode, out), (0, '')); self.assertNotIn('pid', self.state('P02-1'))      # nothing said is printed
+        self.assertEqual((self.read('recordings/P02-1.stt.json')['words'], self.read()['parts'][1]['text']), (said, [dict(at=1.0, text='Who has it?')]))
+        self.hear('P02-1'); self.assertEqual(len(self.ran('P02-1')), 1); self.hear('P02-1', '--again'); self.assertEqual(len(self.ran('P02-1')), 2)
+
+    def test_words_nobody_said(self):
+        ty = lambda a, p=0.006: (('Thank', a, a + 0.5, p), ('you.', a + 0.5, a + 1, 0.98))
+        self.record('P02-1', W(('Hello', 1.0, 1.9), *ty(4), ('and', 6.0, 6.9), *ty(8), ('You', 13.0, 14.0, 0.03)), voice=[(1, 2), (6, 7), (8, 9)], room=0.0005, seconds=16); self.hear('P02-1')
+        self.assertEqual(self.read('recordings/P02-1.stt.json')['invented'], [1, 2, 6])                              # with a voice under it, it was said
+        p = self.read()['parts'][1]; self.assertEqual(' '.join(q['text'] for q in p['text']), 'Hello and Thank you.'); self.assertEqual(len(self.read('recordings/P02-1.stt.json')['words']), 7)
+        self.assertEqual(p['nobody_said'], dict(count=3, where=[dict(at=4.0, text='Thank you.'), dict(at=13.0, text='You')])); self.assertIn('(3 words that Whisper wrote over silence left out, at 0:04, 0:13; transcript.json has them.)', self.read('transcript.md'))
+        for rid, room in (('P01-1', 0.0002), ('P03-1', 0.02)):                                                       # a room alone, also a loud one
+            self.record(rid, W(('.', 1.0, 1.2, 0.5), *ty(3), *ty(4), *ty(7)), room=room); self.hear(rid); self.assertEqual(self.read('recordings/%s.stt.json' % rid)['invented'], [1, 2, 3, 4, 5, 6], rid)
+        self.assertEqual([p['state'] for p in self.read()['parts']], ['nothing', 'written', 'nothing']); self.assertEqual(self.read()['parts'][0]['nobody_said'], dict(count=6, where=[dict(at=3.0, text='Thank you. Thank you.'), dict(at=7.0, text='Thank you.')]))      # a "." is no word
+
+    def test_what_was_said_stays(self):
+        said = lambda rid: [p for p in self.read()['parts'] if p['recording'] == rid][0]; hello = [(f'word{k}', 1 + 0.5 * k, 1.4 + 0.5 * k) for k in range(10)]
+        # one sentence, then ten minutes of a phone that was forgotten
+        self.record('P01-1', W(*hello, ('You', 375.0, 376.4, 0.033)), voice=[(1, 6)], room=0.001, seconds=606, rate=8000); self.hear('P01-1'); p = said('P01-1')
+        self.assertEqual((p['state'], [w['text'] for w in p['words']], p['nobody_said']), ('written', [f'word{k}' for k in range(10)], dict(count=1, where=[dict(at=375.0, text='You')])))
+        # a voice that is hardly over the room; and one that is not over it at all, as far as we can tell
+        for loud in (40, 5):
+            self.record('P02-1', W(*hello), voice=[(1, 6)], room=0.001, loud=loud); self.hear('P02-1', '--again'); self.assertEqual((said('P02-1')['state'], len(said('P02-1')['words'])), ('written', 10), loud); self.assertNotIn('nobody_said', said('P02-1'))
+        # "Thank you for watching", said softly: Whisper is unsure of it, and not all but sure of nothing
+        real = (('Thank', 7.0, 7.3, 0.21), ('you', 7.3, 7.5, 0.94), ('for', 7.5, 7.7, 0.99), ('watching.', 7.7, 8.1, 0.99)); self.record('P03-1', W(*hello, *real), voice=[(1, 6)], room=0.001); self.hear('P03-1')
+        self.assertEqual([w['text'] for w in said('P03-1')['words']][-4:], ['Thank', 'you', 'for', 'watching.']); self.assertIn('Thank (?) you for watching.', self.read('transcript.md'))
+        # a sign that stands by itself was said; a mark was not
+        self.record('P03-1', W(*hello, ('50', 6.0, 6.2), ('%', 6.2, 6.5), ('&', 6.5, 6.6), ('...', 6.6, 6.7)), voice=[(1, 7)], room=0.001); self.hear('P03-1', '--again'); self.assertEqual([w['text'] for w in said('P03-1')['words']][-3:], ['50', '%', '&'])
+        # the "you" of a sentence, however unsure
+        self.record('P03-1', W(*hello, ('you', 6.0, 6.3, 0.03), ('know', 6.3, 6.6)), voice=[(1, 6)], room=0.001); self.hear('P03-1', '--again'); self.assertEqual(len(said('P03-1')['words']), 12)
+
+    def test_a_word_is_not_stretched_over_a_pause(self):
+        self.record('P02-1', W(('process', 1.0, 7.0), ('ready', 7.0, 7.4), ('-made', 7.4, 8.0)), voice=[(1, 2), (7, 8)], room=0.0005); self.hear('P02-1'); d = self.read('recordings/P02-1.stt.json')
+        self.assertEqual(d['words'][0]['end'], 7.0); self.assertAlmostEqual(d['times'][0][1], 2.0, delta=0.1)                       # what Whisper wrote stays
+        T = self.read()['parts'][1]; self.assertEqual([p['text'] for p in T['text']], ['process', 'ready-made']); self.assertAlmostEqual(T['words'][0]['end'], 2.0, delta=0.1)
+
+    def test_killed_halfway(self):
+        self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)], far=[10] * 50)
+        for tries in (1, 2):
+            run = self.start('P02-1'); self.until(lambda: self.state('P02-1').get('tries') == tries and self.state('P02-1')['percent'] == 10); os.killpg(run.pid, signal.SIGKILL); run.communicate()
+        self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1'); self.assertEqual((self.state('P02-1')['tries'], self.read()['parts'][1]['state']), (3, 'written'))
+
+    def whisper_runs(self, rid):
+        with open(os.path.join(self.dir, 'recordings', rid + '.said.json.pid')) as fh: pid = fh.read()
+        stat = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True).stdout.strip(); return bool(stat) and not stat.startswith('Z')
+
+    def test_two_studios_with_a_talk_of_one_name(self):
+        other = os.path.join(self.root, 'other'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)], far=[10] * 3); shutil.copytree(os.path.join(self.root, 'assets'), os.path.join(other, 'assets'))
+        runs = [self.start('P02-1'), self.start('P02-1', HARNESS_FILM_REPO=other)]; self.assertEqual([(r.communicate(timeout=60)[0], r.returncode) for r in runs], [('', 0)] * 2)
+
+    def test_killed_alone(self):
+        self.record('P02-1', [], far=[10], step=60); tmp = os.path.join(self.root, 'tmp'); os.mkdir(tmp); run = self.start('P02-1', TMPDIR=tmp); self.until(lambda: self.state('P02-1')['percent'] == 10)
+        os.kill(run.pid, signal.SIGKILL); run.communicate(); self.assertTrue(self.whisper_runs('P02-1')); self.assertEqual(len(os.listdir(tmp)), 1); old = os.path.join(self.dir, 'recordings', 'P02-1.said.json.pid')
+        os.rename(old, old + '.first'); self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1', TMPDIR=tmp); os.replace(old + '.first', old)
+        self.until(lambda: not self.whisper_runs('P02-1')); self.assertEqual(os.listdir(tmp), [])                                      # its Whisper is ended, and what it left is cleared away
+
+    def test_too_long_and_whisper_that_fails(self):
+        self.record('P02-1', [], far=[10] * 50); run = self.start('P02-1', HARNESS_TALK_SECONDS='2'); run.communicate(timeout=20); s = self.state('P02-1')
+        self.assertEqual(s['failed'], 'It took too long, and was stopped.'); self.assertNotIn('pid', s); self.until(lambda: not self.whisper_runs('P02-1'))      # with its children
+        self.record('P02-1', [], fails='no space left'); self.hear('P02-1', code=1); s = self.state('P02-1')
+        self.assertEqual((s['failed'], s['tries']), ('Whisper did not run on your Mac.', 1)); self.assertIn('no space left', s['detail'])
+        self.assertIn('## Part 2 (P02) · 0:10 · English\n\nNot written down yet. Whisper did not run on your Mac.', self.read('transcript.md'))
+        self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)]); self.hear('P02-1', '--again'); self.assertNotIn('failed', self.state('P02-1'))
+
+    def test_another_language(self):
+        self.parts[1]['recordings'][0]['language'] = 'bg'; self.page(); self.record('P02-1', W(('Да.', 1, 2)), voice=[(1, 2)])
+        with open(os.path.join(self.root, 'free.py'), 'w') as fh: fh.write(f'import shutil, sys, types; free = int(sys.argv.pop(1)); shutil.disk_usage = lambda p: types.SimpleNamespace(free=free); sys.path.insert(0, {HERE!r}); import talk; talk.main()')
+        hear = lambda free, **env: subprocess.run([sys.executable, os.path.join(self.root, 'free.py'), str(int(free)), 'hear', '--talk', 'the-spoon', '--take', 'P02-1'], env=self.env(**env), capture_output=True, text=True)
+        self.assertEqual(hear(4.9e9).returncode, 1); self.assertEqual(self.state('P02-1')['failed'], 'Bulgarian needs a model of 1.6 GB on your Mac first, and 5 GB free for it. Free some space, then try again.'); self.assertFalse(os.path.exists(os.path.join(self.root, 'fetched')))
+        self.assertEqual(hear(9e9, NO_NET='1').returncode, 1); self.assertIn('no way to huggingface.co', self.state('P02-1')['detail']); self.assertEqual(self.ran('P02-1'), [])
+        r = hear(9e9); self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(self.read()['parts'][1]['text'][0]['text'], 'Да.')
+        with open(os.path.join(self.root, 'fetched')) as fh: self.assertEqual(fh.read().split(), ['large-v3-turbo'] * 2)
+        self.assertIn('"--language", "bg"', self.ran('P02-1')[0]); self.model('mobiuslabsgmbh--faster-whisper-large-v3-turbo'); r = hear(1e9); self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_what_nobody_foresaw_is_said(self):
+        self.record('P02-1', W(('Yes.', 1, 2)), voice=[(1, 2)])
+        with open(os.path.join(self.root, 'numpy.py'), 'w') as fh: fh.write("raise ImportError('no numpy here')")                   # another Python than the studio's
+        self.hear('P02-1', code=1, PYTHONPATH=self.root); s = self.state('P02-1'); self.assertIn('Run setup.sh', s['failed']); self.assertIn('no numpy here', s['detail']); self.assertEqual(self.ran('P02-1'), [])
+        os.remove(os.path.join(self.root, 'numpy.py')); self.record('P02-1', [dict(text='Yes.')]); self.hear('P02-1', code=1); s = self.state('P02-1')         # words without their times
+        self.assertEqual(s['failed'], 'Something went wrong while it was written down.'); self.assertIn("KeyError: 'start'", s['detail']); self.assertNotIn('pid', s)
+
+    def test_a_recording_that_is_a_link(self):
+        self.record('P02-1', []); p = os.path.join(self.dir, 'recordings', 'P02-1.m4a'); os.rename(p, os.path.join(self.root, 'x.m4a')); os.symlink(os.path.join(self.root, 'x.m4a'), p)
+        self.assertIn('is a link to another place', self.hear('P02-1', code=1)); self.assertEqual(self.ran('P02-1'), [])
+
+    def test_no_such_recording(self):
+        for rid in ('P02-9', '../page', ''): self.assertIn('no recording', self.hear(rid, code=1))
 
 if __name__ == '__main__': unittest.main()
