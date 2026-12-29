@@ -26,15 +26,15 @@ const pass = (s: number) => { for (let i = 0; i < Math.round(s * 20); i++) { clo
 /** The phone sleeps: no timer runs, and only the clock on the wall goes on. */
 const sleeps = (s: number) => { wall += s * 1000; };
 
-class Track extends EventTarget { live = true; stop() { this.live = false; } }
-type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean; dark: boolean }>;
+class Track extends EventTarget { live = true; muted = false; stop() { this.live = false; } }
+type Odd = Partial<{ there: boolean; type: undefined; refuse: string; loud: number | undefined; hidden: boolean; silentEnd: boolean; empty: boolean; noStart: boolean; noMeter: boolean; dark: boolean; muted: boolean }>;
 /** A talk's recorder: it stops by itself after so many seconds. */
 const TALK = 1800;
 /** Calls that must never be made (recorder.ts `Keeping`). */
 let forbidden = 0;
 /** One recorder on a browser made for the case. */
 function stage(odd: Odd = {}, talk = false) {
-  const track = new Track();
+  const track = new Track(); track.muted = !!odd.muted;
   const got: Take[] = [];
   const pieces: Piece[] = [], begun: string[] = [], nothing: string[] = [], last: string[] = [];
   const on = { see: undefined as ((visible: boolean) => void) | undefined, asked: 0, takes: false, every: undefined as number | undefined, lost: undefined as (() => void) | undefined, lock: 0, meter: 0, opened: 0, hide: undefined as (() => void) | undefined, recorder: undefined as Fake | undefined, letIn: undefined as (() => void) | undefined };
@@ -306,6 +306,20 @@ async function main(): Promise<void> {
   s = stage({}, true);
   await s.start('T1'); pass(30); wall -= 3_600_000; pass(35); s.r.stop(); await settle();
   check('the phone’s clock is set back: the recording is as long as it was', s.got.length === 1 && Math.round(s.got[0].seconds) === 65, s.got[0]?.seconds);
+  s = stage({}, true);
+  await s.start('T1'); const began = [clock, wall];
+  // each rounded in its own way, and never in step: the larger step of both would run ahead
+  for (let i = 1; i <= 12_000; i++) { clock = began[0] + i * 50 + (i % 2 ? 0.9 : 0); wall = began[1] + Math.floor(i * 50 + (i % 3 ? 0.6 : -0.6)); mock.timers.tick(50); }
+  s.r.stop(); await settle();
+  check('two clocks that are not in step, over ten minutes: as long as it was', Math.abs(s.got[0].seconds - 600) < 0.1, s.got[0].seconds);
+  s = stage({ muted: true, loud: 0 }, true);
+  await s.start('T1'); pass(3);
+  check('a microphone that is given and gives nothing: said', s.r.get().off === true && s.r.running().seconds === 0);
+  pass(2.5); await settle();
+  check('…and not recorded: no silence is kept', s.r.get().problem === 'busy' && s.r.get().phase === 'idle' && !s.got.length && !s.begun.length && s.clean(), s.r.get());
+  s = stage({ muted: true }, true);
+  await s.start('T1'); pass(0.3); s.track.dispatchEvent(new Event('unmute')); pass(5); s.r.stop(); await settle();
+  check('…one that only takes a moment: it records, without a word', s.got.length === 1 && !s.got[0].holes && Math.round(s.got[0].seconds) === 5, s.got[0]);
   // nobody tells of it: the phone just slept, and the recorder with it
   const kilo = (n: number) => 'x'.repeat(n * 100);
   const dark = async (after: number[], slept: number) => {

@@ -38,8 +38,8 @@ export const allOnMac = (sending: readonly Sending[], elsewhere: number | undefi
 const ELSEWHERE = 'A recording is still in another tab of this page. Open that tab, or close it.';
 /** The Mac can't use it and the phone has no more of it, or its talk is gone: only the owner can do something about it now. */
 export const givenUp = (s: Sending): boolean => (s.trouble === 'refused' && !!s.last) || s.trouble === 'gone';
-/** A recording's own length is this near to the time it took, when nothing of it is missing. */
-const NEAR = 1;
+/** A recording's own length is this near to the time it took, when nothing of it is missing: two clocks are never quite in step. */
+const near = (seconds: number): number => 1 + seconds * 0.005;
 
 const FEW = 3;
 /** What the phone kept from us: nobody would know from the sound alone. `has`: how long it is on the Mac, which counts the sound itself; a
@@ -77,7 +77,7 @@ export function lastWords(last: Last | undefined, mic: RecorderState, view: Talk
   const has = part && (beside ?? part).seconds;
   // of a file the Mac has checked every byte
   const seconds = file ? has ?? last.seconds : last.seconds;
-  const whole = has !== undefined && has > seconds - NEAR;
+  const whole = has !== undefined && has > seconds - near(seconds);
   const where = part && beside && `${how === 'cut' ? 'It' : 'The new one'} is kept under ${partWords(part.n)}${whole ? '' : `, up to ${clock(has!)}`}, where the other one still counts.`;
   if (never) return { text: `${old ? big(partWords(view.parts.find((p) => p.part === old.part)?.n ?? old.n)) : 'The old one'} stays as it was.${beside ? ` The new one, ${clock(has!)}, is kept under it.` : ''}` };
   if (how === 'cut') return { text: [`Your phone stopped the recording at ${clock(seconds)}.`, where ?? (part && (whole ? 'Everything up to there is kept.' : `It is kept up to ${clock(has!)}.`))].filter(Boolean).join(' '), bad: true };

@@ -19,6 +19,12 @@ export function darkWorks({ seconds, hidden, muted, still, dark, bytes }: Seen):
 /** Whether the phone gave the screen lock at all; undefined when it was not asked. */
 export const lockGiven = ({ lock }: Seen): boolean | undefined => (lock.length ? lock.some(([, what]) => what === 'on') : undefined);
 
+/** Going on without a tap is for the one who was just talking: within so long after the microphone was taken away, and so many times since the
+ *  last tap. Later nobody knows who is in the room. */
+const ALONE_MS = 2 * 60 * 1000;
+const ALONE_TIMES = 3;
+export const goesOnAlone = (takenAt: number, now: number, starts: number): boolean => now >= takenAt && now - takenAt <= ALONE_MS && starts < ALONE_TIMES;
+
 const KEY = 'talk-dark';
 export interface Learnt { /** A dark screen is fine. */ dark?: boolean; /** The screen can be kept on. */ lock?: boolean }
 const NOTHING: Learnt = {};

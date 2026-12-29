@@ -10,7 +10,7 @@ import { newPendingId } from '@/components/lib/uploads';
 import { freeSound, hush } from '@/components/media/Sound';
 import type { Hole, Keeping, Take } from '@/components/record/recorder';
 import { useRecorder } from '@/components/record/useRecorder';
-import { learn } from './dark';
+import { goesOnAlone, learn } from './dark';
 import { AWAY, fetchJson, post, roadTo } from './road';
 import { kindOf, piecesOf } from './picked';
 import { createKept, leftTalks, type Kept, type Wish } from './kept';
@@ -103,9 +103,6 @@ export interface Last { take: string; seconds: number; how: 'stop' | 'full' | 'c
 /** The microphone was taken away at second `at` of a part, at this moment, for so many seconds. */
 export interface Gap { at: number; since: number; seconds: number }
 const AGAIN_MS = 500;
-/** Taken away again within so many seconds, so many times: no more by itself. */
-const SOON = 10;
-const TRIES = 3;
 /** A new recording under this share of the old one's length does not take its place unasked. */
 const SHORT = 1 / 3;
 
@@ -124,8 +121,8 @@ export function useTalk(slug: string) {
   const [lost, setLost] = useState<Omit<Gap, 'seconds'>>();
   /** …and it did, after so long: what runs now is a new part. */
   const [gap, setGap] = useState<Gap>();
-  /** So often in a row it was taken away again soon. */
-  const tries = useRef(0);
+  /** So often it began without a tap since the last one. */
+  const starts = useRef(0);
   /** The part that is recorded again now. */
   const [againId, setAgain] = useState<string>();
   /** The new recording that is to count, until the Mac has heard of it. */
@@ -219,7 +216,6 @@ export function useTalk(slug: string) {
     sender.end(take, { how, seconds, blob, ...(seen ? { seen } : {}) });
     // of a part that was recorded once more the owner says first which one counts
     setLost(taken !== undefined && !old ? { at: seconds, since: taken } : undefined);
-    if (taken !== undefined) tries.current = seconds < SOON ? tries.current + 1 : 0;
     setLast({ take, seconds, how, holes, old, ...(never ? { never } : {}), ...(ask ? { ask } : {}) });
   }, [sender]);
   const { recorder, state: mic } = useRecorder(onTake, keeping);
@@ -227,7 +223,7 @@ export function useTalk(slug: string) {
   const record = useCallback((part?: string, after?: Gap) => {
     setLost(undefined);
     setGap(after);
-    if (!after) tries.current = 0;
+    starts.current = after ? starts.current + 1 : 0;
     const take = newPendingId();
     const was = seen.current?.parts.find((p) => p.part === part);
     asked.current.set(take, { language: was?.language ?? seen.current?.language ?? 'en', ...(was ? { old: { part: was.part, n: was.n, id: was.id, seconds: was.seconds } } : {}) });
@@ -242,7 +238,7 @@ export function useTalk(slug: string) {
   const { phase } = mic;
   useEffect(() => {
     if (!lost || phase !== 'idle') return;
-    const go = () => { if (document.visibilityState === 'visible' && tries.current < TRIES) record(undefined, { ...lost, seconds: (Date.now() - lost.since) / 1000 }); };
+    const go = () => { if (document.visibilityState === 'visible' && goesOnAlone(lost.since, Date.now(), starts.current)) record(undefined, { ...lost, seconds: (Date.now() - lost.since) / 1000 }); };
     const t = setTimeout(go, AGAIN_MS);
     document.addEventListener('visibilitychange', go);
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', go); };
