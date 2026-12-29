@@ -118,7 +118,7 @@ export function TalkText({ part, name, off, onAgain, onMend, all = [part], class
         </div>
       )}
       {long && (
-        <Tap aria-expanded={open} aria-controls={`words-${part.id}`} aria-label={`${open ? 'Show less' : `Read all${unsure ? `, ${unsure} to check,` : ''}`} of ${name}`} onClick={() => { setOpen(!open); close(); }} className="-ml-3 border-transparent text-sub">
+        <Tap aria-expanded={open} aria-controls={`words-${part.id}`} aria-label={`${open ? 'Show less' : `Read all${unsure ? `, ${unsure} to check,` : ''}`} of ${name}`} onClick={() => { setOpen(!open); close(); }} className="-ml-3 h-auto max-w-full border-transparent text-left whitespace-normal text-sub">
           {open ? 'Show less' : `Read all${unsure ? ` · ${unsure} word${unsure === 1 ? '' : 's'} to check` : ''}`}
         </Tap>
       )}
