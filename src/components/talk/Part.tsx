@@ -16,18 +16,21 @@ function Head({ name, seconds, more, dim }: { name: string; seconds: number; mor
 }
 
 /** Where a recording of this page stands on its way to the Mac. */
-function Way({ sending: s, onAgain }: { sending: Sending; onAgain: (take: string) => void }) {
+function Way({ sending: s, store }: { sending: Sending; store: TalkStore }) {
   if (s.trouble !== 'refused') return <p role="status" className={cn(SMALL, s.trouble ? 'text-warn' : 'text-sub')}>{s.trouble ? 'Not on your Mac yet. Keep this page open.' : 'Saving…'}</p>;
   return (
     <>
       <p role="alert" className={cn(SMALL, 'text-bad')}>{s.why ?? 'Your Mac did not take it.'} It stays here until you close the page.</p>
-      <Tap className="self-start px-4" onClick={() => onAgain(s.take)}>Try again</Tap>
+      <div className="flex flex-wrap gap-2">
+        <Tap className="px-4" onClick={() => store.tryAgain(s.take)}>Try again</Tap>
+        <Tap className="px-4" onClick={() => store.remove(s.take)}>Remove it</Tap>
+      </div>
     </>
   );
 }
 
 /** A recording that has ended, before the talk has it. */
-export function NewPart({ sending, onAgain }: { sending: Sending; onAgain: (take: string) => void }) {
+export function NewPart({ sending, store }: { sending: Sending; store: TalkStore }) {
   const { ended, part } = sending;
   if (!ended) return null;
   const name = part ? `${big(partWords(part))}, recorded again` : 'New part';
@@ -35,7 +38,7 @@ export function NewPart({ sending, onAgain }: { sending: Sending; onAgain: (take
     <li className={ROW}>
       <Head name={name} seconds={ended.seconds} />
       <div><ListenButton path={ended.url} seconds={ended.seconds} label={name} /></div>
-      <Way sending={sending} onAgain={onAgain} />
+      <Way sending={sending} store={store} />
     </li>
   );
 }
@@ -67,7 +70,7 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
           ? <Tap aria-label={`Take ${name} back in`} onClick={() => void store.act('out', { part: p.part, out: false })}>Take it back in</Tap>
           : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
-      {sending && <Way sending={sending} onAgain={store.tryAgain} />}
+      {sending && <Way sending={sending} store={store} />}
       {p.others?.map((o) => (
         <div key={o.id} className="flex flex-col gap-2 border-l-2 border-edge-strong pl-3">
           <p className={cn(SMALL, 'text-sub')}>Another recording of this part, {clock(o.seconds)}{o.cut && ', cut off'}</p>

@@ -13,7 +13,7 @@ import type { Recorder } from '@/components/record/recorder';
 import { useMicBefore } from '@/components/record/useRecorder';
 import { cn } from '@/lib/utils';
 import { ComingPart, NewPart, Part } from './Part';
-import { big, countWords, doneWords, lastWords, partWords, troubleWords } from './say';
+import { beforeDone, big, countWords, doneWords, lastWords, onMac, partWords, troubleWords } from './say';
 import { useTalk, type TalkStore } from './useTalk';
 
 const QUIET_SECONDS = 20;
@@ -57,7 +57,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
   const runs = mic.phase === 'recording';
   const idle = mic.phase === 'idle';
   const trouble = before === 'none' ? before : isMic(mic.problem) ? mic.problem : undefined;
-  const at = idle ? lastWords(last, mic, view) : undefined;
+  const at = idle ? lastWords(last, mic, view, sending) : undefined;
   const stuck = idle ? troubleWords(sending, false) : undefined;
   const off = idle ? !view.room || trouble === 'none' : !runs;
   const some = view.parts.length > 0 || sending.length > 0;
@@ -68,7 +68,7 @@ function Foot({ view, store, button }: { view: TalkView; store: TalkStore; butto
       {idle && !view.room && <Note alert>Your Mac has no room for a recording. Free some space first.</Note>}
       {runs && <WhileItRuns store={store} />}
       <p role="status" className={cn(SMALL, 'text-[15px] empty:sr-only', at?.bad || stuck ? 'text-warn' : 'text-sub')}>
-        {[at?.text, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Keeping it…' : idle && !some ? HINT : '')}
+        {[at?.text, stuck].filter(Boolean).join(' ') || (mic.phase === 'asking' ? 'Waiting for the microphone…' : mic.phase === 'stopping' ? 'Stopping…' : idle && !some ? HINT : '')}
       </p>
       {/* one button from Record to Pause and back, never `disabled` while it has the focus: a screen reader stays on it */}
       <button ref={button} type="button" aria-disabled={off || undefined} onClick={off ? undefined : runs ? recorder.stop : () => record()}
@@ -90,7 +90,7 @@ function Parts({ view, store, onRecord }: { view: TalkView; store: TalkStore; on
       <ol role="list" className="m-0 list-none p-0">
         {view.parts.map((p) => <Part key={p.part} part={p} sending={sending.find((s) => s.take === p.take)} store={store} onRecord={onRecord} />)}
         {left.map((c) => <ComingPart key={c.take} coming={c} onKeep={(x) => void store.keepWhatCame(x)} />)}
-        {fresh.map((s) => <NewPart key={s.take} sending={s} onAgain={store.tryAgain} />)}
+        {fresh.map((s) => <NewPart key={s.take} sending={s} store={store} />)}
       </ol>
     </Card>
   );
@@ -98,12 +98,11 @@ function Parts({ view, store, onRecord }: { view: TalkView; store: TalkStore; on
 
 function Done({ view, store }: { view: TalkView; store: TalkStore }) {
   if (!view.parts.length) return null;
-  if (view.done) return <Note>{doneWords(view)}</Note>;
-  const unsent = store.sending.some((s) => s.trouble !== 'refused');
+  if (view.done) return <Note>{doneWords(view, store.sending)}</Note>;
   return (
     <div className="flex flex-col gap-2">
-      <Tap disabled={unsent} className="h-12 w-full justify-center text-[16px]" onClick={() => void store.act('done', {})}>I’m done</Tap>
-      <p role="status" className={cn(SMALL, 'text-center text-sub')}>{unsent ? 'First, everything has to be on your Mac.' : 'You can still add a part afterwards.'}</p>
+      <Tap disabled={!onMac(store.sending)} className="h-12 w-full justify-center text-[16px]" onClick={() => void store.act('done', {})}>I’m done</Tap>
+      <p role="status" className={cn(SMALL, 'text-center text-sub')}>{beforeDone(store.sending)}</p>
     </div>
   );
 }
@@ -113,7 +112,7 @@ export function TalkPage() {
   const { view, error, mic, sending, again, record } = store;
   const button = useRef<HTMLButtonElement>(null);
   // sound that is not with the Mac yet is lost with the page
-  const open = mic.phase !== 'idle' || sending.length > 0;
+  const open = mic.phase !== 'idle' || !onMac(sending);
   const warn = useRef(open);
   useEffect(() => { warn.current = open; }, [open]);
   useEffect(() => {
