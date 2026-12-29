@@ -11,7 +11,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -415,6 +415,23 @@ async function main(): Promise<void> {
   const gone = async () => { for (let i = 0; i < 100; i++) { const s = spawnSync('ps', ['-o', 'stat=', '-p', String(child)], { encoding: 'utf8' }).stdout.trim(); if (!s || s.startsWith('Z')) return true; await new Promise((done) => setTimeout(done, 20)); } return false; };
   check('a check that takes too long: stopped with all it started, and the line can be sent unchecked', line(a.body, 'V01').step === 'recorded' && line(a.body, 'V01').unchecked === true && (await gone()), line(a.body, 'V01'));
   put('words', 'say.json', { V01: 'words' });
+  // the check ends while the page reads the film: never "recorded" alone, or the page stops looking and never asks
+  const [checksNow, takeNow] = [(globalThis as unknown as { __hhRecordChecks: Set<string> }).__hhRecordChecks, json<{ lines: Record<string, { file: string; check?: object }> }>('words', 'voices/record/page.json')];
+  const pageFile = path.join(films, 'words/voices/record/page.json');
+  const seen: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    const key = path.join(films, 'words', takeNow.lines.V01.file);
+    writeFileSync(pageFile, JSON.stringify({ ...takeNow, lines: { ...takeNow.lines, V01: { ...takeNow.lines.V01, check: undefined } } }));
+    checksNow.add(key);
+    const reading = look('words');
+    for (let k = 0; k < i % 20; k++) await new Promise((done) => setImmediate(done));
+    writeFileSync(`${pageFile}.next`, JSON.stringify(takeNow));
+    renameSync(`${pageFile}.next`, pageFile);
+    checksNow.delete(key);
+    const l = line(await reading, 'V01');
+    seen.push(l.step === 'recorded' && !l.unchecked ? 'nobody checks it' : l.step);
+  }
+  check('…a check that ends while the page is being read: still listening, or its answer', !seen.includes('nobody checks it') && seen.includes('listening'), seen);
   await press('words', 'send', { rev: a.body.rev });
   v = await filed('words');
   check('…and what filing hears is asked just the same', line(v, 'V01').step === 'words' && line(v, 'V01').heard?.includes('what?') === true && (await press('words', 'answer', { line: 'V01', answer: 'script', rev: v.rev })).status === 200, line(v, 'V01'));

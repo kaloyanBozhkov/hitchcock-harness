@@ -181,8 +181,9 @@ export async function readRecord(slug: string) {
   const { film, list } = await openList(slug);
   // before the film is read: lines that are done since are not taken for ones that are not being built any more
   const building = isBuilding(film);
+  const listening = hearing(film);
   const [{ page, text }, sent, { there, edits, built }, choices] = await Promise.all([readPage(film), submissions(film), inFilm(film), readChoices(film)]);
-  const stand = (l: ListLine): Stand => { const take = page.lines[l.id]; return stands(l, take, { sent, there }, !!take && hearing(film, take.file)); };
+  const stand = (l: ListLine): Stand => { const take = page.lines[l.id]; return stands(l, take, { sent, there }, !!take && listening(take.file)); };
   /** In the film, and with another edit than it is to have. */
   const sounds = (l: ListLine): boolean => !choices.broken && stand(l).step === 'in' && differs(choices, l.id, l.character, edits.get(l.id));
   /** In the film in the owner's own voice, though another was chosen: with the words that came out in that one, or none when it failed. */
