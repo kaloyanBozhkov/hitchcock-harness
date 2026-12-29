@@ -44,38 +44,41 @@ function Said({ words, at, onWord }: { words: TalkWord[]; at?: Place; onWord: (w
   });
 }
 
+/** The field for a word, or what came of it. `where`: the word that was tapped, whose paragraph has it under it. */
+type Step = { where: number } & ({ at: Place; note?: undefined } | { note: MendNote; at?: undefined });
+
 export function TalkText({ part, name, off, onAgain, onMend, all = [part], className }: TalkTextProps) {
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState<Place>();
+  const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
-  /** The last press, and what to say once it is in; `where`: under which paragraph. */
-  const [last, setLast] = useState<{ changes: Change[]; note: MendNote; where: number }>();
+  /** The last press, and what comes once it is in. */
+  const [sent, setSent] = useState<{ changes: Change[]; next: Step }>();
   const said = wordsState(part);
   const text = part.state === 'written' ? part.text ?? [] : [];
   const long = text.length > 1 || (text[0]?.text.length ?? 0) > SHORT;
   const shown = open || !long;
   const lang = LANGUAGES.some(([l]) => l === part.language) ? part.language : undefined;
   const unsure = onMend ? wordsIn(part).filter((w) => w.unsure).length : 0;
-  // the page's own answer decides, not the press: one that was refused leaves the field open, and the page says why
-  const done = last && !busy && isIn(all, last.changes) ? last : undefined;
-  const field = done ? undefined : at;
+  // the talk decides whether it is in, not the press: after one that was refused all stands as before, and the page says why
+  const now = sent && !busy && isIn(all, sent.changes) ? sent.next : step;
   const under = (x: { words?: TalkWord[] }, n: number): boolean => !!x.words?.some((w) => n >= w.n && n <= w.to);
 
+  const go = (to: Step | undefined) => { setStep(to); setSent(undefined); };
   const run = async (changes: Change[], note: MendNote, where: number) => {
-    setLast({ changes, note, where });
+    setStep(now);
+    setSent({ changes, next: { note, where } });
     setBusy(true);
     try { await onMend?.({ changes }); } finally { setBusy(false); }
   };
-  const close = () => { setAt(undefined); setLast(undefined); };
-  const save = (typed: string) => {
-    if (!at) return;
+  const close = () => go(undefined);
+  const save = (at: Place, typed: string) => {
     const was = textAt(part, at);
     const change: Change = { part: part.part, id: part.id, ...at, text: dressed(was, typed) };
     const heard = heardAt(part, at);
     const others = bare(change.text!) === bare(heard) ? [] : samePlaces(all, { part: part.part, ...at }, heard, change.text!);
     void run([change], { said: `“${bare(change.text!)}” it is.`, others, back: takesBack(all, [change]) }, at.from);
   };
-  const back = () => { if (at) void run([{ part: part.part, id: part.id, ...at }], { said: `As it was heard again: “${bare(heardAt(part, at))}”.`, others: [], back: [] }, at.from); };
+  const back = (at: Place) => void run([{ part: part.part, id: part.id, ...at }], { said: `As it was heard again: “${bare(heardAt(part, at))}”.`, others: [], back: takesBack(all, [{ part: part.part, id: part.id, ...at }]) }, at.from);
 
   return (
     <div className={cn('flex flex-col items-start gap-1.5', className)}>
@@ -94,13 +97,13 @@ export function TalkText({ part, name, off, onAgain, onMend, all = [part], class
                 <Fragment key={`${i}-${p.at}`}>
                   <p lang={lang} dir="auto" className={cn('m-0', onMend && 'leading-[1.9]')}>
                     {text.length > 1 && <span className="mr-2 text-[13px] tabular-nums text-sub">{clock(p.at)}</span>}
-                    {tapped ? <Said words={p.words!} at={field} onWord={(w) => { if (busy) return; setLast(undefined); setAt({ from: w.n, to: w.to }); }} /> : p.text}
+                    {tapped ? <Said words={p.words!} at={now?.at} onWord={(w) => { if (!busy) go({ at: { from: w.n, to: w.to }, where: w.n }); }} /> : p.text}
                   </p>
-                  {field && tapped && under(p, field.from) && <MendField key={`${part.id}-field`} part={part} at={field} busy={busy} onPlace={setAt} onSave={save} onBack={back} onClose={close} />}
-                  {done && tapped && under(p, done.where) && (
-                    <MendDone note={done.note} parts={all} busy={busy} onClose={close}
-                      onOthers={() => void run(done.note.others, { said: `Changed in ${done.note.others.length + 1} places.`, others: [], back: [...takesBack(all, done.note.others), ...done.note.back] }, done.where)}
-                      onUndo={() => void run(done.note.back, { said: 'As it was before.', others: [], back: [] }, done.where)} />
+                  {now?.at && tapped && under(p, now.where) && <MendField key={now.where} part={part} at={now.at} busy={busy} onPlace={(to) => go({ at: to, where: now.where })} onSave={(typed) => save(now.at, typed)} onBack={() => back(now.at)} onClose={close} />}
+                  {now?.note && tapped && under(p, now.where) && (
+                    <MendDone note={now.note} parts={all} busy={busy} onClose={close}
+                      onOthers={() => void run(now.note.others, { said: `Changed in ${now.note.others.length + 1} places.`, others: [], back: [...takesBack(all, now.note.others), ...now.note.back] }, now.where)}
+                      onUndo={() => void run(now.note.back, { said: 'As it was before.', others: [], back: [] }, now.where)} />
                   )}
                 </Fragment>
               );
