@@ -59,7 +59,7 @@ To the last word, before you think of pictures. Then write down for yourself:
 
 A passage is unbroken. An "um" or a wrong start in the middle makes it two lines, with a cut of the picture between them. Best is one that starts and ends at a pause. Leave its words alone, also where the grammar slips: one changed word means recording it again. Only commas, full stops and capitals are yours.
 
-Ask about a word marked `(?)` only when it is in a passage you want. When there is no hook, or a hole in the story, ask for one more part on the same link, with one question to answer.
+Ask about a word marked `(?)` only when it is in a passage you want. A name that is spelt wrong the owner puts right themselves: a tap on the word, on the talk's page, and both files have it within seconds, everywhere it comes. In `transcript.json` such a word has `heard`, what stood there before. Copy the names from the files after that, not from your first reading. When there is no hook, or a hole in the story, ask for one more part on the same link, with one question to answer.
 
 ## 4. Two or three ways to show it
 
