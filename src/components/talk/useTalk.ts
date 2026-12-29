@@ -111,7 +111,8 @@ export function useTalk(slug: string) {
   /** On their way, and not from this page: another tab records, or this page was closed in the middle. */
   const others = useMemo(() => view?.coming.filter((c) => !sending.some((s) => s.take === c.take)) ?? [], [view, sending]);
   const writing = !!view?.parts.some((p) => p.state === 'waits' || p.state === 'writing');
-  const waits = away || others.length > 0 || view?.room === false;
+  // after "I'm done" as well: another tab may still record, and then it isn't all there (say.ts doneWords)
+  const waits = away || others.length > 0 || view?.room === false || !!view?.done;
   useEffect(() => {
     if (!waits && !writing) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, writing && !away ? BUSY_MS : AWAY_MS);
