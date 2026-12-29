@@ -40,7 +40,7 @@ recording, so the spec matches the file.
 | `polish.py` | `polish.py check <recording>` · `preview <recording> [--line V05] [--how studio]` · `choose V05\|C01 raw\|clean\|studio\|default` | the standard edit of an own recording: is it good enough, before and after to hear, and which edit a line gets (The clean-up, below) → `voices/polish.json` |
 | `voice_box.py` | `voice_box.py install` · `voices` · `say <in> <out.wav> --as <voice>` · `measure` · `check` · `remove` | a person's line in another voice, made on this Mac (In another voice, below) |
 | `record_page.py` | `record_page.py make [--own C01 …] [--goes-on alma\|director]` · `check`, `file` (the app's) | the list a person records their lines from on their phone, and its link; then what they sent, filed (The record page, below) → `voices/record/` |
-| `talk.py` | `talk.py new --title "…" [--ask "…" …] [--language en\|bg] [--slug …]` · `list` | a talk: what the owner tells their phone before there is a film; its folder and its link (A talk, below) → `assets/talks/<slug>/` |
+| `talk.py` | `talk.py new --title "…" [--ask "…" …] [--language en\|bg] [--slug …]` · `list` · `hear`, `write` (the app's) | a talk: what the owner tells their phone before there is a film; its folder and its link; then written down (A talk, below) → `assets/talks/<slug>/` |
 | `takes.py` | `takes.py V17 --add A <file> --add B <file>` · `takes.py V17 --choose A --note '…'` | alternative deliveries of one line, checked and trimmed; then the pick becomes the line |
 | `speed_up.py` | `speed_up.py V04 --factor 1.15` · `--target 5.1` · `--all --factor 1.2` | `atempo` (pitch kept), re-checked by transcript, original kept |
 | `emphasis.py` | `emphasis.py V17 --word any` · `emphasis.py take.mp3 --word face` | per-word level and pitch: where the stress falls |
@@ -231,7 +231,17 @@ rest of the folder is the app's, and only to be read:
   recording was cut in the middle of a block, what came after its last whole one stands beside it as `P02-1.tail`.
 - `page.json`: `parts[]` in order, each with `counts` (the recording that counts), `out` (left out), and `recordings[]` with `file`, `seconds`,
   `language`, `at`, `cut` (cut off: a call, the lock screen, a lost page); and `done`, once the owner said so.
+- `transcript.md`: to read. A heading a part, the time at each paragraph (`[3:12]`, from the start of its part), `(?)` after a word Whisper was unsure
+  of (under 0.35: 1 word in 100 of a clear reading), and at the top whether the owner is `done` and all of it is there (`complete`).
+- `transcript.json`: the same for tools, each word with its number, start and end, and the parts the owner left out apart (`left_out`). `talk.py`'s
+  docstring has the fields.
+- `recordings/P02-1.stt.json`: what Whisper wrote, untouched. Beside it `invented`, the words nobody said ("Thank you." over silence; not in the
+  transcript), and `times`, each word without the silence next to it, over which Whisper stretches it. `P02-1.hearing.json`: how far a run
+  is, or why it did not work.
 - `.incoming/`: what is still on its way, or went on after its end. `<id>.refused.m4a` is something that came and was no sound recording.
+
+The app has each part written down by itself (`talk.py hear`, on this Mac, free). By hand: `.venv/bin/python tools/voices/talk.py hear --talk <slug>
+--take P02-1 --again`. In another language than English the first run fetches a model of 1.6 GB, and only with 5 GB free.
 
 The folder is named after the day and four letters, never the title: a folder's name stands in logs. The app reads and writes nothing
 through a link in it, so put files there, not links.
