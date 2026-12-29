@@ -56,12 +56,16 @@ export function Part({ part: p, sending, store, onRecord }: { part: TalkPart; /*
   const language = p.language === 'en' ? undefined : LANGUAGES.find(([l]) => l === p.language)?.[1];
   return (
     <li data-part={p.part} data-out={p.out} className={ROW}>
-      <Head name={big(name)} seconds={p.seconds} more={[language, p.out && 'left out'].filter(Boolean).join(' · ')} dim={p.out} />
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <Head name={big(name)} seconds={p.seconds} more={[language, p.out && 'left out'].filter(Boolean).join(' · ')} dim={p.out} />
+        {!p.out && <Tap ghost className="-mx-3" aria-label={`Leave ${name} out`} onClick={() => void store.act('out', { part: p.part, out: true })}>Leave out</Tap>}
+      </div>
       {p.cut && !sending && <p className={cn(SMALL, 'text-sub')}>It was cut off. What came before is here.</p>}
       <div className="flex flex-wrap gap-2">
         <ListenButton path={p.sound} seconds={p.seconds} label={name} />
-        {!p.out && <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
-        <Tap aria-label={p.out ? `Take ${name} back in` : `Leave ${name} out`} onClick={() => void store.act('out', { part: p.part, out: !p.out })}>{p.out ? 'Take it back in' : 'Leave out'}</Tap>
+        {p.out
+          ? <Tap aria-label={`Take ${name} back in`} onClick={() => void store.act('out', { part: p.part, out: false })}>Take it back in</Tap>
+          : <Tap aria-label={`Record ${name} again`} onClick={() => onRecord(p.part)}>Record again</Tap>}
       </div>
       {sending && <Way sending={sending} onAgain={store.tryAgain} />}
       {p.others?.map((o) => (

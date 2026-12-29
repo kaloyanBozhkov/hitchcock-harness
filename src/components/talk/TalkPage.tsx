@@ -120,8 +120,10 @@ export function TalkPage() {
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, []);
-  if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Opening your talk…" />}</main>;
   const idle = mic.phase === 'idle';
+  // the questions are at the top, and in sight from the first second
+  useEffect(() => { if (!idle) window.scrollTo(0, 0); }, [idle]);
+  if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Opening your talk…" />}</main>;
   // its own button goes while it records: the one that ends it takes the focus
   const recordAgain = (part: string) => { button.current?.focus({ preventScroll: true }); record(part); };
   return (
