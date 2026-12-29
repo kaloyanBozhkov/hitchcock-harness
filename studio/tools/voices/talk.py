@@ -3,16 +3,19 @@ only, so whoever goes on with it runs this anywhere.
 
     python3 tools/voices/talk.py new --title "How we met" [--ask "Where did it begin?" ...] [--language en|bg] [--slug how-we-met]
         makes assets/talks/<slug>/ with talk.json (title, prompts, language), and prints the page's link. --ask: what to talk about,
-        two to four, shown while they record. --slug: the folder's name, when the title's own won't do. A name that is taken is never
-        used again: without --slug the next one gets a number.
+        two to four, shown while they record. The folder is named after the day and four letters (2026-12-29-k7qd) and not after the
+        title, which can be private: a folder's name stands in logs. --slug: a name of your own.
+    python3 tools/voices/talk.py list
+        the talks there are, the newest first: title, day, how much of it counts, state, link.
 
 The rest of the folder is the app's: page.json (the parts and which recording counts), recordings/ (each as it came, never changed or
-deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how."""
-import argparse, datetime, json, os, re, sys, unicodedata
+deleted) and .incoming/ (what is still on its way, or was no recording). src/server/talks/ has how. No link in the folder is followed, by
+the app or here, and a file is written whole or not at all."""
+import argparse, datetime, json, os, re, secrets, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.dirname(HERE)
-sys.path[:0] = [HERE, os.path.join(TOOLS, 'lib')]
-import person, record_page
+sys.path.insert(0, HERE)
+import record_page
 
 LANGUAGES = ('en', 'bg')            # src/lib/talk.ts LANGUAGES
 TITLE, ASK, ASKS = 120, 300, 8      # letters, letters a prompt, prompts
@@ -21,10 +24,47 @@ TITLE, ASK, ASKS = 120, 300, 8      # letters, letters a prompt, prompts
 def talks_dir(): return os.path.join(os.environ.get('HARNESS_FILM_REPO') or os.path.dirname(TOOLS), 'assets', 'talks')
 
 
-def slug_of(title):
-    """As the app makes it (src/lib/newFilm.ts slugOf, of the title in Latin letters)."""
-    t = re.sub("['’]", '', re.sub('[\u0300-\u036f]', '', unicodedata.normalize('NFKD', person.latin(title))).lower())
-    return re.sub('[^a-z0-9]+', '-', t).strip('-')[:60].rstrip('-') or 'talk'
+LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'                                    # none that can be taken for another
+
+
+def name_of(day): return f'{day:%Y-%m-%d}-' + ''.join(secrets.choice(LETTERS) for _ in range(4))       # as the app names one (store.ts nameOf)
+
+
+class Linked(Exception):
+    """A file in a talk's folder that is a link to another place."""
+
+
+def own(folder, rel):
+    """The path of a file in a talk's folder, when neither it nor a folder on the way there is a link."""
+    at = folder
+    for step in rel.split('/'):
+        at = os.path.join(at, step)
+        if os.path.islink(at): raise Linked(f'{at} is a link to another place, and that is not followed')
+    return at
+
+
+def whole(folder, rel, text, fresh=False):
+    """Written whole or not at all, and on the disk when this returns. fresh: only where there is none."""
+    path = own(folder, rel); half = os.path.join(os.path.dirname(path), '.half-' + secrets.token_hex(6))
+    fd = os.open(half, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh: fh.write(text); fh.flush(); os.fsync(fh.fileno())
+        if fresh and os.path.lexists(path): raise FileExistsError(path)
+        os.replace(half, path)
+    finally:
+        if os.path.lexists(half): os.remove(half)
+    fd = os.open(os.path.dirname(path), os.O_RDONLY)
+    try: os.fsync(fd)
+    except OSError: pass                                                       # a disk that has no such thing
+    finally: os.close(fd)
+
+
+def read_json(folder, rel, default=None):
+    """What a file of a talk holds, when it is an object; default when it is not there or does not read."""
+    try:
+        with open(own(folder, rel), encoding='utf-8', opener=lambda p, how: os.open(p, how | os.O_NOFOLLOW)) as fh: d = json.load(fh)
+    except (OSError, ValueError): return default
+    return d if isinstance(d, dict) else default
 
 
 def one_line(s): return ' '.join(s.split())
@@ -36,17 +76,45 @@ def new(title, asks, language, slug=None):
     if not title or len(title) > TITLE: sys.exit(f'a title of 1 to {TITLE} letters')
     if len(asks) > ASKS or any(len(a) > ASK for a in asks): sys.exit(f'{ASKS} prompts at most, {ASK} letters each')
     if slug is not None and not re.fullmatch('[a-z0-9][a-z0-9-]{0,80}', slug): sys.exit('--slug: small letters, digits and dashes')
-    os.makedirs(talks_dir(), exist_ok=True); base = slug or slug_of(title)
-    for n in range(1, 1000):
-        folder = os.path.join(talks_dir(), base if n == 1 else f'{base}-{n}')
+    os.makedirs(talks_dir(), exist_ok=True)
+    for _ in range(1000):
+        folder = os.path.join(talks_dir(), slug or name_of(datetime.date.today()))
         try: os.mkdir(folder); break                                           # whoever makes the folder has the name
         except FileExistsError:
             if slug: sys.exit(f'there is a talk of that name already: {folder}')
     else: sys.exit('no free name')
     made = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-    with open(os.path.join(folder, 'talk.json'), 'x', encoding='utf-8') as fh:
-        json.dump(dict(version=1, title=title, ask=asks, language=language, made=made), fh, indent=1, ensure_ascii=False); fh.write('\n')
+    whole(folder, 'talk.json', json.dumps(dict(version=1, title=title, ask=asks, language=language, made=made), indent=1, ensure_ascii=False) + '\n', fresh=True)
     return folder
+
+
+def link(slug):
+    """(the page's address, whether a phone can open it)"""
+    phone = record_page.phone_address()
+    return f'{(phone or os.environ.get("HARNESS_URL") or "").rstrip("/")}/talk/{slug}', bool(phone)
+
+
+def clock(s): return f'{int(s) // 60}:{int(s) % 60:02d}'
+
+
+def talks():
+    """[(slug, talk.json, page.json)], the newest first; one that does not read is left out."""
+    try: slugs = [s for s in os.listdir(talks_dir()) if re.fullmatch('[a-z0-9][a-z0-9-]{0,80}', s)]
+    except OSError: return []
+    out = []
+    for slug in slugs:
+        folder = os.path.join(talks_dir(), slug)
+        if os.path.islink(folder) or not os.path.isdir(folder): continue
+        try: talk, page = read_json(folder, 'talk.json'), read_json(folder, 'page.json', {})
+        except Linked: continue
+        if talk and talk.get('title'): out.append((slug, talk, page))
+    return sorted(out, key=lambda t: t[1].get('made', ''), reverse=True)
+
+
+def in_one_line(slug, talk, page):
+    parts = [p for p in page.get('parts', []) if not p.get('out')]; seconds = sum(r['seconds'] for p in parts for r in p['recordings'] if r['id'] == p['counts'])
+    much = f"{len(parts)} part{'' if len(parts) == 1 else 's'}, {clock(seconds)}" if parts else 'nothing recorded yet'
+    return f"{talk['title']} · {talk.get('made', '')[:10]} · {much} · {'done' if page.get('done') else 'open'} · {link(slug)[0]}"
 
 
 def main():
@@ -55,10 +123,11 @@ def main():
     mk = sub.add_parser('new', help='make a talk and print its link')
     mk.add_argument('--title', required=True); mk.add_argument('--ask', nargs='+', action='extend', default=[], metavar='PROMPT')
     mk.add_argument('--language', choices=LANGUAGES, default='en'); mk.add_argument('--slug')
+    sub.add_parser('list', help='the talks there are')
     A = ap.parse_args()
-    folder = new(A.title, A.ask, A.language, A.slug)
-    phone = record_page.phone_address()
-    print(f'{folder}\n{(phone or os.environ.get("HARNESS_URL") or "").rstrip("/")}/talk/{os.path.basename(folder)}')
+    if A.do == 'list': print('\n'.join(in_one_line(*t) for t in talks()) or 'no talk yet'); return
+    folder = new(A.title, A.ask, A.language, A.slug); address, phone = link(os.path.basename(folder))
+    print(f'{folder}\n{address}')
     if not phone: print('This is no address a phone can open: start the app with "npm run dev:remote" (the app\'s README, Your phone), or put the app\'s own address before it.')
 
 
