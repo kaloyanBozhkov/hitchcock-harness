@@ -1,12 +1,14 @@
 """The record page's two jobs in the studio (the app's page /record/<film>, src/components/record/): the list of a film's
 lines, scene by scene, for a person who speaks them on their phone; and filing what they sent.
-    FILM=<film> .venv/bin/python tools/voices/record_page.py make [--own C01 …] [--goes-on alma|director]
+    FILM=<film> .venv/bin/python tools/voices/record_page.py make [--own C01 …] [--goes-on alma|director] [--talk <slug>]
 Writes <film>/voices/record/sheet.json from script.md and voices/spec.py, and prints the page's link. The app only ever reads
 that file: it never runs spec.py. Run it again whenever a line or a scene changed. Any python3 will do (standard library only).
     --own C01 …         who the person speaks, one or more; kept by the next run that does not say it. A character marked as
                         own already (pick.py --own) is theirs anyway
     --goes-on WHO       who goes on with the film once the lines are in: alma (from the start), or the director, for a film
                         made from the chat. Kept by the next run that does not say it
+    --talk SLUG         the film is made from this talk (talk.py): the person's lines that are in it word for word are looked up there, and
+                        the page has them as recorded already (talk_lines.py). The run says which. Kept by the next run that does not say it
 Each line of spec.py is put in its scene by its words and its speaker, in the script's order. When the two files do not hold
 the same lines, each one that differs is named, nothing is written, and the exit code is 1. Refused (exit 1): a film that is
 not made in Blender, and an episode of a series.
@@ -44,6 +46,8 @@ A line the person says was only heard wrong ("answer": "script") goes through ow
                       [directions] where the feeling changes on the way. fold: the words as they are compared (film.canon).
                       In the list each has `at` too, where it stands in the two files, as a kept line's below, and `gap`: s from
                       the last word of the line before to its first (GAP, GAP_BEFORE)
+                      `talk`, in a line that is in the talk: {recording, first, last}, its first and last word there by their places in Whisper's
+    in_the_talk(slug, lines, eq) -> {line id: that}
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
     sheet(F, own, goes_on) -> the list
 Tested by tools/voices/test_record_page.py."""
@@ -147,6 +151,38 @@ def happens(action):
     return two if len(two) <= 180 else S[0]
 
 
+ALONE, SHORT = 0.35, 3               # s; a line of fewer words than SHORT is one only where the talk pauses for ALONE on either side of it
+
+
+def fold_of(W, texts, eq):
+    """What the words W of a talk say, as words are compared; texts: the lines', for a number to be put as they have it."""
+    return ' '.join(t for w in film.as_written(W, texts, eq) for t in film.canon(w['text'], eq))
+
+
+def in_the_talk(slug, lines, eq):
+    """Where the talk has each line [{id, words, fold, language}] word for word, in the parts that count: the last time, as own_voice.py takes
+    it. No word is in two lines: the longest line first, and of two with the same words the later one has the later place."""
+    import talk                                                               # (it needs this module)
+    folder, _, P = talk.open_talk(slug); out, heard = {}, []
+    for p in P['parts']:
+        if p.get('out'): continue
+        p = talk.part_of(folder, p); W = p['words']
+        for w in film.as_written([dict(w, last=w['n']) for w in W], [l['words'] for l in lines], eq):
+            last = max((v['n'] for v in W if v['n'] >= w['n'] and v['end'] <= w['end'] + 1e-6), default=w['n'])      # three can have become one: "двадесет и пет"
+            heard += [dict(w, last=last, part=p, fold=t, whole=k == 0, ends=k + 1 == n) for toks in [film.canon(w['text'], eq)] for n in [len(toks)] for k, t in enumerate(toks)]
+    used, apart = set(), lambda a, b: a is None or b is None or a['part'] is not b['part'] or b['start'] - a['end'] >= ALONE
+    at = lambda k: heard[k] if 0 <= k < len(heard) else None
+    for l in sorted(reversed(lines), key=lambda l: -len(l['fold'].split())):
+        want = l['fold'].split(); n = len(want)
+        for k in range(len(heard) - n, -1, -1) if n else ():
+            H = heard[k:k + n]
+            if ([h['fold'] for h in H] == want and H[0]['whole'] and H[-1]['ends'] and H[0]['part'] is H[-1]['part'] and H[0]['part']['language'] == l['language']
+                    and not used & set(range(k, k + n)) and (n >= SHORT or (apart(at(k - 1), H[0]) and apart(H[-1], at(k + n))))):
+                used |= set(range(k, k + n)); p = H[0]['part']
+                out[l['id']] = dict(recording=p['recording'], first=H[0]['n'], last=H[-1]['last']); break
+    return out
+
+
 def read_json(p):
     try:
         with open(p, encoding='utf-8') as fh: d = json.load(fh)
@@ -164,7 +200,7 @@ def sha(F, rel):
     with open(os.path.join(F, rel), 'rb') as fh: return 'sha256:' + hashlib.sha256(fh.read()).hexdigest()
 
 
-def sheet(F, own=None, goes_on=None):
+def sheet(F, own=None, goes_on=None, talk=None):
     script = os.path.join(F, 'script.md')
     if not os.path.isfile(script): raise Differs('the film has no script.md yet')
     sums = {rel: sha(F, rel) for rel in SOURCES if os.path.isfile(os.path.join(F, rel))}     # of what is read below
@@ -191,6 +227,15 @@ def sheet(F, own=None, goes_on=None):
     kept = before.get('own') if isinstance(before.get('own'), list) else []
     theirs = {base(c) for c in (kept if own is None else own)} | own_people(cast)
     mine = [c for c in speak if base(c) in theirs]                    # every look of a person has their voice
+    slug = talk or (before.get('talk') if isinstance(before.get('talk'), str) else None)
+    if slug:
+        import talk as talks
+        ours_ = [dict(l, language=film.language_of(spec, l['character'])) for l in ours if l['character'] in mine]
+        try: there = in_the_talk(slug, ours_, eq)
+        except (talks.Refused, OSError) as e:
+            if talk: raise Differs(f'the talk: {e}')
+            print(f'{e}: its lines are as they were cut, and none is looked up'); there = {}         # the film goes on without it
+        for l in ours: l.update({'talk': there[l['id']]} if l['id'] in there else {})
     out = []
     for s in scenes:
         L = [l for i, l in enumerate(ours) if said[at[i]]['gen'] == s['gen']]
@@ -199,7 +244,7 @@ def sheet(F, own=None, goes_on=None):
         out.append(dict(id=s['gen'], title=s['title'] or s['placed'], place=s['place'], happens=happens(s['action']), people=who, lines=L))
     people = list(dict.fromkeys(speak + [c for s in out for c in s['people']]))
     return dict(version=VERSION, made=time.strftime('%Y-%m-%dT%H:%M:%S%z'), goes_on=goes_on or (before.get('goes_on') if before.get('goes_on') in WHO else WHO[0]),
-                own=mine, sums=sums, equiv=eq, characters=[dict(id=c, name=name(c), **(dict(language=film.language_of(spec, c)) if c in speak else {})) for c in people], scenes=out)
+                own=mine, **({'talk': slug} if slug else {}), sums=sums, equiv=eq, characters=[dict(id=c, name=name(c), **(dict(language=film.language_of(spec, c)) if c in speak else {})) for c in people], scenes=out)
 
 
 def write_whole(p, data):
@@ -366,6 +411,7 @@ def main():
     mk.add_argument('--film', default=argparse.SUPPRESS)
     mk.add_argument('--own', nargs='*', metavar='CID')
     mk.add_argument('--goes-on', choices=WHO)
+    mk.add_argument('--talk', metavar='SLUG', help='the talk the film is made from')
     fl = sub.add_parser('file', help='what the app runs after Send')
     fl.add_argument('--film', default=argparse.SUPPRESS)
     fl.add_argument('--submission', type=int, required=True, metavar='N')
@@ -383,7 +429,7 @@ def main():
         if A.do == 'check':
             signal.signal(signal.SIGALRM, give_up); signal.alarm(CHECK_SECONDS)
             print(json.dumps(check(F, A.take, A.line), ensure_ascii=False)); return
-        S = sheet(F, A.own, A.goes_on)
+        S = sheet(F, A.own, A.goes_on, A.talk)
     except Differs as e:
         sys.exit(f'{e}\nNothing was written.')
     write_whole(path_of(F), S)
@@ -391,6 +437,10 @@ def main():
     print(f'voices/record/sheet.json: {sum(len(s["lines"]) for s in S["scenes"])} lines in {len(S["scenes"])} scenes; '
           + (f'{n} for the person to speak, as {" and ".join(name[c] for c in S["own"])}' if S['own'] else 'nobody is spoken by a person yet (--own C01)')
           + f'; then {S["goes_on"]} goes on')
+    if S.get('talk'):
+        mine = [l for s in S['scenes'] for l in s['lines'] if l['character'] in S['own']]; there = [l for l in mine if l.get('talk')]
+        print(f'from the talk {S["talk"]}: ' + (', '.join(f'{l["id"]} ({l["talk"]["recording"].split("-")[0]})' for l in there) or 'no line') + ', word for word'
+              + (f'; to record: {", ".join(l["id"] for l in mine if l not in there and l["fold"])}' if any(l['fold'] for l in mine if l not in there) else ''))
     url, phone = link(F)
     print(url)
     if not phone:

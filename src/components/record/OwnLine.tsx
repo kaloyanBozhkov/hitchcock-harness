@@ -99,10 +99,10 @@ function standing(line: RecordLine, pending: Pending | undefined, mic: RecorderS
   const good = line.sound?.state === 'ready' && line.sound.rating === 'good' ? ' A good recording.' : '';
   const stays = line.stays ? ' Until then the one before stays in the film.' : '';
   switch (line.step) {
-    case 'todo': return line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
+    case 'todo': return line.coming ? { text: 'You said this in your talk. Your Mac is getting it from there.' } : line.words ? undefined : { text: 'Only a sound: it is not recorded here.' };
     case 'recorded': return { text: `Recorded.${line.unchecked ? ' Your Mac could not listen to it now: the words are checked when you send.' : ''}${good}${full}` };
     case 'listening': return { text: `Listening to it… You can go on with the next line.${full}` };
-    case 'right': return { text: line.yours ? 'Your words are in the script now. Send it: you need not record it again.' : `That’s the line.${good}${full}` };
+    case 'right': return { text: line.from ? 'From your talk. Keep it, or record it again.' : line.yours ? 'Your words are in the script now. Send it: you need not record it again.' : `That’s the line.${good}${full}` };
     case 'mine': case 'said': return undefined;            // said under the answer (Asked)
     case 'kept': return { text: 'Your words are kept. The script is being changed to them, and you need not record it again.' };
     case 'sent': return { text: filing ? 'Sent. Your Mac is putting it in.' : 'Sent.' };

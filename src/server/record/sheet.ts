@@ -16,11 +16,11 @@ import { abs, asNumber, asRecord, asString, readJson, readText, Warnings, type F
 /** `read`: the words as they stand on the page, a written "(beat)" and "[directions]" where the feeling changes in them;
  *  `words`: only what is said, nothing for a line that is only a sound ("[laughs]"); `fold`: the same as the studio
  *  compares them. */
-export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number }
+export interface ListLine { id: string; character: string; feeling: string; words: string; read: string; fold: string; /** Seconds from the last word of the line before to its first, as the script wants it; less than none: it cuts in. */ gap: number; /** Where the talk the film is made from has it, word for word: the recording there, its first and last word. */ talk?: string }
 export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
 export interface ListScene { id: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's id. */ place?: string; lines: ListLine[] }
 export type GoesOn = 'alma' | 'director';
-export interface List { characters: ListCharacter[]; scenes: ListScene[]; goesOn: GoesOn; /** Of script.md and voices/spec.py, as the list was made from them. */ sums: Record<string, string> }
+export interface List { /** The talk the film is made from. */ talk?: string; characters: ListCharacter[]; scenes: ListScene[]; goesOn: GoesOn; /** Of script.md and voices/spec.py, as the list was made from them. */ sums: Record<string, string> }
 
 /** Why the page has nothing to show, or a press did nothing, in words for the owner. `stale`: the page is older than the
  *  film's state, and has to look again. `sound`: it is the recording itself that will not do, so sending it again is no use. */
@@ -34,16 +34,27 @@ const VERSION = 1;
 const GAP = 0.5;
 const LINE_ID = /^V\d+[A-Za-z]?$/;
 const CHARACTER_ID = /^C\d+[a-z]?$/;
+/** A talk's folder, and a recording in it (src/lib/talk.ts). */
+const TALK = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const TALK_TAKE = /^P\d{2,3}-\d+$/;
 const PLACE_ID = /^L\d+$/;
 /** A pick-up's id, in any alphabet, as the studio reads it (tools/lib/scene_id.py FIX_NAME). */
 const PICK_UP = /^FIX-[\p{L}\p{N}_-]+(?:\.\p{Nd}+[\p{L}\p{N}_-]*)*$/u;
 const SOURCES = ['script.md', 'voices/spec.py'];
+
+/** A line's place in the talk, as one word to know it by; undefined for what the tool does not write. */
+function placeOf(raw: unknown): string | undefined {
+  const t = asRecord(raw);
+  const [recording, first, last] = [asString(t?.recording), asNumber(t?.first), asNumber(t?.last)];
+  return recording && TALK_TAKE.test(recording) && first !== undefined && last !== undefined ? `${recording} ${first}-${last}` : undefined;
+}
 
 /** The list as the studio's tool wrote it; undefined when any of it is not what the tool writes. */
 export function parseSheet(raw: unknown): List | undefined {
   const top = asRecord(raw);
   if (!top || top.version !== VERSION || !Array.isArray(top.characters) || !Array.isArray(top.scenes) || !Array.isArray(top.own)) return undefined;
   const own = new Set(top.own);
+  const talk = asString(top.talk) && TALK.test(top.talk as string) ? (top.talk as string) : undefined;
   const characters = top.characters.map((x): ListCharacter | undefined => {
     const c = asRecord(x);
     const [id, name, language] = [asString(c?.id), asString(c?.name), asString(c?.language)];
@@ -56,7 +67,8 @@ export function parseSheet(raw: unknown): List | undefined {
     const [id, character, feeling, words, read, fold] = [l?.id, l?.character, l?.feeling, l?.words, l?.read, l?.fold].map(asString);
     if (!id || !LINE_ID.test(id) || lineIds.has(id) || !character || !known.has(character) || feeling === undefined || words === undefined || !read || fold === undefined) return undefined;
     lineIds.add(id);
-    return { id, character, feeling, words, read, fold, gap: asNumber(l?.gap) ?? GAP };
+    const at = talk && placeOf(l?.talk);
+    return { id, character, feeling, words, read, fold, gap: asNumber(l?.gap) ?? GAP, ...(at ? { talk: at } : {}) };
   };
   const scenes = top.scenes.map((x): ListScene | undefined => {
     const s = asRecord(x);
@@ -69,7 +81,7 @@ export function parseSheet(raw: unknown): List | undefined {
   });
   if (!characters.every((c) => c !== undefined) || !scenes.every((s) => s !== undefined) || !scenes.length) return undefined;
   const sums = Object.fromEntries(Object.entries(asRecord(top.sums) ?? {}).filter((x): x is [string, string] => typeof x[1] === 'string'));
-  return { characters, scenes, goesOn: top.goes_on === 'director' ? 'director' : 'alma', sums };
+  return { ...(talk ? { talk } : {}), characters, scenes, goesOn: top.goes_on === 'director' ? 'director' : 'alma', sums };
 }
 
 const ctxOf = (film: FilmTarget): FilmCtx => ({ dir: film.dir, warn: new Warnings() });
