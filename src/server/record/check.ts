@@ -15,11 +15,20 @@ export interface Check { state: 'right' | 'words' | 'nothing' | 'failed'; heard?
 const limitMs = (): number => Number(process.env.HARNESS_RECORD_CHECK_MS) || 180_000;
 const files = shared('__hhRecordChecks', 1, new Set<string>());
 
-/** Which recordings of a film wait for their check, or are being listened to, as it is now: asked before the page is read, so that one whose
- *  answer is written meanwhile is looked at once more, and not taken for one that nobody checks. */
+/** Which recordings of a film wait for their check, or are being listened to. Asked before the page is read, it counts what was so then and
+ *  what is so now: one whose answer is written meanwhile, or that has just come up, is looked at once more, and not taken for one that
+ *  nobody checks. */
 export function hearing(film: FilmTarget): (file: string) => boolean {
-  const now = new Set(files);
-  return (file) => now.has(path.join(film.dir, file));
+  const before = new Set(files);
+  return (file) => { const key = path.join(film.dir, file); return before.has(key) || files.has(key); };
+}
+
+/** Says that a recording will be listened to while it is written down as the line's, so that no page sees it without that; listenTo() comes
+ *  after. */
+export async function toBeHeard(film: FilmTarget, file: string, write: () => Promise<void>): Promise<void> {
+  const key = path.join(film.dir, file);
+  files.add(key);
+  try { await write(); } catch (e) { files.delete(key); throw e; }
 }
 
 async function run(film: FilmTarget, line: string, file: string): Promise<Check> {

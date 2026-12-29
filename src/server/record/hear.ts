@@ -37,7 +37,7 @@ const AGAIN_MS = 5 * 60_000;
 type Building = { more: boolean; /** Lines whose own Try again was pressed. */ once: Set<string>; /** The one being said in another voice now. */ now?: { line: string; stop: AbortController } };
 type Made = { sound: LineSound; key?: string; at: number; heard?: boolean };
 /** `wanted`: the last one asked for of each line. */
-const now = shared('__hhRecordHear', 3, { made: new Map<string, Made>(), wanted: new Map<string, string>(), building: new Map<string, Building>(), /** What says a line in another voice now, by whose line it is. */ saying: new Map<string, { id: string; stop: AbortController }>() });
+const now = shared('__hhRecordHear', 4, { made: new Map<string, Made>(), wanted: new Map<string, string>(), building: new Map<string, Building>(), /** Films for which a choice is being written down, whose lines are built right after. */ choosing: new Set<string>(), /** What says a line in another voice now, by whose line it is. */ saying: new Map<string, { id: string; stop: AbortController }>() });
 
 // ---- the choice
 
@@ -181,7 +181,12 @@ const LINE_MS = 60_000;
 const TAKEN = 75;
 /** A run that holds them this long hangs, or is a long one: the page then says that the film has the sound from before, with Try again. */
 const waitMs = (): number => Number(process.env.HARNESS_RECORD_WAIT_MS) || 5 * 60_000;
-export const isBuilding = (film: FilmTarget): boolean => now.building.has(film.slug);
+export const isBuilding = (film: FilmTarget): boolean => now.building.has(film.slug) || now.choosing.has(film.slug);
+/** Writes a choice down and has the lines built after it (buildAgain()), so that no page sees the one without the other. */
+export async function thenBuild<T>(film: FilmTarget, write: () => Promise<void>, build: () => T): Promise<T> {
+  now.choosing.add(film.slug);
+  try { await write(); return build(); } finally { now.choosing.delete(film.slug); }
+}
 
 /** Builds lines again behind the answer, after what is being filed. `which`: looks at the film when a turn comes, and names those that
  *  still have another edit or voice than they are to have, and those of `once` that are to have another go; none when spec.py is not the

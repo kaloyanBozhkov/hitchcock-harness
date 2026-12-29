@@ -44,6 +44,10 @@ What changed in each version of Hitchcock Harness, newest first.
 - **A character with its eyes on top of the head,** like a frog, turns its head to look at something instead of bowing deep. It needs a face that moves by its own shape keys.
 - **Hanging ears and short tails** move as they should on a Blender film: a dog's ears stay down when it is sad, and a rabbit's round tail wags a little and does not shake.
 
+### Fixed
+
+- **The record page keeps looking until it knows.** A line whose check began or ended just as the page looked could stay at "Recorded." and never ask what to do about other words, most of all in a second tab. The same went for a line whose sound was being changed in the film.
+
 ## 0.6.0 (20 December 2026)
 
 The film rules move to Film Flow v3.5: one approval before the videos and one yes at the end. The app now files every take's pieces under the shots they show, and brings Experiments, the bell, the cut on the phone and subtitles word by word.
