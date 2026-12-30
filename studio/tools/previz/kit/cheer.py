@@ -112,7 +112,7 @@ def cheer(t, until=None, whom=None, bits=220, spread=0.25, seed=1, **more):
     spread: how long after the first the last one's arms go up. bits: how many bits of confetti, 0 for none; ways, colours, size: confetti()'s. Returns {name: when it is done}"""
     from .figures import FIGS, _clips
     from .movements import play
-    names = [n for n in FIGS if FIGS[n].get('arm') is not None] if whom is None else [looks._name(w) for w in (whom if isinstance(whom, list) else [whom])]; lost = [n for n in names if n not in FIGS]
+    names = looks._asked(whom, [n for n in FIGS if FIGS[n].get('arm') is not None]); lost = [n for n in names if n not in FIGS]
     if lost or not names: _stop('cheer', 'nobody cheers: there is no %s in the scene' % (', '.join(map(str, lost)) or 'figure'))
     if not spread >= 0: _stop('cheer', 'spread is 0 or more (got %r)' % (spread,))
     r = random.Random('cheer %s' % seed); up = [n for n in names if not _clips.is_own(n)]; begin = looks.starts([r.random() for _ in up], t, spread, seed); out = {}
