@@ -44,6 +44,21 @@ class Held(unittest.TestCase):
         for P in BODIES.values(): e = body.bones(P)['head'][1]; n = Q.held(P, 0.12, 0.26, e, True)['axes'][0]; self.assertGreater(n[1], 0.3); self.assertGreater(n[2], 0.5)
 
 
+class Hand(unittest.TestCase):
+    """what counts as the hand that holds it, and when it doesn't"""
+    def setUp(self):
+        try: import numpy
+        except ImportError: self.skipTest('needs numpy')
+        self.a = numpy.array
+
+    def test_what_lies_before_the_wrist_is_the_arms(self):
+        v = self.a([(-0.05, 0.02, 0.0), (-0.001, 0.0, 0.0), (0.0, 0.02, 0.0), (0.1, 0.05, 0.0), (0.22, 0.0, 0.0), (0.1, 0.2, 0.0), (0.4, 0.0, 0.0)])
+        self.assertEqual(Q.of_hand(v, (0, 0, 0), (0.2, 0, 0), 0.06).tolist(), v[2:5].tolist())
+
+    def test_of_two_hands_the_farther_one_counts(self):
+        on, off = self.a([(0.05, 0.0, 0.0), (0.3, 0.0, 0.0)]), self.a([(-0.1, 0.0, 0.0), (-0.4, 0.0, 0.0)]); self.assertEqual(Q.farthest([on], 0.1, 0.2), 0); self.assertAlmostEqual(Q.farthest([on, off], 0.1, 0.2), 0.05); self.assertAlmostEqual(Q.farthest([off, on], 0.1, 0.2), 0.05); self.assertGreater(Q.farthest([on, off[:0]], 0.1, 0.2), 1)
+
+
 class Raised(unittest.TestCase):
     """in one hand, on every body, to show it and to read it"""
     def each(self):
@@ -95,7 +110,7 @@ def there(t): S.sc.frame_set(F(t)); return [not o.hide_render for o in (case, on
 from kit.phone import _surface
 def reach(root, f, t, s):
     # how far (mm) the surface of that hand is from the phone, and how many points of it are before the phone and behind it
-    wr, tip = (bone_world(f, 'hand.' + s, t, tail=e) for e in (False, True)); S.sc.frame_set(F(t)); bpy.context.view_layer.update(); W = root.matrix_world.inverted(); v = [W @ Vector(x) for x in _surface(f[0].name, f[0], [(tuple(wr), tuple(tip))], 0.12)]; m = next(o for o in root.children if o.name.endswith('-case')).data.vertices; w, h = (max(abs(q.co[i]) for q in m) for i in (0, 1))
+    wr, tip = (bone_world(f, 'hand.' + s, t, tail=e) for e in (False, True)); S.sc.frame_set(F(t)); bpy.context.view_layer.update(); W = root.matrix_world.inverted(); v = [W @ Vector(x) for x in _surface(f[0].name, f[0], [(tuple(wr), tuple(tip))], 0.12)[0]]; m = next(o for o in root.children if o.name.endswith('-case')).data.vertices; w, h = (max(abs(q.co[i]) for q in m) for i in (0, 1))
     return [1000 * min(math.dist(x, (max(-w, min(w, x.x)), max(-h, min(h, x.y)), max(-.0055, min(.0055, x.z)))) for x in v), *(sum(abs(x.x) < w and abs(x.y) < h and k * x.z > .0055 for x in v) for k in (1, -1))]
 S.sc.frame_set(F(2.5)); lens = (Vector((0, -4, 1.0)) - p.matrix_world.translation).normalized(); aim = math.degrees(lens.angle(p.matrix_world.to_3x3().col[2]))
 S.sc.frame_set(F(2.5)); look = (eyes_world(b, 2.5) - q.matrix_world.translation); S.sc.frame_set(F(2.5)); own = math.degrees(look.angle(q.matrix_world.to_3x3().col[2]))
@@ -103,6 +118,10 @@ no += [refused(a, 'c.png'), refused(a, '../x.png'), refused('CARL', 'a.png'), re
 from kit.beauty import grey_left; bare = sorted({n for _, n in grey_left(S.sc, S.nf, {1, 30, 60, 118}) if n.startswith('phone')}); dark = [one.data.materials[0].name, two.data.materials[0].name]; sys.modules['kit.phone'].build(); from kit.phone import record
 turned = math.degrees((Vector((0, -4, 1.0)) - (S.sc.frame_set(F(2.9)), q.matrix_world.translation.copy())[1]).angle(q.matrix_world.to_3x3().col[2])), math.degrees((Vector((-0.6, -4, 1.0)) - (S.sc.frame_set(F(3.6)), q.matrix_world.translation.copy())[1]).angle(q.matrix_world.to_3x3().col[2])); there_all = all((S.sc.frame_set(f), not q.children[0].hide_render)[1] for f in range(1, 121))
 print('SAID', json.dumps(dict(no=no, turned=turned, there_all=there_all, bare=bare, swapped=[o.data.materials[0].name != d for o, d in zip((one, two), dark)], seen=[there(t) for t in (0.4, 1.6, 2.5, 4.0)], hands={'ANNA': [reach(p, a, 1.6, s) for s in 'LR'], 'BEN': [reach(q, b, t, s) for t in (0.0, 2.9, 3.6) for s in 'LR'], 'CUTE': [reach(r, c, t, record()[2]['hands']) for t in (0.0, 2.0, 4.9)], **{f[0].name: [reach(o, f, 2.0, record()[3 + i]['hands'])] for i, (o, f) in enumerate(zip(read, thick))}}, aim=aim, own=own, back=max(math.dist(x, y) for t in before for x, y in zip(before[t], hand(a, t))), record=record(), painted=[len(o.data.materials) for o in (one, two)])))
+Q = sys.modules['kit.phone']; real = Q._surface            # (one of the two hands a little off, by less and by more than FREE)
+for off in (0.5 * Q.FREE, 3 * Q.FREE):
+    Q._surface = lambda who, arm, lines, far: [v - (0 if i == 0 else [off * arm.scale[0], 0, 0]) for i, v in enumerate(real(who, arm, lines, far))] if len(lines) == 2 else real(who, arm, lines, far)
+    print('STOP %.1f' % (off / Q.FREE), refused(b, 'a.png'))
 """
 
 
@@ -132,6 +151,8 @@ class InBlender(unittest.TestCase):
         for n, rows in self.said['hands'].items(): self.assertLess(max(q[0] for q in rows), 25.0 if n in ('READER', 'CUBE') else 2.0, (n, rows)); self.assertTrue(n not in ('ANNA', 'BEN') or all(q[1] and q[2] for q in rows), (n, rows))
 
     def test_it_is_read_and_then_shown_without_leaving_the_hands(self): self.assertGreater(self.said['turned'][0], 90); self.assertLess(self.said['turned'][1], 20); self.assertTrue(self.said['there_all'])
+
+    def test_a_hand_that_does_not_get_to_it_stops_the_run(self): self.assertRegex(self.log, r'STOP 0.5 None'); self.assertRegex(self.log, r'STOP 3.0 previz kit: phone\(\): the hand of BEN doesn.t get to it at 0.00 s \(\d+ mm\)')
 
     def test_a_picture_that_lies_on_its_side_is_named(self): self.assertRegex(self.log, r'only \d\d % of the width of wide.png is seen')
 

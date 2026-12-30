@@ -164,8 +164,20 @@ def _turns(to, up):
     return out
 
 
+def of_hand(v, wrist, tip, far):
+    """those of the points v (an array) that are the hand's, within far of the line from the wrist to the fingertips: what lies before the wrist is the arm's"""
+    import numpy as np
+    a, b = np.array(wrist, float), np.array(tip, float); along = (v - a) @ (b - a) / max(1e-9, (b - a) @ (b - a)); return v[(along >= 0) & (np.linalg.norm(v - (a + np.clip(along, 0, 1)[:, None] * (b - a)), axis=1) < far)]
+
+
+def farthest(hands, wide, high):
+    """how far (body units) the hand that is farther from the phone is: each hand's points (arrays) as the phone has them, its middle at 0. One without any is nowhere near"""
+    import numpy as np
+    return max(min(np.linalg.norm(np.maximum(abs(v) - (wide / 2, high / 2, DEEP / 2), 0), axis=1).tolist(), default=9.0) for v in hands)
+
+
 def _surface(who, arm, lines, far):
-    """the points of the figure's own surface (world) within far of one of the lines (its hands: from the wrist to the fingertips), on the scene's frame, as it renders"""
+    """for each of the lines (a hand: from the wrist to the fingertips) the points of the figure's own surface (world) that are that hand's (of_hand()), on the scene's frame, as it renders"""
     import bpy
     import numpy as np
     from .core import S
@@ -176,10 +188,8 @@ def _surface(who, arm, lines, far):
     for o in S.sc.objects:
         if o.type != 'MESH' or o.hide_render or o.get('hh_poured') or not (o.get('character') == who or top(o) == arm): continue
         e = o.evaluated_get(dg); me = e.to_mesh(); v = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', v); W = np.array(e.matrix_world); v = v.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]; e.to_mesh_clear()
-        def off(a, b):                                       # (what lies before the wrist is the arm's)
-            along = (v - a) @ (b - a) / max(1e-9, (b - a) @ (b - a)); d = np.linalg.norm(v - (a + np.clip(along, 0, 1)[:, None] * (b - a)), axis=1); d[along < 0] = 1e9; return d
-        out.append(v[np.min([off(np.array(a), np.array(b)) for a, b in lines], axis=0) < far])
-    return np.concatenate(out) if out else np.empty((0, 3))
+        out.append([of_hand(v, a, b, far) for a, b in lines])
+    return [np.concatenate(vs) for vs in zip(*out)] if out else [np.empty((0, 3)) for _ in lines]
 
 
 def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hands=None):
@@ -240,13 +250,12 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
         i, w = share(f); j = max(0, i - 1); R, tip, W, _ = poses[f]; q = quats[j].slerp(quats[i], w); o = offs[j].lerp(offs[i], w) + q @ moves[j].lerp(moves[i], w); return W @ (tip + R @ o), (W.to_3x3().normalized() @ R @ q.to_matrix()).to_quaternion()
     B.write(plan_, moved, M.AS_IS, f0, f1); M.PLAYED.setdefault(who, []).append(dict(t0=t, t1=stop, frames=(f0, f1), name='phone()', hands=used, file=None, touches=[])); clear_probes(); loose = []
     for i, f in enumerate(there):                            # (in the hand as it is there: a paw is thicker than a finger, and a grey one than the character's own)
-        f = min(max(f, first), gone); S.sc.frame_set(f); bpy.context.view_layer.update(); p, q = where(f); v = _surface(who, arm, [tuple(poses[f][2] @ x for x in line_) for line_ in poses[f][3]], 1.5 * k * r); M_ = np.array(Matrix.LocRotScale(p, q, Vector((k,) * 3)).inverted()); v = v @ M_[:3, :3].T + M_[:3, 3]
-        every = v
+        f = min(max(f, first), gone); S.sc.frame_set(f); bpy.context.view_layer.update(); p, q = where(f); v = _surface(who, arm, [tuple(poses[f][2] @ x for x in line_) for line_ in poses[f][3]], 1.5 * k * r); M_ = np.array(Matrix.LocRotScale(p, q, Vector((k,) * 3)).inverted()); each = [x @ M_[:3, :3].T + M_[:3, 3] for x in v]; v = np.concatenate(each)
         if len(used) == 1 and len(v): hi, lo = float(v[:, 1].max()), float(v[:, 1].min()); y = K._clip(hi - (STANDS if turns[i][1] == 'self' else GRIP) * (hi - lo) + high / 2, -0.12, 0.12); v = v[(abs(v[:, 0]) < wide / 2) & (v[:, 1] > hi - (2 if turns[i][1] == 'self' else 1) * GRIP * (hi - lo))]
         else: y = 0.0; v = v[(abs(v[:, 0]) < wide / 2 + 0.01) & (abs(v[:, 1]) < high / 2)]
         if len(v):                                           # (two hands: as much of them before it as behind; one: shown, on its palm, a little into the pads; read, standing on it)
             a, b = float(v[:, 2].min()), float(v[:, 2].max()); z = (a + b) / 2 if len(used) == 2 or turns[i][1] == 'self' else a + 0.15 * (b - a); moves[i] = Vector((0, y, K._clip(z, -0.15, 0.15)))
-        gap = min((np.linalg.norm(np.maximum(abs(every - np.array(moves[i])) - (wide / 2, high / 2, DEEP / 2), 0), axis=1)).tolist(), default=9.0)
+        gap = farthest([x - np.array(moves[i]) for x in each], wide, high)
         if gap > FREE: loose.append((sec(f), gap * k))
     if loose: _stop('the hand of %s doesn\'t get to it at %s: a smaller one (size=), at= elsewhere, or the other hand (hands=)' % (who, ', '.join('%.2f s (%.0f mm)' % (t_, 1000 * v) for t_, v in loose)))
     root = bpy.data.objects.new('phone-%s-%d' % (who, len(MADE) + 1), None); S.sc.collection.objects.link(root); root.empty_display_size = 0.05; root.rotation_mode = 'QUATERNION'; was = None; ink, line = _line(views[0][0]); line *= (Vector(cam_state(views[0][0], max(up, views[0][0]['t0']))[0]) - where(max(first, min(there[0], gone)))[0]).length / k
