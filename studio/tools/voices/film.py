@@ -152,7 +152,9 @@ def todo(F, LINES, beat):
     not built yet (no line file) whose character has no own recordings: [{vid, cid, part (1-based), nparts, text (with its
     [directions]), tags}], in the script's order."""
     cp = os.path.join(F, 'voices', 'cast.json')
-    cast = json.load(open(cp)) if os.path.exists(cp) else {}
+    cast = {}
+    if os.path.exists(cp):
+        with open(cp, encoding='utf-8') as fh: cast = json.load(fh)
     built = {l['id'] for l in load_lines(F) if os.path.exists(path_of(F, l['file']))}
     out = []
     for lid, cid, tags, parts in LINES:

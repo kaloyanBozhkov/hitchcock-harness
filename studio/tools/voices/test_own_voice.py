@@ -4,7 +4,7 @@ recording's words start and end (tools/lib/speech.py, #147).
 Whisper never runs: each made-up recording is tones, one a word, and its words are given in Whisper's shape (--whisper, or
 the .stt.json beside a take). So the tests hold the rules after Whisper, not what it hears. Needs numpy and ffmpeg. Each case
 makes a tiny Blender film under the studio's scratch.nosync/, removed after."""
-import json, os, re, shutil, subprocess, sys, tempfile, unittest, wave
+import json, os, re, shutil, subprocess, sys, tempfile, time, unittest, wave
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -275,6 +275,14 @@ class Own(unittest.TestCase):
         self.assertNotEqual(film.canon('one four'), film.canon('one to four')); self.assertTrue(film.says("Because 1 -4 % of people can't.", line)); self.assertFalse(film.says("Because 1 4 % of people can't.", line))
         # handed in, and built: the line's own words, and nobody is asked
         self.spec(line); self.ok('own_voice.py', *self.recording('a.wav', [0.6, "Because 1 -4 % of people can't.", 0.6]), '--lines', 'V01'); self.assertTrue(self.lines()['V01']['verified'])
+
+    def test_long_ones_take_no_time(self):
+        """The owner waits for the check on the page. Half an hour of talk with numbers in it, a long line, and a film with many lines: some
+        hundredths of a second each"""
+        said = "Because 1 -4 % of people can't, in 2015 he said it is 25 or 9-11 and nobody knew why.".split(); W = [dict(text=said[k % len(said)], start=k, end=k + 0.5) for k in range(5000)]
+        many = [f'Line {k} says from {k} to {k + 9} percent about the year {1900 + k}.' for k in range(100)] + ["Because one to four percent of people can't."]; began = time.time()
+        for heard, texts in ((W, many), (W, [' '.join(w['text'] for w in W)]), ([dict(text='1-' * 5000, start=0, end=1), dict(text='x' * 5000, start=1, end=2)], many)): film.as_written(heard, texts)
+        self.assertLess(time.time() - began, 10)
 
     def test_an_ai_voice_that_says_the_opposite(self):
         """A line is looked for inside a take, which may speak the line before it too: only on whole words."""
