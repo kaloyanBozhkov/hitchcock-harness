@@ -6,8 +6,8 @@ The art set follows the style's materials.texture_filter (ART): Closest draws "p
             teeth, round a small ring's shape without any
     smooth  256 x 128, the lip-sync spike's shapes (SMOOTH: a ... h and x, and closed, half and open): the mouth dark,
             its ink line the style's outline colour when the outline is on (else the skin x 0.3), teeth and tongue
-A mood has its own mouths in each set (#158): happy, sad, angry, laugh and cry, at rest, <mood>-open, and those it talks with between
-the two, like happy-b (smooth: FEEL; SAID: which of them stands for which of the set's).
+A mood has its own mouths in each set (#158): happy, sad, angry, laugh, cry and surprised, at rest, <mood>-open, and those it talks with between
+the two, like happy-b (smooth: FEEL, a surprise's ovals in SMOOTH; SAID: which of them stands for which of the set's).
 Every image is drawn over a backing the size of the card, which covers the painted mouth (#15's Q1): the skin colour
 sampled around the mouth, or (smooth art) the face's own texture behind the card with the mouth's cells filled with it: opaque and hard-edged for pixel art, its alpha feathered over the outer FEATHER of each half
 of the card for smooth art. An owner's own image (face.py --images <folder>/<name>.png) is laid over the same backing.
@@ -94,7 +94,8 @@ PIXEL = {
 SMOOTH = {'closed': (0.7, 0.10, 0, 0, 0), 'half': (0.65, 0.35, 0, 0, 0), 'open': (0.6, 0.75, 0, 0.3, 0),
           'x': (0.45, 0.1, 0, 0, 1), 'a': (0.5, 0.12, 0, 0, 0.9), 'b': (0.65, 0.35, 0.35, 0, 0.8), 'c': (0.6, 0.55, 0.2, 0.2, 1),
           'd': (0.65, 0.85, 0.15, 0.3, 1), 'e': (0.4, 0.6, 0, 0.2, 1), 'f': (0.25, 0.3, 0, 0, 1), 'g': (0.6, 0.35, 0.5, 0, 0.8),
-          'h': (0.55, 0.6, 0.15, 0.45, 1)}
+          'h': (0.55, 0.6, 0.15, 0.45, 1),
+          'surprised': (0.24, 0.34, 0, 0, 1), 'surprised-b': (0.40, 0.24, 0.45, 0, 1), 'surprised-c': (0.38, 0.52, 0, 0.2, 1), 'surprised-open': (0.44, 0.82, 0, 0.26, 1)}      # (a mood's, below, that bends nowhere)
 SHAPES = {'pixel': PIXEL, 'smooth': SMOOTH}
 
 # the moods' mouths (#158), at rest, open and talking. smooth: (width, bend, up, down, teeth, tongue, gritted, and for some a wave): the width a share of the
@@ -131,6 +132,10 @@ PIXEL.update({
     'laugh-open': _rows('..############..', '..#oooooooooo#..', '..############..', '...##########...', '....########....'),
     'cry': _rows('....##....##....', '...#..####..#...'),
     'cry-open': _rows('.....######.....', '....########....', '...##########...', '...##########...', '...##......##...'),
+    'surprised': _rows('......####......', '.....######.....', '......####......'),
+    'surprised-open': _rows('......####......', '.....######.....', '.....######.....', '.....######.....', '......####......'),
+    'surprised-half': _rows('.....######.....', '.....######.....'),
+    'surprised-wide': _rows('.....#oooo#.....', '.....######.....', '......####......'),
     'happy-half': _rows('...#........#...', '...##########...', '....########....'),
     'happy-wide': _rows('..#oooooooooo#..', '...##########...', '....########....'),
     'sad-half': _rows('....########....', '...##########...', '...#........#...'),
@@ -145,6 +150,8 @@ SAID = {'smooth': {mood: {'a': shut, 'closed': shut, 'b': wide, 'half': wide, 'c
         'pixel': {mood: {'closed': shut, 'half': f'{by}-half', 'wide': wide, 'open': f'{mood}-open'}
                   for mood, by, shut, wide in (('happy', 'happy', 'happy', 'happy-wide'), ('sad', 'sad', 'sad', 'sad-wide'), ('angry', 'angry', 'closed', 'angry-wide'),
                                                ('laugh', 'happy', 'happy', 'happy-wide'), ('cry', 'sad', 'cry', 'sad-wide'))}}
+SAID['smooth']['surprised'] = {'b': 'surprised-b', 'half': 'surprised-b', 'c': 'surprised-c', 'h': 'surprised-c', 'd': 'surprised-open', 'open': 'surprised-open'}         # (narrow and round)
+SAID['pixel']['surprised'] = {'half': 'surprised-half', 'wide': 'surprised-wide', 'open': 'surprised-open'}
 
 
 def said(art, mood, name):

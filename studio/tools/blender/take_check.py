@@ -439,7 +439,7 @@ def mouth_numbers(F, G, gd, T, J, who, mouths, nf, fps, missing):
     except beauty.Refused as e: missing.append(f'the mouths against their cues: {e}'); return []
     hold = styles.load(None, film=F)['face']['min_hold_frames']
     for t, m in M.items():
-        face = m['data'].get('face') or {}
+        face = moods.whole(m['data'].get('face') or {})
         if t not in who or t not in mouths or face.get('mouth') not in kf.PLAYED: continue
         gone = measures.runs(set(range(1, nf + 1)) - set(mouths[t]))
         if gone: missing.append(f'{t}\'s mouth against its cues in frames {", ".join(f"{a} to {b}" for a, b in gone)}: hidden there')

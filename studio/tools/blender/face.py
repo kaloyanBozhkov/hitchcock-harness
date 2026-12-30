@@ -64,7 +64,7 @@ The texture route, in this order:
   7. the moods (#158; put_moods(), moods_of()): the mood's two mouths are images of the card, after the cues'. Beside it
      <CID>-smile, a laugh's eyes, built as the lids; <CID>-cover, a patch of plain skin over each old brow, built as a lid with nothing
      drawn (cover_box()); and <CID>-brows, both brows drawn in their old colours, a shape key a pose: 'own', where the old ones were
-     and as they were, then happy, sad, angry and laugh (brows.py, the style's face.moods). <CID>-tear-l and -tear-r (put_tears(), tears.py):
+     and as they were, then one for each mood (brows.py, the style's face.moods). <CID>-tear-l and -tear-r (put_tears(), tears.py):
      a crying eye's tears, a card down each cheek that shows picture hh_tear, on a shape-key face too. All hidden inside the head at rest, as the
      lids are. Brows that are not found, or a patch that leaves some of them to see: the character keeps its own (face.brows none, a
      WARN, face.json's moods.brows.why), and a mood shows in its mouth and eyes. moods-sheet.png shows each, at rest and open;

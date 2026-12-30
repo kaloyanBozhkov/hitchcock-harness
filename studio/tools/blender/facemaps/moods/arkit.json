@@ -27,6 +27,10 @@
   "cry": {"brows": {"browInnerUp": 1},
           "lids": {"eyeSquintLeft": 0.7, "eyeSquintRight": 0.7},
           "mouth": {"mouthFrownLeft": 1, "mouthFrownRight": 1, "mouthShrugLower": 0.6},
-          "talk": {"mouthFrownLeft": 0.7, "mouthFrownRight": 0.7}}
+          "talk": {"mouthFrownLeft": 0.7, "mouthFrownRight": 0.7}},
+  "surprised": {"brows": {"browInnerUp": 1, "browOuterUpLeft": 1, "browOuterUpRight": 1},
+                "lids": {"eyeWideLeft": 1, "eyeWideRight": 1},
+                "mouth": {"jawOpen": 0.35, "mouthFunnel": 0.6},
+                "talk": {"mouthFunnel": 0.2}}
  }
 }

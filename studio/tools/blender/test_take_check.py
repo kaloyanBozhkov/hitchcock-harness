@@ -145,6 +145,10 @@ class Moving(unittest.TestCase):
         face = dict(mouth='shape_keys', shapes=dict(dict.fromkeys('ABCEFGHX', {}), D='aa'), moods=dict(sad=dict(brows={'brow': 1.0}, lids={'squint': 1.0}, mouth={'aa': 0.2}, talk={'aa': 0.5}, eyes='open'))); quiet = [{'aa': 1.0}] * 12 + [{'aa': 0.0}] * 12
         letters = [{'aa': 1.0}] * 12 + [{'aa': 0.5}] * 10 + [{'aa': 0.44}, {'aa': 0.4}]; felt = [dict(x, brow=1.0, squint=f % 2) for f, x in enumerate(letters)]
         self.assertEqual([ask(m, feels=f)[0][0]['ok'] for m, f in ((quiet, []), (quiet, feels), (letters, feels), (felt, []))], [True, False, False, False]); self.assertLessEqual(ask(felt, feels=feels)[0][0]['value'], 2)       # its keys, and the mood's over them: gone from the picture they are missed, and a blink's are not asked
+        part = lambda **k: dict(dict(brows={}, lids={}, mouth={}, talk={}, eyes='open'), **k); face = dict(mouth='shape_keys', shapes=dict(dict.fromkeys('ABCEGHX', {}), D='aa', F='oo'), moods=dict(happy=part(brows={'up': 1.0}), laugh=part(brows={'high': 1.0})))
+        cues = dict(cues, cues=[dict(start=0.0, end=0.5, value='D'), dict(start=0.5, end=1.0, value='X')], lines=[dict(cues['lines'][0], sound=[0.0, 0.5])]); wow = [dict(feels[0], mood='surprised')]; whole = faces.moods.whole(face); on = faces.play(whole, cues, 24, 24, 2, ['surprised'] * 24)[1]
+        tracks = faces.key_tracks(whole, on, [{'surprised': 1.0}] * 24, cues, 24); mild = [{k: v[f] for k, v in tracks.items()} for f in range(24)]; self.assertEqual((mild[-1]['oo'], mild[-1]['up'], mild[-1]['high']), (1.0, 1.0, 1.0))
+        self.assertEqual([ask(m, feels=f)[0][0]['ok'] for m, f in ((mild, wow), (mild, []))], [True, False])                  # a face from before there was a surprise, with the mild one it is given
         got, missing = ask(right, dict(cues_sha1={'gone.json': 'x'})); self.assertEqual(got, []); self.assertIn('gone.json was made again since', missing[0])       # another run's cues would call a right mouth wrong
 
 

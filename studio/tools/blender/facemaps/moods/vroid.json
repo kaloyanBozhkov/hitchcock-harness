@@ -28,6 +28,10 @@
   "cry": {"brows": {"Fcl_BRW_Sorrow": 1},
           "lids": {"Fcl_EYE_Sorrow": 1, "Fcl_EYE_Close": 0.12},
           "mouth": {"Fcl_MTH_Sorrow": 1, "Fcl_MTH_A": 0.3},
-          "talk": {"Fcl_MTH_Sorrow": 0.5}}
+          "talk": {"Fcl_MTH_Sorrow": 0.5}},
+  "surprised": {"brows": {"Fcl_BRW_Surprised": 1},
+                "lids": {"Fcl_EYE_Surprised": 1},
+                "mouth": {"Fcl_MTH_Surprised": 1},
+                "talk": {"Fcl_MTH_Surprised": 0.2}}
  }
 }

@@ -9,7 +9,7 @@ Each bone hangs on a damped spring (simulate()): its tip is drawn to where its p
 the body speeds up or stops, and is still with it at an even pace. On top:
     a small sway of its own, and now and then an ear twitches (KINDS), from a seed made of the scene and the character
     what the character feels (feel(), as strong as it is): FELT; sad and crying let the ears down and the tail hang, happy and laughing
-    raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down; a short round tail wags a little
+    raise the ears and wag the tail, anger lays the ears back; surprise raises them and holds the tail still. Ears that hang already stay down; a short round tail wags a little
 Nothing jumps. The spring follows the path of the body evened out over SMOOTH seconds (evened()), or every step of a walk would shake a tail; a bone bends
 at most its kind's `most` degrees off its place, softly, however fast the head turns. And it is never pushed: where the whole bend would take a part of it that
 stands clear into the head, the torso or the thighs (Body), or under the floor (z 0), it is only bent as far as there is room (room()), and it comes there
@@ -27,8 +27,8 @@ KINDS = {       # hz: how fast its spring is, from the first bone to the last; d
     'hair': dict(hz=(2.8, 2.0), damp=0.45, most=12.0, sway=(3.0, 0.27), twitch=0.0)}         # a loose strand, a bun: rig.py --trail hair...=<bones>; it feels nothing
 # what a feeling does to a chain at full strength. to: which way it leans (WAYS) and by how many degrees; wag: degrees and Hz; sway: times its own
 FELT = {
-    'ear': {'happy': dict(to='up', by=9), 'laugh': dict(to='up', by=6), 'sad': dict(to='down', by=38), 'cry': dict(to='down', by=50), 'angry': dict(to='back', by=36)},
-    'tail': {'happy': dict(wag=(24, 1.5)), 'laugh': dict(wag=(32, 2.1)), 'sad': dict(to='down', by=34, sway=0.4), 'cry': dict(to='down', by=44, sway=0.3), 'angry': dict(wag=(12, 2.6), sway=0.5)}}
+    'ear': {'happy': dict(to='up', by=9), 'laugh': dict(to='up', by=6), 'sad': dict(to='down', by=38), 'cry': dict(to='down', by=50), 'angry': dict(to='back', by=36), 'surprised': dict(to='up', by=14)},
+    'tail': {'happy': dict(wag=(24, 1.5)), 'laugh': dict(wag=(32, 2.1)), 'sad': dict(to='down', by=34, sway=0.4), 'cry': dict(to='down', by=44, sway=0.3), 'angry': dict(wag=(12, 2.6), sway=0.5), 'surprised': dict(sway=0.2)}}
 FELT['hair'] = {m: {} for m in FELT['ear']}
 WAYS = {'up': (0.0, 0.0, 1.0), 'down': (0.85, 0.15, -0.5), 'back': (0.25, 1.0, 0.1)}      # for the left side of the head: outward is mirrored for the right; a chain in the middle hangs straight down
 TWITCH, EVERY = 0.30, (3.5, 8.0)        # s it takes; s from one to the next

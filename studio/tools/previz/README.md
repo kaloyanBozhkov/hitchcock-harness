@@ -286,7 +286,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `close_eyes(fig, t0, t1)` | its eyes are shut from `t0` to `t1` and stay shut, whatever it says (the lids of its blink); no blink comes within a quarter of a second of it |
 | `morph(fig, key, t, value=1, over=0.2)` | a shape of its model's own by name (a shape key that is not the face's), at `value` at `t`, coming to it over the seconds before |
 | `hand_shape(fig, side, shape, t0, t1, over=0.15)` | a hand of a model that has the keys `hand_<shape>_<L or R>` (`point`, `two`, `fist`) in that shape from `t0` to `t1`. Asked for again from `t1` on, it stays; another shape from `t1` on comes as this one goes; for a gesture beside it, `play()` or `talk()` |
-| `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'` or `'cry'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
+| `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'`, `'cry'` or `'surprised'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
 | `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); returns when it ends |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
@@ -865,7 +865,7 @@ and its mouth cues first, made from its previz take:
 - **Ears and a tail move along by themselves** (`kit/trails.py`) on a model whose record names them (`rig.trails`; `rig.py --path C` finds them:
   `tools/blender/README.md`, Rigging, Path C). A scene does nothing for it. Each bone hangs on a damped spring, so it comes a little late when the body
   speeds up or stops; there is a small sway, and now and then an ear twitches. What is felt (`feel()`) leads them, as strong as it is: sad and crying let the
-  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back. Ears that hang already stay down when it is sad, and a short round tail wags only a little. Loose hair that `rig.py --trail hair...` named swings along and feels nothing. Nothing jumps: the spring follows the body's path
+  ears down and the tail hang, happy and laughing raise the ears and wag the tail, anger lays the ears back, surprise raises them and holds the tail still. Ears that hang already stay down when it is sad, and a short round tail wags only a little. Loose hair that `rig.py --trail hair...` named swings along and feels nothing. Nothing jumps: the spring follows the body's path
   evened out over half a second, and a bone bends only a few degrees off its place however fast the head turns. What stands clear of the head, the torso and the
   thighs at rest does not go into them, and nothing goes under the floor (z 0): the chain is bent only as far as there is room, and gets there slowly, before it is needed. So who
   lies down on the side the tail is curled to has it straighter behind meanwhile. They don't know the furniture or the character's own arms: look at a sit.
@@ -886,7 +886,9 @@ and its mouth cues first, made from its previz take:
   its mouth in the pauses, its own shape for each letter (`face.moods`' `shapes`), and in a laugh the shut eyes, where no blink comes.
   `'cry'` weeps: the water gathers on the lower lids, then drop after drop runs down, one eye half a second behind the other (less in a short cry: both weep). When it ends, the drop
   under way runs down and dries, up to two seconds into what comes next; who cries on the first frame already has tears. A face made before
-  there were any cries without them, and one line says so; one from before there was a cry looks sad for it, and `face.py --again` gives it both. It keys no body: that is `talk()`'s and the poses'.
+  there were any cries without them, and one line says so; one from before there was a cry looks sad for it, and `face.py --again` gives it both.
+  `'surprised'` is high brows and a small round mouth. A shape-key face from before there was a surprise gets it from what it has (`moods.whole()`): the brows of its happy and its laughing
+  face at once and its own `oo` in the pauses, with no new version. That is a mild one, without brow shapes it hardly shows (only the `oo`), and one line says which: who has to look shocked needs `mood_surprised_` keys of its own (`_brows`, `_eyes`, `_rest`, `_mouth`). A drawn face gets it from `face.py --again`. It keys no body: that is `talk()`'s and the poses'.
   In a shot in which it feels something the drawn brows stay on from cut to cut, at rest where the old ones were: a moulded brow
   would pop into a drawn one in the middle of it. No blink comes within a quarter of a second of a laugh's shut eyes.
   A previz says that it shows in the finished take; a grey figure and a face without that mood keep the face they have, and one line says so. `examples/beauty/g_feel.py` says one of the

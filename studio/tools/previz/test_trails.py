@@ -79,8 +79,8 @@ class Felt(unittest.TestCase):
         for kind in trails.KINDS: self.assertEqual(set(trails.FELT[kind]), set(moods.MOODS), kind)
 
     def test_ears(self):
-        way = {m: run(EAR, [matrix()] * 60, LUG, {m: 1.0} if m else None)[0][30:, -1].mean(0) for m in (None, 'happy', 'sad', 'cry', 'angry')}
-        self.assertLess(way['cry'][2], way['sad'][2]); self.assertLess(way['sad'][2], way[None][2] - 0.3); self.assertGreater(way['happy'][2], way[None][2]); self.assertGreater(way['angry'][1], way[None][1] + 0.3, 'back'); self.assertGreater(way['sad'][0], way[None][0], 'outward')
+        way = {m: run(EAR, [matrix()] * 60, LUG, {m: 1.0} if m else None)[0][30:, -1].mean(0) for m in (None, 'happy', 'sad', 'cry', 'angry', 'surprised')}
+        self.assertLess(way['cry'][2], way['sad'][2]); self.assertLess(way['sad'][2], way[None][2] - 0.3); self.assertGreater(way['happy'][2], way[None][2]); self.assertGreater(way['angry'][1], way[None][1] + 0.3, 'back'); self.assertGreater(way['surprised'][2], way[None][2], 'up'); self.assertGreater(way['sad'][0], way[None][0], 'outward')
         right = [(np.diag([-1.0, 1, 1, 1]) @ m @ np.diag([-1.0, 1, 1, 1]), l) for m, l in LUG]; self.assertLess(run(dict(EAR, side=-1), [matrix()] * 60, right, {'sad': 1.0})[0][30:, -1, 0].mean(), -way[None][0], 'the right one to the right')
 
     def test_loose_hair_swings_and_feels_nothing(self):
@@ -96,7 +96,7 @@ class Felt(unittest.TestCase):
         z = [run(EAR, [matrix()] * 60, LUG, {'sad': v})[0][30:, -1, 2].mean() for v in (0.0, 0.5, 1.0)]; self.assertGreater(z[0] - z[1], 0.1); self.assertGreater(z[1] - z[2], 0.1)
 
     def test_a_tail_wags_and_hangs(self):
-        x = lambda m: np.ptp(run(TAIL, [matrix()] * 72, CHAIN, {m: 1.0} if m else None)[1][24:, -1, 0]); self.assertGreater(x('laugh'), x('happy')); self.assertGreater(x('happy'), 2 * x(None)); self.assertLess(x('sad'), x(None))
+        x = lambda m: np.ptp(run(TAIL, [matrix()] * 72, CHAIN, {m: 1.0} if m else None)[1][24:, -1, 0]); self.assertGreater(x('laugh'), x('happy')); self.assertGreater(x('happy'), 2 * x(None)); self.assertLess(x('sad'), x(None)); self.assertLess(x('surprised'), x(None), 'held still')
         self.assertLess(run(TAIL, [matrix()] * 72, CHAIN, {'sad': 1.0})[1][24:, -1, 2].max(), -0.05)
 
 

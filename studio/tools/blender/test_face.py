@@ -547,6 +547,9 @@ class TestRules(unittest.TestCase):
             self.assertEqual((by, said, moods['laugh']['eyes'], moods['sad']['eyes']), (i, [], 'up', 'open')); holds(moods, every(i), i)
             for v in moods.values(): self.assertTrue(v['mouth'] and v['talk'] and v['mouth'] != v['talk'])
             for v in m['moods'].values(): self.assertFalse([k for k in v['lids'] if 'eye' not in k.lower()], 'off in a blink: the eyes alone')
+        for m, v in maps['arkit']['moods'].items(): self.assertTrue([k for k in v['brows'] if k.startswith('brow')], m)
+        real = {'Fcl_%s_%s' % (p, n) for p in ('BRW', 'EYE', 'MTH') for n in ('Angry', 'Fun', 'Joy', 'Sorrow', 'Surprised')} | {'Fcl_EYE_Close', *('Fcl_MTH_' + v for v in 'AIUEO')}                    # VRoid Studio's own names: a misspelt one would be left out of the face with a word only
+        self.assertEqual({k for v in maps['vroid']['moods'].values() for p in kfaces.PARTS for k in v[p]} - real, set())
         self.assertEqual(face.key_moods(OCULUS, maps), ({}, None, [])); self.assertNotIn('moods', face.face_record('shape_keys', shapes, preset='oculus', moods={}))
         moods, by, said = face.key_moods(every('vroid') + ['mood_happy_mouth', 'mood_laugh_mouth', 'mood_laugh_rest', 'mood_laugh_eyes'], maps); holds(moods, every('vroid') + list(face.OWN_MOOD), by)
         self.assertEqual((by, list(moods), said, moods['sad']), ('vroid + own', list(model.styles.MOODS), [], face.key_moods(every('vroid'), maps)[0]['sad']))
@@ -837,6 +840,10 @@ class TestRules(unittest.TestCase):
             for m, v in moods.items():
                 for c in 'CDH': self.assertNotEqual(v['shapes'][c], v['mouth'], (art, m, c))
                 self.assertGreater(dark(art, v['shapes']['D']), dark(art, v['shapes']['C']), (art, m))
+        for art in ('smooth', 'pixel'):                                          # a surprise is round: narrower than a smile, open and in the pause; pressed lips stay pressed
+            wide = lambda n: int(np.sum((np.abs(mouths.draw(n, art, SKIN, DARK)[..., :3] - SKIN).max(-1) > 0.1).any(0)))
+            for n in ('', '-open'): self.assertLess(wide('surprised' + n), 0.8 * wide('happy' + n), (art, n))
+            for n in ('a', 'closed'): self.assertEqual(mouths.said(art, 'surprised', n), n)
         for m in ('happy', 'sad', 'angry'):
             for c in 'ceg': self.assertEqual(mouths.said('smooth', m, c), f'{m}-{c}')
             self.assertGreater(mouths.FEEL[f'{m}-c'][0], 1.2 * mouths.FEEL[f'{m}-e'][0])                       # (C is broad, E round)

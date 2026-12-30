@@ -5,7 +5,7 @@ is held to (#17). A Blender script, run through the slot wrapper:
         [--light <compass>[:r,g,b]] [--set materials.saturation=1;...] [--res 540] [--samples 16] [--times 16,64] [--name look]
 --who: the character's tag (default the first one blender/cast.json pins), or two, A,B, with --shots two: side by side,
 A speaks; each number is then the worse one's. --faces: the mouth's image by name, or rest, open (the widest there is) and
-blink; or a mood it has (happy, sad, angry, laugh, cry), happy-open with its mouth open, happy-b as it talks. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
+blink; or a mood it has (happy, sad, angry, laugh, cry, surprised), happy-open with its mouth open, happy-b as it talks. --behind: a plain colour behind, one or top:bottom (linear). --backdrop: the scene's own kind instead
 (kit/backdrop.py): a picture in the film folder, or one of its colours by name.
 --light: where a background's light would come from, and its colour. --set: the frozen style's keys changed for this run only.
 --times: seconds a frame at each number of samples, on the first shot, rendered as a take is; the still at each is kept,
@@ -22,7 +22,7 @@ Exit 0 when every still holds, 1 when one does not."""
 import importlib, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
-from kit import beauty, cast
+from kit import beauty, cast, moods
 from kit.cameras import vfov
 from kit.core import S, arg, has, set_interp
 from kit.faces import wear
@@ -159,7 +159,7 @@ def main():
     try: B = beauty.prepare([])
     except (beauty.Refused, cast.CastError) as e: sys.exit('look_check: %s' % e)
     od = os.path.join(beauty.out_dir(), 'check'); os.makedirs(od, exist_ok=True); S.sc.frame_set(1)
-    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']), face=B.models[t]['data'].get('face') or {})
+    for t, p in people.items(): p.update(skin_of(t, B.models[t]['meshes']), face=moods.whole(B.models[t]['data'].get('face') or {}))
     out, rows, ok = [], [], True
     for i, n in enumerate(which):
         S.sc.frame_set(F(i * D)); c = SHOTS[i]['obj']; S.sc.camera = c; row = []
