@@ -116,6 +116,9 @@ def plan(things, lands, view, faces, far, chin, under=lambda x, y, top: 0.0, bou
         beside = [(*seen(v, o[0])[:2], o[4] / 2 / seen(v, o[0])[2], o[5] / 2 / seen(v, o[0])[2]) for o in lying if o[6] > end - 2]; got = lies(r, v, thing, far(end), chin(end), under, inside, lying) if stay == 'down' else hangs(r, v, thing, far(end), inside, beside)
         if not got: return None
         at, axes, big = got
+        if stay != 'down':                                       # (nor behind a head: what it says would be cut)
+            x, y, z = seen(v, at)
+            if any(abs(x - a) < w / 2 / z + 1.3 * q / k and abs(y - b) < h / 2 / z + 1.3 * q / k for c, q in faces(end) for a, b, k in [seen(v, c)]): return None
         if any(covers(view(f)[0], faces(f), at, rad if stay == 'down' else 0.5 * big) for f in range(end, gone + 1, 3)): return None
         way = r.choice(ways); long = r.uniform(*FLIES[way]); n = max(3, round(long * fps)); turn = r.uniform(0, math.tau), r.uniform(0.06, 0.15), r.uniform(-0.35, 0.35), r.uniform(0, math.tau); ahead = seen(v, at)[2]; middle = add(v[0], v[1], ahead)
         if way == 'top': from_ = at[0], at[1], min(max(at[2] + 0.5, middle[2] + ahead * v[5] + 0.3), bounds[1][2] + 0.25 if bounds else math.inf)
@@ -153,7 +156,7 @@ class _Shape:
         me.materials.append(_paint()); me.update()
         if line:
             solid = getattr(self, 'body', None) or len(self.f); bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); keep = [f for f in bm.faces if f.index < solid]; got = bmesh.ops.duplicate(bm, geom=list({v for f in keep for v in f.verts}) + list({e for f in keep for e in f.edges}) + keep)['geom']; new = [g for g in got if isinstance(g, bmesh.types.BMFace)]; bmesh.ops.remove_doubles(bm, verts=list({v for f in new for v in f.verts}), dist=1e-5); new = [f for f in new if f.is_valid]; bmesh.ops.recalc_face_normals(bm, faces=new); bm.normal_update(); vs = {v for f in new for v in f.verts}; out = {v: sum((f.normal for f in v.link_faces), v.normal * 0) for v in vs}
-            for v in vs: d = out[v]; m = max(1e-6, d.length); v.co += d / m * line * min(1.7, 3 ** 0.5 if len(v.link_faces) > 3 else 1.4)
+            for v in vs: d = out[v]; m = max(1e-6, d.length); v.co += d / m * line * 1.05
             bmesh.ops.reverse_faces(bm, faces=new)
             for f in new: f.material_index = 1
             bm.to_mesh(me); bm.free(); me.materials.append(_ink(ink)); me.update()
