@@ -17,7 +17,7 @@ export function secondOf(beats: readonly Beat[], i: number, clip: Clip): number 
 }
 
 /** It loads and plays only while it is in view and may (`plays`). `onRefused`: the phone lets nothing play by itself. `onGone`: there is nothing to show. */
-export function Loop({ clip, plays, at, onRefused, onGone, className }: { clip: Clip; plays: boolean; /** The still's second. */ at?: number; onRefused: () => void; onGone?: () => void; className?: string }) {
+export function Loop({ clip, plays, at, onRefused, onGone, className }: { clip: Clip; plays: boolean; /** The still's second: the clip begins there, too. */ at?: number; onRefused: () => void; onGone?: () => void; className?: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [seen, setSeen] = useState(false);
@@ -42,7 +42,7 @@ export function Loop({ clip, plays, at, onRefused, onGone, className }: { clip: 
     <span ref={box} className={cn('absolute inset-0 block', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the media route already serves a sized still */}
       <img src={clipUrl(clip, 320, at)} alt="" loading="lazy" decoding="async" draggable={false} onError={onGone} className="absolute inset-0 size-full object-cover" />
-      {loaded && <video ref={video} src={clipUrl(clip)} muted loop playsInline disableRemotePlayback preload="auto" aria-hidden="true" tabIndex={-1} onPlaying={() => setMoves(true)} className={cn('absolute inset-0 size-full object-cover transition-opacity duration-200 motion-reduce:transition-none', moves ? 'opacity-100' : 'opacity-0')} />}
+      {loaded && <video ref={video} src={clipUrl(clip)} muted loop playsInline disableRemotePlayback preload="auto" aria-hidden="true" tabIndex={-1} onLoadedMetadata={(e) => { if (at) e.currentTarget.currentTime = at; }} onPlaying={() => setMoves(true)} className={cn('absolute inset-0 size-full object-cover transition-opacity duration-200 motion-reduce:transition-none', moves ? 'opacity-100' : 'opacity-0')} />}
     </span>
   );
 }
