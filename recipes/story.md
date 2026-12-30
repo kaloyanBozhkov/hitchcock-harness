@@ -33,7 +33,7 @@ Setup (the brief, the delivery folder, the Higgsfield project) goes on as the st
 - The user edits on the page and saves: a new `story/v<n>.md` appears, marked theirs. You are not told each time. Before you answer anything about the story, read the newest version.
 - When the user asks you for a change, write the next version with that change and leave every other sentence exactly as it was. The user's wording is theirs: never polish it. Then say in one or two lines what you changed.
 - A message may carry a piece of the story the user selected on the page (a chip whose reference is the selected text). That piece is what the question or the change is about.
-- When the user asks for options (two ways to end it, another opening), give them in the thread, short, with your pick. On a Blender film, ask the shelf for a story pattern that worked, too: `tools/blender/moment.py find`, by what the story has to say. Write a version only once the user chooses.
+- When the user asks for options (two ways to end it, another opening), give them in the thread, short, with your pick. On a Blender film, ask the shelf for a story pattern that worked, too, once it has some: `.venv/bin/python tools/blender/moment.py find`, by what the story has to say. Write a version only once the user chooses.
 - Flag in the thread, without changing them, the lines the stage 1 note says the video filter refuses, and anything that will not fit under three minutes. The user decides.
 
 ## When the story is settled

@@ -66,14 +66,14 @@ class Moments(unittest.TestCase):
             r = subprocess.run([sys.executable, os.path.join(HERE, 'precheck.py'), film, 'S1'], capture_output=True, text=True); self.assertIn('PRECHECK S1', r.stdout, r.stderr); return r.stdout, r.returncode
 
     def test_a_scene_file_without_the_line(self):
-        for line in ('', 'Moments:', 'The moments: she waits', '## Shots'):
+        for line in ('', 'Moments:', '**Moments:**', '`Moments:`', 'Moments: …', 'Moments: ?', 'Moments: -', 'Moments:\n- ', 'Moments:\n\nShe waits.', 'The moments: she waits', '## Shots'):
             out, code = self.run_it(line); self.assertIn('WARN  moments S1-scene.md: no "Moments:" line', out, line); self.assertIn('1 warning(s) (moments 1)', out); self.assertEqual(code, 0, line)
         late = dict(lines=[dict(who='ANNA', text='one two three four five six seven', t=[0.0, 0.5])]); out, code = self.run_it('', facts=late); self.assertIn('moments 1', out); self.assertIn('timing 1', out); self.assertEqual(code, 1)     # another one counts as ever
 
     def test_with_it_or_not_asked(self):
-        with open(os.path.join(HERE, '..', '..', '..', 'recipes', 'blender-film.md'), encoding='utf-8') as fh: shown = [l.strip().strip('`') for l in fh if l.startswith('`Moments: ')]
+        with open(os.path.join(HERE, '..', '..', '..', 'recipes', 'blender-film.md'), encoding='utf-8') as fh: shown = [l.strip() for l in fh if l.startswith('`Moments: ')]
         self.assertTrue(shown)
-        for line in (*shown, 'Moments: none', '**Moments:** thought-bubble', '- **Moments**: none', 'moments: new: a wave, as nobody waves there'): self.assertNotIn('moments', self.run_it(line)[0].replace(line, ''), line)
+        for line in (*shown, *(l.strip('`') for l in shown), 'Moments: none', '`Moments: none`', '_Moments:_ none', '### Moments: none', '+ Moments: none', 'Moments:\n- thought-bubble (V02)\n- new: a wave', '**Moments:**\n* none', '**Moments:** thought-bubble', '- **Moments**: none', 'moments: new: a wave, as nobody waves there'): self.assertNotIn('moments', self.run_it(line)[0].replace(line, ''), line)
         self.assertNotIn('moments', self.run_it('', '- Aspect ratio: 9:16')[0]); self.assertNotIn('moments', self.run_it('', '- Video: Blender, style cute\n- Video for S1: Higgsfield')[0]); self.assertIn('moments', self.run_it('', '- Video for S1: Blender, style cute')[0])
         self.assertNotIn('moments', self.run_it(None)[0])                                              # no scene file at all
 

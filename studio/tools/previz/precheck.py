@@ -41,7 +41,8 @@ SIZE_WORDS = [('extreme close-up', 0), ('extreme close', 0), ('ecu', 0), ('mediu
               ('cowboy', 4), ('close-up', 1), ('close up', 1), ('close', 1), ('medium', 3), ('mid shot', 3), ('wide', 5),
               ('long shot', 5), ('establishing', 5), ('two-shot', None), ('insert', None)]
 KIT_LINE = '*Previz numbers (kit'
-MOMENTS = re.compile(r'^[ \t>*-]*moments\**[ \t]*:[ \t*]*\S', re.I | re.M)
+# the line in any dress (bold, in backticks, a heading, a list under it), with a word in it
+MOMENTS = re.compile(r'^[ \t>*_`+#-]*moments[*_`]*[ \t]*:(?:[ \t*_`]*\n[ \t]*[*+-][ \t])?[ \t*_`]*\w', re.I | re.M)
 LOOK_ASK = re.compile(r'into the lens|to the lens|at the lens|into camera|to camera|at camera|down the lens', re.I)
 
 
