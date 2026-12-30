@@ -33,11 +33,11 @@ async function main(): Promise<void> {
   const shelf = async (): Promise<MomentShelf> => { const r = await (workAsyncStorage.run({ route: '/api/library/moments', forceStatic: true } as never, GET) as Promise<Response>); if (r.status !== 200) throw new Error(String(r.status)); return (await r.json()) as MomentShelf; };
 
   check('no folder at all: an empty shelf', JSON.stringify(await shelf()) === '{"moments":[],"broken":[]}');
-  put(ours('a-spoon-falls', 'card.json'), card('a-spoon-falls', { not: 'Not twice.', use: 'fall(t=1)\nR.fade()', knobs: [{ name: 't', does: 'when' }], seconds: [0.8, 2], sound: 'a clink', needs: ['a spoon'], goes_with: ['the-jar', 'nobody'] }));
+  put(ours('a-spoon-falls', 'card.json'), card('a-spoon-falls', { not: 'Not twice.', use: 'fall(t=1)\nR.fade()', knobs: [{ name: 't', does: 'when' }], seconds: [0.8, 2], sound: 'a clink', build: 'Take fall().', needs: ['a spoon'], goes_with: ['the-jar', 'nobody'] }));
   put(ours('the-jar', 'card.json'), card('the-jar', { kind: 'story', beats: [{ what: 'a jar', seconds: [1, 2], moment: 'a-spoon-falls' }, { what: 'no lid' }] }));
   let s = await shelf();
   const spoon = s.moments[0];
-  check('a card as it is, and without a clip', s.moments.length === 2 && spoon.use === 'fall(t=1)\nR.fade()' && spoon.knobs[0].does === 'when' && spoon.seconds?.[0] === 0.8 && !spoon.clip && !spoon.own && s.moments[1].beats[0].moment === 'a-spoon-falls' && s.moments[1].beats.length === 2, s);
+  check('a card as it is, and without a clip', s.moments.length === 2 && spoon.use === 'fall(t=1)\nR.fade()' && spoon.build === 'Take fall().' && spoon.knobs[0].does === 'when' && spoon.seconds?.[0] === 0.8 && !spoon.clip && !spoon.own && s.moments[1].beats[0].moment === 'a-spoon-falls' && s.moments[1].beats.length === 2, s);
 
   put(own('a-spoon-falls', 'clip.mp4'), 'a clip'); put(own('a-spoon-falls', 'clip.json'), { format: 1, video: 'My private title.mp4', sound: false });
   s = await shelf();

@@ -119,6 +119,9 @@ function SelectionBar({ it, films }: { it: LibraryItem; films: FilmRef[] }) {
   );
 }
 
+/** The last tab lies past the edge of a phone. */
+const inSight = (el: HTMLButtonElement | null): void => { el?.parentElement?.scrollTo({ left: el.offsetLeft }); };
+
 export function LibraryPage() {
   const params = useSearchParams();
   const router = useRouter();
@@ -156,13 +159,14 @@ export function LibraryPage() {
     <>
       <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={tab === 'moments' ? 'Things to look into before something new is made' : `Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub={tab === 'moments' ? 'Things that worked' : 'Across all films'} />
       <PageBody wide>
-        <StageTitle kicker="Library · across all films" title={name}
-          sub={tab === 'moments' ? 'Things that worked in a film. Find one by what it says before you make something new.' : 'Everything picked or saved in any film. Reuse a face, a voice or a place instead of generating it again; every pick made in the harness lands here by itself.'} />
+        {/* on the phone the bar above says it already, and the clips are to be in sight */}
+        <div className={cn(tab === 'moments' && 'max-[760px]:hidden')}><StageTitle kicker="Library · across all films" title={name}
+          sub={tab === 'moments' ? 'Things that worked in a film. Find one by what it says before you make something new.' : 'Everything picked or saved in any film. Reuse a face, a voice or a place instead of generating it again; every pick made in the harness lands here by itself.'} /></div>
         {tab !== 'moments' && <StepIntro step="library" />}
 
         <div role="tablist" aria-label="Library sections" className="scroll flex gap-[18px] overflow-x-auto border-b border-line">
           {TABS.map((x) => (
-            <button key={x.t} role="tab" type="button" aria-selected={tab === x.t} onClick={() => setTab(x.t)}
+            <button key={x.t} ref={x.t === 'moments' && tab === 'moments' ? inSight : undefined} role="tab" type="button" aria-selected={tab === x.t} onClick={() => setTab(x.t)}
               className={cn('-mb-px h-9 flex-none cursor-pointer whitespace-nowrap border-b-2 text-[13px] font-medium', tab === x.t ? 'border-ink text-ink' : 'border-transparent text-sub hover:text-ink')}>
               {x.name}{x.t !== 'moments' && <> <span className="font-normal tabular-nums text-mute">{count(x.t) ?? '—'}</span></>}
             </button>

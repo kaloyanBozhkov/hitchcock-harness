@@ -57,7 +57,7 @@ function CopyName({ name }: { name: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Tap primary onClick={copy} className="h-12 w-full justify-center text-[16px]">{state === 'copied' ? 'Copied' : 'Copy name'}</Tap>
-      <p role="status" className="m-0 text-center text-[13px] leading-normal text-sub">{state === 'copied' ? 'Paste it into the chat and say where you want it.' : state === 'failed' ? <>It could not be copied. Its name is <span className="select-all text-ink">{name}</span>.</> : 'For the chat: “use this one here”.'}</p>
+      <p role="status" className="m-0 text-center text-[13px] leading-normal text-sub">{state === 'copied' ? 'Now paste it into the chat.' : state === 'failed' ? <>It could not be copied. Its name is <span className="select-all text-ink">{name}</span>.</> : 'So you can say in the chat which one you mean.'}</p>
     </div>
   );
 }
@@ -102,6 +102,7 @@ function Body({ m, all, onShow }: { m: Moment; all: Moment[]; onShow: (id: strin
           <summary className="flex min-h-11 cursor-pointer select-none items-center">For whoever builds it</summary>
           <div className="flex flex-col gap-3 pb-2">
             <p className="m-0">Its short name: <code className="select-all text-ink-3">{m.id}</code>{m.own && ', from your own library'}</p>
+            {m.build && <p className="m-0 [overflow-wrap:anywhere]">{m.build}</p>}
             {m.use && <pre className="scroll m-0 overflow-x-auto rounded-lg border border-edge bg-well p-3 text-[12px] leading-relaxed text-ink-3">{m.use}</pre>}
             {m.knobs.length > 0 && <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">{m.knobs.map((k) => <div key={k.name} className="contents"><dt><code className="text-ink-3">{k.name}</code></dt><dd className="m-0 [overflow-wrap:anywhere]">{k.does}</dd></div>)}</dl>}
           </div>

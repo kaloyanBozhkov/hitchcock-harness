@@ -18,6 +18,8 @@ export interface Moment {
   not?: string;
   /** The call, for whoever builds a scene. An effect without one was made for one film so far. */
   use?: string;
+  /** More for them, in words. */
+  build?: string;
   knobs: { name: string; does: string }[];
   beats: Beat[];
   /** The shortest and the longest it is good at. */
@@ -63,7 +65,7 @@ function cardOf(id: string, text: string): Moment {
   const kind = need('kind');
   if (kind !== 'effect' && kind !== 'story') throw new Error('kind is neither effect nor story');
   return {
-    id, kind, name: need('name'), means: need('means'), when: need('when'), says: texts(c.says, "says"), not: may('not'), use: may('use'), sound: may('sound'),
+    id, kind, name: need('name'), means: need('means'), when: need('when'), says: texts(c.says, "says"), not: may('not'), use: may('use'), build: may('build'), sound: may('sound'),
     knobs: rows(c.knobs, 'knobs').map((k) => ({ name: asString(k.name) ?? '', does: asString(k.does) ?? '' })).filter((k) => k.name && k.does),
     beats: rows(c.beats, 'beats').map((b) => ({ what: asString(b.what) ?? '', seconds: span(b.seconds), moment: asString(b.moment) })).filter((b) => b.what),
     seconds: span(c.seconds), needs: texts(c.needs, 'needs'), goes_with: texts(c.goes_with, 'goes_with'),
