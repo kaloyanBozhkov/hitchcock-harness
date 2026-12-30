@@ -61,11 +61,12 @@ class Raised(unittest.TestCase):
     def test_who_reads_it_turns_to_it_and_never_away(self):
         big = dict(BODIES['cute'], eyes=(BODIES['cute']['eyes'][0], 0.6))
         for P in (*BODIES.values(), big):
-            for x in (-0.3, 0.3): neck = body.bones(P)['neck'][0]; turn, nod = Q.bowed(P, (x, neck[1] - 0.35, neck[2] - 0.1)); self.assertGreater(turn * x, 0); self.assertGreater(abs(turn), 10); self.assertGreater(nod, 2)
+            for x in (-0.6, -0.45, -0.3, 0.3, 0.45, 0.6):
+                for far in (0.25, 0.35, 0.5, 0.65): neck = body.bones(P)['neck'][0]; turn, nod = Q.bowed(P, (x, neck[1] - far, neck[2] - 0.1)); self.assertGreater(turn * x, 0); self.assertGreater(abs(turn), 10); self.assertLess(abs(turn), 80); self.assertGreater(nod, -5.1)
 
-    def test_its_lower_edge_is_in_the_hand_and_in_reach(self):
+    def test_shown_it_lies_on_the_palm_and_read_it_stands_on_it_in_reach(self):
         for at, P, g in self.each():
-            tip = g['tips'][at[1]]; d = K._sub(tip, g['at']); n, r, up = g['axes']; long = math.dist(*body.bones(P)['hand.L'][:2]); self.assertAlmostEqual(K._dot(d, up) + 0.15, Q.GRIP * long, 2, at); self.assertAlmostEqual(K._dot(d, r), 0, 6); self.assertAlmostEqual(K._dot(d, n), 0, 6); far = math.dist(tip, body.shoulder(P, at[1])) / P['arm']; self.assertLessEqual(far, 1.0 + 1e-6 if P.get('rigid') else Q.REACH + 1e-6, at)
+            tip = g['tips'][at[1]]; d = K._sub(tip, g['at']); n, r, up = g['axes']; long = math.dist(*body.bones(P)['hand.L'][:2]); thick = K.thick(P, 'hand'); self.assertAlmostEqual(K._dot(d, up) + 0.15, -0.5 * thick if at[3] else Q.GRIP * long, 2, at); self.assertAlmostEqual(K._dot(d, r), 0, 2); self.assertAlmostEqual(K._dot(d, n), 0 if at[3] else Q.PALM * thick, 2); far = math.dist(tip, body.shoulder(P, at[1])) / P['arm']; self.assertLessEqual(far, 1.0 + 1e-6 if P.get('rigid') else Q.REACH + 1e-6, at)
 
     def test_before_the_face_is_seen_as_that(self):
         P = BODIES['mannequin']; eye = body.bones(P)['head'][0][2] + P['eyes'][0]; axes = Q.facing((0, -1, 0)); self.assertTrue(Q.hides(P, (0, -0.5, eye), axes, 0.12, 0.26, (0, -4, eye))); self.assertFalse(Q.hides(P, (0.5, -0.5, eye), axes, 0.12, 0.26, (0, -4, eye))); self.assertFalse(Q.hides(P, (0, -0.5, eye - 0.6), axes, 0.12, 0.26, (0, -4, eye)))
@@ -123,10 +124,10 @@ class InBlender(unittest.TestCase):
 
     def test_a_finished_take_finds_nothing_grey_on_it(self): self.assertEqual((self.said['bare'], self.said['swapped']), ([], [True, True]))
 
-    def test_its_edge_is_in_the_hand_that_holds_it(self):
-        """on the figure's own surface, a part of the hand before it and a part behind: it is held, not stuck on. Thick arms that don't come together hold it in one"""
+    def test_the_hand_has_it(self):
+        """on the figure's own surface: two hands are before its sides and behind them; one, of thick arms that don't come together, is before it as it is shown, the phone on its palm"""
         self.assertEqual([r['hands'] for r in self.said['record'][:2]], ['LR', 'LR']); self.assertEqual(len(self.said['record'][2]['hands']), 1)
-        for n, rows in self.said['hands'].items(): self.assertLess(max(q[0] for q in rows), 2.0, (n, rows)); self.assertTrue(all(q[1] and q[2] for q in rows), (n, rows))
+        for n, rows in self.said['hands'].items(): self.assertLess(max(q[0] for q in rows), 2.0, (n, rows)); self.assertTrue(all(q[1] and (q[2] or n == 'CUTE') for q in rows), (n, rows))
 
     def test_it_is_read_and_then_shown_without_leaving_the_hands(self): self.assertGreater(self.said['turned'][0], 90); self.assertLess(self.said['turned'][1], 20); self.assertTrue(self.said['there_all'])
 

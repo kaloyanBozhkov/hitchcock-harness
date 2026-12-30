@@ -632,7 +632,7 @@ phone(anna, 'pictures/app.png', to=[(0, 'self'), (2.2, 'us')])  # she reads it, 
 ```
 After the pose, the talk and the shots (`kit/phone.py`). The picture is an upright file of the film's; the phone takes its shape, and it shines in its own colours whatever the light. A picture that is cut a lot is named.
 - **Who holds it how.** In both hands before the chest when both get behind it. Short or thick arms don't: then in one, clear of the body and the face, the other at rest, and larger, as the hand is. `hands=` says which (`'both'`, `'L'`, `'R'`).
-  Its edge is in the hand, measured on the figure's own surface: fingers or toes before it, the palm behind. Where no arm can hold it, the run stops with a line: it never floats.
+  It is laid on the palm by the figure's own surface: shown, one sees the back of the hand with the phone behind it; read, it stands on the open palm. Two hands reach round its sides. Where no arm can hold it, the run stops with a line: it never floats.
 - **Turned** to the lens of the shot that is on as it comes up, 35 degrees at most, and it stays so and goes along with the body: after a cut to another side, `to=[(0, 'us'), (4.0, 'us')]` turns it anew at 4 s.
 - `size` 0.5 to 3; `at=(0.1, 0.2)` moves it to the figure's left and up, in arms. A line names a shot that cuts it. It is there as the hand is up; from the first frame on (`t=0`) nobody sees it come.
 - The take json's `phones` has who holds one, in which hand, when, what is on it, and to whom it is turned.

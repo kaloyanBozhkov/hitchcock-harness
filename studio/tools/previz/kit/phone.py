@@ -6,7 +6,7 @@
     phone('ANNA', 'pictures/app.png', to=[(0, 'self'), (2.2, 'us')])     reads it herself, her head bent down to it, and shows it to us from 2.2 s on
 
 In both hands, before the chest and under the chin, when both get behind it there. Short or thick arms don't: then in one, held up beside the face or before the chest, wherever that
-arm gets to, the other at rest (hands= says which: 'both', 'L', 'R'). Its edge is in the hand, with the fingers before it and the palm behind; where none can hold it, the run stops with a line: it never floats.
+arm gets to, the other at rest (hands= says which: 'both', 'L', 'R'). It lies on the palm of the one, or stands on it, and between the fingers and the palms of two; where none can hold it, the run stops with a line: it never floats.
 The picture is a file of the film's, upright; the phone takes its shape, and it shines by itself, in its own colours whatever the light. It turns with the body. A shot that cuts it is named.
 held() and raised(), where it is and where the hands are, are plain Python: tools/previz/test_phone.py. The arms are movements.py's."""
 import json, math, os, sys
@@ -23,11 +23,12 @@ REACH = 0.88                    # of an arm: farther out the hands don't hold it
 HANDS, HOLD = 0.3, (-0.3, 0.2)  # arms: both hands are about so far under the shoulders; of its height: and on it at most so far over its middle, and under it
 MOST = 1.5                      # so many times wider it gets at most for two hands that don't come nearer to each other
 FITS = 2.4, 1.7                 # in one hand it is so many times as wide as that hand is thick, at most so many times WIDE
-GRIP, EDGES = 0.42, 0.35        # so much of the hand is over its lower edge, fingers before it and the palm behind; of a hand's thickness: so far two hands reach over its sides
+GRIP, EDGES = 0.34, 0.35        # so much of the one hand is over its lower edge; of a hand's thickness: so far two hands reach over its sides
+PALM, STANDS, TWIST = 0.6, 0.12, 180        # of that thickness: shown, the phone lies so far off the middle of the one hand, on its palm; read, it stands on the palm, so much of the hand over its lower edge; deg: as far as that hand turns on its arm
 WAYS = {False: (0.25, 0.65, 0.0), True: (-0.1, 0.6, -0.2)}      # arms from the shoulder (outward, forward, up): where one hand would like to be, to show it and to read it
 COMES, GOES, TURNS = 0.55, 0.5, 0.5         # s: the hands on their way up, and down; and as it is turned round
 SPRING = 0.3, 0.7, 1.04, 1.02, 1.0          # how large it is as it comes, a frame each
-BESIDE = 40.0                   # deg: so far a big head turns to a phone that is nearer than its eyes
+BESIDE = 40.0                   # deg: so far a big head turns to a phone that is about as far out as its eyes
 SEEN = 0.8                      # of a picture's width or height: with less of it on the screen a line says so
 CASE, SIDE, LENS = '#20222b', '#4a4e5c', '#0c0d12'
 MADE = []
@@ -91,8 +92,9 @@ def hides(P, c, axes, wide, high, lens):
 
 def bowed(P, c):
     """(turn, nod) of the head that looks down at a point c: a cube's chin would go through its chest, and a big head would hide the phone, so they bend less"""
-    to = K._sub(c, body.bones(P)['neck'][0]); e = looks.eyes(P, 0.0, 0.0)[0]; near = math.hypot(*to[:2]) < 1.3 * math.hypot(*e[:2])          # (a big head's eyes are farther out than the phone: they can't be aimed at it, so the face is turned to its side)
-    turn, nod = (K._clip(math.degrees(math.atan2(to[0], -to[1])), -BESIDE, BESIDE), 90.0) if near else looks.aim(P, to); most = 18.0 if P.get('rigid') else looks.NOD * min(1.0, 0.45 * P['arm'] / K.regions(P)[2]['half'][2]); return K._clip(turn, -looks.TURN, looks.TURN), min(nod, most)
+    to = K._sub(c, body.bones(P)['neck'][0]); turn, nod = looks.aim(P, to); e, way = looks.eyes(P, turn, nod); side = math.degrees(math.atan2(to[0], -to[1]))
+    if not (abs(turn - side) < 45 and nod > -5 and K._dot(way, K._unit(K._sub(to, e))) > 0.98): turn, nod = K._clip(side, -BESIDE, BESIDE), 90.0          # (a big head's eyes are about as far out as the phone: no turn of it aims them there, so the face is turned to its side, and down)
+    most = 18.0 if P.get('rigid') else looks.NOD * min(1.0, 0.45 * P['arm'] / K.regions(P)[2]['half'][2]); return K._clip(turn, -looks.TURN, looks.TURN), min(nod, most)
 
 
 def on_bowed(P, bow, pts):
@@ -102,7 +104,7 @@ def on_bowed(P, bow, pts):
 
 def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
     """in the hand s alone: what held() gives, and cost, how far that is from where one would like it; None when this arm can't: it is clear of the body and the head, before the
-    face in no way, and in reach. Its lower edge is in the hand. A cube's arm is always straight"""
+    face in no way, and in reach. Shown, it lies on the palm, which faces the figure itself: one sees the back of the hand and the phone behind it. Read, it stands on the palm, which looks up. A cube's arm is always straight"""
     long = math.dist(*body.bones(P)['hand.' + s][:2]); sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; arm = P['arm']; r = K.thick(P, 'hand'); torso, _, head = K.regions(P); best = None; like = WAYS[own]
     for i in range(-3, 9):
         for j in range(2, 10):
@@ -113,7 +115,7 @@ def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
                 cost = sum((a - b) ** 2 for a, b in zip(way, like))
                 if best and cost >= best['cost']: continue
                 tip = sh[0] + x * way[0] * arm + at[0], sh[1] - way[1] * arm, sh[2] + way[2] * arm + at[1]; c = tip
-                for _ in range(2): axes = facing(K._sub(to, c), own); c = K._add(tip, K._mul(axes[2], high / 2 - GRIP * long))
+                for _ in range(2): axes = facing(K._sub(to, c), own); c = K._add(K._add(tip, K._mul(axes[2], high / 2 + (0.5 * r if own else -GRIP * long))), K._mul(axes[0], 0.0 if own else -PALM * r))
                 if any(K.push(R, p, 0.012) != (0.0, 0.0, 0.0) for p in _grid(c, axes, wide, high) for R in (torso, head)) or min(p[2] for p in _grid(c, axes, wide, high)) < P['hip_h'] or hides(P, c, axes, wide, high, lens): continue
                 if own:                                      # (the head bent down to it is nearer)
                     if any(K.push(head, p, 0.03) != (0.0, 0.0, 0.0) for p in on_bowed(P, bowed(P, c), _grid(c, axes, wide, high))): continue
@@ -198,19 +200,19 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
     if not SHOTS: _stop('say it after the shots: its screen is turned to the lens')
     arm = _fig(who)[0]; P = dict(_body(arm), others=K.beside(arm, t)); k = arm.scale[0]; up = t if t <= 0 else t + COMES; rows = _pictures(screen, up); turns = _turns(to, up); shape_ = shape(*rows[0][2]); shift = tuple(v * P['arm'] for v in at)
     f0 = F(t) - (1 if t <= 0 else 0); last = min(until, S.dur) if until is not None else None; end = S.dur + 1.0; on, off = (t - COMES, t) if t <= 0 else (t, up), (last, last + GOES) if last is not None else (end, end + GOES); stop = min(off[1], end)
-    if turns[-1][0] + TURNS > (S.dur if last is None else last): _stop('it is turned round at %.2f s, too late to be seen (it is there to %.2f s)' % (turns[-1][0], S.dur if last is None else last))
+    if len(turns) > 1 and turns[-1][0] + TURNS > (S.dur if last is None else last): _stop('it is turned round at %.2f s, too late to be seen (it is there to %.2f s)' % (turns[-1][0], S.dur if last is None else last))
     B = M._Body(arm, P, max(1, f0)); neck = body.bones(P)['neck'][0]; eyes = K._add(neck, looks.eyes(P, 0.0, 25.0)[0]); there = [min(F(S.dur), F(a + (TURNS if i else 0))) for i, (a, _) in enumerate(turns)]; views = []; r = K.thick(P, 'hand')
     for f in there:
         q = next((q for q in SHOTS if F(q['t0']) <= f < F(q['t1'])), SHOTS[-1]); views.append((q, tuple(B.back(B.torso(f), B.world(f).inverted() @ Vector(cam_state(q, max(sec(f), q['t0']))[0])))))
     ts = [up] + [v for a, _ in turns[1:] for v in (a, a + TURNS)]; row = lambda per: [per[0]] + [v for a, b in zip(per, per[1:]) for v in (a, b)]
     def planned(gs):
         """the arms, and the head that looks down to it, for where it is in each of its turns"""
-        track = lambda per, on, off, ts: (ts, [(c, M.slopes(ts, c) if len(ts) > 1 else (0.0,)) for c in zip(*per)], on, off); parts = {s: [track(row([(*g['tips'][s], *g['poles'][s], 0.0, *g['axes'][0], 1.0, 0.0, 1.0, 0.0) for g in gs]), on, off, ts)] for s in gs[0]['tips']}
+        track = lambda per, on, off, ts: (ts, [(c, M.slopes(ts, c) if len(ts) > 1 else (0.0,)) for c in zip(*per)], on, off); parts = {s: [track(row([(*g['tips'][s], *g['poles'][s], 0.0, *(g['axes'][0] if len(g['tips']) == 2 else (0.0, 0.0, 1.0) if w == 'self' else K._unit((*K._mul(g['axes'][0][:2], -1), 0.0))), 1.0, 0.0, 1.0, 0.0) for g, (_, w) in zip(gs, turns)]), on, off, ts)] for s in gs[0]['tips']}
         for i, ((a, w), g) in enumerate(zip(turns, gs)):
             if w == 'us': continue
             turn, nod = bowed(P, g['at'])
             parts.setdefault('head', []).append(track([(nod, turn, 0.0, 1.0)], (a, a + TURNS) if i else on, (turns[i + 1][0], turns[i + 1][0] + TURNS) if i + 1 < len(turns) else off, [a]))
-        return dict(P=P, side='R', t0=t, t1=stop, speed=1.0, cuts=(), parts=parts, short=False, reaches=False, touches=[])
+        return dict(P=P, side='R', t0=t, t1=stop, speed=1.0, cuts=(), parts=parts, short=False, reaches=False, touches=[], **({'twist': TWIST} if len(gs[0]['tips']) == 1 else {}))
     goal = lambda i: eyes if turns[i][1] == 'self' else views[i][1]; wide = WIDE * size; gs = None
     for _ in range(4 if hands in (None, 'both') and not P.get('rigid') else 0):          # (a cube's straight arms never meet before it)
         gs = [held(P, wide, wide * shape_, goal(i), turns[i][1] == 'self', shift) for i in range(len(turns))]; plan_ = planned(gs); moved = {}; apart = max((X['L'][0] - X['R'][0]).length for f in there for X in [B.pose(plan_, f, moved, M.AS_IS)['targets']])
@@ -236,9 +238,10 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
     B.write(plan_, moved, M.AS_IS, f0, f1); M.PLAYED.setdefault(who, []).append(dict(t0=t, t1=stop, frames=(f0, f1), name='phone()', hands=used, file=None, touches=[])); clear_probes(); loose = []
     for i, f in enumerate(there):                            # (in the hand as it is there: a paw is thicker than a finger, and a grey one than the character's own)
         f = min(max(f, first), gone); S.sc.frame_set(f); bpy.context.view_layer.update(); p, q = where(f); v = _surface(who, arm, [tuple(poses[f][2] @ x for x in line_) for line_ in poses[f][3]], 1.5 * k * r); M_ = np.array(Matrix.LocRotScale(p, q, Vector((k,) * 3)).inverted()); v = v @ M_[:3, :3].T + M_[:3, 3]
-        if len(used) == 1 and len(v): hi, lo = float(v[:, 1].max()), float(v[:, 1].min()); y = K._clip(hi - GRIP * (hi - lo) + high / 2, -0.12, 0.12); v = v[(abs(v[:, 0]) < wide / 2) & (v[:, 1] > hi - 2 * GRIP * (hi - lo))]
+        if len(used) == 1 and len(v): hi, lo = float(v[:, 1].max()), float(v[:, 1].min()); y = K._clip(hi - (STANDS if turns[i][1] == 'self' else GRIP) * (hi - lo) + high / 2, -0.12, 0.12); v = v[(abs(v[:, 0]) < wide / 2) & (v[:, 1] > hi - (2 if turns[i][1] == 'self' else 1) * GRIP * (hi - lo))]
         else: y = 0.0; v = v[(abs(v[:, 0]) < wide / 2 + 0.01) & (abs(v[:, 1]) < high / 2)]
-        if len(v): moves[i] = Vector((0, y, K._clip(float(v[:, 2].max() + v[:, 2].min()) / 2, -0.12, 0.12)))          # (its edge in the middle of the hand: as much before it as behind)
+        if len(v):                                           # (two hands: as much of them before it as behind; one: shown, on its palm, a little into the pads; read, standing on it)
+            a, b = float(v[:, 2].min()), float(v[:, 2].max()); z = (a + b) / 2 if len(used) == 2 or turns[i][1] == 'self' else a + 0.15 * (b - a); moves[i] = Vector((0, y, K._clip(z, -0.15, 0.15)))
         else: loose.append(sec(f))
     root = bpy.data.objects.new('phone-%s-%d' % (who, len(MADE) + 1), None); S.sc.collection.objects.link(root); root.empty_display_size = 0.05; root.rotation_mode = 'QUATERNION'; was = None; ink, line = _line(views[0][0]); line *= (Vector(cam_state(views[0][0], max(up, views[0][0]['t0']))[0]) - where(max(first, min(there[0], gone)))[0]).length / k
     mesh, ring = _made(root.name, wide, high, (ink, line)); case = bpy.data.objects.new(root.name + '-case', mesh); S.sc.collection.objects.link(case); case.parent = root; case['hh_poured'] = True; sheets = []
