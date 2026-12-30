@@ -7,11 +7,11 @@ import { useReleasingRef } from '@/components/media/Media';
 import { hush, onSoundStart } from '@/components/media/Sound';
 import { Tap } from '@/components/record/parts';
 import { IconChevronLeft } from '@/components/shell/icons';
-import { clipUrl } from './Moments';
+import { cn } from '@/lib/utils';
+import { Beats, long } from './Beats';
+import { clipUrl } from './Loop';
 
 const big = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
-/** "2 to 6 seconds". */
-const long = (s: number[]): string => `${s.join(' to ')} second${s.at(-1) === 1 ? '' : 's'}`;
 
 const NoClip = ({ broken }: { broken?: boolean }) => <p className="m-0 rounded-[10px] border border-dashed border-edge-strong px-4 py-6 text-[15px] leading-normal text-sub">{broken ? 'The clip can’t be played.' : 'There is no clip of it here yet.'}</p>;
 
@@ -73,30 +73,32 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
     <div className="text-[16px] leading-normal text-ink-2 [overflow-wrap:anywhere]">{children}</div>
   </section>
 );
-const List = ({ items, ordered }: { items: React.ReactNode[]; ordered?: boolean }) => {
-  const As = ordered ? 'ol' : 'ul';
-  return <As className={`m-0 flex flex-col gap-1.5 pl-5 ${ordered ? 'list-decimal' : 'list-disc'} marker:text-mute`}>{items.map((x, i) => <li key={i}>{x}</li>)}</As>;
-};
+const List = ({ items }: { items: string[] }) => <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 marker:text-mute">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>;
 
-function Body({ m, all, onShow }: { m: Moment; all: Moment[]; onShow: (id: string) => void }) {
+interface Shown { m: Moment; all: Moment[]; /** Nothing plays by itself here. */ stills: boolean; onRefused: () => void; onShow: (id: string) => void }
+function Body({ m, all, stills, onRefused, onShow }: Shown) {
   const named = (id: string | undefined) => all.find((x) => x.id === id);
   const other = (x: Moment) => <Tap key={x.id} onClick={() => onShow(x.id)} className="max-w-full px-4 text-left whitespace-normal">{x.name}</Tap>;
-  const friends = m.goes_with.map(named).filter((x) => x !== undefined);
+  // a way to tell something has its shots in place of a clip, and leads to their moments from there
+  const way = m.beats.length > 0;
+  const friends = m.goes_with.filter((id) => !m.beats.some((b) => b.moment === id)).map(named).filter((x) => x !== undefined);
   return (
-    <div className="grid gap-6 px-4 pb-10 min-[761px]:grid-cols-[320px_1fr] min-[761px]:gap-8 min-[761px]:px-6">
-      <div className="flex flex-col gap-4">
-        {m.clip ? <Clip key={m.id} m={m} /> : <NoClip />}
-        {m.clip?.silent && <p className="m-0 text-[13px] text-sub">This clip has no sound.</p>}
-      </div>
+    <div className={cn('grid gap-6 px-4 pb-10 min-[761px]:gap-8 min-[761px]:px-6', m.clip || !way ? 'min-[761px]:grid-cols-[320px_1fr]' : 'min-[761px]:max-w-[640px]')}>
+      {(m.clip || !way) && (
+        <div className="flex flex-col gap-4">
+          {m.clip ? <Clip key={m.id} m={m} /> : <NoClip />}
+          {m.clip?.silent && <p className="m-0 text-[13px] text-sub">This clip has no sound.</p>}
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 id="moment-name" className="m-0 text-[22px] font-semibold leading-tight tracking-[-0.01em] [overflow-wrap:anywhere]">{m.name}</h2>
           <p className="m-0 text-[17px] leading-normal text-ink-2 [overflow-wrap:anywhere]">{m.means}</p>
         </div>
+        {way && <Beats m={m} all={all} stills={stills} onRefused={onRefused} onShow={onShow} />}
         <CopyName key={m.id} name={m.name} />
         <Row label="When">{m.when}</Row>
         {m.not && <Row label="When not">{m.not}</Row>}
-        {m.beats.length > 0 && <Row label="How it goes"><List ordered items={m.beats.map((b) => <>{big(b.what)}{b.seconds && <span className="text-sub"> · {long(b.seconds)}</span>}{named(b.moment) && <span className="mt-1.5 block">{other(named(b.moment)!)}</span>}</>)} /></Row>}
         {m.knobs.length > 0 && <Row label="What can be changed"><List items={m.knobs.map((k) => big(k.does))} /></Row>}
         {m.seconds && <Row label="How long">{long(m.seconds)}</Row>}
         {m.sound && <Row label="What you hear">{big(m.sound)}</Row>}
@@ -117,7 +119,7 @@ function Body({ m, all, onShow }: { m: Moment; all: Moment[]; onShow: (id: strin
   );
 }
 
-export function MomentView({ m, all, onShow, onClose }: { m?: Moment; all: Moment[]; onShow: (id: string) => void; onClose: () => void }) {
+export function MomentView({ m, onClose, ...rest }: Omit<Shown, 'm'> & { m?: Moment; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = m?.id;
   useLayoutEffect(() => {
@@ -135,7 +137,7 @@ export function MomentView({ m, all, onShow, onClose }: { m?: Moment; all: Momen
           <div className="sticky top-0 z-10 flex items-center bg-bg px-2 pb-1 pt-[max(4px,env(safe-area-inset-top))]">
             <button type="button" onClick={onClose} className="flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent px-2 text-[15px] text-ink-3 hover:text-ink"><IconChevronLeft size={18} />All moments</button>
           </div>
-          <Body m={m} all={all} onShow={onShow} />
+          <Body m={m} {...rest} />
         </>
       )}
     </dialog>
