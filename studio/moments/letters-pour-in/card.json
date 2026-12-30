@@ -4,7 +4,7 @@
   "name": "Letters pour in",
   "kind": "effect",
   "means": "So many messages that they cover everything.",
-  "says": ["the letters throwing in", "communication coming in", "messages pouring in", "everybody writes at once", "a flood of mail", "too many emails", "too much to answer", "people reached out", "the whole world has something to say", "it went viral"],
+  "says": ["the letters throwing in", "communication coming in", "messages pouring in", "everybody writes at once", "a flood of mail", "too many emails", "one notification after another", "notifications all day", "too much to answer", "people reached out", "the whole world has something to say", "it went viral"],
   "when": "A crowd answers, and we should feel how many. Best with people sitting in it.",
   "not": "For one message: let somebody say it. Not while a line has to be read on the wall.",
   "seconds": [2, 6],

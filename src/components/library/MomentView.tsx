@@ -13,9 +13,12 @@ const big = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
 /** "2 to 6 seconds". */
 const long = (s: number[]): string => `${s.join(' to ')} second${s.at(-1) === 1 ? '' : 's'}`;
 
+const NoClip = () => <p className="m-0 rounded-[10px] border border-dashed border-edge-strong px-4 py-6 text-[15px] leading-normal text-sub">There is no clip of it here yet.</p>;
+
 function Clip({ m }: { m: Moment }) {
   const video = useRef<HTMLVideoElement>(null);
   const releasing = useReleasingRef(video);
+  const [broken, setBroken] = useState(false);
   const [quiet, setQuiet] = useState(false);
   // inside the tap that opened it (Moments.tsx show), so that it may be heard; where not, it plays without, and a button says so
   useLayoutEffect(() => {
@@ -43,9 +46,11 @@ function Clip({ m }: { m: Moment }) {
     setQuiet(false);
   };
   const clip = m.clip!;
+  if (broken) return <NoClip />;
   return (
-    <div className="relative mx-auto aspect-[4/5] max-h-[62dvh] w-auto max-w-full overflow-hidden rounded-[10px] bg-black min-[761px]:max-h-none min-[761px]:w-full">
-      <video ref={releasing} src={clipUrl(clip)} poster={clipUrl(clip, 640)} loop playsInline controls preload="auto" aria-label={`The clip of ${m.name}`} className="block size-full object-contain" />
+    // its size from the start, so that nothing jumps when the clip is known
+    <div className="relative mx-auto aspect-[4/5] w-[min(100%,calc(62dvh*0.8))] overflow-hidden rounded-[10px] bg-black min-[761px]:w-full">
+      <video ref={releasing} src={clipUrl(clip)} onError={() => setBroken(true)} poster={clipUrl(clip, 640)} loop playsInline controls preload="auto" aria-label={`The clip of ${m.name}`} className="block size-full object-contain" />
       {quiet && !clip.silent && <Tap onClick={hear} className="absolute left-2 top-2 border-white/30 bg-black/75 px-4 text-white hover:bg-black">Hear it</Tap>}
     </div>
   );
@@ -57,7 +62,7 @@ function CopyName({ name }: { name: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Tap primary onClick={copy} className="h-12 w-full justify-center text-[16px]">{state === 'copied' ? 'Copied' : 'Copy name'}</Tap>
-      <p role="status" className="m-0 text-center text-[13px] leading-normal text-sub">{state === 'copied' ? 'Now paste it into the chat.' : state === 'failed' ? <>It could not be copied. Its name is <span className="select-all text-ink">{name}</span>.</> : 'So you can say in the chat which one you mean.'}</p>
+      <p role="status" className="m-0 text-center text-[13px] leading-normal text-sub">{state === 'copied' ? 'Now paste it in your chat with Alma, or wherever you plan the film.' : state === 'failed' ? <>It could not be copied. Its name is <span className="select-all text-ink">{name}</span>.</> : 'To say which one you mean, in your chat with Alma or wherever you plan the film.'}</p>
     </div>
   );
 }
@@ -80,7 +85,7 @@ function Body({ m, all, onShow }: { m: Moment; all: Moment[]; onShow: (id: strin
   return (
     <div className="grid gap-6 px-4 pb-10 min-[761px]:grid-cols-[320px_1fr] min-[761px]:gap-8 min-[761px]:px-6">
       <div className="flex flex-col gap-4">
-        {m.clip ? <Clip key={m.id} m={m} /> : <p className="m-0 rounded-[10px] border border-dashed border-edge-strong px-4 py-6 text-[15px] leading-normal text-sub">There is no clip of it here yet.</p>}
+        {m.clip ? <Clip key={m.id} m={m} /> : <NoClip />}
         {m.clip?.silent && <p className="m-0 text-[13px] text-sub">This clip has no sound.</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-6">

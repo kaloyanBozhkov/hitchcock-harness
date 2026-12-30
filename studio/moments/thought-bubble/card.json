@@ -4,7 +4,7 @@
   "name": "Thought bubble",
   "kind": "effect",
   "means": "What somebody imagines. Full, blurry, or empty: then they see nothing.",
-  "says": ["what somebody imagines", "picture it", "what she thinks of", "he sees nothing in his mind", "an empty head", "a blurry memory", "daydreaming", "thinking of food", "an idea pops up", "what do you see when you close your eyes"],
+  "says": ["what somebody imagines", "picture it", "in her imagination", "what she thinks of", "he sees nothing in his mind", "an empty head", "a blurry memory", "daydreaming", "thinking of food", "an idea pops up", "what do you see when you close your eyes"],
   "when": "We need to see what is only in a head. One thing a beat: it pops up, changes, goes.",
   "not": "For what they say aloud. Not while the camera is so close that there is no room over the head.",
   "use": "bubble(HER, apple, t=0.4)\nbubble(HER, 'empty', t=1.6)\nthinking_shot(HER, 0, 3)",

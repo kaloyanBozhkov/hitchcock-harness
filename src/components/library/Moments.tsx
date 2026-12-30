@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
-import { findMoments } from '@/lib/momentSearch';
+import { findTyped } from '@/lib/momentSearch';
 import type { Moment, MomentShelf } from '@/server/library/moments';
 import { mediaUrl } from '@/components/media/Media';
+import { Tap } from '@/components/record/parts';
 import { IconPlay, IconSearch } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
 import { MomentView } from './MomentView';
@@ -105,13 +106,14 @@ export function Moments() {
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
-  const found = useMemo(() => findMoments(shelf?.moments ?? [], asked), [shelf, asked]);
+  const found = useMemo(() => findTyped(shelf?.moments ?? [], asked), [shelf, asked]);
   const shown = shelf?.moments.find((m) => m.id === open);
+  const field = useRef<HTMLInputElement>(null);
   const noSound = useCallback(() => setRefused(true), []);
 
   // at once, inside the tap: a phone lets a clip be heard only then
   const show = (id: string) => {
-    if (open) window.history.replaceState(null, '', addressOf(id)); else { window.history.pushState(null, '', addressOf(id)); stepped.current = true; }
+    if (shown) window.history.replaceState(null, '', addressOf(id)); else { window.history.pushState(null, '', addressOf(id)); stepped.current = true; }
     flushSync(() => setOpen(id));
   };
   const close = () => {
@@ -122,17 +124,20 @@ export function Moments() {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* a computer has it under the title */}
+      <p className="m-0 text-[15px] leading-normal text-sub min-[761px]:hidden">Find one by what it says before you make something new.</p>
       <label className="flex max-w-[480px] flex-col gap-2">
         <span className="text-[15px] text-ink-3">What should it say?</span>
         <span className="relative">
           <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute"><IconSearch size={16} /></span>
-          <input type="search" value={asked} onChange={(e) => setAsked(e.target.value)} placeholder="messages pouring in" autoComplete="off" enterKeyHint="search"
+          <input ref={field} type="search" value={asked} onChange={(e) => setAsked(e.target.value)} placeholder="messages pouring in" autoComplete="off" enterKeyHint="search"
             className="min-h-12 w-full rounded-[10px] border border-edge-strong bg-well pl-10 pr-3 text-[17px] text-ink placeholder:text-mute" />
         </span>
       </label>
       {error && <p role="alert" className="m-0 flex flex-wrap items-center gap-x-3 text-[15px] leading-normal text-warn">{error}<button type="button" onClick={again} className="min-h-11 cursor-pointer border-0 bg-transparent px-1 text-[15px] text-ink underline underline-offset-4">Try again</button></p>}
       {!shelf && !error && <p className="m-0 text-[15px] text-sub">Opening the shelf…</p>}
-      <p role="status" className="m-0 text-[15px] leading-normal text-sub empty:sr-only">{!shelf ? '' : !shelf.moments.length ? 'There are no moments here yet.' : asked.trim() && !found.length ? 'Nothing here says that yet.' : ''}</p>
+      <p role="status" className="m-0 text-[15px] leading-normal text-sub empty:sr-only">{!shelf ? '' : !shelf.moments.length ? 'There are no moments here yet.' : !found.length ? 'Nothing here says that yet.' : ''}</p>
+      {!!shelf?.moments.length && !found.length && <Tap onClick={() => { setAsked(''); field.current?.focus(); }} className="-mt-2 self-start px-4">Show all</Tap>}
       {found.length > 0 && (
         <ul role="list" className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-6 p-0 min-[761px]:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] min-[761px]:gap-x-5">
           {found.map((m) => <Tile key={m.id} m={m} stills={stills} rest={!!shown} onRefused={noSound} onOpen={() => show(m.id)} />)}

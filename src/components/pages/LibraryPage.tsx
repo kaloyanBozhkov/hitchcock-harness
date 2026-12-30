@@ -157,7 +157,7 @@ export function LibraryPage() {
 
   return (
     <>
-      <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={tab === 'moments' ? 'Things to look into before something new is made' : `Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub={tab === 'moments' ? 'Things that worked' : 'Across all films'} />
+      <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={tab === 'moments' ? 'Things to look into before something new is made' : `Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub={tab === 'moments' ? 'Things that worked in a film' : 'Across all films'} />
       <PageBody wide>
         {/* on the phone the bar above says it already, and the clips are to be in sight */}
         <div className={cn(tab === 'moments' && 'max-[760px]:sr-only')}><StageTitle kicker="Library · across all films" title={name}

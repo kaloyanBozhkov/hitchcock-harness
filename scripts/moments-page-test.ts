@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findMoments, wordsOf } from '../src/lib/momentSearch';
+import { findMoments, findTyped, wordsOf } from '../src/lib/momentSearch';
 import type { Moment, MomentShelf } from '../src/server/library/moments';
 
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   rmSync(own('the-jar'), { recursive: true });
 
   const bad: Record<string, [string | object, RegExp]> = {
-    'no-json': ['{', /JSON/], 'a-list': ['[]', /JSON/], 'next-format': [card('next-format', { format: 2 }), /format/], 'other-id': [card('../a-spoon-falls'), /folder/], 'no-name': [card('no-name', { name: ' ' }), /name is missing/],
+    'no-json': ['{', /JSON/], 'a-list': ['[]', /JSON/], 'next-format': [card('next-format', { format: 2 }), /format/], 'other-id': [card('../a-spoon-falls'), /folder/], 'next-door': [card('a-spoon-falls'), /folder/], 'no-name': [card('no-name', { name: ' ' }), /name is missing/],
     'odd-kind': [card('odd-kind', { kind: 'film' }), /kind/], 'odd-says': [card('odd-says', { says: 'one' }), /says/], 'odd-seconds': [card('odd-seconds', { seconds: ['1'] }), /seconds/], 'odd-beats': [card('odd-beats', { beats: ['x'] }), /beats/], 'far-too-long': [card('far-too-long', { when: 'x'.repeat(70_000) }), /large/],
   };
   for (const [id, [text]] of Object.entries(bad)) put(ours(id, 'card.json'), text);
@@ -72,6 +72,14 @@ async function main(): Promise<void> {
   const real = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => JSON.parse(readFileSync(path.join(dir, d.name, 'card.json'), 'utf8')) as Moment);
   const { cases } = JSON.parse(readFileSync(path.join(dir, 'search-cases.json'), 'utf8')) as { cases: { find: string; first: string | null }[] };
   for (const c of cases) { const got = findMoments(real, c.find); check(`“${c.find}”: ${c.first ?? 'nothing'}`, (got[0]?.id ?? null) === c.first, got.map((m) => m.id)); }
+  const typed = (text: string) => findTyped(real, text).map((m) => m.id);
+  for (const [text, id] of [['mess', 'letters-pour-in'], ['mes', 'letters-pour-in'], ['emai', 'letters-pour-in'], ['chap', 'title-in-a-frame'], ['commun', 'letters-pour-in'], ['imagin', 'thought-bubble'], ['too many ema', 'letters-pour-in'], ['MÉSS', 'letters-pour-in']]) check(`half typed, “${text}”: ${id}`, typed(text)[0] === id, typed(text));
+  for (const text of ['', 'm', 'me', 'so', 'something ', '  ']) check(`nothing yet that could be found, “${text}”: all of them stay`, typed(text).length === real.length, typed(text));
+  check('…two letters more change nothing about what is found', typed('messages po').join() === typed('messages ').join() && typed('messages ')[0] === 'letters-pour-in');
+  check('a space ends a word: then it is a whole one', !typed('mess ').length && typed('messages ').length > 0 && !typed('xylophone').length);
+  for (const c of cases.filter((x) => x.first)) if (typed(c.find)[0] !== c.first) check(`typed to its end, “${c.find}”: ${c.first}`, false, typed(c.find));
+  const jar = [card('jam-jar', { means: 'Nobody admits it.', says: ['who ate the jam'] }) as unknown as Moment];
+  check('half of the words are enough, and less is not', findMoments(jar, 'ate the last jam yesterday').length === 1 && !findMoments(jar, 'ate the very last yesterday').length && !findTyped(jar, 'ate very last yesterday ').length);
   check('one word, half typed or whole', findMoments(real, 'messages')[0]?.id === 'letters-pour-in' && findMoments(real, '  ').length === real.length);
   check('endings are cut the same way on both sides', JSON.stringify(wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café')) === JSON.stringify(['pour', 'hop', 'piec', 'box', 'glass', 'caf']), wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café'));
   check('small words alone find nothing', !findMoments(real, 'something with the').length);

@@ -4,7 +4,7 @@
   "name": "Photos go blank",
   "kind": "effect",
   "means": "Something is lost, piece by piece.",
-  "says": ["something is lost piece by piece", "forgetting", "memories fade", "a memory is gone", "he cannot remember their faces", "losing somebody", "nothing is left of it", "what it was like before"],
+  "says": ["something is lost piece by piece", "forgetting", "a forgotten face", "memories fade", "a memory is gone", "he cannot remember their faces", "losing somebody", "nothing is left of it", "what it was like before"],
   "when": "What is lost can be shown on pictures. One a beat, on the word that names it, and the dearest last.",
   "not": "For one that is lost all at once: cut to the bare wall. Not faster than the voice names them.",
   "use": "R.picture('photo', 'pictures/family.png')\nR.fade('photo', 1.2, over=0.5)",

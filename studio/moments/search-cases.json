@@ -15,6 +15,9 @@
     {"find": "a new chapter begins", "first": "title-in-a-frame"},
     {"find": "I forgot your name", "first": "name-turns-up"},
     {"find": "REMEMBERING who you are", "first": "name-turns-up"},
+    {"find": "forgotten", "first": "photos-go-blank"},
+    {"find": "imagination", "first": "thought-bubble"},
+    {"find": "too many notifications", "first": "letters-pour-in"},
     {"find": "one is different", "first": null},
     {"find": "a car chase at night", "first": null},
     {"find": "something with the", "first": null}
