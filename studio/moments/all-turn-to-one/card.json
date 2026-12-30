@@ -3,7 +3,7 @@
   "id": "all-turn-to-one",
   "name": "Everybody turns to one",
   "kind": "effect",
-  "means": "Now it is about this one: all heads go round, one after the other.",
+  "means": "All of a sudden it is about this one: all heads go round, one after the other.",
   "says": ["everybody looks at her", "all eyes on him", "every head turns", "they all stare", "say that again?", "caught in the act", "suddenly in the spotlight", "the whole room goes quiet", "an awkward silence", "she said it out loud"],
   "when": "One says or does something, and the others only notice it now. Three people or more, all in the picture.",
   "not": "For two who talk to each other: they look at each other anyway. Not while one of the others has a line that we should listen to.",
