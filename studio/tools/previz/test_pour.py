@@ -92,6 +92,28 @@ class Ways(unittest.TestCase):
                 for f in x['path'].keys() & y['path'].keys(): self.assertGreaterEqual(math.dist(x['path'][f][0], y['path'][f][0]), near - 1e-9)
 
 
+# the kit whole, with what only Blender has stood in for, in a Python of its own: here it is loaded without
+STOOD_IN = """import sys; from unittest import mock
+for m in ('bpy', 'bmesh', 'mathutils'): sys.modules[m] = mock.MagicMock()
+sys.path.insert(0, sys.argv[1]); import kit; from kit import core; P = sys.modules['kit.pour']; core.S.dur = 3.0; sys.modules['kit.figures'].FIGS['ANNA'] = dict(arm=1)
+def said(**k):
+    try: P.pour_in(**k)
+    except SystemExit as e: return str(e)
+"""
+
+
+class Asked(unittest.TestCase):
+    def python(self, code): r = subprocess.run([sys.executable, '-c', STOOD_IN + code, HERE], env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'), capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stderr[-2000:]); return r.stdout.strip().split('\n')
+
+    def test_what_makes_no_sense_is_refused_in_a_line(self):
+        got = self.python("for k in (dict(stay='gone', hold=-3), dict(hold=0), dict(colours=['#12']), dict(many=0), dict(t0=2, t1=1), dict(stay='up'), dict(ways='start'), dict(who='CARL'), dict()): print(said(**k))")
+        for line, why in zip(got, ('hold is more than 0 (got -3)', 'hold is more than 0 (got 0)', 'is not a colour', 'many is a number from 1 to 400', 't0 to t1 is no time', 'stay is down, air, gone', 'needs start=', 'no figure CARL', 'say it after the shots'), strict=True): self.assertIn('pour_in(): ', line); self.assertIn(why, line)
+
+    def test_a_new_scene_has_nothing_of_the_one_before(self):
+        """what lies there is what the next pouring goes round: setup() forgets it, with all the rest of a scene"""
+        self.assertEqual(self.python("P.THERE.append(((), ())); [f() for f in core.RESET]; print(P.THERE)"), ['[]'])
+
+
 SCENE = """import json, os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
 setup('S1', 3.0); a, b = figure('ANNA'), figure('BEN'); world((1, 1, 1), 1)
 for f, x in ((a, -0.4), (b, 0.4)): stand(f, 0, (x, 0), 270); stand(f, 2.9, (x, 0), 270)
