@@ -222,10 +222,11 @@ def night(x, z, w, h, moon=(0.68, 0.7), stars=9, name='night'):
 
 
 def curtain(x, z, w, h, colour, side):
-    """half a curtain beside a window() on the back wall, tied back low; x: the window's edge, side -1 its left"""
-    n, m = 30, 16; wide = lambda t: w * (1 - 0.5 * math.exp(-((t - 0.62) / 0.16) ** 2)); at_ = lambda i, t: (x + side * (0.08 - (1 - i / n) * wide(t)), BACK - 0.11 + 0.028 * math.sin(i * 1.6), z + h * (1 - t))
+    """half a curtain beside a window() on the back wall, tied back low; x: the window's edge, side -1 its left. It hangs clear of the
+    window's frame; the ledge under a window (its top is at the window's z - 0.03) stands out further, so a curtain that reaches it ends over it: z = the window's z + 0.02"""
+    n, m = 30, 16; wide = lambda t: w * (1 - 0.5 * math.exp(-((t - 0.62) / 0.16) ** 2)); at_ = lambda i, t: (x + side * (0.08 - (1 - i / n) * wide(t)), BACK - 0.17 + 0.028 * math.sin(i * 1.6), z + h * (1 - t))
     v = [at_(i, j / m) for j in range(m + 1) for i in range(n + 1)]; o = _mesh('curtain', v, [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(m) for i in range(n)], [_paint(colour)])
-    o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); o.modifiers.new('thick', 'SOLIDIFY').thickness = 0.012; box((x + side * (0.08 - 0.25 * w), BACK - 0.13, z + 0.35 * h), (0.54 * w, 0.09, 0.05), '#f0dcc0', bevel=0.015)
+    o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); o.modifiers.new('thick', 'SOLIDIFY').thickness = 0.012; box((x + side * (0.08 - 0.25 * w), BACK - 0.17, z + 0.35 * h), (0.54 * w, 0.09, 0.05), '#f0dcc0', bevel=0.015)
 
 
 def lantern(at_, colour, r=0.17, wire=0.4, power=3.0, name='lantern'):

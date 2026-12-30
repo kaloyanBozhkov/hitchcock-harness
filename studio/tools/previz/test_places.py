@@ -108,6 +108,14 @@ class Switches(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, says): ask(**k)
         for n in ('place', 'realset'): sys.modules.pop(n, None)
 
+    def test_a_curtain_hangs_clear_of_the_window_and_over_its_ledge(self):
+        with mock.patch.dict(sys.modules, {'bpy': mock.MagicMock(), 'mathutils': mock.MagicMock()}):
+            for n in ('place', 'realset'): sys.modules.pop(n, None)
+            R = importlib.import_module('realset'); boxes, cloth = [], []; box = lambda at, size, *a, **k: boxes.append((at, size)); R.window.__globals__['box'] = R.box = box; R._mesh = lambda n, v, *a: (cloth.extend(v), mock.MagicMock())[1]; R._paint = mock.MagicMock()
+            R.window(0, 0.95, 1.15, 1.2, '#ffffff'); (_, _, ledge), (_, _, high) = boxes[-1]; frame = min(at[1] - size[1] / 2 for at, size in boxes[:-1]); R.curtain(-0.6, 0.97, 0.42, 1.33, '#dd5877', -1)
+            self.assertLess(max(y for _, y, _ in cloth) + 0.006, frame - 0.015, 'before the frame'); self.assertGreater(min(z for _, _, z in cloth), ledge + high + 0.03, 'over the ledge')
+        for n in ('place', 'realset'): sys.modules.pop(n, None)
+
 
 SCENE = """import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
 from kit import cameras, places; tags = sys.modules['kit.nametag']
