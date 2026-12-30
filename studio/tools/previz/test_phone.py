@@ -26,11 +26,11 @@ class Screen(unittest.TestCase):
 
 
 class Held(unittest.TestCase):
-    def test_before_the_chest_under_the_chin_and_the_hands_behind_it(self):
+    def test_before_the_chest_under_the_chin_and_the_hands_round_its_sides(self):
         for name in ('mannequin', 'cute'):
             for lens in LENSES:
                 P = BODIES[name]; g = Q.held(P, 0.12, 0.26, lens); n, right, up = g['axes']; front = K.regions(P)[0]; self.assertLess(g['at'][2] + 0.13 * up[2], K.chin(P), name); self.assertLess(g['at'][1], front['c'][1] - front['half'][1], name)
-                for s, x in (('L', 1), ('R', -1)): d = K._sub(g['tips'][s], g['at']); self.assertGreater(x * K._dot(d, right), 0.01); self.assertLess(x * K._dot(d, right), 0.06); self.assertLess(K._dot(d, n), -Q.DEEP / 2); self.assertLess(abs(K._dot(d, up)), 0.13)
+                for s, x in (('L', 1), ('R', -1)): d = K._sub(g['tips'][s], g['at']); self.assertAlmostEqual(x * K._dot(d, right), 0.06 - Q.EDGES * K.thick(P, 'hand')); self.assertLess(K._dot(d, n), 0); self.assertLess(abs(K._dot(d, up)), 0.13)
 
     def test_a_chin_far_down_stays_free(self):
         with mock.patch.object(K, 'chin', lambda P: 0.9): g = Q.held(BODIES['mannequin'], 0.12, 0.26, LENSES[0]); self.assertLess(g['at'][2] + 0.13 * g['axes'][2][2], 0.9)
@@ -63,9 +63,9 @@ class Raised(unittest.TestCase):
         for P in (*BODIES.values(), big):
             for x in (-0.3, 0.3): neck = body.bones(P)['neck'][0]; turn, nod = Q.bowed(P, (x, neck[1] - 0.35, neck[2] - 0.1)); self.assertGreater(turn * x, 0); self.assertGreater(abs(turn), 10); self.assertGreater(nod, 2)
 
-    def test_the_palm_is_behind_its_lower_part_and_in_reach(self):
+    def test_its_lower_edge_is_in_the_hand_and_in_reach(self):
         for at, P, g in self.each():
-            tip = g['tips'][at[1]]; d = K._sub(tip, g['at']); n, r, up = g['axes']; self.assertAlmostEqual(K._dot(d, up), -Q.PAW * 0.3, 2, at); self.assertAlmostEqual(K._dot(d, r), 0, 6); self.assertLess(K._dot(d, n), 0); far = math.dist(tip, body.shoulder(P, at[1])) / P['arm']; self.assertLessEqual(far, 1.0 + 1e-6 if P.get('rigid') else Q.REACH + 1e-6, at)
+            tip = g['tips'][at[1]]; d = K._sub(tip, g['at']); n, r, up = g['axes']; long = math.dist(*body.bones(P)['hand.L'][:2]); self.assertAlmostEqual(K._dot(d, up) + 0.15, Q.GRIP * long, 2, at); self.assertAlmostEqual(K._dot(d, r), 0, 6); self.assertAlmostEqual(K._dot(d, n), 0, 6); far = math.dist(tip, body.shoulder(P, at[1])) / P['arm']; self.assertLessEqual(far, 1.0 + 1e-6 if P.get('rigid') else Q.REACH + 1e-6, at)
 
     def test_before_the_face_is_seen_as_that(self):
         P = BODIES['mannequin']; eye = body.bones(P)['head'][0][2] + P['eyes'][0]; axes = Q.facing((0, -1, 0)); self.assertTrue(Q.hides(P, (0, -0.5, eye), axes, 0.12, 0.26, (0, -4, eye))); self.assertFalse(Q.hides(P, (0.5, -0.5, eye), axes, 0.12, 0.26, (0, -4, eye))); self.assertFalse(Q.hides(P, (0, -0.5, eye - 0.6), axes, 0.12, 0.26, (0, -4, eye)))
@@ -91,9 +91,9 @@ p = phone(a, [(0, 'a.png'), (2.0, 'b.png')], t=0.5, until=3.5); q = phone(b, 'a.
 def there(t): S.sc.frame_set(F(t)); return [not o.hide_render for o in (case, one, two)]
 from kit.phone import _surface
 def reach(root, f, t, s):
-    # how far (mm) the surface of that hand is from the phone, and how many points of it are inside
+    # how far (mm) the surface of that hand is from the phone, and how many points of it are before the phone and behind it
     wr, tip = (bone_world(f, 'hand.' + s, t, tail=e) for e in (False, True)); S.sc.frame_set(F(t)); bpy.context.view_layer.update(); W = root.matrix_world.inverted(); v = [W @ Vector(x) for x in _surface(f[0].name, f[0], [(tuple(wr), tuple(tip))], 0.12)]; m = next(o for o in root.children if o.name.endswith('-case')).data.vertices; w, h = (max(abs(q.co[i]) for q in m) for i in (0, 1))
-    return [1000 * min(math.dist(x, (max(-w, min(w, x.x)), max(-h, min(h, x.y)), max(-.0055, min(.0055, x.z)))) for x in v), sum(abs(x.x) < w and abs(x.y) < h and abs(x.z) < .0035 for x in v)]
+    return [1000 * min(math.dist(x, (max(-w, min(w, x.x)), max(-h, min(h, x.y)), max(-.0055, min(.0055, x.z)))) for x in v), *(sum(abs(x.x) < w and abs(x.y) < h and k * x.z > .0055 for x in v) for k in (1, -1))]
 S.sc.frame_set(F(2.5)); lens = (Vector((0, -4, 1.0)) - p.matrix_world.translation).normalized(); aim = math.degrees(lens.angle(p.matrix_world.to_3x3().col[2]))
 S.sc.frame_set(F(2.5)); look = (eyes_world(b, 2.5) - q.matrix_world.translation); S.sc.frame_set(F(2.5)); own = math.degrees(look.angle(q.matrix_world.to_3x3().col[2]))
 no += [refused(a, 'c.png'), refused(a, '../x.png'), refused('CARL', 'a.png'), refused(a, 'a.png', t=9), refused(a, 'a.png', to='her'), refused(a, 7), refused(dog, 'a.png'), refused(a, 'a.png', size='x'), refused(a, 'a.png', at=3), refused(a, 'a.png', at=(float('nan'), 0)), refused(a, [('x', 'a.png')]), refused(a, 'a.png', t=True), refused(c, 'a.png', hands='both')]
@@ -123,10 +123,10 @@ class InBlender(unittest.TestCase):
 
     def test_a_finished_take_finds_nothing_grey_on_it(self): self.assertEqual((self.said['bare'], self.said['swapped']), ([], [True, True]))
 
-    def test_it_lies_against_the_hand_that_holds_it(self):
-        """on the figure's own surface: thick arms that don't come together hold it in one"""
+    def test_its_edge_is_in_the_hand_that_holds_it(self):
+        """on the figure's own surface, a part of the hand before it and a part behind: it is held, not stuck on. Thick arms that don't come together hold it in one"""
         self.assertEqual([r['hands'] for r in self.said['record'][:2]], ['LR', 'LR']); self.assertEqual(len(self.said['record'][2]['hands']), 1)
-        for n, rows in self.said['hands'].items(): self.assertLess(min(q[0] for q in rows), 2.0, (n, rows)); self.assertLess(max(q[0] for q in rows), 20.0, (n, rows)); self.assertLess(max(q[1] for q in rows), 12, (n, rows))
+        for n, rows in self.said['hands'].items(): self.assertLess(max(q[0] for q in rows), 2.0, (n, rows)); self.assertTrue(all(q[1] and q[2] for q in rows), (n, rows))
 
     def test_it_is_read_and_then_shown_without_leaving_the_hands(self): self.assertGreater(self.said['turned'][0], 90); self.assertLess(self.said['turned'][1], 20); self.assertTrue(self.said['there_all'])
 

@@ -6,7 +6,7 @@
     phone('ANNA', 'pictures/app.png', to=[(0, 'self'), (2.2, 'us')])     reads it herself, her head bent down to it, and shows it to us from 2.2 s on
 
 In both hands, before the chest and under the chin, when both get behind it there. Short or thick arms don't: then in one, held up beside the face or before the chest, wherever that
-arm gets to, the other at rest (hands= says which: 'both', 'L', 'R'). It lies against the hand as the figure has it; where none can hold it, the run stops with a line: it never floats.
+arm gets to, the other at rest (hands= says which: 'both', 'L', 'R'). Its edge is in the hand, with the fingers before it and the palm behind; where none can hold it, the run stops with a line: it never floats.
 The picture is a file of the film's, upright; the phone takes its shape, and it shines by itself, in its own colours whatever the light. It turns with the body. A shot that cuts it is named.
 held() and raised(), where it is and where the hands are, are plain Python: tools/previz/test_phone.py. The arms are movements.py's."""
 import json, math, os, sys
@@ -22,7 +22,8 @@ NEAREST, FARTHEST = 0.05, 0.42  # body units, and of an arm: before the chest
 REACH = 0.88                    # of an arm: farther out the hands don't hold it
 HANDS, HOLD = 0.3, (-0.3, 0.2)  # arms: both hands are about so far under the shoulders; of its height: and on it at most so far over its middle, and under it
 MOST = 1.5                      # so many times wider it gets at most for two hands that don't come nearer to each other
-PAW, FITS = 0.24, (2.4, 1.7)    # of its height: one hand is so far under its middle; and it is so many times as wide as a hand is thick, at most so many times WIDE
+FITS = 2.4, 1.7                 # in one hand it is so many times as wide as that hand is thick, at most so many times WIDE
+GRIP, EDGES = 0.42, 0.35        # so much of the hand is over its lower edge, fingers before it and the palm behind; of a hand's thickness: so far two hands reach over its sides
 WAYS = {False: (0.25, 0.65, 0.0), True: (-0.1, 0.6, -0.2)}      # arms from the shoulder (outward, forward, up): where one hand would like to be, to show it and to read it
 COMES, GOES, TURNS = 0.55, 0.5, 0.5         # s: the hands on their way up, and down; and as it is turned round
 SPRING = 0.3, 0.7, 1.04, 1.02, 1.0          # how large it is as it comes, a frame each
@@ -62,11 +63,11 @@ def _pole(P, s, out): sh = body.shoulder(P, s); return sh[0] + (1 if s == 'L' el
 
 def held(P, wide, high, to, own=False, at=(0.0, 0.0)):
     """in both hands: {at: its middle, axes: _axes(), tips, poles: each hand's, short: how far (body units) the arms are too short}. to: the point it is turned
-    to (own: the figure's eyes, so it lies flatter). at: moved so far to the figure's left and up. The hands are behind it, the fingers under its middle"""
+    to (own: the figure's eyes, so it lies flatter). at: moved so far to the figure's left and up. The hands are round its sides"""
     torso = K.regions(P)[0]; sh = {s: body.shoulder(P, s) for s in 'LR'}; arm = P['arm']; r = K.thick(P, 'hand'); front = torso['half'][1] - torso['c'][1]; best = None
     for i in range(20):
         far = max(NEAREST, FARTHEST * arm * (1 - i / 19)); c = [at[0], -(front + far), min(K.chin(P) - CHIN, sh['L'][2] - LOW * arm) + at[1]]; c[2] -= high / 2 * facing(K._sub(to, c), own)[2][2]; n, right, up = facing(K._sub(to, c), own)
-        down = K._clip(c[2] - sh['L'][2] + HANDS * arm, HOLD[0] * high, HOLD[1] * high); side = right if right[0] > 0 else K._mul(right, -1); tips = {s: K._add(K._add(K._add(c, K._mul(side, x * 0.16 * wide)), K._mul(up, -down)), K._mul(n, -(DEEP / 2 + 0.9 * r))) for s, x in (('L', 1), ('R', -1))}
+        down = K._clip(c[2] - sh['L'][2] + HANDS * arm, HOLD[0] * high, HOLD[1] * high); side = right if right[0] > 0 else K._mul(right, -1); tips = {s: K._add(K._add(K._add(c, K._mul(side, x * (wide / 2 - EDGES * r))), K._mul(up, -down)), K._mul(n, -0.3 * r)) for s, x in (('L', 1), ('R', -1))}
         short = max(max(0.0, math.dist(tips[s], sh[s]) - REACH * arm) for s in 'LR')
         if best is None or short < best['short'] - 1e-9: best = dict(at=tuple(c), axes=(n, right, up), tips=tips, short=short, poles={s: _pole(P, s, 0.9) for s in 'LR'})
         if short <= 0: break
@@ -101,8 +102,8 @@ def on_bowed(P, bow, pts):
 
 def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
     """in the hand s alone: what held() gives, and cost, how far that is from where one would like it; None when this arm can't: it is clear of the body and the head, before the
-    face in no way, and in reach. The palm is behind its lower part. A cube's arm is always straight"""
-    sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; arm = P['arm']; r = K.thick(P, 'hand'); torso, _, head = K.regions(P); best = None; like = WAYS[own]
+    face in no way, and in reach. Its lower edge is in the hand. A cube's arm is always straight"""
+    long = math.dist(*body.bones(P)['hand.' + s][:2]); sh = body.shoulder(P, s); x = 1 if s == 'L' else -1; arm = P['arm']; r = K.thick(P, 'hand'); torso, _, head = K.regions(P); best = None; like = WAYS[own]
     for i in range(-3, 9):
         for j in range(2, 10):
             for k in range(-6, 6):
@@ -112,7 +113,7 @@ def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
                 cost = sum((a - b) ** 2 for a, b in zip(way, like))
                 if best and cost >= best['cost']: continue
                 tip = sh[0] + x * way[0] * arm + at[0], sh[1] - way[1] * arm, sh[2] + way[2] * arm + at[1]; c = tip
-                for _ in range(2): axes = facing(K._sub(to, c), own); c = K._add(K._add(tip, K._mul(axes[0], DEEP / 2 + 0.9 * r)), K._mul(axes[2], PAW * high))
+                for _ in range(2): axes = facing(K._sub(to, c), own); c = K._add(tip, K._mul(axes[2], high / 2 - GRIP * long))
                 if any(K.push(R, p, 0.012) != (0.0, 0.0, 0.0) for p in _grid(c, axes, wide, high) for R in (torso, head)) or min(p[2] for p in _grid(c, axes, wide, high)) < P['hip_h'] or hides(P, c, axes, wide, high, lens): continue
                 if own:                                      # (the head bent down to it is nearer)
                     if any(K.push(head, p, 0.03) != (0.0, 0.0, 0.0) for p in on_bowed(P, bowed(P, c), _grid(c, axes, wide, high))): continue
@@ -212,7 +213,7 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
         return dict(P=P, side='R', t0=t, t1=stop, speed=1.0, cuts=(), parts=parts, short=False, reaches=False, touches=[])
     goal = lambda i: eyes if turns[i][1] == 'self' else views[i][1]; wide = WIDE * size; gs = None
     for _ in range(4 if hands in (None, 'both') and not P.get('rigid') else 0):          # (a cube's straight arms never meet before it)
-        gs = [held(P, wide, wide * shape_, goal(i), turns[i][1] == 'self', shift) for i in range(len(turns))]; plan_ = planned(gs); moved = {}; apart = r + max((X['L'][0] - X['R'][0]).length for f in there for X in [B.pose(plan_, f, moved, M.AS_IS)['targets']])
+        gs = [held(P, wide, wide * shape_, goal(i), turns[i][1] == 'self', shift) for i in range(len(turns))]; plan_ = planned(gs); moved = {}; apart = max((X['L'][0] - X['R'][0]).length for f in there for X in [B.pose(plan_, f, moved, M.AS_IS)['targets']])
         if max(g['short'] for g in gs) <= 0.01 and apart <= 1.02 * wide: break
         gs = None
         if apart > MOST * WIDE * size: break
@@ -223,7 +224,7 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
         if not ways: _stop('%s can\'t hold it: nowhere its arm gets to is clear of its body and its face. A smaller one (size=), or at= elsewhere' % who)
         busy = lambda s: M._holding(arm, s, F(t)); near = lambda s: abs(ways[s][0]['at'][0] - views[0][1][0]); s = min(ways, key=lambda s: (busy(s), round(sum(g['cost'] for g in ways[s]), 2), near(s))); gs = ways[s]; plan_ = planned(gs); moved = {}
     high = wide * shape_; used = sorted(gs[0]['tips']); f1 = F(stop); first = max(1, there[0] - 2 if t > 0 else 1); gone = min(F(last) if last is not None else F(S.dur), F(S.dur))
-    quats = [Matrix([g['axes'][1], g['axes'][2], g['axes'][0]]).transposed().to_quaternion() for g in gs]; offs = [Vector(g['at']) - sum((Vector(p) for p in g['tips'].values()), Vector()) / len(used) for g in gs]; moves = [0.0] * len(gs)
+    quats = [Matrix([g['axes'][1], g['axes'][2], g['axes'][0]]).transposed().to_quaternion() for g in gs]; offs = [Vector(g['at']) - sum((Vector(p) for p in g['tips'].values()), Vector()) / len(used) for g in gs]; moves = [Vector() for _ in gs]
     for a, b in zip(quats, quats[1:]):
         if a.dot(b) < 0: b.negate()
     def share(f):
@@ -231,12 +232,13 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
         i = max([i for i, (a, _) in enumerate(turns) if sec(f) >= a] or [0]); return i, K.ease((sec(f) - turns[i][0]) / TURNS) if i else 1.0
     poses = {f: (lambda X: (X['torso'][0] @ X['torso'][1], sum((X['targets'][s][0] for s in used), Vector()) / len(used), B.world(f).copy(), [(Vector(K.arm(P, s, tuple(X['targets'][s][0]), tuple(X['targets'][s][1]))[1]), X['targets'][s][0].copy()) for s in used]))(B.pose(plan_, f, moved, M.AS_IS)) for f in range(first, gone + 1)}
     def where(f):
-        i, w = share(f); j = max(0, i - 1); R, tip, W, _ = poses[f]; q = quats[j].slerp(quats[i], w); o = offs[j].lerp(offs[i], w) + q @ Vector((0, 0, moves[j] + (moves[i] - moves[j]) * w)); return W @ (tip + R @ o), (W.to_3x3().normalized() @ R @ q.to_matrix()).to_quaternion()
+        i, w = share(f); j = max(0, i - 1); R, tip, W, _ = poses[f]; q = quats[j].slerp(quats[i], w); o = offs[j].lerp(offs[i], w) + q @ moves[j].lerp(moves[i], w); return W @ (tip + R @ o), (W.to_3x3().normalized() @ R @ q.to_matrix()).to_quaternion()
     B.write(plan_, moved, M.AS_IS, f0, f1); M.PLAYED.setdefault(who, []).append(dict(t0=t, t1=stop, frames=(f0, f1), name='phone()', hands=used, file=None, touches=[])); clear_probes(); loose = []
-    for i, f in enumerate(there):                            # (against the hand as it is there: a paw is thicker than a finger, and a grey one than the character's own)
+    for i, f in enumerate(there):                            # (in the hand as it is there: a paw is thicker than a finger, and a grey one than the character's own)
         f = min(max(f, first), gone); S.sc.frame_set(f); bpy.context.view_layer.update(); p, q = where(f); v = _surface(who, arm, [tuple(poses[f][2] @ x for x in line_) for line_ in poses[f][3]], 1.5 * k * r); M_ = np.array(Matrix.LocRotScale(p, q, Vector((k,) * 3)).inverted()); v = v @ M_[:3, :3].T + M_[:3, 3]
-        v = v[(abs(v[:, 0]) < wide / 2) & (abs(v[:, 1]) < high / 2)]
-        if len(v): moves[i] = K._clip(float(v[:, 2].max()) + DEEP / 2 - 0.001, -0.12, 0.12)
+        if len(used) == 1 and len(v): hi, lo = float(v[:, 1].max()), float(v[:, 1].min()); y = K._clip(hi - GRIP * (hi - lo) + high / 2, -0.12, 0.12); v = v[(abs(v[:, 0]) < wide / 2) & (v[:, 1] > hi - 2 * GRIP * (hi - lo))]
+        else: y = 0.0; v = v[(abs(v[:, 0]) < wide / 2 + 0.01) & (abs(v[:, 1]) < high / 2)]
+        if len(v): moves[i] = Vector((0, y, K._clip(float(v[:, 2].max() + v[:, 2].min()) / 2, -0.12, 0.12)))          # (its edge in the middle of the hand: as much before it as behind)
         else: loose.append(sec(f))
     root = bpy.data.objects.new('phone-%s-%d' % (who, len(MADE) + 1), None); S.sc.collection.objects.link(root); root.empty_display_size = 0.05; root.rotation_mode = 'QUATERNION'; was = None; ink, line = _line(views[0][0]); line *= (Vector(cam_state(views[0][0], max(up, views[0][0]['t0']))[0]) - where(max(first, min(there[0], gone)))[0]).length / k
     mesh, ring = _made(root.name, wide, high, (ink, line)); case = bpy.data.objects.new(root.name + '-case', mesh); S.sc.collection.objects.link(case); case.parent = root; case['hh_poured'] = True; sheets = []
