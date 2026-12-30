@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "name-turns-up",
+  "name": "??? becomes a name",
+  "kind": "effect",
+  "means": "Now I know who you are.",
+  "says": ["now I know who you are", "remembering a name", "what was her name again", "a stranger becomes a friend", "getting to know somebody", "I forgot your name", "the penny drops"],
+  "when": "Somebody is a stranger to the one who looks, and then is not. It turns over on the word that is the name.",
+  "not": "For everybody in a crowd at once. Not when the audience knows the name from before.",
+  "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', second='from the bakery', t=2.0)",
+  "knobs": [
+    {"name": "t", "does": "when it turns over"},
+    {"name": "second", "does": "what stands in small letters under the name"},
+    {"name": "size", "does": "how big the name is"},
+    {"name": "colour", "does": "the colour of the name"},
+    {"name": "rim", "does": "how strong the dark edge round the letters is"}
+  ],
+  "build": "Both calls come after figure() and before the shots. size: 'small', 'normal', 'large', 'huge', or a number from 0.6 to 3; rim: 1 to 4. close_up() and two_shot() leave no room for a name; thinking_shot() does.",
+  "seconds": [2, 4],
+  "sound": "a small bright note as it turns over",
+  "needs": ["a character"],
+  "goes_with": ["thought-bubble"]
+}

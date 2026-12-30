@@ -124,6 +124,8 @@ Browser (Next.js pages)  ⇄  Harness server (Node, this Mac)  ⇄  claude -p   
 
 **The library** (`src/server/library/store.ts`). Faces, voices, characters and locations saved across films, one folder each with a `meta.json`, copied (never moved) out of the film folders.
 
+**Moments** (`src/server/library/moments.ts`, `api/library/moments`, `src/components/library/Moments.tsx`, `MomentView.tsx`). Things that worked in a film: a card in `studio/moments/<id>/` (or the owner's own in `<library>/moments/<id>/`, which wins by name) and a clip that is only in the library, since the repo is public. They have no film, pick or status, so they are no kind of `store.ts` but a tab of their own. A card that can't be read is left out and named, and of `clip.json` only whether there is sound is told: it names a video. Finding one is by the words on its card (`src/lib/momentSearch.ts`), the same few lines as the studio's `moment.py`, and `studio/moments/search-cases.json` tests both. Clips load and play only in view, without sound; the open one starts inside the tap, as a phone allows sound only there.
+
 **Media** (`src/server/media.ts`, `api/media`). Serves images and video from the film folders, the library and the final cuts only, with thumbnails made once by sharp and ffmpeg into `harness/thumbs/`.
 
 ## Safety

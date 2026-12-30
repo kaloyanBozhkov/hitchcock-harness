@@ -222,6 +222,8 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
                 </Link>
               );
             })}
+            <Link href="/library?tab=moments" onClick={onNavigate} aria-label="Library, moments" aria-current={current === 'library' && libTab === 'moments' ? 'page' : undefined}
+              className={cn('flex h-9 cursor-pointer items-center rounded-lg px-2.5 text-left text-[13.5px] no-underline hover:bg-panel', current === 'library' && libTab === 'moments' ? 'bg-panel text-ink' : 'text-[#D4D4D8]')}>Moments</Link>
           </div>
         </div>
       )}

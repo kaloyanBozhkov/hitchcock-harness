@@ -161,6 +161,7 @@ By hand, for example for the built app (`docs/built-app.md`): run `tailscale ser
 | `studio/assets/films/<film>/` | Each film: its story, script, pictures, voices, takes, the cut, the record of what was spent |
 | `studio/assets/talks/<talk>/` | What you told your phone before there was a film: every recording as it came, never changed or deleted, also one you left out or recorded again |
 | `studio/assets/library/` | Faces, voices, characters and places saved to use again in later films, and the Workshop's models (`models/`) |
+| `studio/moments/` | Moments: things that worked in a film (letters that pour in, a thought bubble), as cards that say what each means and how it is called. Your own ones, and every clip, are in the library (`moments/`) |
 | `studio/assets/final-cuts/<date> <Title>/` | The finished films, ready to watch and post |
 | `studio/flow/` | The film rules Alma follows: a card of ten rules she is given at every start, a page for each kind of task (with the retake drawer and its tools), and one note per stage |
 | `studio/assets/experiments/` | The experiments: one shot made in several ways, shown on the Experiments page |
