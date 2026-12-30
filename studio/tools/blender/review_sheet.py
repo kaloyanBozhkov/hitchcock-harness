@@ -23,7 +23,7 @@ The keys of both, and what a missing part says: tools/blender/README.md, The rev
 The talking test waits for lip-sync (#21, #22): talk() is its place, and its item is in every index already.
 Prints a line for each part, one for each gate that did not pass clean, and REVIEW <id> v<n> ok; or REVIEW refused: <why> (exit 1), or no such model or version (exit 2).
 What the index and the stats say is plain Python, tested by tools/blender/test_review_sheet.py."""
-import argparse, json, math, os, shutil, signal, struct, subprocess, sys, tempfile, time
+import argparse, json, math, os, re, shutil, signal, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(TOOLS, 'previz')]
@@ -42,6 +42,7 @@ SCHEMA = 1                                      # index.json's and stats.json's:
 INDEX, STATS = 'index.json', 'stats.json'
 SIDE, FPS, TURN_S = 1080, 24, 6                 # the turntable: px (480 before 30 Dec 2026: those sheets stay), frames a second, seconds a turn
 FRAMES = FPS * TURN_S
+TEMP = 'turntable-'                             # a turn's frames while it renders: turntable-<its process>-… in the system's temp folder
 HEAVY = 5e6                                     # bytes: a turntable over this is said, as it is slow to load on a phone
 STILLS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))   # degrees, as import_model.py's turntable
 TALK_LATER = 'the talking test comes with lip-sync'
@@ -346,14 +347,23 @@ def count(meshes):
                           for name, m in sorted(mats.items())]}
 
 
+def clear_dead():
+    """Takes away the frames of runs that are gone: the Mac's runner stops a job by its whole group, and kills Blender before it can clear up itself"""
+    for name in os.listdir(tempfile.gettempdir()):
+        m, path = re.fullmatch(rf'{TEMP}(\d+)-\w+', name), os.path.join(tempfile.gettempdir(), name)
+        if m and os.path.isdir(path) and not os.path.islink(path) and not models._alive(int(m[1])): shutil.rmtree(path, ignore_errors=True)
+
+
 def turntable(spin, meshes, height, part):
-    """turntable.mp4 and the four stills, its own frames, in part. The frames (some 170 MB) are never in the library, and gone when this returns or fails"""
+    """turntable.mp4 and the four stills, its own frames, in part. The frames (some 170 MB) are never in the library, and gone when this returns or
+    fails. Those of a run that was killed go with the next one (clear_dead())"""
     sc = imports.neutral_scene(SIDE)
     v = imports.posed(meshes)
     reach = float(np.max(np.hypot(v[:, 0], v[:, 1])))
     tall = max(height or 0.0, float(v[:, 2].max()))
     imports.camera(sc, 'turntable', 1.08 * max(tall, 2 * reach), (0, -10 * max(tall, reach), tall / 2), 30 * max(tall, reach))
-    with tempfile.TemporaryDirectory(prefix='turntable-') as frames:
+    clear_dead()
+    with tempfile.TemporaryDirectory(prefix=f'{TEMP}{os.getpid()}-') as frames:
         for i in range(FRAMES):
             spin.rotation_euler = (0, 0, math.radians(-360 * i / FRAMES))
             sc.render.filepath = os.path.join(frames, frame(i))
@@ -409,7 +419,7 @@ def main(argv):
     if why:
         print(f'REVIEW refused: {why}', file=sys.stderr)
         return 1
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # the runner's stop, too, clears what this run has made so far
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # asked to stop, it clears up what it has made so far, once its frame is done
     try:
         k, folder, sheet, checked = make(A.ref)
     except models.NoModel as e:

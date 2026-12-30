@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   const { approveModel } = await import('../src/server/library/models');
   const { parseHarnessAction, actionLabel } = await import('../src/components/lib/harnessAction');
   const { turntableUrls } = await import('../src/components/workshop/common');
-  const { Turntable } = await import('../src/components/workshop/turn');
+  const { Turntable, isTurned, makeTurn } = await import('../src/components/workshop/turn');
   const py = (...args: string[]) => { const r = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'model.py'), ...args], { cwd: STUDIO, encoding: 'utf8', env: process.env }); if (r.status !== 0) throw new Error(`model.py ${args.join(' ')}: ${r.stdout}${r.stderr}`); return r.stdout; };
   const recipe = put(path.join(root, 'model.md'), '# Model');
   const refused = async (what: string, p: () => unknown, status: number, said: string) => {
@@ -211,6 +211,12 @@ async function main(): Promise<void> {
   const drawn = renderToStaticMarkup(createElement(Turntable, { ...turning, label: 'v2', t: {} as Turn }));
   check('…the still before the turntable is a small one, and not the whole picture', /front\.png&(?:amp;)?of=[0-9a-f]+&(?:amp;)?w=960"/.test(decodeURIComponent(drawn)) && !turning.src.includes('w='), drawn);
   check('…and nothing but how long the video is gets loaded before it is on the screen', drawn.includes('preload="metadata"'), drawn);
+  const t = makeTurn();
+  const wished: boolean[] = [];
+  const wish = (f: () => void) => { const off = t.subscribe(() => wished.push(isTurned(t))); f(); off(); return wished.splice(0).join(); };
+  // React's development mode takes a page down once right after it is up: the turn says then that it stands still
+  check('…a turn that only stops was not turned by anybody, and one that is turned or plays was', wish(t.stop) === 'false' && wish(() => t.turn(0.3)) === 'true' && wish(() => t.turn(0)) === 'false' && wish(t.start) === 'true');
+  t.stop();
   check('…a sheet whose two files differ shows the worse word', v.versions[0].gates?.find((x) => x.key === 'scene')?.result === 'fail');
   await sendNotes(id, 'a smaller hat', 2, false, recipe);
   await refused('notes on v1 while v2 is the newest', () => sendNotes(id, 'x', 1, false, recipe), 409, 'round 3 is open');

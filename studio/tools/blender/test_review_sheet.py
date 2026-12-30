@@ -173,7 +173,7 @@ class TestSheet(Sheet):
             self.assertEqual([c.args[0] for c in said.call_args_list if 'NOTE' in c.args[0]], note)
 
     def test_a_run_that_stops_leaves_no_frames(self):
-        """stopped by the runner, or by an error, in the middle of the turn: its frames are gone, and were never in the library"""
+        """asked to stop, or by an error, in the middle of the turn: its frames are gone, and were never in the library"""
         import numpy
         self.rigged()
         was, tmp = model._files(self.folder), os.path.join(self.d, 'tmp')
@@ -194,6 +194,17 @@ class TestSheet(Sheet):
                 except SystemExit as e: got = e.code
             self.assertEqual((got, seen), (code, [(1, True), (2, True), (3, True)]))
             self.assertEqual((os.listdir(tmp), model._files(self.folder), [n for n in os.listdir(self.folder) if n.startswith('.')]), ([], was, []))
+
+    def test_a_killed_runs_frames_go_with_the_next(self):
+        """as the Mac's runner stops one: of processes that are gone, and nothing else in the temp folder"""
+        tmp, gone = os.path.join(self.d, 'tmp'), subprocess.Popen([sys.executable, '-c', ''])
+        gone.wait()
+        dead, stay = f'turntable-{gone.pid}-ab_12', [f'turntable-{os.getpid()}-ab_12', 'turntable-', f'turntable-{gone.pid}', f'my-turntable-{gone.pid}-x', 'turntable-old-x']
+        for name in (dead, *stay): self.write(os.path.join(tmp, name, 'f0000.png'), 'a frame')
+        os.symlink(self.d, os.path.join(tmp, f'turntable-{gone.pid}-link'))
+        with mock.patch.object(sheet.tempfile, 'tempdir', tmp): sheet.clear_dead()
+        self.assertEqual(sorted(os.listdir(tmp)), sorted([*stay, f'turntable-{gone.pid}-link']))
+        self.assertEqual([os.listdir(os.path.join(tmp, name)) for name in stay], [['f0000.png']] * len(stay))
 
     def test_no_clean_pass_over_a_failure(self):
         """face.py drops lids that fail and leaves checks.mouth at pass: the gate is a warning, in the index too, and printed"""

@@ -15,7 +15,7 @@ export const sideAt = (at: number): string => SIDES[Math.round((((at % 1) + 1) %
 /** A clip to a part of the turn; never its very end, which some browsers draw as nothing. */
 const seek = (el: HTMLVideoElement, part: number): void => { if (el.duration > 0) el.currentTime = Math.min(part * el.duration, el.duration - 0.01); };
 
-function makeTurn() {
+export function makeTurn() {
   const clips = new Set<HTMLVideoElement>();
   const heard = new Set<() => void>();
   let now = { at: 0, playing: false };
@@ -61,6 +61,9 @@ export function useTurn(): Turn {
 }
 const useNow = (t: Turn) => useSyncExternalStore(t.subscribe, t.get, t.get);
 
+/** Somebody turned it, or lets it turn. */
+export const isTurned = (t: Pick<Turn, 'get'>): boolean => { const { at, playing } = t.get(); return playing || at > 0; };
+
 /** Whether a turntable's video is to be loaded: once it was on the screen, or any of them was turned, for good. A page of many versions loads
  *  no more than what is looked at: some 2 MB each. */
 function useWanted(box: React.RefObject<HTMLElement | null>, t: Turn): boolean {
@@ -68,9 +71,10 @@ function useWanted(box: React.RefObject<HTMLElement | null>, t: Turn): boolean {
   useEffect(() => {
     if (wanted || !box.current) return;
     const want = () => setWanted(true);
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) want(); });
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) want(); });
     io.observe(box.current);
-    const off = t.subscribe(want);
+    // it also says that it stands still at the front, as when a page is left: nobody turned anything then
+    const off = t.subscribe(() => { if (isTurned(t)) want(); });
     return () => { io.disconnect(); off(); };
   }, [wanted, box, t]);
   return wanted;
