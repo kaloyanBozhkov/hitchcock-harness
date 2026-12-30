@@ -453,8 +453,11 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
 - `use` is the real call, to be copied. It has no defaults on it: `show` reads them from the code. An effect with no `use` was made for one film so far.
 - The owner reads the card on the page: every sentence in plain words, and each knob's `does` a phrase that stands alone ("how blurry it is"). `check` finds code in them. Values, and
   which call to take, go into `build`, for whoever builds it.
-- A `story` is an order of shots and no function: `beats` in place of `use` and `knobs`, `[{"what": "three who can, one after the other", "seconds": [1, 2], "moment": "thought-bubble"}]`.
+- A `story` is a way to tell something, an order of shots and no function: `beats` in place of `use` and `knobs`, `[{"what": "three who can, one after the other", "seconds": [1, 2],
+  "moment": "thought-bubble"}]`. `moment` is the effect that goes with the beat; its clip stands beside it on the page, so a story needs none of its own. Say only what worked in a film,
+  and in `build` where it is from and what nobody has measured.
 - `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
+  And a shipped card against your own library: a name of one of your characters or films in it, or a line of `<library>/moments/private.txt`, is a fault, since the app is public.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
   top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
 

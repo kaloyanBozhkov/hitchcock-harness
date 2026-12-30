@@ -39,7 +39,7 @@ class Moments(unittest.TestCase):
         for c in cases: got = M.find(c['find'], cards); self.assertEqual(got[0][1]['id'] if got else None, c['first'], c['find'])
         self.assertEqual([c['id'] for _, c in M.find(' ', cards)], sorted(c['id'] for c in cards)); self.assertEqual(M.words("It’s the MÉMOIRES, dressed in wishes; planning a glass piece!"), ['memoir', 'dres', 'wish', 'plan', 'glass', 'piec'])
         out = self.run_('find', 'messages', 'pouring', 'in'); self.assertTrue(out.startswith('letters-pour-in · ')); self.assertIn('not: For one message', out); self.assertIn('clip: none here', out)
-        self.assertEqual(self.run_('find', 'one is different').strip(), M.NOTHING)
+        self.assertEqual(self.run_('find', 'a car chase at night').strip(), M.NOTHING)
 
     def test_the_call_with_the_codes_own_defaults(self):
         out = self.run_('show', 'word-letter-by-letter'); self.assertIn("word_on('KEYS', (0, 2.2, 1.8), 3.0, t0=1.0, spring=0.6)", out); self.assertIn('spring = 0.0: ', out); self.assertIn('\n    width: how wide', out)
@@ -67,6 +67,27 @@ class Moments(unittest.TestCase):
         for more, said in ((dict(says=[]), 'says: is a list'), (dict(says='jam'), 'says: is a list'), (dict(seconds=[2, 1]), 'seconds: '), (dict(means=' '), 'means: is a text'), (dict(format=2), 'format: is 1'), (dict(id='../x'), 'id: is the name of its folder'), (dict(id='jam-lid'), 'id: is the name of its folder'), (dict(kind='film'), 'kind: '), (dict(colour='red'), 'colour: no part of a card'), (dict(knobs=[dict(name='t')]), 'knobs: is a list')):
             self.put(dict(CARD, **more), 'jam-jar'); self.assertIn(said, self.run_('check', code=1))
 
+    def test_a_way_to_tell_it(self):
+        """a story: every beat with its seconds, some of them with a moment that has a call; as long together as the card says"""
+        all_ = M.cards()[0]; stories = {i: c for i, (c, _) in all_.items() if c['kind'] == 'story'}; self.assertGreaterEqual(len(stories), 4)
+        for i, c in stories.items():
+            named = [b['moment'] for b in c['beats'] if 'moment' in b]; self.assertTrue(named, i); self.assertTrue(all(all_[m][0]['kind'] == 'effect' for m in named), i); self.assertLessEqual(max(b['seconds'][1] for b in c['beats']), 3, i)
+            least, most = (sum(b['seconds'][k] for b in c['beats']) for k in (0, 1)); self.assertTrue(least - 1 <= c['seconds'][0] <= c['seconds'][1] <= most + 1, (i, least, most))
+        out = self.run_('find', 'one is different'); self.assertTrue(out.startswith('the-odd-one-out · ')); self.assertIn('\n    2 to 3 s: the one who can\'t: the bubble comes up and stays empty  (thought-bubble)', out)
+
+    def test_no_name_of_the_owners_goes_out(self):
+        """their characters, their films, and whatever else they wrote down; in a shipped card, in any place of it. One's own may have them"""
+        films = os.path.join(self.lib, 'assets', 'films', 'the-lost-lid'); os.makedirs(films); lib = os.path.join(self.lib, 'assets', 'library'); d = os.path.join(self.lib, 'moments', 'jam-jar'); self.put(CARD)
+        for p, text in (('models/agnes/meta.json', '{"name": "Agnes Marmalade"}'), ('models/bram/meta.json', 'broken'), ('moments/private.txt', 'Spoon Box\n\nof\n')):
+            os.makedirs(os.path.dirname(os.path.join(lib, p)), exist_ok=True)
+            with open(os.path.join(lib, p), 'w') as fh: fh.write(text)
+        with mock.patch.dict(os.environ, HARNESS_LIBRARY=lib):
+            self.assertEqual(M.own_names(), ['agnes', 'agnes marmalade', 'bram', 'the lost lid', 'spoon box'])
+            ours = lambda **more: [p for p in M.problems(dict(CARD, use="nametag(HER, 'Ines', t=1.0)", **more), {'jam-jar': (CARD, os.path.join(M.SHIPPED, 'jam-jar')), 'thought-bubble': (None, '')}) if 'your own' in p]
+            self.assertEqual(ours(), []); self.assertEqual(ours(says=['who ate it, AGNES?', 'the bramble', 'a box']), ['says: "agnes" is a name of your own, and this card goes out with the app'])
+            self.assertEqual([p.split(' is ')[0] for p in ours(build='As in The Lost Lid.', knobs=[dict(name='t', does='when the Spoon-Box opens')])], ['knobs: "spoon box"', 'build: "the lost lid"'])
+            self.assertEqual([p for p in M.problems(CARD, {'jam-jar': (CARD, d), 'thought-bubble': (None, '')}) if 'your own' in p], [])               # one's own card has Agnes in its call
+
     def test_a_broken_one_is_named_and_the_others_are_there(self):
         self.put('{"format": 1,', 'jam-jar'); out = self.run_('list'); self.assertIn('letters-pour-in: ', out); self.assertIn('jam-jar', out); self.assertIn('does not read', out); self.assertIn('does not read', self.run_('show', 'jam-jar', code=2))
 
@@ -87,7 +108,7 @@ class Moments(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(FF) and shutil.which(PROBE), 'needs ffmpeg')
 class Clip(Moments):
-    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_your_own_wins = None
+    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_a_way_to_tell_it = test_no_name_of_the_owners_goes_out = test_your_own_wins = None
 
     def film(self, size='270x480', sound=True):
         """An upright film: a red second, a green one from frame 24 to 71, blue after that; its lower quarter is white, as captions are"""

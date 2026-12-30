@@ -19,7 +19,8 @@ library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a c
     find(text, cards) -> [(points, card)]      the best first
     cards() -> ({id: (card, folder)}, [faults])    a card that can't be read is a fault, and nothing else
     kit() -> {name: [(where, {argument: default as it is written}, what it takes besides (Rest), is a method)]}     by reading the files: Blender isn't needed
-    problems(card, folder, all_) -> [str]
+    problems(card, all_) -> [str]
+    private(card) -> [(where, name)]           names that are the owner's alone: a shipped card has none
 Standard library only. Tested by tools/blender/test_moment.py and the app's scripts/blender-moments-test.ts."""
 import argparse, ast, collections, datetime, functools, json, os, re, shutil, subprocess, sys, unicodedata
 
@@ -105,6 +106,29 @@ def shape(card, folder):
     return out + ([f'{", ".join(sorted(more))}: no part of a card'] if more else [])
 
 
+def own_names():
+    """What is the owner's alone and never goes out with the app: their characters, the titles of their films (of two words and more: one can be any
+    word), and what stands in <library>/moments/private.txt, a line each"""
+    lib = styles.library_root(); out = []
+    for d in sorted(os.listdir(os.path.join(lib, 'models'))) if os.path.isdir(os.path.join(lib, 'models')) else ():
+        try:
+            with open(os.path.join(lib, 'models', d, 'meta.json'), encoding='utf-8') as fh: out += [d, str(json.load(fh).get('name') or '')]
+        except (OSError, ValueError, AttributeError): out.append(d)
+    films = os.path.join(os.path.dirname(lib), 'films'); out += [d for d in (sorted(os.listdir(films)) if os.path.isdir(films) else ()) if '-' in d]
+    try:
+        with open(os.path.join(lib, 'moments', 'private.txt'), encoding='utf-8') as fh: out += fh.read().split('\n')
+    except OSError: pass
+    return list(dict.fromkeys(w for w in (' '.join(re.findall(r'\w+', x.lower())) for x in out) if len(w) > 2))
+
+
+def private(card):
+    """[(where, the name)] of what is the owner's alone in a card"""
+    def said(v, at=''):
+        if isinstance(v, str): yield at, ' ' + ' '.join(re.findall(r'\w+', v.lower())) + ' '
+        for k, x in v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else (): yield from said(x, at or str(k))
+    names = own_names(); return [(at, n) for at, text in said(card) for n in names if f' {n} ' in text]
+
+
 # ---- the code, as it is
 
 # places: how many arguments it takes without a name (None: any number); more: it takes others by name; to: the calls it hands those on to,
@@ -179,6 +203,7 @@ def problems(card, all_):
     out = [f'{k}: "{CODE.search(t)[0]}" is code: say it in plain words, and the rest in build' for k, t in plain if CODE.search(t)]
     out += [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
     out += [f'beats: there is no moment {b["moment"]}' for b in card.get('beats', []) if 'moment' in b and b['moment'] not in all_]
+    if all_.get(card['id'], (0, ''))[1].startswith(SHIPPED + os.sep): out += [f'{at}: "{name}" is a name of your own, and this card goes out with the app' for at, name in private(card)]
     if 'use' not in card: return out + (['knobs: there is no use that takes them'] if card.get('knobs') else [])
     try: called = calls(card['use'])
     except SyntaxError as e: return out + [f'use: is no Python: {e.msg} in line {e.lineno}']
