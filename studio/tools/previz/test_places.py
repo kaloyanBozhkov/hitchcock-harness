@@ -154,6 +154,15 @@ class InBlender(unittest.TestCase):
         self.assertEqual(line('POSTER'), 'POSTER False True WALL False True SOFA True'); self.assertEqual(line('LAMP'), 'LAMP -0.50 2'); self.assertEqual(line('TURNED'), 'TURNED True', 'a piece turns round its own middle'); out = json.loads(line('OUT')[4:]); self.assertIn('wall-N', out['1']); self.assertNotIn('sofa', out['2'])
         self.assertTrue(line('POP').startswith('POP'), said[-1500:]); pop, widest = float(line('POP').split()[1]), float(line('POP').split()[3]); self.assertGreater(pop, 1.1); self.assertLessEqual(widest, 1.0)
 
+    def test_what_hangs_in_a_room_is_there_though_the_lens_is_outside_and_a_cut_follows(self):
+        """the wall that the first shot looks past hides nothing; what the second one can't show is hidden there only (kit/pour.py)"""
+        said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S3', 4.0); R = room('den'); a, b = figure('ANNA'), figure('BEN')
+for f, s in zip((a, b), sorted(R.seats)): sit(f, 0, R.seat(s)); sit(f, 3.95, R.seat(s))
+x, y, *_ = R.seat(sorted(R.seats)[0]); shot('1', 0, 2.6, 66, (0, -2.8, 1.25), (0, y, 0.85), in_frame=['ANNA', 'BEN']); shot('2', 2.6, 4, 50, (1.4, -1.6, 1.3), (x, y, 0.9), in_frame=['ANNA', 'BEN'])
+P = pour_in('chat', many=12, t0=0.5, t1=2.0, stay='air'); there = lambda t: (S.sc.frame_set(F(t)), sum(not o.hide_render for o in P.objects))[1]; print('HANGS', len(P.objects), there(2.5), there(2.7))
+""", name='S3.py'); line = next((x for x in said.split('\n') if x.startswith('HANGS')), said[-3000:]); n, before, after = map(int, line.split()[1:]); self.assertGreater(n, 7); self.assertEqual(before, n); self.assertTrue(0 < after < n, line)
+
     def test_a_picture_that_fades_at_once_is_gone_on_the_next_frame(self):
         said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
 from kit.core import fcurves
