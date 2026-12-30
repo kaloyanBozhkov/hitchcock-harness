@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "the-odd-one-out",
+  "name": "The odd one out",
+  "kind": "story",
+  "means": "All of them can, and one can't.",
+  "says": ["one is different", "somebody is not like the others", "everybody can but me", "he is the only one", "feeling left out", "nobody else has this", "all eyes on one person", "wait, you can do that?", "what is normal for you is not for me"],
+  "when": "The story is about something that most people have and never think about, and one of them finds out.",
+  "not": "When the one is only laughed at: the others wonder, and then we are with the one. Not with fewer than two who can: then nobody is the odd one.",
+  "beats": [
+    {"what": "two or three who can, one after the other, each with the thing over the head", "seconds": [2, 3], "moment": "thought-bubble"},
+    {"what": "the one who can't: the bubble comes up and stays empty", "seconds": [2, 3], "moment": "thought-bubble"},
+    {"what": "everybody together, and all heads turn to that one", "seconds": [1.5, 2.5], "moment": "all-turn-to-one"},
+    {"what": "one of them, close, says what all of them think", "seconds": [2, 3]},
+    {"what": "the odd one, close: surprised that the others can", "seconds": [2, 3]}
+  ],
+  "build": "Each of the first ones gets a shot of its own of 0.8 s; the empty one stays longer, or nobody notices that it is empty. That all of them turn is one call: all_look_at().",
+  "seconds": [10, 14],
+  "sound": "a pop for each bubble, and silence for the empty one",
+  "needs": ["a place", "three people or more"],
+  "goes_with": ["thought-bubble", "all-turn-to-one", "the-first-three-seconds"]
+}

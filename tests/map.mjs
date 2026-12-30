@@ -202,6 +202,7 @@ export default [
   { file: 'scripts/waitlist-test.ts', tier: 'quick', covers: ['src/components/flow/waitList.ts', 'src/components/edit/left.ts', 'src/components/lib/flow.ts', 'src/components/lib/derive.ts', 'src/fixtures/day1.ts', 'src/fixtures/index.ts'], secs: 1 },
   { file: 'scripts/watch-guard-test.ts', tier: 'slow', covers: ['src/server/films/watcher.ts', 'src/server/films/state.ts', 'src/app/api/films/[film]/state/route.ts'], secs: 8 },
   { file: 'scripts/working-test.ts', tier: 'quick', covers: ['src/server/edit/working*.ts', 'src/components/edit/history.ts', 'src/server/edit/timeline.ts'], secs: 4 },
+  { file: 'scripts/while-shown-test.ts', tier: 'quick', covers: ['src/components/data/whileShown.ts', 'src/components/data/film.tsx', 'src/components/data/thread.tsx', 'src/components/notify/**'], secs: 1 },
   { file: 'scripts/words-test.ts', tier: 'quick', covers: ['src/server/edit/localWords.ts', 'scripts/words.ts'], secs: 3 },
   { file: 'scripts/workshop-cast-test.ts', tier: 'quick', covers: ['src/server/workshop/**', 'src/app/api/workshop/**', 'src/app/api/films/[film]/castables/**', 'src/server/library/models.ts', 'src/server/films/read/cast.ts', 'src/components/lib/castKinds.ts', 'src/components/lib/derive.ts', 'src/lib/video.ts', 'studio/tools/blender/cast_model.py', 'studio/tools/blender/model.py', 'studio/tools/blender/style.py', 'studio/styles/**'], secs: 10 },
   { file: 'scripts/workshop-guard-test.ts', tier: 'quick', covers: ['scripts/workshop-approve-hook.py', 'src/server/claude/almaSettings.ts'], secs: 3 },

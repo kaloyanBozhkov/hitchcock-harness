@@ -29,6 +29,7 @@ import { almaFetch, arrived, onPosted, outbound, subscribeOutbox } from './almaO
 import { pendingKey, settle, userIds, type PendingSend } from './pendingSends';
 import { keepThread, keptThread } from './keptStates';
 import { anchorOf, applyFrom, beforeHeld, fromTail, prependOlder, trimToTail, type Held } from './threadPages';
+import { whileShown } from './whileShown';
 import { TAIL_TURNS, type ThreadFacts, type ThreadPage } from '@/lib/threadTail';
 
 interface ThreadValue {
@@ -122,6 +123,7 @@ function mergeAll(list: ThreadEvent[], incoming: ThreadEvent[]): ThreadEvent[] {
   }
   return out;
 }
+const NO_ANSWER = 'The harness server is not answering';
 const ends = (e: ThreadEvent) => e.kind === 'result' || e.kind === 'error';
 
 /** A card seen within this long of its start is "seen starting": the spend rows already there are not its. */
@@ -223,6 +225,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       return extra.length ? { ...next, events: mergeAll(next.events, extra) } : next;
     });
     if (page.facts) setFacts(page.facts);
+    setError((e) => (e === NO_ANSWER ? undefined : e));   // it answers again
     return { ok: true, seq: page.seq };
   }, [film, take]);
 
@@ -272,15 +275,18 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
     const ac = new AbortController();
     let es: EventSource | undefined;
     // the first read: the kept copy's end read again from the start of its last turn, or the tail; the stream opens
-    // when it is back, from the place the read stood at
-    read(ac.signal)
-      .then((r) => {
-        if (!live) return;
-        if (r.ok) { setLoaded(true); setFresh(true); }
-        else { setError(r.error); setFresh(true); }
-        openStream(r.ok ? r.seq : undefined);
-      })
-      .catch(() => { if (live) { setError('The harness server is not answering'); setFresh(true); openStream(undefined); } });
+    // when it is back, from the place the read stood at. The same when the Back button brings the page back
+    const connect = () => {
+      lastHeard.current = Date.now();
+      read(ac.signal)
+        .then((r) => {
+          if (!live) return;
+          if (r.ok) { setLoaded(true); setFresh(true); }
+          else { setError(r.error); setFresh(true); }
+          openStream(r.ok ? r.seq : undefined);
+        })
+        .catch(() => { if (live) { setError(NO_ANSWER); setFresh(true); openStream(undefined); } });
+    };
     const heard = () => { lastHeard.current = Date.now(); };
     const modelIn = headerModel();
     const takeInfo = (i: ThreadInfo, from: 'answer' | 'stream') => { const m = live && modelIn(i, from); if (m) setModelState(m); };
@@ -325,7 +331,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
         flushAt ??= setTimeout(flush, 30);
       };
     };
-    lastHeard.current = Date.now();
+    const stop = whileShown(connect, () => { es?.close(); es = undefined; });
     const timer = setInterval(() => {
       const now = Date.now();
       const fast = now < fastUntil.current && (pending.current > 0 || now - postedAt.current < 15_000);
@@ -341,7 +347,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       fastUntil.current = Date.now() + FAST_POLL_FOR_MS;
       void refresh();
     });
-    return () => { live = false; ac.abort(); es?.close(); clearInterval(timer); clearTimeout(flushAt); offPosted(); };
+    return () => { live = false; ac.abort(); stop(); clearInterval(timer); clearTimeout(flushAt); offPosted(); };
   }, [film, read, refresh]);
 
   const out = useSyncExternalStore(subscribeOutbox, () => outbound(film) > 0, () => false);
@@ -449,7 +455,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
         return false;
       }
     } catch {
-      setError('The harness server is not answering');
+      setError(NO_ANSWER);
       return false;
     }
     // the turn and everything queued behind it are gone: stop waiting for their results
@@ -503,7 +509,7 @@ export function ThreadProvider({ film, children }: { film: string; children: Rea
       setReserve((x) => ({ on: true, hasKey: j.hasKey ?? true, onKey: x?.onKey ?? false }));
       return { ok: true };
     } catch {
-      return { ok: false, error: 'The harness server is not answering' };
+      return { ok: false, error: NO_ANSWER };
     }
   }, []);
   const stale = loaded && !freshRead;
