@@ -327,7 +327,8 @@ def one_line(F, l, S, sums):
         return dict(out, state='mine', script=l['words'], heard=l['heard'], at=at or {})
     src = os.path.join(F, l['recording'])
     got = hand_in(F, src, l, ['--lines', l['line']])
-    if got['state'] == 'words' and l.get('answer') == 'script' and folded(got['heard'], eq) == folded(l.get('heard') or '', eq):      # what they were shown, and nothing else
+    texts = [x['words'] for s in S.get('scenes', []) for x in s['lines']]; seen = lambda heard: fold_of([dict(text=t) for t in heard.split()], texts, eq)
+    if got['state'] == 'words' and l.get('answer') == 'script' and seen(got['heard']) == seen(l.get('heard') or ''):      # what they were shown, and nothing else
         got = hand_in(F, src, l, ['--said', l['line']])
     if got['state'] == 'words': got['fold'] = ' '.join(folded(got['heard'], eq))
     return dict(out, **got)

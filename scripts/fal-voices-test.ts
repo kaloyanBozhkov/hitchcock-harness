@@ -26,8 +26,8 @@ async function main(): Promise<void> {
   for (const test of TESTS) {
     const r = spawnSync(pythonBin(), [test, '-v'], { cwd: STUDIO, env, encoding: 'utf8' });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-    // unittest -v: "test_x (__main__.Case.test_x) ... ok", one line a case
-    for (const m of out.matchAll(/^(test_\S+) \(.*?\) \.\.\. (.+)$/gm)) console.log(`${m[2] === 'ok' ? 'ok' : 'FAIL'} · ${m[1]}`);
+    // unittest -v: "test_x (__main__.Case.test_x) ... ok", one line a case; what Python warns of meanwhile stands before the "ok"
+    for (const [, name, rest] of out.matchAll(/^(test_\S+) \(.*?\) \.\.\. ([^]*?)(?=^test_\S+ \(|^={20}|^-{20}|(?![^]))/gm)) console.log(`${/(?:^|\n)(?:ok|skipped .*|expected failure)\s*$/.test(rest) ? 'ok' : 'FAIL'} · ${name}`);
     if (r.status !== 0) {
       console.log(out.slice(-4000));
       throw new Error(`${path.basename(test)} failed (exit ${r.status})`);

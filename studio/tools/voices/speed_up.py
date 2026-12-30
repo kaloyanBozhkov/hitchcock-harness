@@ -38,7 +38,7 @@ for l in [l for l in todo if not l.get('own')]:
         l['transcript'], l['verified'] = None, False      # not checked: listen, or transcribe it
     else:
         tr = film.stt_text(src, film.language_of(S_, l.get('character'))); text = l.get('text') or l.get('line', '')
-        l['transcript'] = tr; l['verified'] = isinstance(tr, str) and film.canon(tr, EQ) == film.canon(text.replace('(beat)', ' '), EQ)
+        l['transcript'] = tr; l['verified'] = isinstance(tr, str) and film.says(tr, text.replace('(beat)', ' '), EQ)
     film.save_lines(F, L)
     print(f"{key(l)}: {d:.2f} s -> {l['seconds']:.2f} s (x{factor:.3f}), verified {l.get('verified')}"
           + ('  | now under 2 s: run pad_short.py' if l['seconds'] < 2.0 else ''))

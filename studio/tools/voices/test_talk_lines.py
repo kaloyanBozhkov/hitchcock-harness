@@ -141,6 +141,12 @@ class TheList(Spoon):
         W = self.words['P02']; self.hear('P02', W, invented=[len(W) - 1], times=[[w['start'], w['end']] for w in W])
         self.lines(('V01', 'C01', 'and yes it was silver and it was mine')); self.make(); self.assertEqual((self.places()[1], self.places('runs on')[1]), ({}, {}))
 
+    def test_a_range_and_a_year(self):
+        """as Whisper writes them, over several words of its own: all of them are the line's"""
+        self.hear('P01', [dict(text=t, start=k, end=k + 0.7, type='word', probability=0.9) for k, t in enumerate("In 2015. 1 -4 % of people can't. Good.".split())])
+        self.lines(('V01', 'C01', "One to four percent of people can't."), ('V02', 'C01', 'In twenty fifteen.'), ('V03', 'C01', "One four percent of people can't.")); self.make('--own', 'C01', '--talk', SLUG)
+        got = {**self.places()[1], **self.places('unwritten')[1], **self.places('runs on')[1]}; self.assertEqual(got, {'V01': ('P01-1', "1 -4 % of people can't."), 'V02': ('P01-1', 'In 2015.')})
+
     def test_another_language(self):
         """a Bulgarian number of three words is one; a character of another language takes nothing from an English part"""
         W = [dict(text=t, start=k, end=k + 0.7, type='word', probability=0.9) for k, t in enumerate('Да, двадесет и пет лъжици вчера.'.split())]
