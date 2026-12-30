@@ -16,19 +16,23 @@ import { LibThumb, PlayButton, usePlayer } from '@/components/library/FromLibrar
 import { audioOf, fileUrl, KIND_FOLDER, reusableById, useLibrary, type LibraryItem, type LibraryKind } from '@/components/library/data';
 import type { FilmRef } from '@/server/types';
 import { cn } from '@/lib/utils';
+import { Moments } from '@/components/library/Moments';
 import { usePresence } from '@/components/shell/Reveal';
 import { StepIntro } from '@/components/intro/StepIntro';
 
-type Tab = 'faces' | 'voices' | 'characters' | 'locations';
-const TABS: { t: Tab; name: string; kind: LibraryKind }[] = [
+type Tab = 'faces' | 'voices' | 'characters' | 'locations' | 'moments';
+/** Moments have no film, no pick and no status: a component of their own (library/Moments.tsx), and no `kind`. */
+const TABS: { t: Tab; name: string; kind?: LibraryKind }[] = [
   { t: 'faces', name: 'Faces', kind: 'face' }, { t: 'voices', name: 'Voices', kind: 'voice' },
   { t: 'characters', name: 'Characters', kind: 'character' }, { t: 'locations', name: 'Locations', kind: 'location' },
+  { t: 'moments', name: 'Moments' },
 ];
 const QUICK: Record<Tab, string[]> = {
   faces: ['Find faces like the lead of my last film', 'Which faces have I reused?'],
   voices: ['Find a voice near 150 Hz', 'Which voices have I reused?'],
   characters: ['Which characters have a video element?', 'What has the import found?'],
   locations: ['Find stone steps in a city', 'Which places have views?'],
+  moments: ['Which moment says that something is lost?', 'What fits the start of my reel?'],
 };
 
 const matches = (it: LibraryItem, q: string) => {
@@ -136,7 +140,7 @@ export function LibraryPage() {
   const shown = ofKind.filter((i) => (filmF === 'all' || i.film.slug === filmF) && (status === 'all' || i.status === status) && matches(i, q));
   const chosen = shown.find((i) => i.id === sel);
   const name = TABS.find((x) => x.t === tab)!.name;
-  const count = (t: Tab) => data?.counts?.[t];
+  const count = (t: Exclude<Tab, 'moments'>) => data?.counts?.[t];
 
   const choose = (it: LibraryItem) => {
     setSel(it.id);
@@ -150,21 +154,22 @@ export function LibraryPage() {
 
   return (
     <>
-      <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={`Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub="Across all films" />
+      <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={tab === 'moments' ? 'Things to look into before something new is made' : `Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub={tab === 'moments' ? 'Things that worked' : 'Across all films'} />
       <PageBody wide>
         <StageTitle kicker="Library · across all films" title={name}
-          sub="Everything picked or saved in any film. Reuse a face, a voice or a place instead of generating it again; every pick made in the harness lands here by itself." />
-        <StepIntro step="library" />
+          sub={tab === 'moments' ? 'Things that worked in a film. Find one by what it says before you make something new.' : 'Everything picked or saved in any film. Reuse a face, a voice or a place instead of generating it again; every pick made in the harness lands here by itself.'} />
+        {tab !== 'moments' && <StepIntro step="library" />}
 
         <div role="tablist" aria-label="Library sections" className="scroll flex gap-[18px] overflow-x-auto border-b border-line">
           {TABS.map((x) => (
             <button key={x.t} role="tab" type="button" aria-selected={tab === x.t} onClick={() => setTab(x.t)}
               className={cn('-mb-px h-9 flex-none cursor-pointer whitespace-nowrap border-b-2 text-[13px] font-medium', tab === x.t ? 'border-ink text-ink' : 'border-transparent text-sub hover:text-ink')}>
-              {x.name} <span className="font-normal tabular-nums text-mute">{count(x.t) ?? '—'}</span>
+              {x.name}{x.t !== 'moments' && <> <span className="font-normal tabular-nums text-mute">{count(x.t) ?? '—'}</span></>}
             </button>
           ))}
         </div>
 
+        {tab === 'moments' ? <Moments /> : <>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-[1_1_360px] flex-wrap gap-1.5" role="group" aria-label="Films">
             {[['all', 'All films'] as [string, string], ...filmsHere].map(([slug, title]) => (
@@ -292,6 +297,7 @@ export function LibraryPage() {
         <p className="m-0 text-[12.5px] leading-normal text-sub">
           “Save to the library” sits on each stage’s candidates, and every pick lands here by itself. This page is for finding and reusing: {live.length ? <>open <Link href={`/films/${live[0].slug}`} className="text-ink">{live[0].title}</Link> and use the “From the library” tab at a pick.</> : 'a film in progress takes it from its “From the library” tab.'}
         </p>
+        </>}
       </PageBody>
     </>
   );

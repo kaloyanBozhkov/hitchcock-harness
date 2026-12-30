@@ -101,6 +101,7 @@ export default [
   { file: 'scripts/master-read-time-test.ts', tier: 'quick', covers: ['src/components/edit/masters.ts', 'src/components/edit/fullsize.ts', 'src/server/edit/render.ts'], secs: 1 },
   { file: 'scripts/master-test.ts', tier: 'quick', covers: ['src/server/films/registry.ts', 'src/server/films/read/master.ts', 'src/server/films/read/post.ts', 'src/server/films/read/feed.ts', 'src/server/edit/state.ts', 'src/server/release/final.ts', 'src/components/edit/fullsize.ts', 'src/components/edit/sameCut.ts'], secs: 1 },
   { file: 'scripts/media-length-test.ts', tier: 'quick', covers: ['src/server/encoding.ts', 'src/app/api/media/route.ts'], secs: 1 },
+  { file: 'scripts/moments-page-test.ts', tier: 'quick', covers: ['src/server/library/moments.ts', 'src/app/api/library/moments/**', 'src/lib/momentSearch.ts', 'src/components/library/Moment*.tsx', 'studio/moments/**'], secs: 2 },
   { file: 'scripts/move-over-link-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts', 'src/components/edit/cleaned.ts', 'src/fixtures/cleaned.ts'], secs: 1 },
   { file: 'scripts/move-shot-test.ts', tier: 'quick', covers: ['src/components/edit/moveShot.ts', 'src/components/edit/dragTake.ts', 'src/components/edit/editMemory.ts'], secs: 2 },
   { file: 'scripts/multimove-test.ts', tier: 'quick', covers: ['src/components/edit/model.ts'], secs: 1 },
