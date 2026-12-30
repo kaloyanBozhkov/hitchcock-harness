@@ -95,7 +95,7 @@ function Body({ m, all, stills, onRefused, onShow }: Shown) {
           <h2 id="moment-name" className="m-0 text-[22px] font-semibold leading-tight tracking-[-0.01em] [overflow-wrap:anywhere]">{m.name}</h2>
           <p className="m-0 text-[17px] leading-normal text-ink-2 [overflow-wrap:anywhere]">{m.means}</p>
         </div>
-        {way && <Beats m={m} all={all} stills={stills} onRefused={onRefused} onShow={onShow} />}
+        {way && <Beats key={m.id} m={m} all={all} stills={stills} onRefused={onRefused} onShow={onShow} />}
         <CopyName key={m.id} name={m.name} />
         <Row label="When">{m.when}</Row>
         {m.not && <Row label="When not">{m.not}</Row>}
@@ -119,16 +119,21 @@ function Body({ m, all, stills, onRefused, onShow }: Shown) {
   );
 }
 
-export function MomentView({ m, onClose, ...rest }: Omit<Shown, 'm'> & { m?: Moment; onClose: () => void }) {
+export function MomentView({ m, onClose, onShow, ...rest }: Omit<Shown, 'm'> & { m?: Moment; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // how far down each one was when another was opened from it: back in it, one is at the shot one had tapped
+  const left = useRef(new Map<string, number>());
   const id = m?.id;
   useLayoutEffect(() => {
     const d = dialog.current;
     if (!d) return;
     if (id && !d.open) d.showModal();
     if (!id && d.open) d.close();
-    if (id) d.scrollTop = 0;
+    if (!id) { left.current.clear(); return; }
+    d.scrollTop = left.current.get(id) ?? 0;
+    left.current.delete(id);
   }, [id]);
+  const onward = (next: string) => { if (id) left.current.set(id, dialog.current?.scrollTop ?? 0); onShow(next); };
   return (
     <dialog ref={dialog} aria-labelledby="moment-name" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain border-0 bg-bg p-0 text-ink backdrop:bg-black/70 min-[761px]:m-auto min-[761px]:h-auto min-[761px]:max-h-[90dvh] min-[761px]:max-w-[880px] min-[761px]:rounded-[14px] min-[761px]:border min-[761px]:border-edge">
@@ -137,7 +142,7 @@ export function MomentView({ m, onClose, ...rest }: Omit<Shown, 'm'> & { m?: Mom
           <div className="sticky top-0 z-10 flex items-center bg-bg px-2 pb-1 pt-[max(4px,env(safe-area-inset-top))]">
             <button type="button" onClick={onClose} className="flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent px-2 text-[15px] text-ink-3 hover:text-ink"><IconChevronLeft size={18} />All moments</button>
           </div>
-          <Body m={m} {...rest} />
+          <Body m={m} onShow={onward} {...rest} />
         </>
       )}
     </dialog>

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
-import { findTyped } from '@/lib/momentSearch';
+import { findTyped, shelvesOf } from '@/lib/momentSearch';
 import type { Moment, MomentShelf } from '@/server/library/moments';
 import { Tap } from '@/components/record/parts';
 import { IconPlay, IconSearch } from '@/components/shell/icons';
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { WayTile } from './Beats';
 import { Loop } from './Loop';
 import { MomentView } from './MomentView';
+import { shelfWalk } from './shelfWalk';
 
 const CALM = '(prefers-reduced-motion: reduce)';
 const savesData = (): boolean => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
@@ -63,12 +64,6 @@ function Tile({ m, stills, rest, onRefused, onOpen }: { m: Moment; stills: boole
   );
 }
 
-const inAddress = (): string | undefined => new URLSearchParams(window.location.search).get('m') ?? undefined;
-/** So many were opened here one after the other, since the shelf: the phone's back button goes one back, and All moments all of them. */
-const STEPS = 'moments';
-const steps = (): number => Number((window.history.state as Record<string, unknown> | null)?.[STEPS]) || 0;
-const addressOf = (id?: string): string => `/library?tab=moments${id ? `&m=${id}` : ''}`;
-
 export function Moments() {
   const { shelf, error, again } = useShelf();
   const [asked, setAsked] = useState('');
@@ -76,27 +71,26 @@ export function Moments() {
   const stills = useStills() || refused;
   const first = useSearchParams().get('m') ?? undefined;
   const [open, setOpen] = useState(first);
+  const walk = useRef<ReturnType<typeof shelfWalk>>(null);
   useEffect(() => {
-    const back = () => setOpen(inAddress());
+    const its = shelfWalk(window);
+    walk.current = its;
+    const back = () => setOpen(its.arrived());
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
   const found = useMemo(() => findTyped(shelf?.moments ?? [], asked), [shelf, asked]);
-  const [effects, ways] = [found.filter((m) => m.kind === 'effect'), found.filter((m) => m.kind === 'story')];
+  const shelves = shelvesOf(found, shelf?.moments ?? []);
   const shown = shelf?.moments.find((m) => m.id === open);
   const field = useRef<HTMLInputElement>(null);
   const noSound = useCallback(() => setRefused(true), []);
 
   // at once, inside the tap: a phone lets a clip be heard only then
   const show = (id: string) => {
-    window.history.pushState({ [STEPS]: steps() + 1 }, '', addressOf(id));
+    walk.current?.to(id);
     flushSync(() => setOpen(id));
   };
-  const close = () => {
-    if (steps()) { window.history.go(-steps()); return; }
-    window.history.replaceState(null, '', addressOf());
-    setOpen(undefined);
-  };
+  const close = () => { if (walk.current?.toShelf()) setOpen(undefined); };
 
   return (
     <div className="flex flex-col gap-5">
@@ -114,22 +108,21 @@ export function Moments() {
       {!shelf && !error && <p className="m-0 text-[15px] text-sub">Opening the shelf…</p>}
       <p role="status" className="m-0 text-[15px] leading-normal text-sub empty:sr-only">{!shelf ? '' : !shelf.moments.length ? 'There are no moments here yet.' : !found.length ? 'Nothing here says that yet.' : ''}</p>
       {!!shelf?.moments.length && !found.length && <Tap onClick={() => { setAsked(''); field.current?.focus(); }} className="-mt-2 self-start px-4">Show all</Tap>}
-      {effects.length > 0 && (
-        <ul role="list" className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-6 p-0 min-[761px]:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] min-[761px]:gap-x-5">
-          {effects.map((m) => <Tile key={m.id} m={m} stills={stills} rest={!!shown} onRefused={noSound} onOpen={() => show(m.id)} />)}
+      {shelves.map(({ kind, moments }, i) => (kind === 'effect' ? (
+        <ul key={kind} role="list" className={cn('m-0 grid list-none grid-cols-2 gap-x-3 gap-y-6 p-0 min-[761px]:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] min-[761px]:gap-x-5', i > 0 && 'mt-4')}>
+          {moments.map((m) => <Tile key={m.id} m={m} stills={stills} rest={!!shown} onRefused={noSound} onOpen={() => show(m.id)} />)}
         </ul>
-      )}
-      {ways.length > 0 && (
-        <section aria-labelledby="ways" className={cn('flex flex-col gap-4', effects.length > 0 && 'mt-4')}>
+      ) : (
+        <section key={kind} aria-labelledby="ways" className={cn('flex flex-col gap-4', i > 0 && 'mt-4')}>
           <div className="flex flex-col gap-1">
             <h2 id="ways" className="m-0 text-[20px] font-semibold leading-tight tracking-[-0.01em]">Ways to tell it</h2>
             <p className="m-0 text-[15px] leading-normal text-sub">What comes after what, shot by shot.</p>
           </div>
           <ul role="list" className="m-0 grid list-none gap-x-8 gap-y-7 p-0 min-[761px]:grid-cols-[repeat(auto-fill,minmax(380px,1fr))]">
-            {ways.map((m) => <WayTile key={m.id} m={m} all={shelf!.moments} onOpen={() => show(m.id)} />)}
+            {moments.map((m) => <WayTile key={m.id} m={m} all={shelf!.moments} onOpen={() => show(m.id)} />)}
           </ul>
         </section>
-      )}
+      )))}
       {!!shelf?.broken.length && (
         <p className="m-0 text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">Left out, since the card can’t be read: {shelf.broken.map((b) => `${b.id} (${b.why})`).join('; ')}.</p>
       )}
