@@ -104,8 +104,9 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0)):
     import bpy
     from mathutils import Matrix, Vector
     from .cameras import SHOTS, cam_state
-    from .core import F, S, sec, set_interp, show
+    from .core import F, S, mat, sec, set_interp, show
     from .figures import FIGS, _body, _clips, _fig, clear_probes
+    from .picture import rgb
     from .pour import _line
     who = looks._name(fig)
     if who not in FIGS: _stop('there is no %s in the scene (there are: %s)' % (who, ', '.join(FIGS) or 'none'))
@@ -137,6 +138,7 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0)):
     for i, (a, rel, size_) in enumerate(rows):
         u0, u1, v0, v1 = cover(*size_, wide, high); xs, ys = [p[0] for p in ring], [p[1] for p in ring]; me = bpy.data.meshes.new('%s-screen-%d' % (root.name, i + 1)); me.from_pydata([(x, y, DEEP / 2 + 0.0006) for x, y in ring], [], [tuple(range(len(ring)))]); uv = me.uv_layers.new(name='uv')
         for j, (x, y) in enumerate(ring): uv.data[j].uv = u0 + (u1 - u0) * (x - min(xs)) / (max(xs) - min(xs)), v0 + (v1 - v0) * (y - min(ys)) / (max(ys) - min(ys))
+        me.materials.append(mat('phone-dark', tuple(float(v) for v in rgb(LENS))))          # (dark until build() gives it its picture: a finished take refuses what has no colour)
         o = bpy.data.objects.new(me.name, me); S.sc.collection.objects.link(o); o.parent = root; o['hh_poured'] = True; o.visible_shadow = False; sheets.append(o); MADE.append((o, rel))
         if i: show(o, 0, False); show(o, a, True)
         if i + 1 < len(rows): show(o, rows[i + 1][0], False)

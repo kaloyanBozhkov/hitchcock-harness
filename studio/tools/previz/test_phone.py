@@ -64,8 +64,8 @@ def reach(root, f, t):
 S.sc.frame_set(F(2.5)); lens = (Vector((0, -4, 1.0)) - p.matrix_world.translation).normalized(); aim = math.degrees(lens.angle(p.matrix_world.to_3x3().col[2]))
 S.sc.frame_set(F(2.5)); look = (eyes_world(b, 2.5) - q.matrix_world.translation); S.sc.frame_set(F(2.5)); own = math.degrees(look.angle(q.matrix_world.to_3x3().col[2]))
 no += [refused(a, 'c.png'), refused(a, '../x.png'), refused('CARL', 'a.png'), refused(a, 'a.png', t=9), refused(a, 'a.png', to='her'), refused(a, 7), refused(dog, 'a.png')]
-sys.modules['kit.phone'].build(); from kit.phone import record
-print('SAID', json.dumps(dict(no=no, seen=[there(t) for t in (0.4, 1.6, 2.5, 4.0)], hands={'ANNA': reach(p, a, 1.6), 'BEN': reach(q, b, 0.0), 'CUTE': reach(r, c, 2.0)}, aim=aim, own=own, back=max(math.dist(x, y) for t in before for x, y in zip(before[t], hand(a, t))), record=record(), painted=[len(o.data.materials) for o in (one, two)])))
+from kit.beauty import grey_left; bare = sorted({n for _, n in grey_left(S.sc, S.nf, {1, 30, 60, 118}) if n.startswith('phone')}); dark = [one.data.materials[0].name, two.data.materials[0].name]; sys.modules['kit.phone'].build(); from kit.phone import record
+print('SAID', json.dumps(dict(no=no, bare=bare, swapped=[o.data.materials[0].name != d for o, d in zip((one, two), dark)], seen=[there(t) for t in (0.4, 1.6, 2.5, 4.0)], hands={'ANNA': reach(p, a, 1.6), 'BEN': reach(q, b, 0.0), 'CUTE': reach(r, c, 2.0)}, aim=aim, own=own, back=max(math.dist(x, y) for t in before for x, y in zip(before[t], hand(a, t))), record=record(), painted=[len(o.data.materials) for o in (one, two)])))
 """
 
 
@@ -86,6 +86,8 @@ class InBlender(unittest.TestCase):
     def setUp(self): self.assertIsNotNone(self.said, self.log[-3000:])
 
     def test_it_comes_changes_and_goes(self): self.assertEqual(self.said['seen'], [[False] * 3, [True, True, False], [True, False, True], [False] * 3]); self.assertEqual(self.said['painted'], [1, 1])
+
+    def test_a_finished_take_finds_nothing_grey_on_it(self): self.assertEqual((self.said['bare'], self.said['swapped']), ([], [True, True]))
 
     def test_a_hand_is_behind_it_on_either_side(self):
         for n, (left, right) in self.said['hands'].items():
