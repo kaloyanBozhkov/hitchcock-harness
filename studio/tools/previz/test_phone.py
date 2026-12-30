@@ -1,4 +1,4 @@
-"""Offline tests of a phone in both hands, kit/phone.py's plain half; with a Blender here also a small scene.
+"""Offline tests of a phone in the hand, kit/phone.py's plain half; with a Blender here also a small scene.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_phone.py [-v]"""
 import json, math, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock

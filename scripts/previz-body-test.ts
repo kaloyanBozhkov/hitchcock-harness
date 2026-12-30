@@ -13,7 +13,7 @@
 // test_nametag: where a name stands over a head, how small it gets, and when it is left out (#190).
 // test_looks: everybody turns to one: who starts when, how far a head and the shoulders go, the eyes on the point (#275).
 // test_cheer: confetti that is before no face, in no shot, and comes to lie on the floor (#275).
-// test_phone: a phone in both hands: its shape, where it is, the hands behind it, the screen to the lens (#275).
+// test_phone: a phone in the hand: its shape, one hand or both, clear of the body and the face, the screen to the lens (#275).
 // test_faces: which mouth shape a frame shows and for how long, where the blinks go, and speech without its cues refused (#22).
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';

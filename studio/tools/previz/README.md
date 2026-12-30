@@ -624,15 +624,19 @@ They hop a little as they do (`hops=False`: not). No bit is before a face, in no
 to a face. The others stay lying on the floor and the furniture. In a wide shot they are larger by themselves; `size` is times that. Also `colours`, `seed`, and `spread` for how nearly together the arms go up.
 `examples/moments/hooray/scene.py` shows it in 4.6 s.
 
-## A phone in both hands
+## A phone in the hand
 ```python
 phone(anna, 'pictures/app.png')                                 # there from the first frame to the last, its screen to the lens
 phone(anna, [(0, 'pictures/a.png'), (3.2, 'pictures/b.png')], t=2.0, until=5.0)     # the hands come up from 2 s on; at 3.2 s something else is on it; from 5 s they put it away
-phone(anna, 'pictures/app.png', to='self')                      # she reads it herself, her head bent to it
+phone(anna, 'pictures/app.png', to=[(0, 'self'), (2.2, 'us')])  # she reads it, her head bent to it, and shows it to us from 2.2 s on
 ```
-After the pose, the talk and the shots (`kit/phone.py`). The picture is an upright file of the film's; the phone takes its shape, and it shines in its own colours whatever the light. It is before the chest and under the
-chin, turned to the lens of the shot that is on as it comes up, 35 degrees at most, and goes along with the body. `size` 0.5 to 3; `at=(0.1, 0.2)` moves it to the figure's left and up, in arms. Thick arms don't come together:
-the phone gets wider for them, and a line says so when that isn't enough (a cube body). Another line names a shot that cuts the phone. The take json's `phones` has who holds one, when, and what is on it.
+After the pose, the talk and the shots (`kit/phone.py`). The picture is an upright file of the film's; the phone takes its shape, and it shines in its own colours whatever the light. A picture that is cut a lot is named.
+- **Who holds it how.** In both hands before the chest when both get behind it. Short or thick arms don't: then in one, clear of the body and the face, the other at rest, and larger, as the hand is. `hands=` says which (`'both'`, `'L'`, `'R'`).
+  It lies against the hand's own surface. Where no arm can hold it, the run stops with a line: it never floats.
+- **Turned** to the lens of the shot that is on as it comes up, 35 degrees at most, and it stays so and goes along with the body: after a cut to another side, `to=[(0, 'us'), (4.0, 'us')]` turns it anew at 4 s.
+- `size` 0.5 to 3; `at=(0.1, 0.2)` moves it to the figure's left and up, in arms. A line names a shot that cuts it. It is there as the hand is up; from the first frame on (`t=0`) nobody sees it come.
+- The take json's `phones` has who holds one, in which hand, when, what is on it, and to whom it is turned.
+
 `examples/moments/phone-in-hands/scene.py` shows it in 4 s.
 
 ## Backgrounds
