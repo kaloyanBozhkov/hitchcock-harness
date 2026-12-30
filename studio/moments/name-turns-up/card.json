@@ -9,12 +9,13 @@
   "not": "For everybody in a crowd at once. Not when the audience knows the name from before.",
   "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', second='from the bakery', t=2.0)",
   "knobs": [
-    {"name": "t", "does": "the second it turns over"},
-    {"name": "second", "does": "a small line under the name"},
-    {"name": "size", "does": "of the letters"},
-    {"name": "colour", "does": "of the name"},
+    {"name": "t", "does": "when it turns over"},
+    {"name": "second", "does": "what stands in small letters under the name"},
+    {"name": "size", "does": "how big the name is"},
+    {"name": "colour", "does": "the colour of the name"},
     {"name": "rim", "does": "how strong the dark edge round the letters is"}
   ],
+  "build": "Both calls come after figure() and before the shots. size: 'small', 'normal', 'large', 'huge', or a number from 0.6 to 3; rim: 1 to 4. close_up() and two_shot() leave no room for a name; thinking_shot() does.",
   "seconds": [2, 4],
   "sound": "a small bright note as it turns over",
   "needs": ["a character"],

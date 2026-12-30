@@ -11,6 +11,8 @@ from the studio folder with `.venv/bin/python`.
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
   `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
+- `moment.py`: things that worked in a film, found by what they say (Moments, below). `moment.py find "messages pouring in"`, `list`, `show <id>`, `check`,
+  `clip <id> --from <video> --at 40.9 --to 45.2`. Tested by `test_moment.py` and the app's `scripts/blender-moments-test.ts`.
 - `movement_check.py`: a movement tried on a cute, a blocky and an adult body before it goes into the library (Movements, below).
   `movement_check.py <name | path> [--on cute,blocky] [--no-clips]`, and `movement_check.py body <cute | blocky | adult> --film <film> --tag <TAG>`. Tested by `test_movement_check.py`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
@@ -419,6 +421,40 @@ It writes `scratch.nosync/movement-check/<name>/check.json` and a small clip a b
 - **What it has found:** a facepalm played small went 2 cm into the cheek, as the head came only part of the way to the hand. A movement that lays a hand on the body now keeps its
   head and spine at full size, whatever `size` is.
 - **On 28 Dec 2026** `wave`, `anger`, `cry` and `happy` suit all three as written; `facepalm` suits the adult as written, and the cute and the blocky baker in its short way; `laugh` suits the cute baker and the adult as written, and the blocky one in its short way.
+
+## Moments
+
+A moment is something that worked in a film and can be used again: letters that pour in, a word that springs up letter by letter. It is a card, which says what it
+means, when it fits and when not, and shows the call. The code stays in the kit (`tools/previz/kit/`). **Look here before you make an effect anew:**
+
+```bash
+python3 tools/blender/moment.py find "something is lost piece by piece"
+```
+
+| Home | What |
+|---|---|
+| `moments/<id>/card.json` in this studio | shipped with the app, which is public: nobody's own characters, names or pictures in it |
+| `<library>/moments/<id>/card.json` | your own; it wins over a shipped one of the same id |
+| `<library>/moments/<id>/clip.mp4`, `clip.json` | how it looks, for shipped ones, too: 4:5, 432 x 540, 6 s at most. Only here, as it shows your characters |
+
+```json
+{"format": 1, "id": "name-turns-up", "name": "??? becomes a name", "kind": "effect",
+ "means": "Now I know who you are.", "says": ["remembering a name", "a stranger becomes a friend"],
+ "when": "Somebody is a stranger to the one who looks, and then is not.", "not": "For everybody in a crowd at once.",
+ "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', t=2.0)", "knobs": [{"name": "t", "does": "when it turns over"}],
+ "build": "Both calls come after figure() and before the shots.",
+ "seconds": [2, 4], "sound": "a small bright note", "needs": ["a character"], "goes_with": ["thought-bubble"]}
+```
+
+- `says`: six to ten phrases in the words somebody would look for it with; `find` goes by them and by `means` first, then the name, then `when`. A phrase that finds the wrong
+  one, or nothing, goes on the card and into `moments/search-cases.json`, which holds the tool and the app's page to the same answers.
+- `use` is the real call, to be copied. It has no defaults on it: `show` reads them from the code. An effect with no `use` was made for one film so far.
+- The owner reads the card on the page: every sentence in plain words, and each knob's `does` a phrase that stands alone ("how blurry it is"). `check` finds code in them. Values, and
+  which call to take, go into `build`, for whoever builds it.
+- A `story` is an order of shots and no function: `beats` in place of `use` and `knobs`, `[{"what": "three who can, one after the other", "seconds": [1, 2], "moment": "thought-bubble"}]`.
+- `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
+- `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
+  top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
 
 ## Models
 

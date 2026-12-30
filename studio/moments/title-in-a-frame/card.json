@@ -9,12 +9,13 @@
   "not": "Never before the hook. Not longer than a second, and not with a line that has to be heard at the same time.",
   "use": "R.picture('poster', 'pictures/beach.png')\nR.fade('poster', 0)\ntitle_in(R, 'poster', 'THE LOST KEYS', number=2, t0=0, t1=0.8)\nshot('T2', 0, 0.8, in_frame=[], **frame_view(R, 'poster', 0, 0.8))\nR.fade('poster', 0.8, to='picture')",
   "knobs": [
-    {"name": "number", "does": "a small number over it; left out: none"},
-    {"name": "font", "does": "a font file of the film, or a font of the Mac"},
-    {"name": "colour", "does": "of the letters"},
-    {"name": "share", "does": "how much of the picture's width the frame fills at the end"},
-    {"name": "to", "does": "what the paper turns into: the picture of the next part, or a colour"}
+    {"name": "number", "does": "whether a small number stands over it"},
+    {"name": "font", "does": "which font it is in"},
+    {"name": "colour", "does": "the colour of the letters"},
+    {"name": "share", "does": "how close the camera comes to the frame"},
+    {"name": "to", "does": "what the paper turns into afterwards: a picture of the next part, or a colour"}
   ],
+  "build": "share: how much of the picture's width the frame fills at the end. to='picture' is the one that R.picture() gave it. A \\n in the title breaks the line; else it is broken so that the letters get as large as they can.",
   "seconds": [0.8, 2],
   "sound": "a page turning, or one note",
   "needs": ["a place with a picture frame"],

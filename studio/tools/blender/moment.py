@@ -34,6 +34,7 @@ SMALL = set('a an and are as at be but by for from has have i in is it its me my
 POINTS = (('means', 3), ('says', 3), ('name', 2), ('when', 1))
 FEW = 3                                                 # find shows so many
 SIZE, LONGEST, FREE = (432, 540), {'effect': 6.0, 'story': 8.0}, 2e9
+CODE = re.compile(r'\w+(_\w+)+|\w+\(|[=/\\]|\bNone\b')              # what whoever looks for a moment should not have to read
 MADE_ONCE = 'Made for one film so far: there is no call yet.'
 NOTHING = 'Nothing fits. Make it new, and say so in the plan.'
 
@@ -93,13 +94,13 @@ def shape(card, folder):
     want('format', lambda v: v == 1, 'is 1'); want('id', lambda v: isinstance(v, str) and ID.fullmatch(v) and v == folder, f'is the name of its folder, {folder}: small letters, digits and hyphens')
     want('kind', lambda v: v in ('effect', 'story'), 'is effect or story'); want('says', texts, 'is a list of phrases'); want('seconds', span, 'is [the least, the most]')
     for k in ('name', 'means', 'when', 'not'): want(k, text, 'is a text')
-    for k in ('use', 'sound'): want(k, text, 'is a text', False)
+    for k in ('use', 'build', 'sound'): want(k, text, 'is a text', False)
     for k in ('needs', 'goes_with'): want(k, lambda v: v == [] or texts(v), 'is a list of texts', False)
     want('knobs', lambda v: isinstance(v, list) and all(isinstance(k, dict) and set(k) == {'name', 'does'} and all(map(text, k.values())) for k in v), 'is a list of {name, does}', False)
     want('beats', lambda v: isinstance(v, list) and v and all(isinstance(b, dict) and text(b.get('what')) and span(b.get('seconds')) and set(b) <= {'what', 'seconds', 'moment'} for b in v), 'is a list of {what, seconds, moment}', card.get('kind') == 'story')
     if card.get('kind') == 'story' and ('use' in card or 'knobs' in card): out.append('a story has beats, and no use or knobs')
     if card.get('kind') == 'effect' and 'beats' in card: out.append('an effect has no beats')
-    more = set(card) - {'format', 'id', 'name', 'kind', 'means', 'says', 'when', 'not', 'use', 'knobs', 'beats', 'seconds', 'sound', 'needs', 'goes_with'}
+    more = set(card) - {'format', 'id', 'name', 'kind', 'means', 'says', 'when', 'not', 'use', 'knobs', 'build', 'beats', 'seconds', 'sound', 'needs', 'goes_with'}
     return out + ([f'{", ".join(sorted(more))}: no part of a card'] if more else [])
 
 
@@ -143,7 +144,9 @@ def knobs(card):
 
 
 def problems(card, all_):
-    out = [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
+    plain = [(k, t) for k in ('name', 'means', 'when', 'not', 'sound', 'says', 'needs') for t in ([card[k]] if isinstance(card.get(k), str) else card.get(k, []))] + [(f'knobs: {k["name"]}', k['does']) for k in card.get('knobs', [])] + [('beats', b['what']) for b in card.get('beats', [])]
+    out = [f'{k}: "{CODE.search(t)[0]}" is code: say it in plain words, and the rest in build' for k, t in plain if CODE.search(t)]
+    out += [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
     out += [f'beats: there is no moment {b["moment"]}' for b in card.get('beats', []) if 'moment' in b and b['moment'] not in all_]
     if 'use' not in card: return out + (['knobs: there is no use that takes them'] if card.get('knobs') else [])
     try: called = calls(card['use'])
@@ -175,6 +178,7 @@ def shown(card, whole=False):
         out += ['  use:'] + [f'    {l}' for l in card['use'].split('\n')] + ['  what can be changed:'] * bool(card.get('knobs'))
         out += [f'    {name}' + (f' = {default}' if default is not None else '') + f': {does}' for name, does, default in knobs(card)]
     else: out.append(f'  {MADE_ONCE}')
+    if 'build' in card: out.append(f'  to build it: {card["build"]}')
     out.append(f'  how long: {seconds(card["seconds"])}' + (f' · sound: {card["sound"]}' if 'sound' in card else ''))
     if card.get('needs'): out.append(f'  needs: {", ".join(card["needs"])}')
     if card.get('goes_with'): out.append(f'  goes with: {", ".join(card["goes_with"])}')
@@ -188,21 +192,23 @@ def ff(name): return os.environ.get('HARNESS_' + name.upper()) or name
 
 
 def clip(card, video, start, end, down):
-    """Cuts it, whole or not at all; its path. down: how far down the picture the 4:5 part begins, 0 at the top, 1 at the bottom."""
+    """Cuts it, whole or not at all; (its path, how long it is). down: how far down the picture the 4:5 part begins, 0 at the top, 1 at the bottom."""
     if not os.path.isfile(video): sys.exit(f'there is no video {video}')
-    r = subprocess.run([ff('ffprobe'), '-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', video], capture_output=True, text=True); info = json.loads(r.stdout or '{}')
+    r = subprocess.run([ff('ffprobe'), '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate:format=duration', '-of', 'json', video], capture_output=True, text=True); info = json.loads(r.stdout or '{}')
     pic = next((s for s in info.get('streams', []) if s['codec_type'] == 'video'), None)
     if not pic: sys.exit(f'{os.path.basename(video)} is no video')
     long = float(info['format']['duration']); end = min(end, long) if end <= long + 0.1 else end; most = LONGEST[card['kind']]
     if not 0 <= start < end <= long: sys.exit(f'--at and --to are seconds of the video, 0 to {long:.2f}, the first one smaller')
     if not 0.5 <= end - start <= most + 1e-6: sys.exit(f'a clip is 0.5 to {most:g} s long, and this is {end - start:.2f}')
+    # by whole frames, or the last one is the first of the next shot: from is the first that is in it, to the first that isn't
+    a, _, b = pic['avg_frame_rate'].partition('/'); fps = float(a) / float(b or 1); first, n = round(start * fps), max(1, round(end * fps) - round(start * fps)); start, end = first / fps, (first + n) / fps
     folder = os.path.join(library_dir(), card['id']); root = folder
     while not os.path.isdir(root): root = os.path.dirname(root)
     if shutil.disk_usage(root).free < FREE: sys.exit('less than 2 GB are free: no clip is made')
     w, h = pic['width'], pic['height']; cw, ch = (w, w * SIZE[1] / SIZE[0]) if w * SIZE[1] <= h * SIZE[0] else (h * SIZE[0] / SIZE[1], h); even = lambda v: 2 * int(v / 2 + 1e-6)
     sound = any(s['codec_type'] == 'audio' for s in info['streams']); os.makedirs(folder, exist_ok=True); half = os.path.join(folder, f'.clip-{os.getpid()}.mp4')
     try:
-        subprocess.run([ff('ffmpeg'), '-y', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', video, '-map', '0:v:0', *(['-map', '0:a:0', '-c:a', 'aac', '-b:a', '96k', '-ac', '2'] if sound else []),
+        subprocess.run([ff('ffmpeg'), '-y', '-v', 'error', '-nostdin', '-ss', f'{max(0.0, start - 0.4 / fps):.4f}', '-i', video, '-t', f'{end - start:.4f}', '-map', '0:v:0', '-frames:v', str(n), '-r', pic['avg_frame_rate'], *(['-map', '0:a:0', '-c:a', 'aac', '-b:a', '96k', '-ac', '2'] if sound else []),
                         '-vf', f'crop={even(cw)}:{even(ch)}:{even((w - cw) / 2)}:{even((h - ch) * down)},scale={SIZE[0]}:{SIZE[1]}:flags=lanczos,setsar=1', '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-pix_fmt', 'yuv420p', '-map_metadata', '-1', '-movflags', '+faststart', half], check=True)
         with open(half + '.json', 'w', encoding='utf-8') as fh:
             json.dump({'format': 1, 'from': 'film', 'video': os.path.basename(video), 'at': [round(start, 3), round(end, 3)], 'seconds': round(end - start, 3), 'sound': sound, 'made': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')}, fh, indent=1, ensure_ascii=False)
@@ -211,7 +217,7 @@ def clip(card, video, start, end, down):
     finally:
         for p in (half, half + '.json'):
             if os.path.exists(p): os.remove(p)
-    return os.path.join(folder, 'clip.mp4')
+    return os.path.join(folder, 'clip.mp4'), end - start
 
 
 def main():
@@ -222,13 +228,17 @@ def main():
     A = ap.parse_args(); all_, faults = cards(); asked = A.id if isinstance(getattr(A, 'id', None), list) else [A.id] if getattr(A, 'id', None) else []
     if A.do != 'check': [print(f, file=sys.stderr) for f in faults]
     for i in asked:
-        if i not in all_: print(f'there is no moment {i}' + (': ' + ', '.join(sorted(all_)) if all_ else '') if not any(f'{os.sep}{i}{os.sep}' in f for f in faults) else '\n'.join(f for f in faults if f'{os.sep}{i}{os.sep}' in f), file=sys.stderr); sys.exit(2)
+        if i in all_: continue
+        its = [f for f in faults if f'{os.sep}{i}{os.sep}card.json: ' in f]
+        if its and A.do == 'check': print('\n'.join(its)); sys.exit(1)
+        if not its: print(f'there is no moment {i}: {", ".join(sorted(all_))}', file=sys.stderr)
+        sys.exit(2)
     if A.do == 'find': print('\n\n'.join(shown(c) for _, c in find(' '.join(A.text), [c for c, _ in all_.values()])[:FEW]) or NOTHING)
     elif A.do == 'list': print('\n'.join(f'{i}: {c["means"]}' + ('' if c['kind'] == 'story' or 'use' in c else '  (made for one film so far)') for i, (c, _) in sorted(all_.items())) or 'no moment yet')
     elif A.do == 'show': print(shown(all_[A.id][0], whole=True))
     elif A.do == 'clip':
         if not 0 <= A.down <= 1: sys.exit('--down is 0 to 1')
-        p = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {A.to - A.at:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
+        p, long = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {long:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
     else:
         out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for i, (c, d) in sorted(all_.items()) if not asked or i in asked for p in problems(c, all_)]
         print('\n'.join(out) or f'ok: {len(asked or all_)} moment{"" if len(asked or all_) == 1 else "s"}'); sys.exit(1 if out else 0)
