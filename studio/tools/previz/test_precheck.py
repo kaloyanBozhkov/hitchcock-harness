@@ -54,5 +54,29 @@ class Check(unittest.TestCase):
         self.assertEqual(self.run_it('medium close-up', 2.27)[0], [])
 
 
+class Moments(unittest.TestCase):
+    """a Blender film's scene file says what it took from the shelf; the reminder stops nothing"""
+    def run_it(self, line, brief='- Video: Blender, style cute', facts=None):
+        with tempfile.TemporaryDirectory() as film:
+            for p, text in (('brief.md', '# The Spoon\n\n- Title: The Spoon\n%s\n' % brief), ('generations/S1/S1-scene.md', None if line is None else '# S1\n\n%s\n\n### SHOT 1\nShe waits.\n' % line),
+                            ('previz/S1/S1-facts.json', json.dumps(dict(dict(generation='S1', title='', duration=4.0, ratio='9:16', res=[1080, 1920], written='2026-12-30T00:00:00', script=None, built_from={}, shots=[], panels=[], moves=[], lines=[], people={}), **(facts or {}))))):
+                if text is None: continue
+                os.makedirs(os.path.join(film, os.path.dirname(p)), exist_ok=True)
+                with open(os.path.join(film, p), 'w') as fh: fh.write(text)
+            r = subprocess.run([sys.executable, os.path.join(HERE, 'precheck.py'), film, 'S1'], capture_output=True, text=True); self.assertIn('PRECHECK S1', r.stdout, r.stderr); return r.stdout, r.returncode
+
+    def test_a_scene_file_without_the_line(self):
+        for line in ('', 'Moments:', 'The moments: she waits', '## Shots'):
+            out, code = self.run_it(line); self.assertIn('WARN  moments S1-scene.md: no "Moments:" line', out, line); self.assertIn('1 warning(s) (moments 1)', out); self.assertEqual(code, 0, line)
+        late = dict(lines=[dict(who='ANNA', text='one two three four five six seven', t=[0.0, 0.5])]); out, code = self.run_it('', facts=late); self.assertIn('moments 1', out); self.assertIn('timing 1', out); self.assertEqual(code, 1)     # another one counts as ever
+
+    def test_with_it_or_not_asked(self):
+        with open(os.path.join(HERE, '..', '..', '..', 'recipes', 'blender-film.md'), encoding='utf-8') as fh: shown = [l.strip().strip('`') for l in fh if l.startswith('`Moments: ')]
+        self.assertTrue(shown)
+        for line in (*shown, 'Moments: none', '**Moments:** thought-bubble', '- **Moments**: none', 'moments: new: a wave, as nobody waves there'): self.assertNotIn('moments', self.run_it(line)[0].replace(line, ''), line)
+        self.assertNotIn('moments', self.run_it('', '- Aspect ratio: 9:16')[0]); self.assertNotIn('moments', self.run_it('', '- Video: Blender, style cute\n- Video for S1: Higgsfield')[0]); self.assertIn('moments', self.run_it('', '- Video for S1: Blender, style cute')[0])
+        self.assertNotIn('moments', self.run_it(None)[0])                                              # no scene file at all
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -3,7 +3,7 @@
     .venv/bin/python tools/previz/precheck.py <film> <G> [--write] [--json <out>] [--quiet]
 It reads <film>/previz/<G>/<G>-facts.json (what the cameras see, measured in the built scene by the kit), the scene file
 generations/<G>/<G>-scene.md, the newest storyboard version (board.json, panels), the newest take json, locations/views.md and
-the scene before's facts, and prints one line per miss, grouped by check, then a count. Exit code 1 when there is a WARN.
+the scene before's facts, and prints one line per miss, grouped by check, then a count. Exit code 1 when there is a WARN (but for moments).
 
 The checks, for every shot:
   size      the shot's size, from how many frame heights its subject's height makes (of one with a big head, from how large its
@@ -23,11 +23,14 @@ The checks, for every shot:
   plate     a shot standing off the plate its painted view was painted over (views.md's camera column, views_cams.py)
   stale     the newest take or storyboard older than a change to what the scene is built from (a shared script, a room)
   carried   captions carried from an earlier version and not written again from the new frame
+  moments   a Blender film's scene file with no "Moments:" line, which says what was taken from the shelf (tools/blender/moment.py)
+            and what is new; "none" is an answer. A reminder: it is the one WARN that leaves the exit code at 0
 --write (proposal 1): writes the kit's line into every shot of the scene file, from the numbers ("*Previz numbers (kit):
 size, lens, camera place, who is in frame and the look directions*", replaced on every run, never edited by hand), and the
 board's camera lines. The builder then writes only what numbers cannot say."""
 import glob, json, math, os, re, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blender')]
+import film_video
 from views_cams import view_cameras
 from kit.body import SIZES, shot_size
 from kit.film import Film
@@ -38,6 +41,7 @@ SIZE_WORDS = [('extreme close-up', 0), ('extreme close', 0), ('ecu', 0), ('mediu
               ('cowboy', 4), ('close-up', 1), ('close up', 1), ('close', 1), ('medium', 3), ('mid shot', 3), ('wide', 5),
               ('long shot', 5), ('establishing', 5), ('two-shot', None), ('insert', None)]
 KIT_LINE = '*Previz numbers (kit'
+MOMENTS = re.compile(r'^[ \t>*-]*moments\**[ \t]*:[ \t*]*\S', re.I | re.M)
 LOOK_ASK = re.compile(r'into the lens|to the lens|at the lens|into camera|to camera|at camera|down the lens', re.I)
 
 
@@ -46,6 +50,12 @@ def natural(s): return [int(x) if x.isdigit() else x for x in re.split(r'(\d+)',
 
 def load(p):
     with open(p) as fh: return json.load(fh)
+
+
+def in_blender(film, G):
+    """whether the film's brief has this scene made in Blender"""
+    brief = film_video.read_film(film)
+    return bool(brief) and film_video.video_of(film_video.brief_video(brief[1])[0] or film_video.default_video(), G)['backend'] == 'blender'
 
 
 # ------------------------------------------------------------------ the scene file
@@ -384,6 +394,9 @@ def check_all(film, G, opts):
     if sb:
         bf = os.path.join(sb[-1], 'built-from.json')
         stale(load(bf).get('built_from') if os.path.exists(bf) else None, os.path.getmtime(os.path.join(sb[-1], 'panels.json')) if os.path.exists(os.path.join(sb[-1], 'panels.json')) else 0, 'storyboard ' + os.path.basename(sb[-1]))
+    # moments
+    if md and not MOMENTS.search(md) and in_blender(film, G):
+        R.add('moments', '%s-scene.md' % G, 'no "Moments:" line: look on the shelf (tools/blender/moment.py find "what it should say"), then say what you took and what is new, or "Moments: none"')
     return F_, R, S_, md, mdp, board, sb
 
 
@@ -444,7 +457,7 @@ def main():
                 if not s.get('camera_by_hand') and str(s.get('shot')) in kit and s.get('camera') != kit[str(s['shot'])]: s['camera'] = kit[str(s['shot'])]; n += 1
             with open(os.path.join(sb[-1], 'board.json'), 'w') as fh: json.dump(board, fh, indent=1)
             print('precheck: %d camera line(s) of %s/board.json written from the scene' % (n, os.path.basename(sb[-1])))
-    order = ['size', 'sight', 'lens', 'line', 'reach', 'inside', 'timing', 'panels', 'claims', 'plate', 'stale', 'carried']
+    order = ['size', 'sight', 'lens', 'line', 'reach', 'inside', 'timing', 'panels', 'claims', 'plate', 'stale', 'carried', 'moments']
     nw = 0
     if '--quiet' not in a:
         for c in order:
@@ -454,7 +467,7 @@ def main():
     print('PRECHECK %s: %s' % (G, 'ok' if not nw else '%d warning(s) (%s)' % (nw, ', '.join('%s %d' % (c, sum(1 for x in R.items if x['check'] == c and x['level'] == 'WARN')) for c in order if any(x['check'] == c and x['level'] == 'WARN' for x in R.items)))))
     if '--json' in a:
         with open(a[a.index('--json') + 1], 'w') as fh: json.dump(dict(generation=G, facts_written=F_['written'], items=R.items), fh, indent=1)
-    sys.exit(1 if nw else 0)
+    sys.exit(1 if any(x['level'] == 'WARN' and x['check'] != 'moments' for x in R.items) else 0)
 
 
 if __name__ == '__main__':

@@ -446,6 +446,8 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
  "seconds": [2, 4], "sound": "a small bright note", "needs": ["a character"], "goes_with": ["thought-bubble"]}
 ```
 
+- **In a film,** the plan of a reel from a talk and each scene file say in one line what was taken and what is new, and why: `Moments: thought-bubble (V02); new: …, as …`, or
+  `Moments: none`. `precheck.py` reminds of a line that is missing.
 - `says`: six to ten phrases in the words somebody would look for it with; `find` goes by them and by `means` first, then the name, then `when`. A phrase that finds the wrong
   one, or nothing, goes on the card and into `moments/search-cases.json`, which holds the tool and the app's page to the same answers.
 - `use` is the real call, to be copied. It has no defaults on it: `show` reads them from the code. An effect with no `use` was made for one film so far.

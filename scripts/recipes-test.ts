@@ -346,6 +346,23 @@ if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'u
   if (shots.length < 5 || shots.some(([from, to], i) => to - from > 3 || to <= from || from !== (shots[i - 1]?.[1] ?? 0))) fail(`${name}: a shot of its plan is longer than 3 s, or does not start where the one before ends`);
 }
 
+// what a Blender film takes from the shelf (#273): the recipes send whoever plans to it first, story.md too; and each `Moments:` line they
+// show names moments that are there, with a reason for what is new. (precheck.py reads such a line: test_precheck.py)
+{
+  const there = new Set(readdirSync(path.resolve('studio', 'moments')));
+  for (const [name, lines] of [['talk.md', 1], ['blender-film.md', 1], ['story.md', 0]] as const) {
+    const text = readFileSync(path.join(path.dirname(RECIPES.blender), name), 'utf8');
+    if (!/tools\/blender\/moment\.py find\b/.test(text)) fail(`${name} does not send to the shelf (tools/blender/moment.py find)`);
+    const shown = [...text.matchAll(/^`?Moments: (?!none)(.+?)`?$/gm)].map((m) => m[1]);
+    if (shown.length < lines) fail(`${name} shows no "Moments:" line`);
+    for (const line of shown) {
+      const [taken, made] = line.split('; new: ');
+      for (const id of taken.replace(/\([^)]*\)/g, '').split(',').map((x) => x.trim())) if (!there.has(id)) fail(`${name}'s "Moments:" line names ${id}, which is not in studio/moments`);
+      if (!/, as \w/.test(made ?? '')) fail(`${name}'s "Moments:" line does not say why the new one is new`);
+    }
+  }
+}
+
 console.log(bad ? `${bad} problem(s)` : `ok · ${checked} job names and ${said.length} places agree with the code; the release recipe's example, ${kinds.length} platform kinds and the platform page link too; the edit recipe's ${EDIT_SAYS.length} drop sentences and the edit line of Alma's prompt; the smaller file's names; ${QC_SPECS.length} QC notes and the release note are named without a version, the live flow is v${live.version} (${path.basename(FLOW_DIR)}, from ${live.from})${ruleNotes ? ` (${ruleNotes} found in the rules folder, \"Before every upload\" reads)` : ''}, no recipe speaks of the old way`);
 process.exit(bad ? 1 : 0);
 

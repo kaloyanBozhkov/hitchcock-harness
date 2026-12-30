@@ -973,7 +973,7 @@ After every change, in this order (each takes seconds):
    (the panels of a shot that show an action differ), `claims` (every screen left / right in the shot text and the captions
    checked by projection; names in "In shot" the camera never sees; film.json `"aliases": {"the captain": "MAREN"}` lets it read
    the text's names), `plate` (a shot off the plate its view was painted over), `stale` (the take or boards older than a change to
-   what the scene is built from), `carried` (captions not yet written again). Exit 1 with any WARN; `--json <out>` keeps the list.
+   what the scene is built from), `carried` (captions not yet written again), `moments` (a Blender film's scene file has no `Moments:` line: a reminder). Exit 1 with any WARN but that one; `--json <out>` keeps the list.
 3. Write the captions again from the new frames (never patch them), run `precheck.py` once more, then the critic.
 - `.venv/bin/python tools/previz/views_cams.py $FILM --write [--plates-from <film folder>]`: the camera of every painted view's plate
   in a Camera column of `locations/views.md` (from the plate's own record, else from the take nearest in time, marked "~").

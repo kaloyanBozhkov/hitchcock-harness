@@ -59,7 +59,7 @@ The app takes it in within a minute. When it can't use it, the `inbox/….txt` t
 
 To the last word, before you think of pictures. Then write down for yourself:
 
-1. **The hook:** the sentence that makes a stranger stop. It is often in the middle, once the owner has warmed up. Take the one that makes sense with nothing before it and leaves a question open, and whose first three seconds do that already; part of a sentence will do. Not a greeting, and not "today I want to talk about".
+1. **The hook:** the sentence that makes a stranger stop. It is often in the middle, once the owner has warmed up. Take the one that makes sense with nothing before it and leaves a question open, and whose first three seconds do that already; part of a sentence will do.
 2. **The thread:** the one thing this reel is about, in a sentence. Every line serves it.
 3. **The passages:** a reel of 30 to 45 seconds has about 80 to 120 words. Out of a talk of 1,500 that is one sentence in fifteen. Hook, what happened, the turn, a last line that lands.
 4. **What goes:** the run-up, side stories, whatever needs its own explanation, and what they say about other people in private. Said twice: take the better one, else the later one. A good side story is another reel: tell them.
@@ -71,10 +71,11 @@ Ask about a word marked `(?)` only when it is in a passage you want. A name that
 
 ## 4. Two or three ways to show it
 
-First read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give the thing a face, or let them talk about it. Then look at what is there already:
+First read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give it a face, or let them talk about it. Then look at what is there already:
 
 - **characters:** `assets/library/models/<id>/meta.json` has each one's `name` and `style`; one with an entry in `approvals` can be used. Its version's folder (`v1/`…) has a picture, `turntable.png`, and its `height` in `model.json`: two in one frame should be near each other in it. A film has one style, so everyone in it comes from the same one;
-- **places:** in the folders of earlier films (`assets/films/`), a room in `places/<name>/` that has its `built/`, or a picture in `locations/`. Without either, the place has to be made: say so.
+- **places:** in the folders of earlier films (`assets/films/`), a room in `places/<name>/` that has its `built/`, or a picture in `locations/`. Without either, the place has to be made: say so;
+- **moments,** things that worked in a film before. For each part of the thread, ask the shelf by what it has to **say**, in a few plain words, not by how it would look: `python3 tools/blender/moment.py find "something is lost"` (when to use each, and when not; `list` has them all, a line each). One "made for one film so far" has to be made anew: say so.
 
 Offer what exists first, and something new where it earns its work. **The ways have to differ in who tells it or in what we see,** not in colour or mood. The three to start from:
 
@@ -82,17 +83,17 @@ Offer what exists first, and something new where it earns its work. **The ways h
 - **a character with the owner's voice:** it says the lines into the lens, and its mouth moves;
 - **both:** the owner tells it, and a character in the picture answers back, in new lines.
 
-For each: a name, the idea in one sentence, the first three seconds, who tells it, who acts and where, what has to be made, and why it works. A new character is made in the Workshop first and approved there by the owner, which takes a few rounds: say so. Say which way you would take, and why.
+For each: a name, the idea in one sentence, the first three seconds, who tells it, who acts and where, which moments it uses, what has to be made, and why it works. A new character is made in the Workshop first and approved there by the owner, which takes a few rounds: say so. Say which way you would take, and why.
 
 The message has the hook, the thread, what you leave out, and the ways. A fact of theirs that turned out wrong gets one sentence with its source, as something you have settled. The only question is the last one: which way?
 
 > I read all of it, 8:40. The strongest moment is in part 2: *"There is a dead moth in a log book because it flew into a computer."* I'd open with that. The reel is about how a real moth became a joke that every programmer knows. I'd leave out your first job and the printer story; the printer could be a reel of its own.
 >
-> **A. The moth answers back.** You tell it, unseen, and the moth protests. *First 3 seconds:* the moth's face, into the lens, while you say the line. *Who and where:* Agnes, whom we have, and the moth, in a computer room at night. *To make:* the moth, in the Workshop, and the room. *Why:* it is a joke between two people, so nobody has to sit through a lecture.
+> **A. The moth answers back.** You tell it, unseen, and the moth protests. *First 3 seconds:* the moth's face, into the lens, while you say the line. *Who and where:* Agnes, whom we have, and the moth, in a computer room at night. *Moments:* the lamp she wanted, in a thought bubble; BUG, letter by letter, on the wall. *To make:* the moth, in the Workshop, and the room. *Why:* it is a joke between two people, so nobody has to sit through a lecture.
 >
 > **B. Agnes tells it.** She has your voice and speaks into the lens. *First 3 seconds:* her face, very close, with your line. *Who and where:* Agnes alone, before a plain colour. *To make:* nothing. *Why:* the quickest, and your voice carries it.
 >
-> **C. Behind the glass.** You tell it, unseen, while Agnes and Tobias stare at something we don't see. *First 3 seconds:* two faces, very near, looking right at us. *Who and where:* those two, before a museum wall. *To make:* the wall, one picture. *Why:* we are what they stare at, and people wait to hear what it is.
+> **C. Behind the glass.** You tell it, unseen, while Agnes and Tobias, before a museum wall, stare at something we don't see. *First 3 seconds:* two faces, very near, looking right at us. *To make:* the wall, one picture. *Why:* people wait to hear what they stare at.
 >
 > I'd take A: the moth is the one thing nobody expects. Which one do you want?
 
@@ -123,7 +124,7 @@ Everything in a chosen passage or a new line that can be wrong is looked up befo
 
 Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Their passages need no new recording when they start and end at a pause: say so, and that the record page has the last word on it. Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
 
-After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
+After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. Its `Moments:` line has what you take from the shelf and where it comes, and why anything is new; `Moments: none` is an answer, too. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
 
 ```markdown
 # The First Bug · plan
@@ -139,6 +140,8 @@ After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape
 ## The way
 The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Agnes stays calm. 22 seconds, one scene, 9:16, style cute.
 
+Moments: thought-bubble (V02), word-letter-by-letter (V05); new: the light goes out on the moth (V06), as nothing on the shelf ends on the dark
+
 | ID | Who or where | From | Voice |
 |---|---|---|---|
 | C01 | Narrator, heard only | no model | lil jimmy jim-jam, own recordings |
@@ -151,13 +154,13 @@ The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Ag
 |---|---|---|---|---|
 | S1 · 1 | 0.0-2.7 | cut: the moth's face, into the lens | Narrator | V01, `P02 4:31-4:36`: "There is a dead moth in a log book |
 | S1 · 2 | 2.7-5.3 | zoom: closer, its eyes go wide | Narrator | because it flew into a computer." |
-| S1 · 3 | 5.3-8.1 | cut: both, the moth turns to Agnes | Moth | V02, new line: "I was only looking for a lamp." |
+| S1 · 3 | 5.3-8.1 | cut: the moth, a lamp in a bubble over its head | Moth | V02, new line: "I was only looking for a lamp." |
 | S1 · 4 | 8.1-10.6 | cut: Agnes, medium, one hand up | Narrator | V03, `P01 1:12-1:17`: "The engineers opened it up, |
 | S1 · 5 | 10.6-13.0 | cut: the moth, looking away | Narrator | and there she was, stuck in a switch." |
 | S1 · 6 | 13.0-15.9 | cut: Agnes, medium close-up, into the lens | Agnes | V04, new line: "So we taped her into the log book." |
 | S1 · 7 | 15.9-17.7 | zoom: Agnes, reading it out with her eyes | Narrator | V05, `P03 0:20-0:23`: "They wrote, first actual case |
-| S1 · 8 | 17.7-19.4 | cut: both, Agnes proud, the moth not | Narrator | of bug being found." |
-| S1 · 9 | 19.4-22.0 | cut: the moth, close-up | Moth | V06, new line: "I would like a lawyer." |
+| S1 · 8 | 17.7-19.4 | cut: the wall alone, BUG comes letter by letter | Narrator | of bug being found." |
+| S1 · 9 | 19.4-22.0 | cut: the moth, close-up, and the light goes out | Moth | V06, new line: "I would like a lawyer." |
 
 ## Facts
 | Claim | Where | Answer | Source | Looked up |
@@ -178,11 +181,11 @@ The plan takes the place of a story, so there is no other round of drafts.
 
 1. **The film,** in the style of its characters: `python3 tools/film/new_film.py assets/films/the-first-bug --title "The First Bug" --code BUG --video blender --style cute`. Of what it prints, the Higgsfield steps are not for a Blender film; take the Higgsfield words out of the brief's `- Setup defaults:` line. It also adds the film to `films.txt`, the owner's own list: never commit that. Write the folder into the plan. The commands below take the film from the shell: put `FILM=$PWD/assets/films/the-first-bug` in front of each.
 2. **The script:** `$FILM/script.md` in the form of `templates/script.md`: the ID table, a `## Story` that names the plan's path, and `## Script` with its scenes, lines and the timing table. The rest of the template is for other films. Copy every passage and every new line from the plan, letter by letter. Its version line is their yes: `*v1, LOCKED by the user on 2026-12-29, in the chat: "yes, the moth. go"*`. That holds only while script and plan have the same words.
-3. **An unseen narrator** is a character with an ID and no model: `C01 Narrator, heard only` in the ID table, and `**NARRATOR** *(off)*: "…"` for each of their lines. Write `*(off)*` and nothing else there: with "over the picture" the app takes the line for one that is in no take. In the scene script their lines are in `LINES` like any other, with `who='NARRATOR'` and no `figure()`. `tools/previz/examples/talking/g_narrator.py` shows it.
+3. **An unseen narrator** is a character with an ID and no model: `C01 Narrator, heard only` in the ID table, and `**NARRATOR** *(off)*: "…"` for each of their lines, just so. The rest is in `recipes/blender-film.md`, "A narrator nobody sees".
 4. **The lines:** `$FILM/voices/spec.py` from `tools/voices/spec_template.py`: the same lines, the same words, the same order. `SPEC` is for the AI voices alone.
 5. **The owner's voice,** once for each character they speak: `python3 tools/voices/pick.py C01 --own --name Narrator --note '<their words>'`. The name is the one in the ID table.
 6. **The record page:** `python3 tools/voices/record_page.py make --own C01 --goes-on director --talk 2026-12-29-k7qd`, and send the link it prints. When it prints only a path, the app isn't open to the phone: ask the owner to start it with `npm run dev:remote` (the README, Your phone), and run it again. With `--talk`, the lines that are in the talk word for word are there already ("From your talk. Keep it, or record it again"), and it prints which. Look at that list. A passage that is "not in the talk word for word" has other words in `script.md`: mend that. One that is in the talk and to be recorded all the same runs on at one of its ends, has a long pause in it, or has a sound in it or beside it that Whisper has no words for: offer the owner the whole sentence or the one beside it, or leave it to them to say it once more, ten seconds on the page. Tell them to listen to each line, and that Send takes all of them along.
 7. **A new character** can be made while they record. The owner starts it in the Workshop (`/workshop`, **New model**): give them the words to put there, from the plan.
-8. When they say it is sent, `$FILM/voices/record/filed-<n>.json` has each line's file and length. From here it is `recipes/blender-film.md`, from "3. The characters" on. The shots are in `plan.md` and nowhere else: each scene's file and script take them from there, timed to the real recordings. The plan's seconds were a guess; 3 seconds a shot still holds.
+8. When they say it is sent, `$FILM/voices/record/filed-<n>.json` has each line's file and length. From here it is `recipes/blender-film.md`, from "3. The characters" on. The shots are in `plan.md` and nowhere else: each scene's file and script take them from there, the `Moments:` line too, timed to the real recordings. The plan's seconds were a guess; 3 seconds a shot still holds.
 
 Casting a character and approving a new one are the owner's own presses, and anything that costs money has its own card with its price. The yes to the plan is neither.
