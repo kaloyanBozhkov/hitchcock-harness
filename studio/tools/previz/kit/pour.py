@@ -370,10 +370,26 @@ def _key(o, one, size, flat, stay, fps, right, front):
     for k in ('hide_render', 'visible_shadow'): set_interp(o, 'CONSTANT', k)
 
 
+def watched(names):
+    """what the scene shows on a frame, each worked out once: (the shot that is on, its view (seen()'s), {name: its head (_ball()'s)})"""
+    from .cameras import SHOTS, cam_state, hfov, vfov
+    from .core import F, sec
+    views, heads = {}, {}
+    on = lambda f: next((s for s in SHOTS if F(s['t0']) <= f < F(s['t1'])), SHOTS[-1])
+    def view(f):
+        if f not in views: pos, yaw, pitch, _, diag = cam_state(on(f), sec(f)); y, p = math.radians(yaw), math.radians(pitch); ahead = math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p); right = math.sin(y), -math.cos(y), 0.0; views[f] = tuple(pos), ahead, right, cross(right, ahead), *(math.tan(math.radians(q(diag) / 2)) for q in (hfov, vfov))
+        return views[f]
+    def head(f):                                             # (every third frame: they are no faster)
+        f = max(1, f - f % 3)
+        if f not in heads: heads[f] = {n: _ball(n, sec(f)) for n in names}
+        return heads[f]
+    return on, view, head
+
+
 def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', 'right'), start=None, stay='down', hold=0.8, grow=0.5, texts=None, colours=None, font=None, size=1.0, faces=None, ground=None, seed=1):
     """things pour in on the figures of the scene (the module's doc)"""
     import bpy
-    from .cameras import SHOTS, cam_state, hfov, vfov
+    from .cameras import SHOTS
     from .core import F, S, sec
     from .figures import FIGS, clear_probes
     from .picture import rgb
@@ -393,16 +409,9 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
     try: [rgb(c) for c in colours or ()]
     except ValueError as e: no(e)
     if not SHOTS: no('say it after the shots: it goes round the faces as each of them sees them')
-    views, heads, sights, away = {}, {}, {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under, touches = _under(ground if stay == 'down' else None)
+    sights, away = {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under, touches = _under(ground if stay == 'down' else None)
     if ground is not None and stay == 'down': touches = _under(None)[1]
-    on = lambda f: next((s for s in SHOTS if F(s['t0']) <= f < F(s['t1'])), SHOTS[-1])
-    def view(f):
-        if f not in views: pos, yaw, pitch, _, diag = cam_state(on(f), sec(f)); y, p = math.radians(yaw), math.radians(pitch); ahead = math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p); right = math.sin(y), -math.cos(y), 0.0; views[f] = tuple(pos), ahead, right, cross(right, ahead), *(math.tan(math.radians(q(diag) / 2)) for q in (hfov, vfov))
-        return views[f]
-    def head(f):                                             # (every third frame: they are no faster)
-        f = max(1, f - f % 3)
-        if f not in heads: heads[f] = {n: _ball(n, sec(f)) for n in everybody}
-        return heads[f]
+    on, view, head = watched(everybody)
     def sight(f):                                            # (each half second, and anew after a cut: bodies hardly go further meanwhile)
         s = F(on(f)['t0']); f = max(1, s, s + (f - s) // 12 * 12)
         if f not in sights:
