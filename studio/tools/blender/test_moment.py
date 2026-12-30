@@ -58,6 +58,8 @@ class Moments(unittest.TestCase):
             self.assertTrue(wrong(use=use, knobs=None).endswith(said), use)
         for use in ("thinking_shot(HER, 0, 3, handheld=True)", "word_on('K', **more)", "word_on(*these)", "room(PLAN, lamp='on')"):      # shot() takes it; what * and ** hold, and what room() does with it, nobody can tell from here
             self.put({k: v for k, v in dict(CARD, use=use).items() if k != 'knobs'}); self.assertEqual(self.run_('check', 'jam-jar').strip(), 'ok: 1 moment', use)
+        shot = dict(CARD, use='thinking_shot(HER, 0, 3)', knobs=[dict(name='handheld', does='whether a hand holds the camera')]); self.put(shot); self.assertEqual(self.run_('check', 'jam-jar').strip(), 'ok: 1 moment'); self.assertRegex(self.run_('show', 'jam-jar'), r'\n    handheld = \S+: whether')      # shot() has it, and thinking_shot() hands it on
+        self.assertEqual(wrong(use='thinking_shot(HER, 0, 3)', knobs=[dict(name='diag', does='how wide')]), 'knobs: diag: nothing in use has it')              # that one it sets itself
         self.assertEqual(wrong(knobs=[dict(name='speed', does='how fast')]), 'knobs: speed: nothing in use has it'); self.assertIn('use: is no Python', wrong(use='nametag(')); self.assertIn('use: calls nothing', wrong(use='HER', knobs=None))
         self.assertEqual(wrong(goes_with=['the-lid', 'jam-jar']), 'goes_with: there is no moment the-lid | goes_with: there is no moment jam-jar'); self.assertIn('no use that takes them', wrong(use=None))
         self.assertEqual(wrong(**{'not': 'Not in close_up().'}), 'not: "close_up" is code: say it in plain words, and the rest in build'); self.assertIn('knobs: t: ', wrong(knobs=[dict(name='t', does='a second, or None')])); self.assertIn('build: is a text', wrong(build=['x']))
@@ -71,6 +73,12 @@ class Moments(unittest.TestCase):
     def test_half_of_the_words(self):
         there = lambda text: bool(M.find(text, [CARD])); self.assertTrue(there('who ate jam')); self.assertTrue(there('ate the last jam yesterday')); self.assertFalse(there('ate the very last yesterday')); self.assertFalse(there('ja'))      # 2 of 4, 1 of 4; whole words only
 
+    def test_what_a_word_counts(self):
+        """3 in what it means or says, 2 in its name, 1 in when: the page's test has the same four cards"""
+        def one(i, **more): return dict(CARD, id=i, **{**dict(name='The hat', means='A hat.', says=['a hat'], when='Always.'), **more})
+        four = [one('a-both-in-when', when='A jam jar.'), one('b-name-and-when', name='The jam', when='A jar.'), one('c-one-in-says', says=['jam']), one('d-both-in-name', name='The jam jar')]
+        self.assertEqual([(n, c['id'][0]) for n, c in M.find('jam jar', four)], [(4, 'd'), (3, 'b'), (3, 'c'), (2, 'a')]); self.assertEqual(M.find('jam', [one('x', name='Jam', means='Jam.', says=['jam'], when='Jam.')])[0][0], 3)      # the best place, once
+
     def test_your_own_wins(self):
         mine = copy.deepcopy(M.cards()[0]['thought-bubble'][0]); mine['means'] = 'What the owner of the jam thinks.'; self.put(mine); self.put(CARD); cards, faults = M.cards()
         self.assertEqual((faults, cards['thought-bubble'][0]['means'], 'jam-jar' in cards), ([], mine['means'], True)); self.assertTrue(self.run_('find', 'who ate the jam?').startswith('jam-jar · '))
@@ -79,7 +87,7 @@ class Moments(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(FF) and shutil.which(PROBE), 'needs ffmpeg')
 class Clip(Moments):
-    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_your_own_wins = None
+    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_your_own_wins = None
 
     def film(self, size='270x480', sound=True):
         """An upright film: a red second, a green one from frame 24 to 71, blue after that; its lower quarter is white, as captions are"""

@@ -337,6 +337,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     played = json.loads(sc.get(_NOTED) or '[]')
     if played: data['movements'] = played    # who played which movement, from where, when (kit/movements.py record())
     if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
+    from .pour import record as _poured
+    if _poured(): data['poured'] = _poured()      # what poured in, and when each of it landed: for its sound
     if thoughts: data['bubbles'] = thoughts      # which cuts show what a character thinks
     data.update(extra or {})
     if B:

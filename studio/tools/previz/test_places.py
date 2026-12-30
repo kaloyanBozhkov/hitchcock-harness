@@ -98,6 +98,9 @@ class InTheWay(unittest.TestCase):
 
 
 class Switches(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): import numpy  # noqa: F401 (realset's; it can be loaded only once, and each test puts back the modules there were)
+
     def test_what_a_scene_may_change(self):
         with mock.patch.dict(sys.modules, {'bpy': mock.MagicMock(), 'mathutils': mock.MagicMock()}):
             for n in ('place', 'realset'): sys.modules.pop(n, None)
@@ -106,6 +109,14 @@ class Switches(unittest.TestCase):
             self.assertEqual(ask(), dict(time='night', sofa='#dd5877', party=True)); self.assertEqual(ask(time='day', party=False), dict(time='day', sofa='#dd5877', party=False))
             for k, says in ((dict(tme='day'), 'no switch'), (dict(time='noon'), "one of 'night', 'day'"), (dict(party='yes'), 'True or False'), (dict(sofa='blue'), '')):
                 with self.assertRaisesRegex(ValueError, says): ask(**k)
+        for n in ('place', 'realset'): sys.modules.pop(n, None)
+
+    def test_a_curtain_hangs_clear_of_the_window_and_over_its_ledge(self):
+        with mock.patch.dict(sys.modules, {'bpy': mock.MagicMock(), 'mathutils': mock.MagicMock()}):
+            for n in ('place', 'realset'): sys.modules.pop(n, None)
+            R = importlib.import_module('realset'); boxes, cloth = [], []; box = lambda at, size, *a, **k: boxes.append((at, size)); R.window.__globals__['box'] = R.box = box; R._mesh = lambda n, v, *a: (cloth.extend(v), mock.MagicMock())[1]; R._paint = mock.MagicMock()
+            R.window(0, 0.95, 1.15, 1.2, '#ffffff'); (_, _, ledge), (_, _, high) = boxes[-1]; frame = min(at[1] - size[1] / 2 for at, size in boxes[:-1]); R.curtain(-0.6, 0.97, 0.42, 1.33, '#dd5877', -1)
+            self.assertLess(max(y for _, y, _ in cloth) + 0.006, frame - 0.015, 'before the frame'); self.assertGreater(min(z for _, _, z in cloth), ledge + high + 0.03, 'over the ledge')
         for n in ('place', 'realset'): sys.modules.pop(n, None)
 
 
@@ -153,6 +164,15 @@ class InBlender(unittest.TestCase):
         said = self.scene(SCENE); line = lambda w: next((x for x in said.split('\n') if x.startswith(w)), said[-3000:])
         self.assertEqual(line('POSTER'), 'POSTER False True WALL False True SOFA True'); self.assertEqual(line('LAMP'), 'LAMP -0.50 2'); self.assertEqual(line('TURNED'), 'TURNED True', 'a piece turns round its own middle'); out = json.loads(line('OUT')[4:]); self.assertIn('wall-N', out['1']); self.assertNotIn('sofa', out['2'])
         self.assertTrue(line('POP').startswith('POP'), said[-1500:]); pop, widest = float(line('POP').split()[1]), float(line('POP').split()[3]); self.assertGreater(pop, 1.1); self.assertLessEqual(widest, 1.0)
+
+    def test_what_hangs_in_a_room_is_there_though_the_lens_is_outside_and_a_cut_follows(self):
+        """the wall that the first shot looks past hides nothing; what the second one can't show is hidden there only (kit/pour.py)"""
+        said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S3', 4.0); R = room('den'); a, b = figure('ANNA'), figure('BEN')
+for f, s in zip((a, b), sorted(R.seats)): sit(f, 0, R.seat(s)); sit(f, 3.95, R.seat(s))
+x, y, *_ = R.seat(sorted(R.seats)[0]); shot('1', 0, 2.6, 66, (0, -2.8, 1.25), (0, y, 0.85), in_frame=['ANNA', 'BEN']); shot('2', 2.6, 4, 50, (1.4, -1.6, 1.3), (x, y, 0.9), in_frame=['ANNA', 'BEN'])
+P = pour_in('chat', many=12, t0=0.5, t1=2.0, stay='air'); there = lambda t: (S.sc.frame_set(F(t)), sum(not o.hide_render for o in P.objects))[1]; print('HANGS', len(P.objects), there(2.5), there(2.7))
+""", name='S3.py'); line = next((x for x in said.split('\n') if x.startswith('HANGS')), said[-3000:]); n, before, after = map(int, line.split()[1:]); self.assertGreater(n, 7); self.assertEqual(before, n); self.assertTrue(0 < after < n, line)
 
     def test_a_picture_that_fades_at_once_is_gone_on_the_next_frame(self):
         said = self.scene("""import os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *

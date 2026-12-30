@@ -80,6 +80,10 @@ async function main(): Promise<void> {
   for (const c of cases.filter((x) => x.first)) if (typed(c.find)[0] !== c.first) check(`typed to its end, “${c.find}”: ${c.first}`, false, typed(c.find));
   const jar = [card('jam-jar', { means: 'Nobody admits it.', says: ['who ate the jam'] }) as unknown as Moment];
   check('half of the words are enough, and less is not', findMoments(jar, 'ate the last jam yesterday').length === 1 && !findMoments(jar, 'ate the very last yesterday').length && !findTyped(jar, 'ate very last yesterday ').length);
+  // 3 in what it means or says, 2 in its name, 1 in when, as test_moment.py has it: 4, 3, 3 and 2 for these
+  const hat = { name: 'The hat', means: 'A hat.', says: ['a hat'], when: 'Always.' };
+  const four = [{ ...hat, id: 'a-both-in-when', when: 'A jam jar.' }, { ...hat, id: 'b-name-and-when', name: 'The jam', when: 'A jar.' }, { ...hat, id: 'c-one-in-says', says: ['jam'] }, { ...hat, id: 'd-both-in-name', name: 'The jam jar' }];
+  check('what a word counts, by the place it is found in', findMoments(four, 'jam jar').map((m) => m.id[0]).join() === 'd,b,c,a' && findTyped(four, 'jam jar').map((m) => m.id[0]).join() === 'd,b,c,a', findMoments(four, 'jam jar').map((m) => m.id));
   check('one word, half typed or whole', findMoments(real, 'messages')[0]?.id === 'letters-pour-in' && findMoments(real, '  ').length === real.length);
   check('endings are cut the same way on both sides', JSON.stringify(wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café')) === JSON.stringify(['pour', 'hop', 'piec', 'box', 'glass', 'caf']), wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café'));
   check('small words alone find nothing', !findMoments(real, 'something with the').length);
