@@ -593,10 +593,10 @@ pour_in('chat', many=16, t0=2.0, t1=5.0, stay='air', texts=['hi!', '...', 'where
 pour_in(['parcels', heart], ways=['start'], start=(1.9, 0, 1.0))      # parcels and a thing of the scene, in turn, out of one point: a door slot, a phone
 ```
 - **`what`** `'letters'`, `'chat'`, `'notes'`, `'parcels'`, a thing of the scene (it is copied, and is not there itself), or a list of them. **`who`** they pour in on; left out: everybody.
-- **`stay`** `'down'`: they lie where they land. `'air'`: they hang in the picture, each whole and clear of everybody's body, ears and face, so it can be read; also after a cut. `'gone'`: each goes again after `hold` seconds. In the air 8 to 16 find room, on the ground 40 to 110.
+- **`stay`** `'down'`: they lie where they land. `'air'`: they hang in the picture, each whole and clear of everybody's body, ears and face, so it can be read. One that a later shot can't show like that is hidden in that shot. `'gone'`: each goes again after `hold` seconds. In the air 8 to 16 find room, on the ground 40 to 110.
 - **`ways`** `'top'`, `'left'`, `'right'`, `'pop'` (it is just there), `'start'`. **`grow`** 0.5: few at first, then many; 1: evenly. Also `texts`, `font`, `colours`, `size`, `seed`.
-- **Faces.** None is before a face in the shot that is on, on its way or where it stays, also after a cut; none flies through another. One that finds no room is left out, and a line says how
-  many. It looks at faces only: a name tag or a thought can be covered. `faces=` and `ground=` say it yourself.
+- **Faces.** None is before a face in the shot that is on, on its way or where it stays, also after a cut; none flies through another, also of an earlier `pour_in()`. Parcels, things and all that
+  hangs go round bodies and furniture; a letter slides past them. One that finds no room is left out, and a line says how many and why. It looks at faces only: a name tag or a thought can be covered. `faces=` and `ground=` say it yourself.
 - **Ground** is what stands there at `t1`: a letter in a lap stays where it is when the figure gets up later. A grey take and the finished one may lay them a little differently, as laps differ.
 - **Sound.** `P.lands` and the take json's `poured` say at which second each one lands.
 - Nothing is simulated, so each frame is right by itself. All of one kind and colour share a mesh with the look's line in it.

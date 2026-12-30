@@ -12,7 +12,8 @@ view = lambda f: NEAR if f < 60 else HIGH                                       
 faces = lambda f: [((-0.4 + 0.002 * f, 0.6, 0.9), 0.2), ((0.4, 0.6, 0.9), 0.2)]          # (one of the two leans over)
 sofa = lambda x, y, top: 0.4 if abs(x) < 0.9 and 0.3 < y < 1.1 else 0.0
 KINDS = dict(down=LETTER, air=BUBBLE, gone=BUBBLE)
-def poured(stay='down', thing=None, many=40, seed=1, **k): return P.plan([thing or KINDS[stay]] * many, [round(24 * t) + 1 for t in P.times(many, 0.3, 3.9, seed=seed)], view, faces, lambda f: 3.3, lambda f: 0.7, sofa, ROOM, stay=stay, last=96, seed=seed, **k)
+def planned(stay='down', thing=None, many=40, seed=1, **k): return P.plan([thing or KINDS[stay]] * many, [round(24 * t) + 1 for t in P.times(many, 0.3, 3.9, seed=seed)], view, faces, lambda f: 3.3, lambda f: 0.7, sofa, ROOM, stay=stay, last=96, seed=seed, shot=lambda f: f >= 60, **k)
+def poured(*a, **k): return [q if isinstance(q, dict) else None for q in planned(*a, **k)[0]]
 
 
 class When(unittest.TestCase):
@@ -54,12 +55,12 @@ class Ways(unittest.TestCase):
             for a, b, c in at[:i]: self.assertTrue(abs(x - a) > w / 2 / z + w / 2 / c - 0.02 or abs(y - b) > h / 2 / z + h / 2 / c - 0.02)
 
     def test_what_hangs_there_can_be_read(self):
-        """a body in the lower half of the picture and a lamp near the lens on the right: nothing hangs before them or behind them, half in the picture, or there after the cut"""
+        """a body in the lower half of the picture and a lamp near the lens on the right: nothing hangs before them or behind them, half in the picture, also after the cut"""
         cells = [[0.0 if 10 < i < 30 and j > 35 else 1.0 if i > 38 else math.inf for i in range(45)] for j in range(82)]; ones = [q for q in poured('air', many=30, sight=lambda f: cells) if q]; self.assertGreater(len(ones), 3); w, h, _ = BUBBLE
         for q in ones:
             for f in (q['end'], 59, 60, 96):
                 x, y, z = P.seen(view(f), q['at'])
-                if f < q['end'] or abs(x) - w / 2 / z > 0.33 or abs(y) - h / 2 / z > 0.6: continue
+                if f < q['end'] or f in q['hidden'] or abs(x) - w / 2 / z > 0.33 or abs(y) - h / 2 / z > 0.6: continue
                 for a in (-1, 0, 1):
                     for b in (-1, 0, 1): u, v = (x + a * w / 2 / z) / 0.33, (y + b * h / 2 / z) / 0.6; self.assertLess(max(abs(u), abs(v)), 1); self.assertGreater(cells[int((1 - v) / 2 * 82)][int((u + 1) / 2 * 45)], z)
 
@@ -67,8 +68,28 @@ class Ways(unittest.TestCase):
         for q in poured(ways=('start',), start=(2.0, 0.0, 1.0), many=12):
             if q and min(q['path']) > 1: self.assertLess(math.dist(q['path'][min(q['path'])][0], (2.0, 0.0, 1.0)), 0.12)
 
-    def test_no_room_is_none_and_not_a_stop(self):
-        self.assertIn(None, poured('air', many=90)); self.assertEqual(P.plan([LETTER] * 3, [20, 30, 40], view, lambda f: [((0, 0.6, 0.9), 5.0)], lambda f: 3.3, lambda f: 0.7), [None] * 3)
+    def test_no_room_has_its_reason_and_the_rest_is_not_tried(self):
+        self.assertIn(None, poured('air', many=90)); got = P.plan([LETTER] * 20, list(range(20, 40)), view, lambda f: [((0, 0.6, 0.9), 5.0)], lambda f: 3.3, lambda f: 0.7)[0]; self.assertEqual(got, ['they would lie before a face'] * P.FULL + ['there is no more room'] * (20 - P.FULL))
+
+    def test_a_cut_after_them_hides_only_those_it_cannot_show(self):
+        """somebody fills the right half of the second shot"""
+        cells = [[0.0 if i > 22 else math.inf for i in range(45)] for _ in range(82)]; ones = [q for q in P.plan([BUBBLE] * 14, list(range(20, 48, 2)), view, faces, lambda f: 3.3, lambda f: 0.7, bounds=ROOM, stay='air', last=96, shot=lambda f: f >= 60, sight=lambda f: cells if f >= 60 else None)[0] if isinstance(q, dict)]; self.assertGreater(len(ones), 7); self.assertEqual({tuple(q['hidden']) for q in ones}, {(), tuple(range(60, 97))})
+        for q in ones: self.assertEqual(bool(q['hidden']), not all(P.readable(view(f), q['at'], *BUBBLE[:2], cells) and not P.covers(view(f)[0], faces(f), q['at'], 0.5 * BUBBLE[0]) for f in (60, 66, 72, 78, 84, 90, 96)))
+
+    def test_none_is_on_its_way_too_early(self): self.assertGreaterEqual(min(min(q['path']) for q in poured(first=9) if q), 9)
+
+    def test_thick_things_go_round_a_body(self):
+        body = lambda p, r: math.dist(p, (0.0, 0.0, 0.5)) < 0.3 + r
+        for thing, stay in ((PARCEL, 'down'), (BUBBLE, 'air')):
+            for q in poured(stay, thing=thing, touches=body, many=20):
+                for f, (p, _, _) in (q['path'].items() if q else ()): self.assertFalse(q['end'] - f > 4 and body(p, 0.45 * min(thing[:2])))
+
+    def test_a_second_pouring_goes_round_the_first(self):
+        a, there = planned(many=25); b = [q for q in poured(many=25, seed=2, there=there) if q]; a = [q for q in a if isinstance(q, dict)]; self.assertGreater(len(b), 8); near = 0.8 * 2 * 0.43 * math.hypot(*LETTER[:2])
+        for x in a:
+            for y in b:
+                self.assertGreater(math.dist(x['at'], y['at']), 0.005)
+                for f in x['path'].keys() & y['path'].keys(): self.assertGreaterEqual(math.dist(x['path'][f][0], y['path'][f][0]), near - 1e-9)
 
 
 SCENE = """import json, os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *

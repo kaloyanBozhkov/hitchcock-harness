@@ -6,12 +6,12 @@ shots, and after the figures sit and act (it goes round their heads as they move
     P.lands                                                            the seconds at which each one lands, for its sound (the take JSON has them too, as `poured`)
         what      None or 'letters', 'chat', 'notes' (a phone's notification), 'parcels', or a thing of the scene (an object, or the empty its parts hang on: it is
                   copied, and is not there itself). A list takes turns
-        many      how many come. One that no room is found for is left out, and a line says how many were
+        many      how many come (1 to 400). One that no room is found for is left out, and a line says how many were
         t0, t1    the first is on its way from t0, the last one lands at t1
         who       a figure or a list of them, on whom it pours (None: everybody in the scene)
         ways      where from, in any mix: 'top', 'left', 'right'; 'pop': it is just there; 'start': out of `start`
         start     a point of the world, or an object: a letter slot, a phone
-        stay      'down': they lie where they land; 'air': they hang round the heads, each whole in the picture and clear of everybody, so it can be read; 'gone': in the air, and each shrinks away after `hold` seconds
+        stay      'down': they lie where they land; 'air': they hang round the heads, each whole in the picture and clear of everybody, so it can be read (it is hidden in a later shot in which it can't); 'gone': in the air, and each shrinks away after `hold` seconds
         grow      0.5: few at first, then many; 1: evenly
         texts     what stands on chat bubbles and notes, in turn: a few words, or '...' for the three dots. font: as a name tag's
         colours   '#rrggbb', in turn. size: that many times the normal one. seed: another number, another pouring
@@ -26,6 +26,7 @@ import json, math, os, random, sys
 
 __all__ = ['pour_in']
 KEY = 'hh_poured'
+THERE = []                  # after each pouring of the scene, all that are there (plan()): the next one goes round them
 KINDS = 'letters', 'chat', 'notes', 'parcels'
 PAINTS = {'letters': ('#fbf0d8', '#f6d7dc', '#cfe6ee', '#f7dc9a', '#fffaf0'), 'chat': ('#5aa9f0', '#ffffff', '#62c98a', '#ffffff'), 'notes': ('#ffffff',), 'parcels': ('#d9a566', '#c98f52', '#e3b87c')}
 ACCENTS = '#d8344a', '#e2673c', '#4f8fa8', '#8f7ae0', '#e0a020'
@@ -37,6 +38,8 @@ BESIDE = 0.47               # of a head's smaller side: this far round its middl
 SLOPE = 0.6                 # steeper ground than this holds nothing
 HEAP = 4                    # so many lie on one another at most
 TRIES = 160                 # for one, before it is left out
+FULL = 8                    # so many in a row in one shot that found no place: there is no more room in it, the rest isn't tried
+THICK = 0.1                 # m: a thing this high stands where it lands, and goes round bodies and furniture on its way (a letter slides past them)
 SPRING = 0.35, 0.68, 1.01, 1.06, 1.02, 1.0      # how large one is that comes to hang in the air, every second frame
 LEANS = 0.16                # rad: as far as this one leans in the air
 LOOSE = 0.02                # m: free round one that hangs in the air (it breathes)
@@ -105,7 +108,7 @@ def lies(r, view, thing, far, chin, under, inside, lying):
     for j, k in nine:
         p = add(add(at, x, j * X), y, k * Y); high[j, k] = under(p[0], p[1], top + 0.9)
         if high[j, k] > top - 0.05: return None
-    stands = tall > 0.1; a, b = (0.0, 0.0) if stands else (sum(high[q] * q[0] for q in nine) / 6 / X, sum(high[q] * q[1] for q in nine) / 6 / Y); z = max(high[j, k] - a * j * X - b * k * Y for j, k in nine)
+    stands = tall > THICK; a, b = (0.0, 0.0) if stands else (sum(high[q] * q[0] for q in nine) / 6 / X, sum(high[q] * q[1] for q in nine) / 6 / Y); z = max(high[j, k] - a * j * X - b * k * Y for j, k in nine)
     if max(abs(a), abs(b)) > SLOPE or max(z + a * j * X + b * k * Y - high[j, k] for j, k in nine) > 0.09: return None
     x = unit(add(x, (0, 0, a))); y = add(y, (0, 0, b)); y = unit(add(y, x, -dot(x, y))); n = cross(x, y); at = at[0], at[1], z + tall / 2 + 0.002; near = [o for o in lying if math.hypot(o[0][0] - at[0], o[0][1] - at[1]) < 0.5 * (max(w, h) + o[2]) and abs(o[0][2] - at[2]) < 0.25]
     if len(near) >= HEAP or near and (stands or any(o[3] or dot(o[1], n) < 0.985 for o in near)): return None
@@ -119,31 +122,46 @@ def hangs(r, view, thing, far, inside, there):
     a = r.uniform(-LEANS, LEANS); return at, (add(tuple(x * math.cos(a) for x in right), up, math.sin(a)), add(tuple(x * math.cos(a) for x in up), right, -math.sin(a)), tuple(-x for x in ahead)), max(w, h)
 
 
-def plan(things, lands, view, faces, far, chin, under=lambda x, y, top: 0.0, bounds=None, ways=('top', 'left', 'right'), start=None, stay='down', hold=0.8, fps=24, last=240, seed=1, sight=lambda f: None):
-    """[one of: None (no room for it), or its number, frame it lands on, the last one it is there on, way, flight {frame: (place, wobble, spin)}, own turn, place and
-    axes]. things: how wide, deep and high each is; lands: when, in frames, sorted; view(f), faces(f), far(f), chin(f): what the shot that is on sees on a frame,
-    the faces there, how far ahead those stand on whom it pours and how high their lowest chin is; last: the scene's last frame;
-    sight(f): what is in the way of those that hang in the air (readable())"""
-    r = random.Random(seed); air, lying, out = [], [], []; inside = lambda p: not bounds or all(bounds[0][i] + 0.12 < p[i] < bounds[1][i] - 0.12 for i in (0, 1)) and p[2] < bounds[1][2] - 0.2
+def plan(things, lands, view, faces, far, chin, under=lambda x, y, top: 0.0, bounds=None, ways=('top', 'left', 'right'), start=None, stay='down', hold=0.8, fps=24, last=240, seed=1, sight=lambda f: None, touches=lambda p, r: False, shot=lambda f: 0, first=1, there=((), ())):
+    """([one of: why it has no place, or its number, frame it lands on, the last one it is there on, those it is hidden on, way, flight {frame: (place, wobble, spin)}, own
+    turn, place and axes], the ones that are there now: `there` for the next plan). things: how wide, deep and high each is; lands: when, in frames, sorted; view(f), faces(f),
+    far(f), chin(f), shot(f): what the shot that is on sees on a frame, the faces there, how far ahead those stand on whom it pours, how high their lowest chin is, and which
+    shot it is; first: no one is on its way before this frame; last: the scene's last; sight(f): what is in the way of those that hang in the air (readable()); touches(p, r):
+    whether a body or a piece is so near a point"""
+    r = random.Random(seed); air, lying, out = list(there[0]), list(there[1]), []; inside = lambda p: not bounds or all(bounds[0][i] + 0.12 < p[i] < bounds[1][i] - 0.12 for i in (0, 1)) and p[2] < bounds[1][2] - 0.2
     def one(i, thing, end):
-        w, h, tall = thing; rad = 0.43 * math.hypot(w, h); v = view(end); gone = last if stay != 'gone' else min(last, end + max(1, round(hold * fps)))
-        beside = [(*seen(v, o[0])[:2], o[4] / 2 / seen(v, o[0])[2], o[5] / 2 / seen(v, o[0])[2]) for o in lying if o[6] > end - 2]; got = lies(r, v, thing, far(end), chin(end), under, inside, lying) if stay == 'down' else hangs(r, v, thing, far(end), inside, beside)
-        if not got: return None
-        at, axes, big = got
-        if stay != 'down' and not all(readable(view(f), at, w, h, sight(f)) for f in sorted({*range(end, gone + 1, 6), gone})): return None
-        if any(covers(view(f)[0], faces(f), at, rad if stay == 'down' else 0.5 * big) for f in range(end, gone + 1, 3)): return None
-        way = r.choice(ways); long = r.uniform(*FLIES[way]); n = max(3, round(long * fps)); turn = r.uniform(0, math.tau), r.uniform(0.06, 0.15), r.uniform(-0.35, 0.35), r.uniform(0, math.tau); ahead = seen(v, at)[2]; middle = add(v[0], v[1], ahead)
+        w, h, tall = thing; rad = 0.43 * math.hypot(w, h); v = view(end); gone = last if stay != 'gone' else min(last, end + max(1, round(hold * fps))); solid = stay != 'down' or tall > THICK
+        beside = [(*seen(v, o[0])[:2], o[4] / 2 / seen(v, o[0])[2], o[5] / 2 / seen(v, o[0])[2]) for o in lying if o[8] and o[6] > end - 2]; got = lies(r, v, thing, far(end), chin(end), under, inside, lying) if stay == 'down' else hangs(r, v, thing, far(end), inside, beside)
+        if not got: return 'no free place in the picture'
+        at, axes, big = got; hides = set()
+        if stay == 'down':
+            if any(covers(view(f)[0], faces(f), at, rad) for f in range(end, gone + 1, 3)): return 'they would lie before a face'
+        else:                                                # (in a later shot in which it can't be read it is hidden; in its own it has to be)
+            for f in sorted({*range(end, gone + 1, 6), gone}):
+                if shot(f) not in hides and not (readable(view(f), at, w, h, sight(f)) and not covers(view(f)[0], faces(f), at, 0.5 * big)): hides.add(shot(f))
+            if shot(end) in hides: return 'somebody or something is in the way'
+        way = r.choice(ways); long = min(r.uniform(*FLIES[way]), max(3, end - first) / fps); n = max(3, round(long * fps)); turn = r.uniform(0, math.tau), r.uniform(0.06, 0.15), r.uniform(-0.35, 0.35), r.uniform(0, math.tau); ahead = seen(v, at)[2]; middle = add(v[0], v[1], ahead)
         if way == 'top': from_ = at[0], at[1], min(max(at[2] + 0.5, middle[2] + ahead * v[5] + 0.3), bounds[1][2] + 0.25 if bounds else math.inf)
         elif way == 'pop': from_ = add(at, (0, 0, -0.10))
         elif way == 'start': from_ = start
         else: from_ = add(add(middle, v[2], (-1 if way == 'left' else 1) * (ahead * v[4] + 0.6 * w + 0.15)), (0, 0, at[2] - middle[2] + (0.22 if stay == 'down' else 0.0)))
-        path = {end - j: flight(way, from_, at, j / n, long, turn) for j in range(n + 1) if end - j >= 1}
+        path = {end - j: flight(way, from_, at, j / n, long, turn) for j in range(n + 1) if end - j >= first}
         for f, (p, _, _) in path.items():
-            if covers(view(f)[0], faces(f), p, rad) or any(f in o and length(sub(p, o[f][0])) < 0.8 * (rad + q) for o, q in air): return None
-            if end - f > 5 and any(o[7] <= f <= o[6] and length(sub(p, o[0])) < 0.62 * o[2] for o in lying): return None
-        air.append((path, rad)); lying.append((at, axes[2], big, tall > 0.1, w, h, gone, end)); return dict(i=i, end=end, gone=gone, way=way, path=path, turn=turn, at=at, axes=axes)
-    for i, (thing, end) in enumerate(zip(things, lands)): out.append(next((q for _ in range(TRIES) for q in [one(i, thing, end)] if q), None))
-    return out
+            if covers(view(f)[0], faces(f), p, rad): return 'their way goes before a face'
+            if solid and end - f > (4 if stay == 'down' else -1) and touches(p, 0.45 * min(w, h)): return 'somebody or something is in their way'
+            if any(f in o and length(sub(p, o[f][0])) < 0.8 * (rad + q) for o, q in air) or end - f > 5 and any(o[7] <= f <= o[6] and length(sub(p, o[0])) < 0.62 * o[2] for o in lying): return 'there are too many at once'
+        if any(length(sub(at, o[f][0])) < 0.8 * (rad + q) for o, q in there[0] for f in o if f >= end): return 'there are too many at once'          # (an earlier pouring's that comes by later)
+        air.append((path, rad)); lying.append((at, axes[2], big, tall > THICK, w, h, gone, end, stay != 'down')); return dict(i=i, end=end, gone=gone, hidden=[f for f in range(end, gone + 1) if shot(f) in hides], way=way, path=path, turn=turn, at=at, axes=axes)
+    none = []                                                # the shots of the last ones that found no place
+    for i, (thing, end) in enumerate(zip(things, lands)):
+        if none[-FULL:] == [shot(end)] * FULL: out.append('there is no more room'); continue
+        why = []
+        for _ in range(TRIES):
+            q = one(i, thing, end)
+            if isinstance(q, dict): break
+            why.append(q)
+        out.append(q if isinstance(q, dict) else max(set(why), key=lambda k: (why.count(k), k))); none = [] if isinstance(q, dict) else none + [shot(end)]
+    return out, (tuple(air), tuple(lying))
 
 
 # ---------------------------------------------------------------- what they look like
@@ -255,6 +273,9 @@ DRAW = {'letters': _letter, 'chat': _chat, 'notes': _note, 'parcels': _parcel}
 
 
 # ---------------------------------------------------------------- in the scene
+def _reset(): THERE.clear()
+
+
 class Poured:
     """what pour_in() gives back: lands, the seconds at which they land, sorted; objects, one for each; lost, how many found no room"""
     def __init__(self, lands, objects, lost): self.lands, self.objects, self.lost = lands, objects, lost
@@ -285,7 +306,7 @@ def _line(s_):
 
 
 def _under(objects):
-    """a function of (x, y, from what height): how high the first of these objects under it is there, or 0"""
+    """two functions, as these objects (None: all) stand now: (x, y, from what height): how high the first of them under it is, or 0; (a point, r): whether one is so near it"""
     import bpy
     from mathutils import Vector
     from .core import S
@@ -300,11 +321,15 @@ def _under(objects):
                 hit = e.ray_cast(N @ Vector((x, y, top)), down)
                 if hit[0]: z = max(z, (M @ hit[1]).z)
         return z
-    return under
+    def touches(p, r):
+        for e, M, N, _, x0, x1, y0, y1 in out:
+            if x0 - r <= p[0] <= x1 + r and y0 - r <= p[1] <= y1 + r and len(e.data.polygons) and e.closest_point_on_mesh(N @ Vector(p), distance=r / max(1e-6, M.median_scale))[0]: return True
+        return False
+    return under, touches
 
 
-def _sight(view, frame):
-    """readable()'s cells of a picture on a frame"""
+def _sight(view, frame, without):
+    """readable()'s cells of a picture on a frame; without: the objects that the shot leaves out"""
     import bpy
     from mathutils import Vector
     from .core import S
@@ -316,7 +341,7 @@ def _sight(view, frame):
             hit, p, _, _, o, _ = S.sc.ray_cast(dg, at, way)
             if not hit: return math.inf
             if o.name in who: return 0.0
-            if not o.hide_render and not o.get('hh_poured'): return (p - pos).dot(ahead)          # (what the shot leaves out is no hindrance, though the ray meets it)
+            if o.name not in without and not o.hide_render and not o.get('hh_poured'): return (p - pos).dot(ahead)          # (what the shot leaves out is no hindrance, though the ray meets it)
             at = p + way * 1e-3
         return math.inf
     return [[first(2 * (i + 0.5) / CELLS - 1, 1 - 2 * (j + 0.5) / rows) for i in range(CELLS)] for j in range(rows)]
@@ -339,6 +364,9 @@ def _key(o, one, size, flat, stay, fps, right, front):
     if stay == 'gone' and gone - 5 > first + 2 * len(SPRING):
         for f, k in ((gone - 5, 1.0), (gone - 3, 1.1), (gone, 1e-3)): big(f, k)
     set_interp(o, 'LINEAR'); hidden(0, True); hidden(first, False)
+    for f in one['hidden']:                                  # (a later shot in which it can't be read)
+        if f - 1 not in one['hidden']: hidden(f, True)
+        if f + 1 not in one['hidden'] and f < gone: hidden(f + 1, False)
     if stay == 'gone': hidden(gone, True)
     o.visible_shadow = False; o.keyframe_insert('visible_shadow', frame=0)          # (only what lies throws a shadow: those in the air would make the floor look dirty)
     if down: o.visible_shadow = True; o.keyframe_insert('visible_shadow', frame=end)
@@ -352,6 +380,7 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
     from .core import F, S, sec
     from .figures import FIGS, clear_probes
     from .picture import rgb
+    from .places import here, left_out
     def no(why): sys.exit('previz kit: pour_in(): %s' % why)
     kinds = [k or 'letters' for k in (what if isinstance(what, (list, tuple)) else [what])]; everybody = [n for n in FIGS if FIGS[n].get('arm') is not None]; ways = (ways,) if isinstance(ways, str) else tuple(ways)
     names = everybody if who is None else [getattr(a, 'name', None) or str(a).strip().upper().replace(' ', '_') for f in (who if isinstance(who, list) else [who]) for a in [f[0] if isinstance(f, tuple) else f]]; lost = [n for n in names if n not in everybody]
@@ -363,8 +392,12 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
     if 'start' in ways and start is None: no('a way from \'start\' needs start=, a point or an object')
     if stay not in STAYS: no('stay is %s (got %r)' % (', '.join(STAYS), stay))
     if not (grow > 0 and size > 0): no('grow and size are more than 0 (got %r and %r)' % (grow, size))
+    if not hold > 0: no('hold is more than 0 (got %r)' % (hold,))
+    try: [rgb(c) for c in colours or ()]
+    except ValueError as e: no(e)
     if not SHOTS: no('say it after the shots: it goes round the faces as each of them sees them')
-    views, heads, sights = {}, {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under = _under(ground) if stay == 'down' else None
+    views, heads, sights, away = {}, {}, {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under, touches = _under(ground if stay == 'down' else None)
+    if ground is not None and stay == 'down': touches = _under(None)[1]
     on = lambda f: next((s for s in SHOTS if F(s['t0']) <= f < F(s['t1'])), SHOTS[-1])
     def view(f):
         if f not in views: pos, yaw, pitch, _, diag = cam_state(on(f), sec(f)); y, p = math.radians(yaw), math.radians(pitch); ahead = math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p); right = math.sin(y), -math.cos(y), 0.0; views[f] = tuple(pos), ahead, right, cross(right, ahead), *(math.tan(math.radians(q(diag) / 2)) for q in (hfov, vfov))
@@ -375,7 +408,10 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
         return heads[f]
     def sight(f):                                            # (each half second, and anew after a cut: bodies hardly go further meanwhile)
         s = F(on(f)['t0']); f = max(1, s, s + (f - s) // 12 * 12)
-        if f not in sights: sights[f] = _sight(view(f), f)
+        if f not in sights:
+            i = SHOTS.index(on(f)); R = here()
+            if i not in away: away[i] = {n for piece in (left_out([i])[SHOTS[i]['id']][0] if R is not None else ()) for n in R.parts(piece)}
+            sights[f] = _sight(view(f), f, away[i])
         return sights[f]
     look = (lambda f: [((x, y, z), r) for x, y, z, r in faces]) if faces is not None else lambda f: [b[:2] for b in head(f).values()]; middle = lambda f: tuple(sum(head(f)[n][0][i] for n in names) / len(names) for i in range(3)); far = lambda f: seen(view(f), middle(f))[2]
     lands = [F(t) for t in times(many, t0, t1, grow, seed)]; half = lands[many // 2]; ink, wide = _line(on(half)); wide *= far(half) / size; made = {}
@@ -388,11 +424,11 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
         if key not in made: s = _Shape(); DRAW[k](s, *(tuple(float(v) for v in rgb(q)) for q in (c, a)), w, font); made[key] = (s.mesh('poured-%s' % k, ink, wide), *(max(v[q] for v in s.v) - min(v[q] for v in s.v) for q in range(3)), k != 'parcels')
         return made[key]
     all_ = [shape(i) for i in range(many)]; sizes = [tuple(v * size for v in ((w, d, h) if flat or stay == 'down' else (w, h, d))) for _, w, d, h, flat in all_]
-    ones = [q for q in plan(sizes, lands, view, look, far, lambda f: min(head(f)[n][2] for n in names), under, getattr(S.room, 'bounds', None), ways, source, stay, hold, S.fps, end, seed, sight) if q]; tag = 'poured-%d' % (1 + len(record())); objects = []
+    got, there = plan(sizes, lands, view, look, far, lambda f: min(head(f)[n][2] for n in names), under, getattr(S.room, 'bounds', None), ways, source, stay, hold, S.fps, end, seed, sight, touches, lambda f: SHOTS.index(on(f)), F(t0), THERE[-1] if THERE else ((), ())); THERE.append(there); ones = [q for q in got if isinstance(q, dict)]; why = [q for q in got if not isinstance(q, dict)]; tag = 'poured-%d' % (1 + len(record())); objects = []
     for q in ones:
         me, *_, flat = all_[q['i']]; o = bpy.data.objects.new('%s-%d' % (tag, q['i'] + 1), me); S.sc.collection.objects.link(o); o['hh_poured'] = True; o.scale = (size,) * 3; _key(o, q, size, flat, stay, S.fps, view(q['end'])[2], view(q['end'])[1]); objects.append(o)
-    clear_probes(); done = [round(sec(q['end']), 3) for q in ones]; words = ', '.join(dict.fromkeys(k if isinstance(k, str) else k.name for k in kinds)); S.sc[KEY] = json.dumps(record() + [dict(what=words, who=names, stay=stay, lands=done)]); left = many - len(ones)
-    print('previz kit: pour_in: %d of %d (%s)%s%s' % (len(ones), many, words, ', from %.2f to %.2f s' % (done[0], done[-1]) if done else '', '; no room for %d: fewer (many=), smaller (size=) or a wider shot' % left if left else '')); return Poured(done, objects, left)
+    clear_probes(); done = [round(sec(q['end']), 3) for q in ones]; words = ', '.join(dict.fromkeys(k if isinstance(k, str) else k.name for k in kinds)); S.sc[KEY] = json.dumps(record() + [dict(what=words, who=names, stay=stay, lands=done)]); left = len(why); out = sum(bool(q['hidden']) for q in ones)
+    print('previz kit: pour_in: %d of %d (%s)%s%s%s' % (len(ones), many, words, ', from %.2f to %.2f s' % (done[0], done[-1]) if done else '', '; %d left out: %s. Fewer (many=), smaller (size=) or a wider shot' % (left, '; '.join('%s (%d)' % (k, why.count(k)) for k in sorted(set(why), key=lambda k: -why.count(k)))) if left else '', '; %d hidden in a later shot, where they could not be read' % out if out else '')); return Poured(done, objects, left)
 
 
 def record():

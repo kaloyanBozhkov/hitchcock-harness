@@ -258,17 +258,14 @@ def _round(name, t):
     return hit
 
 
-def open_up():
-    """run()'s, once the cut is known: in_the_way() for every shot, over its time, and each piece keyed out of the shots it is out of"""
+def left_out(shots):
+    """{a shot's id: (the pieces of the scene's place that are out of its picture, the ways its rays go)}, for these shots (their numbers): in_the_way() over each one's time, and what the script says"""
     R = here()
-    if R is None: return
     import bpy
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
-    from .core import S, F, set_interp
-    from .cameras import SHOTS, PLAN, cam_state, hfov, vfov
-    from .figures import FIGS, head_world, clear_probes, fig_tag
-    from .talk import _out
+    from .cameras import SHOTS, cam_state, hfov, vfov
+    from .figures import FIGS, head_world
     bpy.context.view_layer.update(); trees = {}                  # (a script may have moved a piece)
     for piece in dict.fromkeys([*R.pieces, *(p.get('piece', 'rest') for n, p in R.prints.items() if n in R.given)]):
         names = R.parts(piece)
@@ -276,8 +273,8 @@ def open_up():
         ts = [BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in (bpy.data.objects[n] for n in names)]
         trees[piece] = lambda a, w, far, ts=ts: next((d for t in ts for d in [t.ray_cast(Vector(a), Vector(w), far)[3]] if d is not None), None) if far > 0 else None
     corners = lambda p: [bpy.data.objects[n].matrix_world @ Vector(c) for n in R.pieces[p] for c in bpy.data.objects[n].bound_box]
-    boxes = {p: [f(c[i] for c in corners(p)) for i in (0, 1) for f in (min, max)] for p in set(R.hides.values())}; R.out = {}
-    for i in sorted({i for _, i, _, _ in PLAN}):
+    boxes = {p: [f(c[i] for c in corners(p)) for i in (0, 1) for f in (min, max)] for p in set(R.hides.values())}; gone_ = {}
+    for i in shots:
         s = SHOTS[i]; out = set()
         for t in [s['t0'] + (s['t1'] - s['t0']) * q for q in (0.02, 0.35, 0.65, 0.98)]:
             pos, yaw, pitch, _, diag = cam_state(s, t); y, p = math.radians(yaw), math.radians(pitch); f = Vector((math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p))); r = Vector((math.sin(y), -math.cos(y), 0)); u = r.cross(f)
@@ -290,10 +287,24 @@ def open_up():
             out |= in_the_way(trees, tuple(pos), faces, rays) - kept
         for piece, sid, gone in R.by_hand:
             if sid == s['id']: (out.add if gone else out.discard)(piece)
-        R.out[s['id']] = sorted(out)
+        gone_[s['id']] = sorted(out), rays
+    return gone_
+
+
+def open_up():
+    """run()'s, once the cut is known: each piece keyed out of the shots it is out of (left_out())"""
+    R = here()
+    if R is None: return
+    import bpy
+    from .core import S, F, set_interp
+    from .cameras import SHOTS, PLAN, cam_state
+    from .figures import FIGS, head_world, clear_probes, fig_tag
+    from .talk import _out
+    shots = sorted({i for _, i, _, _ in PLAN}); found = left_out(shots); R.out = {k: v[0] for k, v in found.items()}
+    for s in (SHOTS[i] for i in shots):
         if s.get('close_up') and not s.get('alone'):          # one who stands in the way of a close view is out of it too
             t = s['t0']; lens = tuple(cam_state(s, t)[0]); others = {n: _round(n, t) for n in FIGS if n not in s['close_up'] and fig_tag(FIGS[n]['arm']) == n}
-            for n in in_the_way(others, lens, [[tuple(head_world(w, t))] for w in s['close_up'] if w in FIGS], rays): _out(n, s['t0'], s['t1']); print('previz kit: shot %s: %s stands in the way: not in it' % (s['id'], n))
+            for n in in_the_way(others, lens, [[tuple(head_world(w, t))] for w in s['close_up'] if w in FIGS], found[s['id']][1]): _out(n, s['t0'], s['t1']); print('previz kit: shot %s: %s stands in the way: not in it' % (s['id'], n))
     clear_probes()
     for piece in {p for v in R.out.values() for p in v}:
         for o in (bpy.data.objects[n] for n in R.parts(piece)):
