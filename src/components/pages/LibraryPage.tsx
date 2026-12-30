@@ -160,7 +160,7 @@ export function LibraryPage() {
       <Header crumbs={[{ label: 'Library' }, { label: name }]} meta={tab === 'moments' ? 'Things to look into before something new is made' : `Across all films · picked or saved in any film · studio/assets/library${data?.note ? ` · ${data.note}` : ''}`} phoneSub={tab === 'moments' ? 'Things that worked' : 'Across all films'} />
       <PageBody wide>
         {/* on the phone the bar above says it already, and the clips are to be in sight */}
-        <div className={cn(tab === 'moments' && 'max-[760px]:hidden')}><StageTitle kicker="Library · across all films" title={name}
+        <div className={cn(tab === 'moments' && 'max-[760px]:sr-only')}><StageTitle kicker="Library · across all films" title={name}
           sub={tab === 'moments' ? 'Things that worked in a film. Find one by what it says before you make something new.' : 'Everything picked or saved in any film. Reuse a face, a voice or a place instead of generating it again; every pick made in the harness lands here by itself.'} /></div>
         {tab !== 'moments' && <StepIntro step="library" />}
 

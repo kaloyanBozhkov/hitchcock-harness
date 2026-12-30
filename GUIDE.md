@@ -12,7 +12,7 @@ No button in the app spends credits by itself. A button either records your choi
 
 ## What is on the screen
 
-- **On the left: your films**, the **New film** button, and the library of faces, voices and places you can use again in later films.
+- **On the left: your films**, the **New film** button, and the library of faces, voices, places and moments (things that worked, as short clips) you can use again in later films.
 - **In the middle: the film.** Its main page opens on a board called "The flow", one tile for each step (story, locations, faces, clothing, voices, previz, the edit, the release, in that order), each marked done, being made, or yours to look at. Click a tile to open that step's page. The pages show what is in the film's folder; nothing has to be saved or refreshed.
 - **The Cast**, under the board: everyone and everything in the film in three boxes (the characters who speak, the ones who don't, and the objects), with a line under them saying how far the faces, clothing, sheets, voices, elements and props have come. The **Cast** tab lists each person and object in a row, and each has a page of its own.
 - **On the right: the chat with Alma**, always open. One conversation per film, kept from the first idea to the release.
