@@ -224,7 +224,11 @@ def main():
     A = ap.parse_args(); all_, faults = cards(); asked = A.id if isinstance(getattr(A, 'id', None), list) else [A.id] if getattr(A, 'id', None) else []
     if A.do != 'check': [print(f, file=sys.stderr) for f in faults]
     for i in asked:
-        if i not in all_: print(f'there is no moment {i}' + (': ' + ', '.join(sorted(all_)) if all_ else '') if not any(f'{os.sep}{i}{os.sep}' in f for f in faults) else '\n'.join(f for f in faults if f'{os.sep}{i}{os.sep}' in f), file=sys.stderr); sys.exit(2)
+        if i in all_: continue
+        its = [f for f in faults if f'{os.sep}{i}{os.sep}card.json: ' in f]
+        if its and A.do == 'check': print('\n'.join(its)); sys.exit(1)
+        if not its: print(f'there is no moment {i}: {", ".join(sorted(all_))}', file=sys.stderr)
+        sys.exit(2)
     if A.do == 'find': print('\n\n'.join(shown(c) for _, c in find(' '.join(A.text), [c for c, _ in all_.values()])[:FEW]) or NOTHING)
     elif A.do == 'list': print('\n'.join(f'{i}: {c["means"]}' + ('' if c['kind'] == 'story' or 'use' in c else '  (made for one film so far)') for i, (c, _) in sorted(all_.items())) or 'no moment yet')
     elif A.do == 'show': print(shown(all_[A.id][0], whole=True))
