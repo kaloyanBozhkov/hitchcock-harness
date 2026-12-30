@@ -143,22 +143,26 @@ def calls(use):
 
 
 def takes_besides(rest):
-    """The names a function takes by handing them on; None when it doesn't say to whom"""
-    out = set()
+    """{name: its default} of what a function takes by handing it on; None when it doesn't say to whom"""
+    out = {}
     for name, given, n in rest.to:
-        for _, args, its, _ in of_kit(name, False):
-            out |= set(list(args)[n:]) - set(given)
-            if its.more: out |= takes_besides(its) or set()
+        for _, args, its, _ in of_kit(name, False): out = {**((its.more and takes_besides(its)) or {}), **{a: args[a] for a in list(args)[n:] if a not in given}, **out}
     return out or None
 
 
 def misfit(function, given, n, others):
     """What keeps a call from running, one text each: Python would say it only while the scene is built"""
-    _, args, rest, _ = function; names = list(args); placed = names[:n] if rest.places is None else names[:min(n, rest.places)]; besides = takes_besides(rest) if rest.more else set()
+    _, args, rest, _ = function; names = list(args); placed = names[:n] if rest.places is None else names[:min(n, rest.places)]; besides = takes_besides(rest) if rest.more else {}
     out = [f'{n} are given without a name'] if rest.places is not None and n > rest.places else []
     out += [f'there is no {g}' for g in given if g not in args and besides is not None and g not in besides]
     out += [f'{g} is given twice' for g in given if g in placed]
     return out + [f'{a} is missing' for a in names if args[a] is None and a not in placed and a not in given and not others]
+
+
+def all_of(function):
+    """({every name it takes: its default}, may there be others that nobody can tell from here)"""
+    _, args, rest, _ = function; besides = takes_besides(rest) if rest.more else {}
+    return {**(besides or {}), **args}, besides is None
 
 
 def of_kit(name, method): return [k for k in kit().get(name, []) if k[3] == method]
@@ -167,7 +171,7 @@ def of_kit(name, method): return [k for k in kit().get(name, []) if k[3] == meth
 def knobs(card):
     """[(knob, what it does, its default, or None where it has to be given)] by the code; a knob that is nowhere has no default either"""
     called = [f for name, method, *_ in (calls(card['use']) if 'use' in card else ()) for f in of_kit(name, method)]
-    return [(k['name'], k['does'], next((f[1][k['name']] for f in called if k['name'] in f[1]), None)) for k in card.get('knobs', [])]
+    return [(k['name'], k['does'], next((a[k['name']] for a, _ in map(all_of, called) if k['name'] in a), None)) for k in card.get('knobs', [])]
 
 
 def problems(card, all_):
@@ -186,7 +190,7 @@ def problems(card, all_):
         known += there
         wrong = [misfit(f, given, n, others) for f in there]
         if all(wrong): out.append(f'use: {name}() takes {", ".join(there[0][1])}; {"; ".join(wrong[0])}')
-    return out + [f'knobs: {k["name"]}: nothing in use has it' for k in card.get('knobs', []) if not any(k['name'] in args for _, args, _, _ in known)]
+    return out + [f'knobs: {k["name"]}: nothing in use has it' for k in card.get('knobs', []) if not any(k['name'] in args or others for args, others in map(all_of, known))]
 
 
 # ---- shown

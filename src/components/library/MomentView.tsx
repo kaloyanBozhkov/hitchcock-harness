@@ -13,7 +13,7 @@ const big = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
 /** "2 to 6 seconds". */
 const long = (s: number[]): string => `${s.join(' to ')} second${s.at(-1) === 1 ? '' : 's'}`;
 
-const NoClip = () => <p className="m-0 rounded-[10px] border border-dashed border-edge-strong px-4 py-6 text-[15px] leading-normal text-sub">There is no clip of it here yet.</p>;
+const NoClip = ({ broken }: { broken?: boolean }) => <p className="m-0 rounded-[10px] border border-dashed border-edge-strong px-4 py-6 text-[15px] leading-normal text-sub">{broken ? 'The clip can’t be played.' : 'There is no clip of it here yet.'}</p>;
 
 function Clip({ m }: { m: Moment }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -46,7 +46,7 @@ function Clip({ m }: { m: Moment }) {
     setQuiet(false);
   };
   const clip = m.clip!;
-  if (broken) return <NoClip />;
+  if (broken) return <NoClip broken />;
   return (
     // its size from the start, so that nothing jumps when the clip is known
     <div className="relative mx-auto aspect-[4/5] w-[min(100%,calc(62dvh*0.8))] overflow-hidden rounded-[10px] bg-black min-[761px]:w-full">
