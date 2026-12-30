@@ -620,7 +620,8 @@ cheer(2.0)                                      # everybody's arms go up, no two
 cheer(2.0, until=6.0, whom=[anna], bits=0)      # one of them, on and on, without confetti;   confetti(2.0, bits=300, ways='top') is the confetti alone, let fall from above
 ```
 After the poses and the shots (`kit/cheer.py`). They play the movement `cheer`: `tools/blender/movement.py use cheer --film $FILM` first. A shot needs room for the hands; a line names the one that cuts them.
-No bit is before a face, in no shot, and none goes through anybody; they stay lying on the floor and the furniture. `colours`, `size`, `seed`, and `spread` for how nearly together the arms go up.
+They hop a little as they do (`hops=False`: not). No bit is before a face, in no shot, and none goes through anybody: over a crowd they come down behind the heads, and one that finds no way shrinks away before it gets
+to a face. The others stay lying on the floor and the furniture. In a wide shot they are larger by themselves; `size` is times that. Also `colours`, `seed`, and `spread` for how nearly together the arms go up.
 `examples/moments/hooray/scene.py` shows it in 4.6 s.
 
 ## Backgrounds
