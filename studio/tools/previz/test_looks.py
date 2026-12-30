@@ -45,15 +45,18 @@ for n, f in others.items():
 stand(dog, 0, (-1.2, 0.6), 270); shot('1', 0, 6, 74, (0, -5, 1.3), (0, 0, 0.9), in_frame=['ONE'])
 def gaze(f, t): e, g = _gaze(f[0], F(t)); return e, g.normalized()
 was = {n: [tuple(gaze(f, t)[1]) for t in (0.0, 0.9, 5.5, 5.8)] for n, f in others.items()}; feet = {n: tuple(bone_world(f, 'foot.L', 3.0)) for n, f in others.items()}
-got = all_look_at(one, 1.0, until=4.6)
+stand(dog, 5.9, (-1.2, 0.6), 270); head = sys.modules['kit.figures'].FIGS['DOG']['head']
+def beast(t): S.sc.frame_set(F(t)); g = head.matrix_world.to_3x3() @ Vector((0, -1, 0)); return math.degrees(g.angle(Vector(eyes_world(one, t)) - (S.sc.frame_set(F(t)), head.matrix_world.translation)[1])), tuple(round(v, 4) for v in g)
+calm = [beast(t)[1] for t in (0.5, 5.6)]; got = all_look_at(one, 1.0, until=4.6); dogs = dict(off=[beast(t)[0] for t in (got['DOG'], 2.6, 3.6, 4.5)], back=max(abs(u - v) for a, b in zip(calm, [beast(t)[1] for t in (0.5, 5.6)]) for u, v in zip(a, b)))
 off = {n: [math.degrees(gaze(f, t)[1].angle(eyes_world(one, t) - gaze(f, t)[0])) for t in (got[n], 2.4, 3.0, 3.6, 4.5)] for n, f in others.items()}
 same = {n: max(abs(a - b) for t, w in zip((0.0, 0.9, 5.5, 5.8), was[n]) for a, b in zip(w, gaze(f, t)[1])) for n, f in others.items()}; stay = {n: (Vector(bone_world(f, 'foot.L', 3.0)) - Vector(feet[n])).length for n, f in others.items()}
 def refused(*a, **k):
     try: all_look_at(*a, **k)
     except SystemExit as e: return str(e)
-no = [refused('NOBODY', 1.0), refused(one, 9.0), refused(one, 1.0, until=1.2), refused(one, 1.0, whom=[one]), refused(one, 'x')]
+no = [refused('NOBODY', 1.0), refused(one, 9.0), refused(one, 1.0, until=1.2), refused(one, 1.0, whom=[one]), refused(one, 'x'), refused(one, 1.0, spread=-1), refused((0, float('nan'), 1), 1.0)]
 stand(figure('BACK'), 0, (0, 1.4), 90); point = all_look_at((0, -3, 1), 5.0, whom='BACK')
-print('SAID', json.dumps(dict(got=got, off=off, same=same, stay=stay, no=no, point=point)))
+late = all_look_at(one, 5.7, whom=('BACK', 'CUTE'), spread=0.2); clips = sys.modules['kit.clips']; can = clips.looks; clips.looks = lambda f: False; rest = all_look_at(one, 5.0); clips.looks = can
+print('SAID', json.dumps(dict(dogs=dogs, late=list(late), rest=sorted(rest), got=got, off=off, same=same, stay=stay, no=no, point=point)))
 """
 
 
@@ -76,8 +79,14 @@ class InBlender(unittest.TestCase):
     def test_before_and_after_each_does_what_it_did_and_the_feet_stay(self):
         for n in self.said['same']: self.assertLess(self.said['same'][n], 1e-4, n); self.assertLess(self.said['stay'][n], 1e-4, n)
 
+    def test_an_animal_follows_and_goes_back(self): d = self.said['dogs']; self.assertLess(max(d['off']), 10, d); self.assertLess(d['back'], 1e-3, d)
+
+    def test_an_animal_without_a_look_is_named_and_the_others_turn(self): self.assertIn('DOG has no look of its own', self.log); self.assertEqual(self.said['rest'], sorted(['BACK', *(n.upper() for n in BODIES)]))
+
+    def test_one_who_does_not_get_there_before_the_end_is_named(self): self.assertEqual(sorted(self.said['late']), ['BACK', 'CUTE']); self.assertRegex(self.log, r'the scene ends \(6.00 s\) before .*CUTE')
+
     def test_what_makes_no_sense_is_refused_in_a_line(self):
-        for line, why in zip(self.said['no'], ('there is no NOBODY', 'outside the scene', 'until is at least 2.00 s', 'the one they look at', 'the start is a number'), strict=True): self.assertIn('all_look_at(): ', line or ''); self.assertIn(why, line)
+        for line, why in zip(self.said['no'], ('there is no NOBODY', 'outside the scene', 'until is at least 2.00 s', 'the one they look at', 'the start is a number', 'spread is 0 or more', 'a point is three numbers'), strict=True): self.assertIn('all_look_at(): ', line or ''); self.assertIn(why, line)
 
     def test_one_with_its_back_to_it_is_named(self): self.assertIn('WARN all_look_at(): past their necks\' turn: BACK by', self.log); self.assertEqual(list(self.said['point']), ['BACK'])
 

@@ -7,6 +7,7 @@ go back to it.
 
 Who turns later is farther away, more or less: nobody starts on the same frame. A head turns as far as a neck goes; the shoulders come along the more, the farther it
 is, so two on one sofa can look at each other. The hands, the feet and the seat stay where they are. Somebody who walks is followed.
+An animal turns by its own look (clips.py's look_at()), and one that has none is named and left as it is.
 Two steps, the first plain Python (tools/previz/test_looks.py): who turns when, and how the turn is shared out. The keys are movements.py's."""
 import math, random
 from . import body, movements as M, talk as K
@@ -15,8 +16,9 @@ SHOULDERS, TWIST = 0.3, 28.0            # the shoulders' share of a turn, and th
 TURN, NOD = 75.0, 45.0                  # the most a head turns on the shoulders, and nods (deg)
 OFF = 12.0                              # deg: somebody who ends up looking this far past the one is named
 QUICK, SLOW = 0.26, 0.5                 # how long a small and a large turn takes (s)
+ANEW, MOVED = 0.4, 0.05                 # an animal aims anew at most so often (s), once the one has gone so far (m)
 BACK = 0.45                             # and the way back
-EVERY, FAST = 0.2, 40.0                 # s: the aim follows so often; deg: a head that follows turns this far meanwhile at most
+EVERY, FAST = 0.2, 28.0                 # s: the aim follows so often; deg: a head that follows turns this far meanwhile at most
 LIVES = 0.8                             # deg: a head that is held is never quite still
 
 
@@ -80,6 +82,27 @@ def _name(who):
     who = who[0] if isinstance(who, tuple) and who else who; return getattr(who, 'name', None) or fig_key(who)
 
 
+def _asked(whom, everybody):
+    """the names of those who are asked for: a figure in any of the ways to say it, or a list or a tuple of them; left out, everybody"""
+    one = isinstance(whom, tuple) and len(whom) == 2 and isinstance(whom[1], dict)          # (what figure() gives back)
+    return everybody if whom is None else [_name(w) for w in (whom if isinstance(whom, (list, tuple)) and not one else [whom])]
+
+
+def _animal(n, t, until, where):
+    """an own rig or a stand-in looks at the one from t on, by its own look, and aims anew as the one goes on"""
+    import contextlib, io
+    from .core import S
+    from .figures import look_at
+    stop = S.dur if until is None else until; at = [t]; q = t + ANEW
+    while q < stop - ANEW:
+        if (where(q) - where(at[-1])).length > MOVED: at.append(q)
+        q += ANEW
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        for a in at: look_at(n, a, where(a), hold=until if a == at[-1] else None)
+    for line in said.getvalue().splitlines()[:1]: print(line)          # (one line says it: it would be said anew for each aim)
+
+
 def _target(to):
     """a function of the time: where the one is that all look at"""
     from mathutils import Vector
@@ -88,7 +111,9 @@ def _target(to):
     if hasattr(to, 'matrix_world') and to.name not in FIGS:
         def there(t): S.sc.frame_set(F(t)); return to.matrix_world.translation.copy()
         return None, there
-    if isinstance(to, (tuple, list, Vector)) and len(to) == 3 and all(isinstance(v, (int, float)) for v in to): return None, lambda t: Vector(to)
+    if isinstance(to, (tuple, list, Vector)) and len(to) == 3 and all(isinstance(v, (int, float)) for v in to):
+        if not all(map(math.isfinite, to)): raise ValueError('a point is three numbers (got %r)' % (tuple(to),))
+        return None, lambda t: Vector(to)
     key = _name(to)
     if key not in FIGS: raise ValueError('there is no %s in the scene (there are: %s)' % (key, ', '.join(FIGS) or 'none'))
     return key, lambda t: Vector(eyes_world(key, t))
@@ -100,20 +125,24 @@ def all_look_at(to, t, until=None, whom=None, spread=0.5, seed=1):
     import sys
     from mathutils import Euler, Vector
     from .core import F, S
-    from .figures import FIGS, _body, _clips, _fig, eyes_world, look_at
+    from .figures import FIGS, _body, _clips, _fig, eyes_world
     def no(why): sys.exit('previz kit: all_look_at(): %s' % why)
     for what, v in (('the start', t), ('until', until), ('spread', spread)):
         if not (v is None and what == 'until') and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)): no('%s is a number (got %r)' % (what, v))
     if not 0 <= t < S.dur: no('%.2f s is outside the scene (0 to %.2f s)' % (t, S.dur))
-    if spread < 0 or until is not None and until < t + spread + SLOW: no('until is at least %.2f s here: the last one starts %.2f s after the first, and has to get there (got %r)' % (t + max(0.0, spread) + SLOW, max(0.0, spread), until))
+    if spread < 0: no('spread is 0 or more (got %r)' % (spread,))
+    if until is not None and until < t + spread + SLOW: no('until is at least %.2f s here: the last one starts %.2f s after the first, and has to get there (got %r)' % (t + spread + SLOW, spread, until))
     try: one, where = _target(to)
     except ValueError as e: no(e)
-    everybody = [n for n in FIGS if FIGS[n].get('arm') is not None]; names = [n for n in everybody if n != one] if whom is None else [_name(w) for w in (whom if isinstance(whom, list) else [whom])]
+    everybody = [n for n in FIGS if FIGS[n].get('arm') is not None]; names = _asked(whom, [n for n in everybody if n != one])
     lost = [n for n in names if n not in everybody or n == one]
     if lost or not names: no('nobody turns: %s' % ('%s is not in the scene, or is the one they look at' % ', '.join(map(str, lost)) if lost else 'the one is alone'))
+    blind = [n for n in names if whom is None and _clips.is_own(n) and not _clips.looks(n)]; names = [n for n in names if n not in blind]
+    if blind: print('previz kit: all_look_at(): %s has no look of its own (model.json, rig.look) and stays as it is' % ', '.join(blind))
+    if not names: no('nobody turns')
     there = where(t); begin = starts([(Vector(eyes_world(n, t)) - there).length for n in names], t, spread, seed); end = S.dur + 1.0; out = {}; past = []
     for n, a in zip(names, begin):
-        if _clips.is_own(n): out[n] = a + SLOW; look_at(n, a + SLOW, where(a + SLOW), hold=until); continue
+        if _clips.is_own(n): out[n] = a + SLOW; _animal(n, a + SLOW, until and max(until, a + SLOW + 2 / S.fps), where); continue
         arm = _fig(n)[0]; P = _body(arm); B = M._Body(arm, P, F(a)); joint = body.bones(P)['neck'][0]; fixed = P.get('rigid')      # (blocks turn whole about their hips: only their heads do here)
         def seen(t_, torso): return B.world(F(t_)).inverted() @ where(t_) - B.carry(torso, joint)
         def way(t_, before=None):
@@ -132,5 +161,7 @@ def all_look_at(to, t, until=None, whom=None, spread=0.5, seed=1):
         far = sorted(w[3] for w in ways)[len(ways) // 2]
         if far > OFF: past.append('%s by %.0f deg' % (n, far))
     print('previz kit: all look at %s: %s%s' % (one or 'it', ', '.join('%s %.2f s' % (n, v) for n, v in sorted(out.items(), key=lambda q: q[1])), '' if until is None else '; back from %.2f s' % until))
+    late = [n for n, v in out.items() if v > S.dur]
+    if late: print('previz kit: WARN all_look_at(): the scene ends (%.2f s) before %s gets there: begin earlier, or a smaller spread' % (S.dur, ', '.join(late)))
     if past: print('previz kit: WARN all_look_at(): past their necks\' turn: %s. turn() them, or seat them, more toward it first' % ', '.join(past))
     return out
