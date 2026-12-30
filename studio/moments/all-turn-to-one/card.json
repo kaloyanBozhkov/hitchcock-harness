@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "all-turn-to-one",
+  "name": "Everybody turns to one",
+  "kind": "effect",
+  "means": "Now it is about this one: all heads go round, one after the other.",
+  "says": ["everybody looks at her", "all eyes on him", "every head turns", "they all stare", "what did you just say?", "caught in the act", "suddenly in the spotlight", "the whole room goes quiet", "an awkward silence", "she said it out loud"],
+  "when": "One says or does something, and the others only notice it now. Three people or more, all in the picture.",
+  "not": "For two who talk to each other: they look at each other anyway. Not while one of the others has a line that we should listen to.",
+  "use": "all_look_at(ODD, 2.0)",
+  "knobs": [
+    {"name": "until", "does": "whether they turn back to what they did, or stay with the one"},
+    {"name": "whom", "does": "who turns: everybody, or only some"},
+    {"name": "spread", "does": "whether they turn nearly together or one by one"},
+    {"name": "to", "does": "who or what they look at: somebody, a thing, or a place in the room"}
+  ],
+  "build": "Say it after the figures' acting and before run(). until: a second; left out, they stay. whom: a list of figures. spread: seconds from the first to the last, 0.5 left alone. It gives back when each one's eyes are there, for a sound or the next line. A head and the shoulders go about 100 degrees round; whoever stands with the back to the one is named in a line: turn() them first. An example: examples/moments/all-turn-to-one/scene.py.",
+  "seconds": [1, 3],
+  "sound": "everything stops: a moment of silence",
+  "needs": ["three people or more"],
+  "goes_with": ["thought-bubble"]
+}

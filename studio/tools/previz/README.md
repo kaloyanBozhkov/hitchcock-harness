@@ -293,6 +293,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
 | `kneel(fig, t, (x,y), facing, style='both'/'left'/'right')`, `lie(fig, t, (x,y), heading, side='back')` | kneeling; lying (heading = where the head points, side = the side down), lifted so the body's lowest point rests on the floor |
 | `look_at(fig, t, point, hold=None)`, `head_turn(fig, t, nod, turn, tilt)` | aim the eyes at a world point (within 0.5°; past the neck's turn, as far as it goes and `previz kit: WARN <FIG> look at <t>s is <d> deg past its neck's turn`); or key the head directly |
+| `all_look_at(to, t, until=None, whom=None, spread=0.5)` | everybody turns to one, one after the other (Everybody turns to one, below) |
 | `reach(fig, t, 'L'/'R', point, elbow=None)` | fingertips to a world point (a `WARN` past the arm's reach) |
 | `eyes_world(fig, t)`, `head_world(fig, t)`, `bone_world(fig, bone, t)`, `to_local(fig, t, p)`, `facing_now(fig, t)` | where things are |
 | `hide_figure(fig)` | hidden in stills (not keyed) |
@@ -602,6 +603,16 @@ pour_in(['parcels', heart], ways=['start'], start=(1.9, 0, 1.0))      # parcels 
 - Nothing is simulated, so each frame is right by itself. All of one kind and colour share a mesh with the look's line in it.
 
 `examples/moments/letters-pour-in/scene.py` shows it in 3.6 s.
+
+## Everybody turns to one
+```python
+all_look_at(odd, 2.0)                           # everybody else turns to it from 2 s on, the nearest first, the last one half a second later, and stays with it
+got = all_look_at(odd, 2.0, until=3.6)          # and from 3.6 s each goes on with what it did; got: {'ANNA': 2.4, ...}, when each one's eyes are there
+all_look_at((0, 2, 1.4), 1.0, whom=[anna, ben], spread=0.2)     # two of them, nearly together, to a point; or to a thing of the scene
+```
+Say it after the acting (`kit/looks.py`): it goes over what each one does then, a talk or an idle too, and leaves everything before and after as it was. The shoulders come along with a large turn, so two on one sofa
+look at each other; hands, feet and seat stay. Somebody who walks is followed. Past about 100 degrees round a neck ends, and a line names who doesn't get there: `turn()` them first. An animal turns by its own look.
+`examples/moments/all-turn-to-one/scene.py` shows it in 3.2 s.
 
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every

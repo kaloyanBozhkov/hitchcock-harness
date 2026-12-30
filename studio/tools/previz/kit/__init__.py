@@ -17,11 +17,12 @@ if bpy is not None:
     from .output import *
     from .shared import location
     from .backdrop import *
-    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, moods as _moods, nametag as _nametag, bubble as _bubble, pour as _pour
+    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, looks as _looks, moods as _moods, nametag as _nametag, bubble as _bubble, pour as _pour
     from . import speech as _speech
     from .speech import camera_style, camera_move
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
     from .movements import play
+    from .looks import all_look_at
     from .nametag import nametag
     from .bubble import bubble, thinking_shot
     from .titles import *
