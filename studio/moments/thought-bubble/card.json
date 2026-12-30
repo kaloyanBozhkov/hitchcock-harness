@@ -6,7 +6,7 @@
   "means": "What somebody imagines. Full, blurry, or empty: then they see nothing.",
   "says": ["what somebody imagines", "picture it", "what she thinks of", "he sees nothing in his mind", "an empty head", "a blurry memory", "daydreaming", "thinking of food", "an idea pops up", "what do you see when you close your eyes"],
   "when": "We need to see what is only in a head. One thing a beat: it pops up, changes, goes.",
-  "not": "For what they say aloud. Not with a name over the same head in a close shot: there is room for one.",
+  "not": "For what they say aloud. Not in close_up() or two_shot(), which leave no room over a head: thinking_shot() does.",
   "use": "bubble(HER, apple, t=0.4)\nbubble(HER, 'empty', t=1.6)\nthinking_shot(HER, 0, 3)",
   "knobs": [
     {"name": "holds", "does": "what is in it: a thing of the scene, a picture's path, 'empty', or None: it pops away"},
