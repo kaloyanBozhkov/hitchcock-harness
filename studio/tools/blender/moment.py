@@ -188,21 +188,23 @@ def ff(name): return os.environ.get('HARNESS_' + name.upper()) or name
 
 
 def clip(card, video, start, end, down):
-    """Cuts it, whole or not at all; its path. down: how far down the picture the 4:5 part begins, 0 at the top, 1 at the bottom."""
+    """Cuts it, whole or not at all; (its path, how long it is). down: how far down the picture the 4:5 part begins, 0 at the top, 1 at the bottom."""
     if not os.path.isfile(video): sys.exit(f'there is no video {video}')
-    r = subprocess.run([ff('ffprobe'), '-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', video], capture_output=True, text=True); info = json.loads(r.stdout or '{}')
+    r = subprocess.run([ff('ffprobe'), '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate:format=duration', '-of', 'json', video], capture_output=True, text=True); info = json.loads(r.stdout or '{}')
     pic = next((s for s in info.get('streams', []) if s['codec_type'] == 'video'), None)
     if not pic: sys.exit(f'{os.path.basename(video)} is no video')
     long = float(info['format']['duration']); end = min(end, long) if end <= long + 0.1 else end; most = LONGEST[card['kind']]
     if not 0 <= start < end <= long: sys.exit(f'--at and --to are seconds of the video, 0 to {long:.2f}, the first one smaller')
     if not 0.5 <= end - start <= most + 1e-6: sys.exit(f'a clip is 0.5 to {most:g} s long, and this is {end - start:.2f}')
+    # by whole frames, or the last one is the first of the next shot: from is the first that is in it, to the first that isn't
+    a, _, b = pic['avg_frame_rate'].partition('/'); fps = float(a) / float(b or 1); first, n = round(start * fps), max(1, round(end * fps) - round(start * fps)); start, end = first / fps, (first + n) / fps
     folder = os.path.join(library_dir(), card['id']); root = folder
     while not os.path.isdir(root): root = os.path.dirname(root)
     if shutil.disk_usage(root).free < FREE: sys.exit('less than 2 GB are free: no clip is made')
     w, h = pic['width'], pic['height']; cw, ch = (w, w * SIZE[1] / SIZE[0]) if w * SIZE[1] <= h * SIZE[0] else (h * SIZE[0] / SIZE[1], h); even = lambda v: 2 * int(v / 2 + 1e-6)
     sound = any(s['codec_type'] == 'audio' for s in info['streams']); os.makedirs(folder, exist_ok=True); half = os.path.join(folder, f'.clip-{os.getpid()}.mp4')
     try:
-        subprocess.run([ff('ffmpeg'), '-y', '-v', 'error', '-nostdin', '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', video, '-map', '0:v:0', *(['-map', '0:a:0', '-c:a', 'aac', '-b:a', '96k', '-ac', '2'] if sound else []),
+        subprocess.run([ff('ffmpeg'), '-y', '-v', 'error', '-nostdin', '-ss', f'{max(0.0, start - 0.4 / fps):.4f}', '-i', video, '-t', f'{end - start:.4f}', '-map', '0:v:0', '-frames:v', str(n), '-r', pic['avg_frame_rate'], *(['-map', '0:a:0', '-c:a', 'aac', '-b:a', '96k', '-ac', '2'] if sound else []),
                         '-vf', f'crop={even(cw)}:{even(ch)}:{even((w - cw) / 2)}:{even((h - ch) * down)},scale={SIZE[0]}:{SIZE[1]}:flags=lanczos,setsar=1', '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-pix_fmt', 'yuv420p', '-map_metadata', '-1', '-movflags', '+faststart', half], check=True)
         with open(half + '.json', 'w', encoding='utf-8') as fh:
             json.dump({'format': 1, 'from': 'film', 'video': os.path.basename(video), 'at': [round(start, 3), round(end, 3)], 'seconds': round(end - start, 3), 'sound': sound, 'made': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')}, fh, indent=1, ensure_ascii=False)
@@ -211,7 +213,7 @@ def clip(card, video, start, end, down):
     finally:
         for p in (half, half + '.json'):
             if os.path.exists(p): os.remove(p)
-    return os.path.join(folder, 'clip.mp4')
+    return os.path.join(folder, 'clip.mp4'), end - start
 
 
 def main():
@@ -228,7 +230,7 @@ def main():
     elif A.do == 'show': print(shown(all_[A.id][0], whole=True))
     elif A.do == 'clip':
         if not 0 <= A.down <= 1: sys.exit('--down is 0 to 1')
-        p = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {A.to - A.at:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
+        p, long = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {long:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
     else:
         out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for i, (c, d) in sorted(all_.items()) if not asked or i in asked for p in problems(c, all_)]
         print('\n'.join(out) or f'ok: {len(asked or all_)} moment{"" if len(asked or all_) == 1 else "s"}'); sys.exit(1 if out else 0)
