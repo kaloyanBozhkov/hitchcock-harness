@@ -34,6 +34,7 @@ SMALL = set('a an and are as at be but by for from has have i in is it its me my
 POINTS = (('means', 3), ('says', 3), ('name', 2), ('when', 1))
 FEW = 3                                                 # find shows so many
 SIZE, LONGEST, FREE = (432, 540), {'effect': 6.0, 'story': 8.0}, 2e9
+CODE = re.compile(r'\w+(_\w+)+|\w+\(|[=/\\]|\bNone\b')              # what whoever looks for a moment should not have to read
 MADE_ONCE = 'Made for one film so far: there is no call yet.'
 NOTHING = 'Nothing fits. Make it new, and say so in the plan.'
 
@@ -93,13 +94,13 @@ def shape(card, folder):
     want('format', lambda v: v == 1, 'is 1'); want('id', lambda v: isinstance(v, str) and ID.fullmatch(v) and v == folder, f'is the name of its folder, {folder}: small letters, digits and hyphens')
     want('kind', lambda v: v in ('effect', 'story'), 'is effect or story'); want('says', texts, 'is a list of phrases'); want('seconds', span, 'is [the least, the most]')
     for k in ('name', 'means', 'when', 'not'): want(k, text, 'is a text')
-    for k in ('use', 'sound'): want(k, text, 'is a text', False)
+    for k in ('use', 'build', 'sound'): want(k, text, 'is a text', False)
     for k in ('needs', 'goes_with'): want(k, lambda v: v == [] or texts(v), 'is a list of texts', False)
     want('knobs', lambda v: isinstance(v, list) and all(isinstance(k, dict) and set(k) == {'name', 'does'} and all(map(text, k.values())) for k in v), 'is a list of {name, does}', False)
     want('beats', lambda v: isinstance(v, list) and v and all(isinstance(b, dict) and text(b.get('what')) and span(b.get('seconds')) and set(b) <= {'what', 'seconds', 'moment'} for b in v), 'is a list of {what, seconds, moment}', card.get('kind') == 'story')
     if card.get('kind') == 'story' and ('use' in card or 'knobs' in card): out.append('a story has beats, and no use or knobs')
     if card.get('kind') == 'effect' and 'beats' in card: out.append('an effect has no beats')
-    more = set(card) - {'format', 'id', 'name', 'kind', 'means', 'says', 'when', 'not', 'use', 'knobs', 'beats', 'seconds', 'sound', 'needs', 'goes_with'}
+    more = set(card) - {'format', 'id', 'name', 'kind', 'means', 'says', 'when', 'not', 'use', 'knobs', 'build', 'beats', 'seconds', 'sound', 'needs', 'goes_with'}
     return out + ([f'{", ".join(sorted(more))}: no part of a card'] if more else [])
 
 
@@ -143,7 +144,9 @@ def knobs(card):
 
 
 def problems(card, all_):
-    out = [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
+    plain = [(k, t) for k in ('name', 'means', 'when', 'not', 'sound', 'says', 'needs') for t in ([card[k]] if isinstance(card.get(k), str) else card.get(k, []))] + [(f'knobs: {k["name"]}', k['does']) for k in card.get('knobs', [])] + [('beats', b['what']) for b in card.get('beats', [])]
+    out = [f'{k}: "{CODE.search(t)[0]}" is code: say it in plain words, and the rest in build' for k, t in plain if CODE.search(t)]
+    out += [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
     out += [f'beats: there is no moment {b["moment"]}' for b in card.get('beats', []) if 'moment' in b and b['moment'] not in all_]
     if 'use' not in card: return out + (['knobs: there is no use that takes them'] if card.get('knobs') else [])
     try: called = calls(card['use'])
@@ -175,6 +178,7 @@ def shown(card, whole=False):
         out += ['  use:'] + [f'    {l}' for l in card['use'].split('\n')] + ['  what can be changed:'] * bool(card.get('knobs'))
         out += [f'    {name}' + (f' = {default}' if default is not None else '') + f': {does}' for name, does, default in knobs(card)]
     else: out.append(f'  {MADE_ONCE}')
+    if 'build' in card: out.append(f'  to build it: {card["build"]}')
     out.append(f'  how long: {seconds(card["seconds"])}' + (f' · sound: {card["sound"]}' if 'sound' in card else ''))
     if card.get('needs'): out.append(f'  needs: {", ".join(card["needs"])}')
     if card.get('goes_with'): out.append(f'  goes with: {", ".join(card["goes_with"])}')

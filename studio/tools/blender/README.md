@@ -441,13 +441,16 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
 {"format": 1, "id": "name-turns-up", "name": "??? becomes a name", "kind": "effect",
  "means": "Now I know who you are.", "says": ["remembering a name", "a stranger becomes a friend"],
  "when": "Somebody is a stranger to the one who looks, and then is not.", "not": "For everybody in a crowd at once.",
- "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', t=2.0)", "knobs": [{"name": "t", "does": "the second it turns over"}],
+ "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', t=2.0)", "knobs": [{"name": "t", "does": "when it turns over"}],
+ "build": "Both calls come after figure() and before the shots.",
  "seconds": [2, 4], "sound": "a small bright note", "needs": ["a character"], "goes_with": ["thought-bubble"]}
 ```
 
 - `says`: six to ten phrases in the words somebody would look for it with; `find` goes by them and by `means` first, then the name, then `when`. A phrase that finds the wrong
   one, or nothing, goes on the card and into `moments/search-cases.json`, which holds the tool and the app's page to the same answers.
 - `use` is the real call, to be copied. It has no defaults on it: `show` reads them from the code. An effect with no `use` was made for one film so far.
+- The owner reads the card on the page: every sentence in plain words, and each knob's `does` a phrase that stands alone ("how blurry it is"). `check` finds code in them. Values, and
+  which call to take, go into `build`, for whoever builds it.
 - A `story` is an order of shots and no function: `beats` in place of `use` and `knobs`, `[{"what": "three who can, one after the other", "seconds": [1, 2], "moment": "thought-bubble"}]`.
 - `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
