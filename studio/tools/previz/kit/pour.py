@@ -229,8 +229,8 @@ def _letter(s, paint, accent, text, font):
 
 def _chat(s, paint, accent, text, font):
     """a speech bubble with its tail to one side, a few words in it or three dots"""
-    light = sum(paint) / 3 > 0.6; w = min(0.62, 0.15 + 0.032 * max(3, len(text))); h = SIZES['chat'][1]; z = 0.02; ring = _round(w, h, 0.075); side = -1 if light else 1; tail = [(side * (w / 2 - 0.10), -h / 2 + 0.012), (side * (w / 2 - 0.012), -h / 2 - 0.052), (side * (w / 2 - 0.030), -h / 2 + 0.05)]
-    s.slab(tail if side < 0 else tail[::-1], -z * 0.98, z * 0.98, paint, _mix(paint, (0, 0, 0), 0.15)) if _left(tail if side < 0 else tail[::-1]) else s.slab((tail if side < 0 else tail[::-1])[::-1], -z * 0.98, z * 0.98, paint, _mix(paint, (0, 0, 0), 0.15))
+    light = sum(paint) / 3 > 0.6; w = min(0.62, 0.15 + 0.032 * max(3, len(text))); h = SIZES['chat'][1]; z = 0.02; ring = _round(w, h, 0.075); side = -1 if light else 1; tail = [(side * (w / 2 - 0.105), -h / 2), (side * (w / 2 - 0.010), -h / 2 - 0.052)]
+    ring = ring[:20] + tail[::-1] + ring[24:] if light else ring[:24] + tail + ring[28:]          # (one outline: the tail takes the place of a corner's lower part)
     s.slab(ring, -z, z, paint, _mix(paint, (0, 0, 0), 0.15)); s.body = len(s.f); ink = (0.02, 0.02, 0.05) if light else (1, 1, 1)
     if text.strip() in ('...', '…'):
         n = 16
@@ -250,9 +250,6 @@ def _parcel(s, paint, accent, text, font):
     s.put([(-w / 2 - e, -a, h + e), (w / 2 + e, -a, h + e), (w / 2 + e, a, h + e), (-w / 2 - e, a, h + e)], [(0, 1, 2, 3)], tape)
     for i in (-1, 1): s.put([(i * (w / 2 + e), -a, h + e), (i * (w / 2 + e), a, h + e), (i * (w / 2 + e), a, h * 0.6), (i * (w / 2 + e), -a, h * 0.6)], [(0, 1, 2, 3)[::-i]], tape)
     s.put([(0.02, -d / 2 - e, 0.04), (0.09, -d / 2 - e, 0.04), (0.09, -d / 2 - e, 0.09), (0.02, -d / 2 - e, 0.09)], [(0, 1, 2, 3)], (0.95, 0.93, 0.88)); s.v = [(x, y, z - h / 2) for x, y, z in s.v]
-
-
-def _left(ring): return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) > 0
 
 
 def _own(o):
