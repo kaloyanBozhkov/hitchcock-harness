@@ -585,6 +585,24 @@ word_on('KEYS', (0, 2.2, 1.8), 3.0, tall=1.6)                         # thick le
 ```
 `font` is a file in the film's folder or a font of this Mac by name, as a name tag's; no font file is in this repo, so check the licence of the one you take.
 
+## Things that pour in
+Everybody writes at once: letters, chat bubbles, notifications or parcels come in on the figures, first one, then a few, then many (`kit/pour.py`):
+```python
+P = pour_in(t0=2.0, t1=5.0)                                       # letters, after the shots and the acting; they lie on the floor, the sofa and in laps
+pour_in('chat', many=16, t0=2.0, t1=5.0, stay='air', texts=['hi!', '...', 'where are you?'])     # bubbles that hang round the heads, turned to the lens
+pour_in(['parcels', heart], ways=['start'], start=(1.9, 0, 1.0))      # parcels and a thing of the scene, in turn, out of one point: a door slot, a phone
+```
+- **`what`** `'letters'`, `'chat'`, `'notes'`, `'parcels'`, a thing of the scene (it is copied, and is not there itself), or a list of them. **`who`** they pour in on; left out: everybody.
+- **`stay`** `'down'`: they lie where they land. `'air'`: they hang in the picture, off its edges. `'gone'`: each goes again after `hold` seconds. In the air 14 to 20 find room, on the ground 40 to 110.
+- **`ways`** `'top'`, `'left'`, `'right'`, `'pop'` (it is just there), `'start'`. **`grow`** 0.5: few at first, then many; 1: evenly. Also `texts`, `font`, `colours`, `size`, `seed`.
+- **Faces.** None is before a face in the shot that is on, on its way or where it stays, also after a cut; none flies through another. One that finds no room is left out, and a line says how
+  many. It looks at faces only: a name tag or a thought can be covered. `faces=` and `ground=` say it yourself.
+- **Ground** is what stands there at `t1`: a letter in a lap stays where it is when the figure gets up later. A grey take and the finished one may lay them a little differently, as laps differ.
+- **Sound.** `P.lands` and the take json's `poured` say at which second each one lands.
+- Nothing is simulated, so each frame is right by itself. All of one kind and colour share a mesh with the look's line in it.
+
+`examples/moments/letters-pour-in/scene.py` shows it in 3.6 s.
+
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
 shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place
