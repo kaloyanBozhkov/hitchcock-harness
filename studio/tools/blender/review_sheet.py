@@ -293,9 +293,9 @@ def stills(frames, part):
 
 def film(frames, part):
     """turntable.mp4 of the frames, in part: H.264 every browser plays (yuv420p), BT.709 and tagged so, a keyframe every
-    half second, so a page can scrub it"""
+    half second, so a page can scrub it. -crf: some 2 MB at 1080, which a phone away from home still has at once"""
     r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', os.path.join(frames, 'f%04d.png'),
-                        '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '18', '-g', str(FPS // 2),
+                        '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '20', '-g', str(FPS // 2),
                         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
                         '-movflags', '+faststart', os.path.join(part, 'turntable.mp4')], capture_output=True, text=True)
     if r.returncode:
