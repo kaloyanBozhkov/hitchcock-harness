@@ -53,6 +53,16 @@ class Ways(unittest.TestCase):
             self.assertLess(abs(x) + w / 2 / z, 0.33); self.assertLess(abs(y) + h / 2 / z, 0.6)
             for a, b, c in at[:i]: self.assertTrue(abs(x - a) > w / 2 / z + w / 2 / c - 0.02 or abs(y - b) > h / 2 / z + h / 2 / c - 0.02)
 
+    def test_what_hangs_there_can_be_read(self):
+        """a body in the lower half of the picture and a lamp near the lens on the right: nothing hangs before them or behind them, half in the picture, or there after the cut"""
+        cells = [[0.0 if 10 < i < 30 and j > 35 else 1.0 if i > 38 else math.inf for i in range(45)] for j in range(82)]; ones = [q for q in poured('air', many=30, sight=lambda f: cells) if q]; self.assertGreater(len(ones), 3); w, h, _ = BUBBLE
+        for q in ones:
+            for f in (q['end'], 59, 60, 96):
+                x, y, z = P.seen(view(f), q['at'])
+                if f < q['end'] or abs(x) - w / 2 / z > 0.33 or abs(y) - h / 2 / z > 0.6: continue
+                for a in (-1, 0, 1):
+                    for b in (-1, 0, 1): u, v = (x + a * w / 2 / z) / 0.33, (y + b * h / 2 / z) / 0.6; self.assertLess(max(abs(u), abs(v)), 1); self.assertGreater(cells[int((1 - v) / 2 * 82)][int((u + 1) / 2 * 45)], z)
+
     def test_out_of_a_door_slot(self):
         for q in poured(ways=('start',), start=(2.0, 0.0, 1.0), many=12):
             if q and min(q['path']) > 1: self.assertLess(math.dist(q['path'][min(q['path'])][0], (2.0, 0.0, 1.0)), 0.12)
@@ -67,9 +77,21 @@ for f, x in ((a, -0.4), (b, 0.4)): stand(f, 0, (x, 0), 270); stand(f, 2.9, (x, 0
 heart = prop_box('HEART', (0.12, 0.05, 0.12)); setmat(heart.children[0], mat('red', (0.7, 0.05, 0.08)))
 shot('1', 0, 3, 63, (0, -3.4, 1.2), (0, 0, 0.8), in_frame=['ANNA', 'BEN'])
 A = pour_in(['letters', heart, 'parcels'], many=15, t0=0.2, t1=2.4); B = pour_in(['chat', 'notes'], many=8, t0=0.2, t1=2.0, stay='gone', hold=0.4, who=a, seed=3)
+C = pour_in('chat', many=12, t0=0.2, t1=2.2, stay='air', seed=5); from kit.figures import fig_objects; from kit.cameras import cam_state, SHOTS; body = {o.name for o in fig_objects()}; cut = []
+for t in (1.5, 2.9):                                             # from the lens to every tenth point of each bubble, and on behind it: nobody
+    S.sc.frame_set(F(t)); dg = bpy.context.evaluated_depsgraph_get(); lens = Vector(cam_state(SHOTS[0], t)[0])
+    for o in C.objects:
+        if o.hide_render or C.lands[C.objects.index(o)] > t: continue
+        for v in list(o.data.vertices)[::10]:
+            p = o.matrix_world @ v.co; way = (p - lens).normalized(); at = lens
+            for _ in range(30):
+                hit, q, _, _, x, _ = S.sc.ray_cast(dg, at, way)
+                if not hit: break
+                if x.name in body: cut.append((t, o.name)); break
+                at = q + way * 1e-3
 from kit.pour import record
-seen = lambda t: [S.sc.frame_set(F(t)), [sum(not o.hide_render for o in q.objects) for q in (A, B)]][1]; late = seen(2.9); S.sc.frame_set(F(2.0)); one = [round(v, 5) for o in A.objects for v in o.matrix_world.translation]; seen(0.1); S.sc.frame_set(F(2.0))
-print('SAID', json.dumps(dict(lands=[A.lands, B.lands], lost=[A.lost, B.lost], n=[len(A.objects), len(B.objects)], record=record(), first=seen(0), late=late, meshes=len({o.data.name for o in A.objects}), low=min(o.location.z for o in A.objects), heart=[q.hide_render for q in heart.children], same=one == [round(v, 5) for o in A.objects for v in o.matrix_world.translation] or None)))
+seen = lambda t: [S.sc.frame_set(F(t)), [sum(not o.hide_render for o in q.objects) for q in (A, B)]][1]; late = seen(2.9); S.sc.frame_set(F(2.0)); one = [round(v, 5) for o in A.objects for v in o.matrix_world.translation]; seen(0.1); S.sc.frame_set(F(2.0)); same = one == [round(v, 5) for o in A.objects for v in o.matrix_world.translation]
+print('SAID', json.dumps(dict(lands=[A.lands, B.lands], lost=[A.lost, B.lost], n=[len(A.objects), len(B.objects)], record=record(), first=seen(0), late=late, meshes=len({o.data.name for o in A.objects}), hangs=len(C.objects), cut=sorted(set(cut)), low=min(o.location.z for o in A.objects), heart=[q.hide_render for q in heart.children], same=same)))
 """
 
 
@@ -90,7 +112,9 @@ class InBlender(unittest.TestCase):
         s = self.said; self.assertEqual(s['first'], [0, 0]); self.assertEqual(s['late'], [s['n'][0], 0]); self.assertGreater(s['n'][0], 10); self.assertGreater(s['n'][1], 4); self.assertEqual([n + l for n, l in zip(s['n'], s['lost'])], [15, 8])
 
     def test_the_sound_knows_when_each_lands(self):
-        s = self.said; self.assertEqual([r['lands'] for r in s['record']], s['lands']); self.assertEqual([len(q) for q in s['lands']], s['n']); self.assertEqual([r['who'] for r in s['record']], [['ANNA', 'BEN'], ['ANNA']]); self.assertLessEqual(max(s['lands'][0]), 2.41)
+        s = self.said; self.assertEqual([r['lands'] for r in s['record'][:2]], s['lands']); self.assertEqual([len(q) for q in s['lands']], s['n']); self.assertEqual([r['who'] for r in s['record'][:2]], [['ANNA', 'BEN'], ['ANNA']]); self.assertLessEqual(max(s['lands'][0]), 2.41)
+
+    def test_bubbles_that_hang_there_are_clear_of_everybody(self): self.assertGreater(self.said['hangs'], 4); self.assertEqual(self.said['cut'], [])
 
     def test_a_frame_is_the_same_however_one_comes_to_it(self): self.assertTrue(self.said['same'])
 

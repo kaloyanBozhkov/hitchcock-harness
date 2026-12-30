@@ -593,7 +593,7 @@ pour_in('chat', many=16, t0=2.0, t1=5.0, stay='air', texts=['hi!', '...', 'where
 pour_in(['parcels', heart], ways=['start'], start=(1.9, 0, 1.0))      # parcels and a thing of the scene, in turn, out of one point: a door slot, a phone
 ```
 - **`what`** `'letters'`, `'chat'`, `'notes'`, `'parcels'`, a thing of the scene (it is copied, and is not there itself), or a list of them. **`who`** they pour in on; left out: everybody.
-- **`stay`** `'down'`: they lie where they land. `'air'`: they hang in the picture, off its edges. `'gone'`: each goes again after `hold` seconds. In the air 14 to 20 find room, on the ground 40 to 110.
+- **`stay`** `'down'`: they lie where they land. `'air'`: they hang in the picture, each whole and clear of everybody's body, ears and face, so it can be read; also after a cut. `'gone'`: each goes again after `hold` seconds. In the air 8 to 16 find room, on the ground 40 to 110.
 - **`ways`** `'top'`, `'left'`, `'right'`, `'pop'` (it is just there), `'start'`. **`grow`** 0.5: few at first, then many; 1: evenly. Also `texts`, `font`, `colours`, `size`, `seed`.
 - **Faces.** None is before a face in the shot that is on, on its way or where it stays, also after a cut; none flies through another. One that finds no room is left out, and a line says how
   many. It looks at faces only: a name tag or a thought can be covered. `faces=` and `ground=` say it yourself.

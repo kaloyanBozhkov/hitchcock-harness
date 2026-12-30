@@ -11,7 +11,7 @@ shots, and after the figures sit and act (it goes round their heads as they move
         who       a figure or a list of them, on whom it pours (None: everybody in the scene)
         ways      where from, in any mix: 'top', 'left', 'right'; 'pop': it is just there; 'start': out of `start`
         start     a point of the world, or an object: a letter slot, a phone
-        stay      'down': they lie where they land; 'air': they hang round the heads; 'gone': in the air, and each shrinks away after `hold` seconds
+        stay      'down': they lie where they land; 'air': they hang round the heads, each whole in the picture and clear of everybody, so it can be read; 'gone': in the air, and each shrinks away after `hold` seconds
         grow      0.5: few at first, then many; 1: evenly
         texts     what stands on chat bubbles and notes, in turn: a few words, or '...' for the three dots. font: as a name tag's
         colours   '#rrggbb', in turn. size: that many times the normal one. seed: another number, another pouring
@@ -38,6 +38,9 @@ SLOPE = 0.6                 # steeper ground than this holds nothing
 HEAP = 4                    # so many lie on one another at most
 TRIES = 160                 # for one, before it is left out
 SPRING = 0.35, 0.68, 1.01, 1.06, 1.02, 1.0      # how large one is that comes to hang in the air, every second frame
+LEANS = 0.16                # rad: as far as this one leans in the air
+LOOSE = 0.02                # m: free round one that hangs in the air (it breathes)
+CELLS = 45                  # across a picture: how finely it is looked at what is in the way
 HANGS = 0.94, 0.72, 0.72    # as far as this to the sides, up and down they hang, of the way to the picture's edge (the apps lay their own things over the rest)
 
 
@@ -80,6 +83,16 @@ def seen(view, at):
     d = sub(at, view[0]); z = dot(d, view[1]); return dot(d, view[2]) / max(1e-6, z), dot(d, view[3]) / max(1e-6, z), z
 
 
+def readable(view, at, w, h, sight):
+    """whether what hangs there is whole in the picture with nobody before it or behind it, and no thing before it; or it is all out of the picture. sight: the picture
+    in cells, rows from the top, each how far ahead the first thing in it is, 0 where a figure is; or None: nothing is in the way"""
+    x, y, z = seen(view, at); tx, ty = view[4:]; hw, hh = (w / 2 + LEANS * h / 2 + LOOSE) / max(1e-6, z), (h / 2 + LEANS * w / 2 + LOOSE) / max(1e-6, z)
+    if z < 0.05 or abs(x) - hw > tx or abs(y) - hh > ty: return True
+    if abs(x) + hw > tx or abs(y) + hh > ty: return False
+    if sight is None: return True
+    rows, cols = len(sight), len(sight[0]); cell = lambda v, n: min(n - 1, max(0, int(v * n))); return all(sight[j][i] > z for j in range(cell((1 - (y + hh) / ty) / 2, rows), cell((1 - (y - hh) / ty) / 2, rows) + 1) for i in range(cell(((x - hw) / tx + 1) / 2, cols), cell(((x + hw) / tx + 1) / 2, cols) + 1))
+
+
 def lies(r, view, thing, far, chin, under, inside, lying):
     """a place on the ground where one could come to lie: (its middle, (its right, its front, its up), how large), or None. far: how far ahead those stand on
     whom it pours; chin: how high their lowest chin is; under(x, y, from): how high the ground is; lying: those that are there"""
@@ -103,22 +116,21 @@ def hangs(r, view, thing, far, inside, there):
     """a place in the air round the heads, whole in the picture and beside the ones that are seen there: the same three. there: [(to the right, up, half its width, half its height)]"""
     w, h, _ = thing; pos, ahead, right, up, tx, ty = view; d = far + r.uniform(-0.10, 0.75); u, v = tx * r.uniform(-1, 1), ty * r.uniform(-HANGS[2], HANGS[1]); at = add(pos, add(add(ahead, right, u), up, v), d); hw, hh = w / 2 / d, h / 2 / d
     if abs(u) + hw > tx * HANGS[0] or v + hh > ty * HANGS[1] or v - hh < -ty * HANGS[2] or not inside(at) or at[2] < 0.12 or any(abs(u - o[0]) < hw + o[2] and abs(v - o[1]) < hh + o[3] for o in there): return None
-    a = r.uniform(-0.16, 0.16); return at, (add(tuple(x * math.cos(a) for x in right), up, math.sin(a)), add(tuple(x * math.cos(a) for x in up), right, -math.sin(a)), tuple(-x for x in ahead)), max(w, h)
+    a = r.uniform(-LEANS, LEANS); return at, (add(tuple(x * math.cos(a) for x in right), up, math.sin(a)), add(tuple(x * math.cos(a) for x in up), right, -math.sin(a)), tuple(-x for x in ahead)), max(w, h)
 
 
-def plan(things, lands, view, faces, far, chin, under=lambda x, y, top: 0.0, bounds=None, ways=('top', 'left', 'right'), start=None, stay='down', hold=0.8, fps=24, last=240, seed=1):
+def plan(things, lands, view, faces, far, chin, under=lambda x, y, top: 0.0, bounds=None, ways=('top', 'left', 'right'), start=None, stay='down', hold=0.8, fps=24, last=240, seed=1, sight=lambda f: None):
     """[one of: None (no room for it), or its number, frame it lands on, the last one it is there on, way, flight {frame: (place, wobble, spin)}, own turn, place and
     axes]. things: how wide, deep and high each is; lands: when, in frames, sorted; view(f), faces(f), far(f), chin(f): what the shot that is on sees on a frame,
-    the faces there, how far ahead those stand on whom it pours and how high their lowest chin is; last: the scene's last frame"""
+    the faces there, how far ahead those stand on whom it pours and how high their lowest chin is; last: the scene's last frame;
+    sight(f): what is in the way of those that hang in the air (readable())"""
     r = random.Random(seed); air, lying, out = [], [], []; inside = lambda p: not bounds or all(bounds[0][i] + 0.12 < p[i] < bounds[1][i] - 0.12 for i in (0, 1)) and p[2] < bounds[1][2] - 0.2
     def one(i, thing, end):
         w, h, tall = thing; rad = 0.43 * math.hypot(w, h); v = view(end); gone = last if stay != 'gone' else min(last, end + max(1, round(hold * fps)))
         beside = [(*seen(v, o[0])[:2], o[4] / 2 / seen(v, o[0])[2], o[5] / 2 / seen(v, o[0])[2]) for o in lying if o[6] > end - 2]; got = lies(r, v, thing, far(end), chin(end), under, inside, lying) if stay == 'down' else hangs(r, v, thing, far(end), inside, beside)
         if not got: return None
         at, axes, big = got
-        if stay != 'down':                                       # (nor behind a head: what it says would be cut)
-            x, y, z = seen(v, at)
-            if any(abs(x - a) < w / 2 / z + 1.3 * q / k and abs(y - b) < h / 2 / z + 1.3 * q / k for c, q in faces(end) for a, b, k in [seen(v, c)]): return None
+        if stay != 'down' and not all(readable(view(f), at, w, h, sight(f)) for f in sorted({*range(end, gone + 1, 6), gone})): return None
         if any(covers(view(f)[0], faces(f), at, rad if stay == 'down' else 0.5 * big) for f in range(end, gone + 1, 3)): return None
         way = r.choice(ways); long = r.uniform(*FLIES[way]); n = max(3, round(long * fps)); turn = r.uniform(0, math.tau), r.uniform(0.06, 0.15), r.uniform(-0.35, 0.35), r.uniform(0, math.tau); ahead = seen(v, at)[2]; middle = add(v[0], v[1], ahead)
         if way == 'top': from_ = at[0], at[1], min(max(at[2] + 0.5, middle[2] + ahead * v[5] + 0.3), bounds[1][2] + 0.25 if bounds else math.inf)
@@ -291,6 +303,25 @@ def _under(objects):
     return under
 
 
+def _sight(view, frame):
+    """readable()'s cells of a picture on a frame"""
+    import bpy
+    from mathutils import Vector
+    from .core import S
+    from .figures import fig_objects
+    S.sc.frame_set(frame); dg = bpy.context.evaluated_depsgraph_get(); who = {o.name for o in fig_objects()} | {o.name for o in S.sc.objects if o.get('character')}; pos, ahead, right, up, tx, ty = (Vector(q) if isinstance(q, tuple) else q for q in view); rows = round(CELLS * ty / tx)
+    def first(x, y):
+        way = (ahead + right * tx * x + up * ty * y).normalized(); at = pos
+        for _ in range(12):
+            hit, p, _, _, o, _ = S.sc.ray_cast(dg, at, way)
+            if not hit: return math.inf
+            if o.name in who: return 0.0
+            if not o.hide_render and not o.get('hh_poured'): return (p - pos).dot(ahead)          # (what the shot leaves out is no hindrance, though the ray meets it)
+            at = p + way * 1e-3
+        return math.inf
+    return [[first(2 * (i + 0.5) / CELLS - 1, 1 - 2 * (j + 0.5) / rows) for i in range(CELLS)] for j in range(rows)]
+
+
 def _key(o, one, size, flat, stay, fps, right, front):
     """the keys of one that plan() found a way for"""
     from mathutils import Matrix, Quaternion, Vector
@@ -333,7 +364,7 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
     if stay not in STAYS: no('stay is %s (got %r)' % (', '.join(STAYS), stay))
     if not (grow > 0 and size > 0): no('grow and size are more than 0 (got %r and %r)' % (grow, size))
     if not SHOTS: no('say it after the shots: it goes round the faces as each of them sees them')
-    views, heads = {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under = _under(ground) if stay == 'down' else None
+    views, heads, sights = {}, {}, {}; end = F(S.dur); S.sc.frame_set(F(t1)); bpy.context.view_layer.update(); source = tuple(start.matrix_world.translation) if hasattr(start, 'matrix_world') else start and tuple(start); under = _under(ground) if stay == 'down' else None
     on = lambda f: next((s for s in SHOTS if F(s['t0']) <= f < F(s['t1'])), SHOTS[-1])
     def view(f):
         if f not in views: pos, yaw, pitch, _, diag = cam_state(on(f), sec(f)); y, p = math.radians(yaw), math.radians(pitch); ahead = math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p); right = math.sin(y), -math.cos(y), 0.0; views[f] = tuple(pos), ahead, right, cross(right, ahead), *(math.tan(math.radians(q(diag) / 2)) for q in (hfov, vfov))
@@ -342,6 +373,10 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
         f = max(1, f - f % 3)
         if f not in heads: heads[f] = {n: _ball(n, sec(f)) for n in everybody}
         return heads[f]
+    def sight(f):                                            # (each half second, and anew after a cut: bodies hardly go further meanwhile)
+        s = F(on(f)['t0']); f = max(1, s, s + (f - s) // 12 * 12)
+        if f not in sights: sights[f] = _sight(view(f), f)
+        return sights[f]
     look = (lambda f: [((x, y, z), r) for x, y, z, r in faces]) if faces is not None else lambda f: [b[:2] for b in head(f).values()]; middle = lambda f: tuple(sum(head(f)[n][0][i] for n in names) / len(names) for i in range(3)); far = lambda f: seen(view(f), middle(f))[2]
     lands = [F(t) for t in times(many, t0, t1, grow, seed)]; half = lands[many // 2]; ink, wide = _line(on(half)); wide *= far(half) / size; made = {}
     def shape(i):
@@ -353,7 +388,7 @@ def pour_in(what=None, many=40, t0=0.5, t1=3.0, who=None, ways=('top', 'left', '
         if key not in made: s = _Shape(); DRAW[k](s, *(tuple(float(v) for v in rgb(q)) for q in (c, a)), w, font); made[key] = (s.mesh('poured-%s' % k, ink, wide), *(max(v[q] for v in s.v) - min(v[q] for v in s.v) for q in range(3)), k != 'parcels')
         return made[key]
     all_ = [shape(i) for i in range(many)]; sizes = [tuple(v * size for v in ((w, d, h) if flat or stay == 'down' else (w, h, d))) for _, w, d, h, flat in all_]
-    ones = [q for q in plan(sizes, lands, view, look, far, lambda f: min(head(f)[n][2] for n in names), under, getattr(S.room, 'bounds', None), ways, source, stay, hold, S.fps, end, seed) if q]; tag = 'poured-%d' % (1 + len(record())); objects = []
+    ones = [q for q in plan(sizes, lands, view, look, far, lambda f: min(head(f)[n][2] for n in names), under, getattr(S.room, 'bounds', None), ways, source, stay, hold, S.fps, end, seed, sight) if q]; tag = 'poured-%d' % (1 + len(record())); objects = []
     for q in ones:
         me, *_, flat = all_[q['i']]; o = bpy.data.objects.new('%s-%d' % (tag, q['i'] + 1), me); S.sc.collection.objects.link(o); o['hh_poured'] = True; o.scale = (size,) * 3; _key(o, q, size, flat, stay, S.fps, view(q['end'])[2], view(q['end'])[1]); objects.append(o)
     clear_probes(); done = [round(sec(q['end']), 3) for q in ones]; words = ', '.join(dict.fromkeys(k if isinstance(k, str) else k.name for k in kinds)); S.sc[KEY] = json.dumps(record() + [dict(what=words, who=names, stay=stay, lands=done)]); left = many - len(ones)
