@@ -17,9 +17,10 @@ library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a c
                                                moments/search-cases.json holds both to it. Whole words only: the page alone finds
                                                one that is half typed, too)
     find(text, cards) -> [(points, card)]      the best first
-    cards() -> ({id: (card, folder)}, [faults])    a card that can't be read is a fault, and nothing else
+    cards(roots) -> ({id: (card, folder)}, [faults])   a card that can't be read is a fault, and nothing else; roots: where from (the shipped ones and your own)
     kit() -> {name: [(where, {argument: default as it is written}, what it takes besides (Rest), is a method)]}     by reading the files: Blender isn't needed
-    problems(card, folder, all_) -> [str]
+    problems(card, all_) -> [str]
+    private(card) -> [(where, name)]           names that are the owner's alone: a shipped card has none
 Standard library only. Tested by tools/blender/test_moment.py and the app's scripts/blender-moments-test.ts."""
 import argparse, ast, collections, datetime, functools, json, os, re, shutil, subprocess, sys, unicodedata
 
@@ -69,9 +70,9 @@ def find(text, cards):
 def library_dir(): return os.path.join(styles.library_root(), 'moments')
 
 
-def cards():
+def cards(roots=None):
     out, faults = {}, []
-    for root in (SHIPPED, library_dir()):
+    for root in roots or (SHIPPED, library_dir()):
         for d in sorted(os.listdir(root)) if os.path.isdir(root) else ():
             p = os.path.join(root, d, 'card.json')
             if not os.path.isfile(p): continue                                 # a clip alone, of a shipped one
@@ -103,6 +104,30 @@ def shape(card, folder):
     if card.get('kind') == 'effect' and 'beats' in card: out.append('an effect has no beats')
     more = set(card) - {'format', 'id', 'name', 'kind', 'means', 'says', 'when', 'not', 'use', 'knobs', 'build', 'beats', 'seconds', 'sound', 'needs', 'goes_with'}
     return out + ([f'{", ".join(sorted(more))}: no part of a card'] if more else [])
+
+
+def own_names():
+    """What is the owner's alone and never goes out with the app: their characters, their films by the folder (of two words and more: one can be any
+    word), and what stands in <library>/moments/private.txt, a line each: a part of a longer name, a nickname, a title that isn't its folder's"""
+    lib = styles.library_root(); out = []
+    for d in sorted(os.listdir(os.path.join(lib, 'models'))) if os.path.isdir(os.path.join(lib, 'models')) else ():
+        try:
+            with open(os.path.join(lib, 'models', d, 'meta.json'), encoding='utf-8') as fh: out += [d, str(json.load(fh).get('name') or '')]
+        except (OSError, ValueError, AttributeError): out.append(d)
+    for films in dict.fromkeys(os.path.join(os.path.expanduser(r), 'films') for r in (os.path.dirname(lib), os.environ.get('HARNESS_DRIVE_ROOT') or os.path.join(styles.STUDIO, 'assets'))):
+        out += [d for d in (sorted(os.listdir(films)) if os.path.isdir(films) else ()) if '-' in d]
+    try:
+        with open(os.path.join(lib, 'moments', 'private.txt'), encoding='utf-8') as fh: out += fh.read().split('\n')
+    except OSError: pass
+    return list(dict.fromkeys(w for w in (' '.join(re.findall(r'\w+', x.lower())) for x in out) if len(w) > 2))
+
+
+def private(card):
+    """[(where, the name)] of what is the owner's alone in a card"""
+    def said(v, at=''):
+        if isinstance(v, str): yield at, ' ' + ' '.join(re.findall(r'\w+', v.lower())) + ' '
+        for k, x in v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else (): yield from said(x, at or str(k))
+    names = own_names(); return [(at, n) for at, text in said(card) for n in names if f' {n} ' in text]
 
 
 # ---- the code, as it is
@@ -179,6 +204,7 @@ def problems(card, all_):
     out = [f'{k}: "{CODE.search(t)[0]}" is code: say it in plain words, and the rest in build' for k, t in plain if CODE.search(t)]
     out += [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
     out += [f'beats: there is no moment {b["moment"]}' for b in card.get('beats', []) if 'moment' in b and b['moment'] not in all_]
+    if all_.get(card['id'], (0, ''))[1].startswith(SHIPPED + os.sep): out += [f'{at}: "{name}" is a name of your own, and this card goes out with the app' for at, name in private(card)]
     if 'use' not in card: return out + (['knobs: there is no use that takes them'] if card.get('knobs') else [])
     try: called = calls(card['use'])
     except SyntaxError as e: return out + [f'use: is no Python: {e.msg} in line {e.lineno}']
@@ -278,7 +304,9 @@ def main():
         if not 0 <= A.down <= 1: sys.exit('--down is 0 to 1')
         p, long = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {long:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
     else:
-        out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for i, (c, d) in sorted(all_.items()) if not asked or i in asked for p in problems(c, all_)]
+        # what goes out has to hold by itself: also a card that one of your own stands in for, and without a moment that only you have
+        ships = cards((SHIPPED,))[0]; own = {i: v for i, v in all_.items() if i not in ships or v[1] != ships[i][1]}
+        out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for these, beside in ((ships, ships), (own, all_)) for i, (c, d) in sorted(these.items()) if not asked or i in asked for p in problems(c, beside)]
         print('\n'.join(out) or f'ok: {len(asked or all_)} moment{"" if len(asked or all_) == 1 else "s"}'); sys.exit(1 if out else 0)
 
 

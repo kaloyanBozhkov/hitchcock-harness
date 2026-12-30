@@ -22,7 +22,14 @@
     {"find": "forgotten", "first": "photos-go-blank"},
     {"find": "imagination", "first": "thought-bubble"},
     {"find": "too many notifications", "first": "letters-pour-in"},
-    {"find": "one is different", "first": null},
+    {"find": "one is different", "first": "the-odd-one-out"},
+    {"find": "everybody can, only one can't", "first": "the-odd-one-out"},
+    {"find": "ask the viewer to try it", "first": "your-turn"},
+    {"find": "now it is your turn", "first": "your-turn"},
+    {"find": "everything goes, one after the other", "first": "losing-it-piece-by-piece"},
+    {"find": "the dearest goes last", "first": "losing-it-piece-by-piece"},
+    {"find": "how does it begin?", "first": "the-first-three-seconds"},
+    {"find": "a hook for the first seconds", "first": "the-first-three-seconds"},
     {"find": "a car chase at night", "first": null},
     {"find": "something with the", "first": null}
   ]

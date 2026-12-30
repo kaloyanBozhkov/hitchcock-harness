@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "your-turn",
+  "name": "Your turn",
+  "kind": "story",
+  "means": "Whoever watches does it themselves, and finds out.",
+  "says": ["now you try it", "ask the viewer to do it", "talk to whoever watches", "close your eyes for a second", "a small test at the end", "did it work for you?", "you are part of the story", "me too"],
+  "when": "The story can be tried out in a second or two without a thing in the hand. Near the end, when everybody knows what it is about.",
+  "not": "Before we know why. Not for something that takes longer than two seconds, and not twice in one film.",
+  "beats": [
+    {"what": "the title of the last part: your turn", "seconds": [0.8, 1], "moment": "title-in-a-frame"},
+    {"what": "a face, close and straight to us, says what to do", "seconds": [2, 3]},
+    {"what": "black, and no sound: now it is really our turn", "seconds": [1, 1.5]},
+    {"what": "the same face again, and what we may have seen", "seconds": [2, 3]},
+    {"what": "the answer, warm and short, and the thing itself once more", "seconds": [1, 2], "moment": "thought-bubble"},
+    {"what": "somebody else saw something else altogether", "seconds": [2, 3], "moment": "thought-bubble"}
+  ],
+  "build": "The black: R.fade('poster', t, to='#000000') while the camera goes into the frame, then a cut. The last beat is a joke, and can be left out. Keep the black free of subtitles.",
+  "seconds": [9, 13],
+  "sound": "nothing at all in the black; the room comes back with the face",
+  "needs": ["a character"],
+  "goes_with": ["title-in-a-frame", "thought-bubble"]
+}

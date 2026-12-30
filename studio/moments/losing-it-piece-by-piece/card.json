@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "losing-it-piece-by-piece",
+  "name": "Losing it, piece by piece",
+  "kind": "story",
+  "means": "First we see all of it, then it goes, one after the other.",
+  "says": ["everything he had is gone", "one after the other disappears", "a life falls apart", "taking it all away", "what is left in the end", "the dearest one goes last", "saying goodbye to all of it", "it gets less and less"],
+  "when": "Somebody loses a lot, and each part of it has a name. We have to see all of it before the first one goes.",
+  "not": "For one single loss. Not faster than the voice names them, and not with a joke in the middle.",
+  "beats": [
+    {"what": "all of it is there, and we have time to look", "seconds": [2, 3], "moment": "title-in-a-frame"},
+    {"what": "the first one, close: it goes as it is named", "seconds": [1, 1.5], "moment": "photos-go-blank"},
+    {"what": "the second one, the same way", "seconds": [1, 1.5], "moment": "photos-go-blank"},
+    {"what": "the rest from further away, one a beat", "seconds": [2, 3], "moment": "photos-go-blank"},
+    {"what": "the dearest one goes last, and nobody says a word", "seconds": [0.5, 1.5], "moment": "photos-go-blank"},
+    {"what": "a face, close: what is left", "seconds": [1.5, 3]}
+  ],
+  "build": "R.fade() for each picture, on the word that names it. The wall can come out of the title: title_in(), then R.fade(to='picture'). Three to seven pieces; the close ones first, then the wide shot, so that the eye knows them.",
+  "seconds": [8, 13],
+  "sound": "the music thins out with every piece; after the last one a second of nothing",
+  "needs": ["a place with picture frames"],
+  "goes_with": ["photos-go-blank", "title-in-a-frame"]
+}

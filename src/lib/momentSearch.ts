@@ -46,3 +46,9 @@ export function findTyped<T extends Findable>(all: readonly T[], asked: string):
   const words = [...done, ...begins];
   return words.length ? rank(all, words) : [...all].sort(byId);
 }
+
+/** What was found as the page shows it, in two shelves: the one with the best find comes first; the effects do while nothing is asked and all are there. */
+export function shelvesOf<T extends { kind: 'effect' | 'story' }>(found: readonly T[], all: readonly T[]): { kind: 'effect' | 'story'; moments: T[] }[] {
+  const kinds = found.length < all.length && found[0]?.kind === 'story' ? (['story', 'effect'] as const) : (['effect', 'story'] as const);
+  return kinds.map((kind) => ({ kind, moments: found.filter((m) => m.kind === kind) })).filter((s) => s.moments.length > 0);
+}
