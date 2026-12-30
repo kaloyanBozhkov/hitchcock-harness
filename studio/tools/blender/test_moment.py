@@ -30,7 +30,7 @@ class Moments(unittest.TestCase):
         cards, faults = M.cards(); self.assertEqual(faults, []); self.assertGreaterEqual(len(cards), 6)
         for i, (c, _) in cards.items():
             self.assertEqual(M.problems(c, cards), [], i); self.assertGreaterEqual(len(c['says']), 6, i)
-            for name, _, default in M.knobs(c): self.assertTrue(default is not None or name in ('t', 'width', 'to'), (i, name))         # those have to be given
+            for name, _, default in M.knobs(c): self.assertTrue(default is not None or name in ('t', 'width', 'to', 'screen'), (i, name))         # those have to be given
         self.assertIn(f'ok: {len(cards)} moments', self.run_('check'))
 
     def test_the_searches_the_page_answers_alike(self):
