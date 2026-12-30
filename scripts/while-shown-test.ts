@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { whileShown } from '../src/components/data/whileShown';
+import { noticePlace } from '../src/components/notify/noticePlace';
 
 let bad = 0, n = 0;
 const ok = (name: string, cond: boolean, got?: unknown): void => { n++; if (!cond) { bad++; console.error(`✗ ${name}${got === undefined ? '' : `: ${JSON.stringify(got)}`}`); } };
@@ -20,6 +21,20 @@ ok('the page brought back opens it again, and says so', go('pageshow') === 'open
 did.length = 0; stop();
 ok('stopped: closed', did.join() === 'close', did);
 ok('and it hears no more', go('pageshow') === '' && go('pagehide') === '', did);
+
+// what came while the page was left: the notices are asked for from the place it was at
+{
+  const p = noticePlace();
+  ok('a browser that has had no notice asks for none', p.address(null) === '/api/notify', p.address(null));
+  p.heard(500);   // hello: the server's number as the stream opened
+  ok('…and, back on the page, for all since the stream opened', p.address(null) === '/api/notify?after=500', p.address(null));
+  ok('the app started anew since the last notice: its old number does not count', p.address(40) === '/api/notify?after=500', p.address(40));
+  p.heard(503);
+  ok('from the last notice it had', p.address(null) === '/api/notify?after=503', p.address(null));
+  ok('or that another page of this browser had: its count is read with it', p.address(510) === '/api/notify?after=510', p.address(510));
+  p.heard(undefined); p.heard('9999'); p.heard(12);
+  ok('nothing else moves it', p.address(null) === '/api/notify?after=503', p.address(null));
+}
 
 // every stream of the app goes through it: a new EventSource elsewhere would bring the wait back
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));

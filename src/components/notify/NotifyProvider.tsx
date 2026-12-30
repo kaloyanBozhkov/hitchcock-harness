@@ -22,6 +22,7 @@ import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { whileShown } from '@/components/data/whileShown';
 import type { FilmRef, HarnessNotice } from '@/server/types';
+import { noticePlace } from './noticePlace';
 
 export interface Unread { count: number; last?: string; at?: string }
 /** A film's sidebar group as the server last told it (src/server/films/groups.ts). */
@@ -181,15 +182,19 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   // one stream for every film; ?after= asks only for what this browser has not seen
   useEffect(() => {
     let es: EventSource | null = null;
+    const place = noticePlace();
     const open = (back: boolean) => {
       // brought back by the Back button: what other pages of this browser counted and read meanwhile, as a new page has it
       if (back) setUnread(read<Record<string, Unread>>(UNREAD_KEY, {}));
-      const after = read<number | null>(SEQ_KEY, null);
-      es = new EventSource(`/api/notify${after ? `?after=${after}` : ''}`);
+      es = new EventSource(place.address(read<number | null>(SEQ_KEY, null)));
+      es.addEventListener('hello', (m) => {
+        try { place.heard((JSON.parse((m as MessageEvent<string>).data) as { seq?: unknown }).seq); } catch { /* a partial frame */ }
+      });
       es.onmessage = (m) => {
         let n: HarnessNotice;
         try { n = JSON.parse(m.data) as HarnessNotice; } catch { return; }
         write(SEQ_KEY, n.seq);
+        place.heard(n.seq);
         // something new waiting for the user moves the film up the sidebar, seen here or not (the server keeps the
         // same); her reply alone does not
         if (n.kind === 'pick') setMoved((m) => (m[n.film] && m[n.film] >= n.at ? m : { ...m, [n.film]: n.at }));
