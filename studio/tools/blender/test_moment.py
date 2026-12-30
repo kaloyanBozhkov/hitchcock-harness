@@ -54,15 +54,22 @@ class Moments(unittest.TestCase):
         self.assertEqual(wrong(use="name_tag(HER, 'Agnes', t=1.0)"), 'use: the kit has no name_tag() | knobs: t: nothing in use has it')
         self.assertEqual(wrong(use="R.nametag(HER, 'Agnes', t=1.0)"), 'use: the kit has no method nametag() | knobs: t: nothing in use has it')
         self.assertIn('; there is no at', wrong(use="nametag(HER, 'Agnes', at=1.0)")); self.assertIn('use: word_on() takes word, at, width', wrong(use="word_on(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)", knobs=None))
+        for use, said in (("nametag()", 'fig is missing; name is missing'), ("R.fade()", 'name is missing; t is missing'), ("word_on('KEYS')", 'at is missing; width is missing'), ("word_on('K', (0, 0, 0), 3, at=2)", 'at is given twice'), ("thinking_shot(HER, 0, 3, pusch=2)", 'there is no pusch'), ("thinking_shot(HER, 0, 3, diag=50)", 'there is no diag')):
+            self.assertTrue(wrong(use=use, knobs=None).endswith(said), use)
+        for use in ("thinking_shot(HER, 0, 3, handheld=True)", "word_on('K', **more)", "word_on(*these)", "room(PLAN, lamp='on')"):      # shot() takes it; what * and ** hold, and what room() does with it, nobody can tell from here
+            self.put({k: v for k, v in dict(CARD, use=use).items() if k != 'knobs'}); self.assertEqual(self.run_('check', 'jam-jar').strip(), 'ok: 1 moment', use)
         self.assertEqual(wrong(knobs=[dict(name='speed', does='how fast')]), 'knobs: speed: nothing in use has it'); self.assertIn('use: is no Python', wrong(use='nametag(')); self.assertIn('use: calls nothing', wrong(use='HER', knobs=None))
         self.assertEqual(wrong(goes_with=['the-lid', 'jam-jar']), 'goes_with: there is no moment the-lid | goes_with: there is no moment jam-jar'); self.assertIn('no use that takes them', wrong(use=None))
         self.assertEqual(wrong(**{'not': 'Not in close_up().'}), 'not: "close_up" is code: say it in plain words, and the rest in build'); self.assertIn('knobs: t: ', wrong(knobs=[dict(name='t', does='a second, or None')])); self.assertIn('build: is a text', wrong(build=['x']))
         story = dict(kind='story', use=None, knobs=None, goes_with=None); self.assertEqual(wrong(**story, beats=[dict(what='all look', seconds=[1, 2], moment='the-lid')]), 'beats: there is no moment the-lid'); self.assertIn('beats: is a list', wrong(**story)); self.assertIn('a story has beats', wrong(kind='story', beats=[dict(what='x', seconds=[1, 1])]))
-        for more, said in ((dict(says=[]), 'says: is a list'), (dict(says='jam'), 'says: is a list'), (dict(seconds=[2, 1]), 'seconds: '), (dict(means=' '), 'means: is a text'), (dict(format=2), 'format: is 1'), (dict(id='../x'), 'id: is the name of its folder'), (dict(kind='film'), 'kind: '), (dict(colour='red'), 'colour: no part of a card'), (dict(knobs=[dict(name='t')]), 'knobs: is a list')):
+        for more, said in ((dict(says=[]), 'says: is a list'), (dict(says='jam'), 'says: is a list'), (dict(seconds=[2, 1]), 'seconds: '), (dict(means=' '), 'means: is a text'), (dict(format=2), 'format: is 1'), (dict(id='../x'), 'id: is the name of its folder'), (dict(id='jam-lid'), 'id: is the name of its folder'), (dict(kind='film'), 'kind: '), (dict(colour='red'), 'colour: no part of a card'), (dict(knobs=[dict(name='t')]), 'knobs: is a list')):
             self.put(dict(CARD, **more), 'jam-jar'); self.assertIn(said, self.run_('check', code=1))
 
     def test_a_broken_one_is_named_and_the_others_are_there(self):
         self.put('{"format": 1,', 'jam-jar'); out = self.run_('list'); self.assertIn('letters-pour-in: ', out); self.assertIn('jam-jar', out); self.assertIn('does not read', out); self.assertIn('does not read', self.run_('show', 'jam-jar', code=2))
+
+    def test_half_of_the_words(self):
+        there = lambda text: bool(M.find(text, [CARD])); self.assertTrue(there('who ate jam')); self.assertTrue(there('ate the last jam yesterday')); self.assertFalse(there('ate the very last yesterday')); self.assertFalse(there('ja'))      # 2 of 4, 1 of 4; whole words only
 
     def test_your_own_wins(self):
         mine = copy.deepcopy(M.cards()[0]['thought-bubble'][0]); mine['means'] = 'What the owner of the jam thinks.'; self.put(mine); self.put(CARD); cards, faults = M.cards()
@@ -72,7 +79,7 @@ class Moments(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(FF) and shutil.which(PROBE), 'needs ffmpeg')
 class Clip(Moments):
-    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_your_own_wins = None
+    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_your_own_wins = None
 
     def film(self, size='270x480', sound=True):
         """An upright film: a red second, a green one from frame 24 to 71, blue after that; its lower quarter is white, as captions are"""
@@ -108,6 +115,19 @@ class Clip(Moments):
         with mock.patch.object(M.subprocess, 'run', breaks), self.assertRaises(SystemExit): M.clip(M.cards()[0]['thought-bubble'][0], film, 1, 2, 0.0)
         with open(p, 'rb') as fh: self.assertEqual(fh.read(), was)
         self.assertEqual(sorted(os.listdir(os.path.dirname(p))), ['clip.json', 'clip.mp4'])
+
+    def test_no_film_and_no_id(self):
+        def no(name, *args):
+            p = os.path.join(self.lib, name); subprocess.run([FF, '-y', '-v', 'error', *args, p], check=True); self.assertIn(f'{name} is no ', self.run_('clip', 'thought-bubble', '--from', p, '--at', '0', '--to', '1', code=1))
+        red = ['-f', 'lavfi', '-i', 'color=red:s=64x64:r=24:d=2']; no('a.png', *red, '-frames:v', '1'); no('raw.h264', *red); no('song.mp3', '-f', 'lavfi', '-i', 'sine=300:d=2'); no('cover.mp3', '-f', 'lavfi', '-i', 'sine=300:d=2', '-i', os.path.join(self.lib, 'a.png'), '-map', '0', '-map', '1', '-disposition:v', 'attached_pic')
+        self.assertIn('there is no moment', self.run_('clip', '', '--from', self.film(), '--at', '0', '--to', '1', code=2))
+
+    def test_nothing_is_written_through_a_link(self):
+        film, out = self.film(), os.path.join(self.lib, 'elsewhere'); os.makedirs(out); os.makedirs(os.path.join(self.lib, 'moments')); at = ('--from', film, '--at', '1', '--to', '2'); os.symlink(out, os.path.join(self.lib, 'moments', 'thought-bubble'))
+        self.assertIn('is a link to another place', self.run_('clip', 'thought-bubble', *at, code=1)); self.assertEqual(os.listdir(out), [])
+        os.symlink(self.lib, self.lib + '-link'); self.addCleanup(os.remove, self.lib + '-link')                                       # the library itself may be one
+        with mock.patch.dict(os.environ, HARNESS_LIBRARY=self.lib + '-link'): self.run_('clip', 'photos-go-blank', *at)
+        self.assertTrue(os.path.isfile(os.path.join(self.lib, 'moments', 'photos-go-blank', 'clip.mp4')))
 
 
 if __name__ == '__main__': unittest.main()

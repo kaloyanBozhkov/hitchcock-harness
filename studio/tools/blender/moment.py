@@ -14,13 +14,14 @@ A moment is a card: moments/<id>/card.json in this studio (shipped with the app,
 library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a card is written: tools/blender/README.md, Moments.
 
     words(text) -> [str]                       a text as it is searched: no small words, no ends (src/lib/momentSearch.ts does the same;
-                                               moments/search-cases.json holds both to it)
+                                               moments/search-cases.json holds both to it. Whole words only: the page alone finds
+                                               one that is half typed, too)
     find(text, cards) -> [(points, card)]      the best first
     cards() -> ({id: (card, folder)}, [faults])    a card that can't be read is a fault, and nothing else
-    kit() -> {name: [(where, {argument: default as it is written}, has **more, is a method)]}      by reading the files: Blender isn't needed
+    kit() -> {name: [(where, {argument: default as it is written}, what it takes besides (Rest), is a method)]}     by reading the files: Blender isn't needed
     problems(card, folder, all_) -> [str]
-Standard library only. Tested by tools/blender/test_moment.py and the app's scripts/moments-test.ts."""
-import argparse, ast, datetime, functools, json, os, re, shutil, subprocess, sys, unicodedata
+Standard library only. Tested by tools/blender/test_moment.py and the app's scripts/blender-moments-test.ts."""
+import argparse, ast, collections, datetime, functools, json, os, re, shutil, subprocess, sys, unicodedata
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -106,13 +107,20 @@ def shape(card, folder):
 
 # ---- the code, as it is
 
+# places: how many arguments it takes without a name (None: any number); more: it takes others by name; to: the calls it hands those on to,
+# as (function, the ones it gives itself, how many without a name)
+Rest = collections.namedtuple('Rest', 'places more to')
+
+
 @functools.cache
 def kit():
     out = {}
     def add(f, where, values, method):
         a = f.args; names = [x.arg for x in a.posonlyargs + a.args]; late = dict(zip(names[len(names) - len(a.defaults):], a.defaults)); late.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
         said = lambda d: ast.unparse(values.get(d.id, d) if isinstance(d, ast.Name) else d)
-        out.setdefault(f.name, []).append((where, {n: said(late[n]) if n in late else None for n in (names[1:] if method else names) + [x.arg for x in a.kwonlyargs]}, a.kwarg is not None, method))
+        to = [(c.func.id, [k.arg for k in c.keywords if k.arg], len(c.args)) for c in ast.walk(f) if a.kwarg and isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and any(k.arg is None and isinstance(k.value, ast.Name) and k.value.id == a.kwarg.arg for k in c.keywords)]
+        names = names[1:] if method else names
+        out.setdefault(f.name, []).append((where, {n: said(late[n]) if n in late else None for n in names + [x.arg for x in a.kwonlyargs]}, Rest(None if a.vararg else len(names), a.kwarg is not None, to), method))
     for name in sorted(os.listdir(KIT)):
         if not name.endswith('.py'): continue
         with open(os.path.join(KIT, name), encoding='utf-8') as fh: tree = ast.parse(fh.read())
@@ -126,12 +134,31 @@ def kit():
 
 
 def calls(use):
-    """[(a function's name, is it a method, the arguments it is given by name, how many without a name)] of a card's call, in its order"""
+    """[(a function's name, is it a method, the arguments it is given by name, how many without a name, are there others by * or **)] of a card's call, in its order"""
     out = []
     for n in ast.walk(ast.parse(use)):
         if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute)):
-            method = isinstance(n.func, ast.Attribute); out.append((n.lineno, n.col_offset, n.func.attr if method else n.func.id, method, [k.arg for k in n.keywords if k.arg], len([a for a in n.args if not isinstance(a, ast.Starred)])))
+            method = isinstance(n.func, ast.Attribute); out.append((n.lineno, n.col_offset, n.func.attr if method else n.func.id, method, [k.arg for k in n.keywords if k.arg], len([a for a in n.args if not isinstance(a, ast.Starred)]), any(isinstance(a, ast.Starred) for a in n.args) or any(k.arg is None for k in n.keywords)))
     return [c[2:] for c in sorted(out)]
+
+
+def takes_besides(rest):
+    """The names a function takes by handing them on; None when it doesn't say to whom"""
+    out = set()
+    for name, given, n in rest.to:
+        for _, args, its, _ in of_kit(name, False):
+            out |= set(list(args)[n:]) - set(given)
+            if its.more: out |= takes_besides(its) or set()
+    return out or None
+
+
+def misfit(function, given, n, others):
+    """What keeps a call from running, one text each: Python would say it only while the scene is built"""
+    _, args, rest, _ = function; names = list(args); placed = names[:n] if rest.places is None else names[:min(n, rest.places)]; besides = takes_besides(rest) if rest.more else set()
+    out = [f'{n} are given without a name'] if rest.places is not None and n > rest.places else []
+    out += [f'there is no {g}' for g in given if g not in args and besides is not None and g not in besides]
+    out += [f'{g} is given twice' for g in given if g in placed]
+    return out + [f'{a} is missing' for a in names if args[a] is None and a not in placed and a not in given and not others]
 
 
 def of_kit(name, method): return [k for k in kit().get(name, []) if k[3] == method]
@@ -139,7 +166,7 @@ def of_kit(name, method): return [k for k in kit().get(name, []) if k[3] == meth
 
 def knobs(card):
     """[(knob, what it does, its default, or None where it has to be given)] by the code; a knob that is nowhere has no default either"""
-    called = [f for name, method, _, _ in (calls(card['use']) if 'use' in card else ()) for f in of_kit(name, method)]
+    called = [f for name, method, *_ in (calls(card['use']) if 'use' in card else ()) for f in of_kit(name, method)]
     return [(k['name'], k['does'], next((f[1][k['name']] for f in called if k['name'] in f[1]), None)) for k in card.get('knobs', [])]
 
 
@@ -153,11 +180,12 @@ def problems(card, all_):
     except SyntaxError as e: return out + [f'use: is no Python: {e.msg} in line {e.lineno}']
     if not called: out.append('use: calls nothing')
     known = []
-    for name, method, given, n in called:
+    for name, method, given, n, others in called:
         there = of_kit(name, method)
         if not there: out.append(f'use: the kit has no {"method " if method else ""}{name}()'); continue
         known += there
-        if not any(more or n <= len(args) and set(given) <= set(args) for _, args, more, _ in there): out.append(f'use: {name}() takes {", ".join(there[0][1])}' + ''.join(f'; there is no {g}' for g in given if g not in there[0][1]))
+        wrong = [misfit(f, given, n, others) for f in there]
+        if all(wrong): out.append(f'use: {name}() takes {", ".join(there[0][1])}; {"; ".join(wrong[0])}')
     return out + [f'knobs: {k["name"]}: nothing in use has it' for k in card.get('knobs', []) if not any(k['name'] in args for _, args, _, _ in known)]
 
 
@@ -194,15 +222,21 @@ def ff(name): return os.environ.get('HARNESS_' + name.upper()) or name
 def clip(card, video, start, end, down):
     """Cuts it, whole or not at all; (its path, how long it is). down: how far down the picture the 4:5 part begins, 0 at the top, 1 at the bottom."""
     if not os.path.isfile(video): sys.exit(f'there is no video {video}')
+    folder = os.path.join(library_dir(), card['id'])
+    if os.path.realpath(folder) != os.path.join(os.path.realpath(styles.library_root()), 'moments', card['id']): sys.exit(f'{folder} is a link to another place: nothing is written there')
     r = subprocess.run([ff('ffprobe'), '-v', 'error', '-show_entries', 'stream=codec_type,width,height,avg_frame_rate:format=duration', '-of', 'json', video], capture_output=True, text=True); info = json.loads(r.stdout or '{}')
     pic = next((s for s in info.get('streams', []) if s['codec_type'] == 'video'), None)
     if not pic: sys.exit(f'{os.path.basename(video)} is no video')
-    long = float(info['format']['duration']); end = min(end, long) if end <= long + 0.1 else end; most = LONGEST[card['kind']]
+    a, _, b = pic.get('avg_frame_rate', '').partition('/')
+    try: long, fps = float(info['format']['duration']), float(a) / float(b or 1)
+    except (KeyError, ValueError, ZeroDivisionError): long = fps = 0
+    if not (long > 0 and fps > 0): sys.exit(f'{os.path.basename(video)} is no film that a clip can be cut from: a picture, a sound, or a video that does not say how long it is')
+    end = min(end, long) if end <= long + 0.1 else end; most = LONGEST[card['kind']]
     if not 0 <= start < end <= long: sys.exit(f'--at and --to are seconds of the video, 0 to {long:.2f}, the first one smaller')
     if not 0.5 <= end - start <= most + 1e-6: sys.exit(f'a clip is 0.5 to {most:g} s long, and this is {end - start:.2f}')
     # by whole frames, or the last one is the first of the next shot: from is the first that is in it, to the first that isn't
-    a, _, b = pic['avg_frame_rate'].partition('/'); fps = float(a) / float(b or 1); first, n = round(start * fps), max(1, round(end * fps) - round(start * fps)); start, end = first / fps, (first + n) / fps
-    folder = os.path.join(library_dir(), card['id']); root = folder
+    first, n = round(start * fps), max(1, round(end * fps) - round(start * fps)); start, end = first / fps, (first + n) / fps
+    root = folder
     while not os.path.isdir(root): root = os.path.dirname(root)
     if shutil.disk_usage(root).free < FREE: sys.exit('less than 2 GB are free: no clip is made')
     w, h = pic['width'], pic['height']; cw, ch = (w, w * SIZE[1] / SIZE[0]) if w * SIZE[1] <= h * SIZE[0] else (h * SIZE[0] / SIZE[1], h); even = lambda v: 2 * int(v / 2 + 1e-6)
@@ -225,7 +259,7 @@ def main():
     sub.add_parser('find', help='the best few for what it should say').add_argument('text', nargs='+'); sub.add_parser('list', help='all of them, a line each'); sub.add_parser('show', help='one, whole').add_argument('id')
     sub.add_parser('check', help='every card against the kit').add_argument('id', nargs='*'); cl = sub.add_parser('clip', help='cuts a clip out of a finished film'); cl.add_argument('id'); cl.add_argument('--from', dest='video', required=True, metavar='VIDEO')
     cl.add_argument('--at', type=float, required=True); cl.add_argument('--to', type=float, required=True); where = cl.add_mutually_exclusive_group(); where.add_argument('--top', action='store_true', help='the top of an upright picture, without its captions'); where.add_argument('--down', type=float, default=0.5, metavar='0-1', help='how far down the picture it begins (0.5: the middle)')
-    A = ap.parse_args(); all_, faults = cards(); asked = A.id if isinstance(getattr(A, 'id', None), list) else [A.id] if getattr(A, 'id', None) else []
+    A = ap.parse_args(); all_, faults = cards(); asked = A.id if isinstance(getattr(A, 'id', None), list) else [A.id] if getattr(A, 'id', None) is not None else []
     if A.do != 'check': [print(f, file=sys.stderr) for f in faults]
     for i in asked:
         if i in all_: continue
