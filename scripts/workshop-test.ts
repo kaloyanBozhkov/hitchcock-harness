@@ -16,6 +16,9 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Turn } from '../src/components/workshop/turn';
 
 // Next's server sets this before any of its modules load; the routes below run in a stand-in request scope
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
@@ -58,6 +61,8 @@ async function main(): Promise<void> {
   const { Writer } = await import('../src/server/actions/writes');
   const { approveModel } = await import('../src/server/library/models');
   const { parseHarnessAction, actionLabel } = await import('../src/components/lib/harnessAction');
+  const { turntableUrls } = await import('../src/components/workshop/common');
+  const { Turntable, isTurned, makeTurn } = await import('../src/components/workshop/turn');
   const py = (...args: string[]) => { const r = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'model.py'), ...args], { cwd: STUDIO, encoding: 'utf8', env: process.env }); if (r.status !== 0) throw new Error(`model.py ${args.join(' ')}: ${r.stdout}${r.stderr}`); return r.stdout; };
   const recipe = put(path.join(root, 'model.md'), '# Model');
   const refused = async (what: string, p: () => unknown, status: number, said: string) => {
@@ -158,6 +163,8 @@ async function main(): Promise<void> {
 
   // ---- versions handed in, with their sheets
   const gate = (key: string, title: string, result: string, more: object = {}) => ({ key, title, result, from: `check/${key}.json`, failed: [], measures: [], ...more });
+  /** The turntable's size: v1 is from when it was 480, before 30 December 2026. */
+  const sideOf = (v: number): number => (v === 1 ? 480 : 1080);
   /** v<v>/ written as publish and review_sheet.py leave it, then handed in. */
   const handIn = (v: number, o: { gates?: ReturnType<typeof gate>[]; words?: Record<string, string>; items?: object[]; schema?: number; noSheet?: string; notes?: string } = {}) => {
     const at = path.join(dir, `v${v}`);
@@ -173,7 +180,7 @@ async function main(): Promise<void> {
       schema: o.schema ?? 1, id, version: v, gates: o.words ?? Object.fromEntries(gates.map((x) => [x.key, x.result])),
       made_from: { [`${id}-model-v${v}.blend`]: sum(path.join(at, `${id}-model-v${v}.blend`)), 'model.json': sum(path.join(at, 'model.json')) },
       items: o.items ?? [
-        { key: 'turntable', title: 'Turntable', files: [{ file: 'turntable.mp4', kind: 'video', label: 'turntable', w: 480, h: 480, poster: 'front.png' }] },
+        { key: 'turntable', title: 'Turntable', files: [{ file: 'turntable.mp4', kind: 'video', label: 'turntable', w: sideOf(v), h: sideOf(v), poster: 'front.png' }] },
         { key: 'stills', title: 'Four sides', files: [{ file: 'front.png', kind: 'image', label: 'front' }, { file: 'back.png', kind: 'image', label: 'back' }, { file: 'side.png', kind: 'image', label: 'side' }] },
         { key: 'rig', title: 'Rig', files: [], missing: 'not rigged yet' },
         { key: 'talk', title: 'Talking test', files: [{ file: '../../meta.json', kind: 'image', label: 'x' }] },
@@ -199,6 +206,17 @@ async function main(): Promise<void> {
   handIn(2, { words: { import: 'pass', rig: 'pass', face: 'pass', scene: 'fail' } });
   v = (await workshopView(id))!;
   check('v2 stands beside v1, the newest first', v.versions.map((x) => x.v).join() === '2,1' && v.versions[0].asked === 'a rounder belly' && !v.capped);
+  check('…a sheet from before the pictures were larger, beside one of now: each as it was made', v.versions.map((x) => x.items?.find((i) => i.key === 'turntable')?.files[0].w).join() === '1080,480', v.versions.map((x) => x.items?.[0]));
+  const turning = turntableUrls(id, v.versions[0])!;
+  const drawn = renderToStaticMarkup(createElement(Turntable, { ...turning, label: 'v2', t: {} as Turn }));
+  check('…the still before the turntable is a small one, and not the whole picture', /front\.png&(?:amp;)?of=[0-9a-f]+&(?:amp;)?w=960"/.test(decodeURIComponent(drawn)) && !turning.src.includes('w='), drawn);
+  check('…and nothing but how long the video is gets loaded before it is on the screen', drawn.includes('preload="metadata"'), drawn);
+  const t = makeTurn();
+  const wished: boolean[] = [];
+  const wish = (f: () => void) => { const off = t.subscribe(() => wished.push(isTurned(t))); f(); off(); return wished.splice(0).join(); };
+  // React's development mode takes a page down once right after it is up: the turn says then that it stands still
+  check('…a turn that only stops was not turned by anybody, and one that is turned or plays was', wish(t.stop) === 'false' && wish(() => t.turn(0.3)) === 'true' && wish(() => t.turn(0)) === 'false' && wish(t.start) === 'true');
+  t.stop();
   check('…a sheet whose two files differ shows the worse word', v.versions[0].gates?.find((x) => x.key === 'scene')?.result === 'fail');
   await sendNotes(id, 'a smaller hat', 2, false, recipe);
   await refused('notes on v1 while v2 is the newest', () => sendNotes(id, 'x', 1, false, recipe), 409, 'round 3 is open');

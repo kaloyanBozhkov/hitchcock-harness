@@ -14,7 +14,7 @@ import { fmtDate, fmtNum } from '@/components/lib/format';
 import { faceWords, rigWords } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
 import { Checks } from './Checks';
-import { modelFileUrl, turntableOf } from './common';
+import { modelFileUrl, turntableOf, turntableUrls } from './common';
 import { Compare } from './Compare';
 import { TurnBar, Turntable, type Turn } from './turn';
 
@@ -134,12 +134,12 @@ function Wrong({ v }: { v: WorkshopVersion }) {
 
 /** One version. `rows`: how many rows the columns share; none when it stands alone, and then its words are beside it. */
 function Version({ view, v, keys, t, rows }: { view: WorkshopView; v: WorkshopVersion; keys: string[]; t: Turn; rows?: number }) {
-  const clip = turntableOf(v);
+  const clip = turntableUrls(view.id, v);
   const other = !!v.noSheet && !!v.items;
   const picture = (
     <div className="flex min-w-0 flex-col gap-2">
       <Wrong v={v} />
-      {clip ? <Turntable src={modelFileUrl(view.id, clip.src, undefined, v.files)} poster={clip.poster && modelFileUrl(view.id, clip.poster, undefined, v.files)} label={`v${v.v}, the turntable`} t={t} />
+      {clip ? <Turntable {...clip} label={`v${v.v}, the turntable`} t={t} />
         : <Missing tall>{v.noSheet ? <span><b className="font-medium text-ink">Handed in without a review sheet.</b><br />{v.noSheet}</span> : v.sheetProblem ? `v${v.v}: ${v.sheetProblem}.` : v.items?.find((i) => i.key === 'turntable')?.missing ?? 'No review sheet with this version.'}</Missing>}
       {other && <span data-other-files="" className="rounded-lg border border-warn/50 px-2.5 py-2 text-[12px] leading-snug text-ink-2">These pictures are of other files than this version. It was handed in without a sheet of its own: {v.noSheet}</span>}
     </div>

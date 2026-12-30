@@ -3,7 +3,7 @@ face, one not rigged yet, an own rig, a prop), the gates' numbers and their stat
 nothing else, a handed-in or changed version gets none, one writer at a time, a failed or killed run leaves the old sheet). No Blender: the turntable is a
 stand-in, its files are headers. film(), the mp4 itself, is made for real with ffmpeg.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_review_sheet.py [-v]"""
-import json, math, os, shutil, struct, subprocess, sys, unittest
+import json, math, os, shutil, signal, struct, subprocess, sys, unittest
 from unittest import mock
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,9 +11,10 @@ sys.path.insert(0, HERE)
 import model, review_sheet as sheet
 from kit import body as bodies
 from test_model import STUDIO, Case, Library
+TURNTABLE = sheet.turntable                                 # the real one: most tests have a stand-in for it
 
 PNG = b'\x89PNG\r\n\x1a\n' + struct.pack('>I4s', 13, b'IHDR') + struct.pack('>II', 640, 360)
-PLAYS = {'w': 480, 'h': 480, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0}
+PLAYS = {'w': sheet.SIDE, 'h': sheet.SIDE, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0}
 DRAWN = {'polys': {'triangles': 900, 'vertices': 460, 'face_triangles': 144}, 'materials': [{'name': 'Skin', 'textures': []}]}
 FACE = {'mouth': 'texture', 'images': ['closed', 'open'], 'shapes': {c: 'closed' if c in 'AX' else 'open' for c in 'ABCDEFGHX'}, 'blink': 'texture'}
 CHECKS = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
@@ -160,6 +161,50 @@ class TestSheet(Sheet):
         rec = {'rig': None, 'checks': dict(CHECKS, weights='fail')}
         self.assertEqual(sheet.rig_files(rec, self.v), ([], 'the rig failed its checks: knee.L joint_collapse 0.2 (limit >= 0.35)'))
         self.assertEqual({g['key']: g['result'] for g in sheet.gates(rec, self.v)}['rig'], 'fail')
+
+    def test_as_large_as_a_page_shows_it(self): self.assertEqual(sheet.SIDE, 1080)
+
+    def test_a_heavy_turntable_is_said(self):
+        self.rigged()
+        for size, note in ((4_900_000, []), (6_200_000, ['REVIEW NOTE turntable.mp4 has 6.2 MB: over 5 it is slow to load on a phone'])):
+            def turn(spin, meshes, height, part): self.turn(spin, meshes, height, part); os.truncate(os.path.join(part, 'turntable.mp4'), size)
+            with mock.patch.object(sheet, 'lane', lambda: None), mock.patch.object(sheet, 'turntable', turn), mock.patch('builtins.print') as said:
+                self.assertEqual(sheet.main([self.ID]), 0)
+            self.assertEqual([c.args[0] for c in said.call_args_list if 'NOTE' in c.args[0]], note)
+
+    def test_a_run_that_stops_leaves_no_frames(self):
+        """asked to stop, or by an error, in the middle of the turn: its frames are gone, and were never in the library"""
+        import numpy
+        self.rigged()
+        was, tmp = model._files(self.folder), os.path.join(self.d, 'tmp')
+        os.mkdir(tmp)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        def full(): raise OSError('disk full')
+        for stop, code in ((lambda: os.kill(os.getpid(), signal.SIGTERM), 143), (full, 1)):
+            sc, seen = mock.Mock(), []
+            def render(write_still):
+                with open(sc.render.filepath, 'wb') as fh: fh.write(b'a frame')
+                seen.append((len(os.listdir(os.path.dirname(sc.render.filepath))), sc.render.filepath.startswith(tmp)))
+                if len(seen) == 3: stop()
+            bpy, imports = mock.MagicMock(), mock.Mock(neutral_scene=lambda side: sc, posed=lambda meshes: numpy.ones((1, 3)))
+            bpy.ops.render.render = render
+            with mock.patch.object(sheet, 'bpy', bpy), mock.patch.object(sheet, 'imports', imports, create=True), mock.patch.object(sheet, 'np', numpy, create=True), mock.patch.object(sheet, 'lane', lambda: None), \
+                    mock.patch.object(sheet, 'turntable', TURNTABLE), mock.patch.object(sheet, 'load', lambda blend, trails=None: (mock.Mock(), [])), mock.patch.object(sheet.tempfile, 'tempdir', tmp), mock.patch('builtins.print'):
+                try: got = sheet.main([self.ID])
+                except SystemExit as e: got = e.code
+            self.assertEqual((got, seen), (code, [(1, True), (2, True), (3, True)]))
+            self.assertEqual((os.listdir(tmp), model._files(self.folder), [n for n in os.listdir(self.folder) if n.startswith('.')]), ([], was, []))
+
+    def test_a_killed_runs_frames_go_with_the_next(self):
+        """as the Mac's runner stops one: of processes that are gone, and nothing else in the temp folder"""
+        tmp, gone = os.path.join(self.d, 'tmp'), subprocess.Popen([sys.executable, '-c', ''])
+        gone.wait()
+        dead, stay = f'turntable-{gone.pid}-ab_12', [f'turntable-{os.getpid()}-ab_12', 'turntable-', f'turntable-{gone.pid}', f'my-turntable-{gone.pid}-x', 'turntable-old-x']
+        for name in (dead, *stay): self.write(os.path.join(tmp, name, 'f0000.png'), 'a frame')
+        os.symlink(self.d, os.path.join(tmp, f'turntable-{gone.pid}-link'))
+        with mock.patch.object(sheet.tempfile, 'tempdir', tmp): sheet.clear_dead()
+        self.assertEqual(sorted(os.listdir(tmp)), sorted([*stay, f'turntable-{gone.pid}-link']))
+        self.assertEqual([os.listdir(os.path.join(tmp, name)) for name in stay], [['f0000.png']] * len(stay))
 
     def test_no_clean_pass_over_a_failure(self):
         """face.py drops lids that fail and leaves checks.mouth at pass: the gate is a warning, in the index too, and printed"""
