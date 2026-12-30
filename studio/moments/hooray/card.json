@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "hooray",
+  "name": "Hooray, with confetti",
+  "kind": "effect",
+  "means": "It worked! Everybody throws their arms up, and confetti comes down.",
+  "says": ["we did it", "hooray", "everybody cheers", "celebrating", "a small win", "a happy end", "arms in the air", "finally it works", "the winner", "confetti", "congratulations"],
+  "when": "Something good has happened that we were waiting for. Once in a film, at its high point or its end.",
+  "not": "For a small yes: let somebody smile. Not while a line has to be heard, and not before we know what there is to cheer about.",
+  "use": "cheer(2.0)",
+  "knobs": [
+    {"name": "until", "does": "whether they cheer once, or on and on"},
+    {"name": "whom", "does": "who cheers: everybody, or only some"},
+    {"name": "bits", "does": "how much confetti there is, or none"},
+    {"name": "ways", "does": "whether it is thrown up from the sides or comes from above"},
+    {"name": "colours", "does": "its colours"},
+    {"name": "spread", "does": "whether all arms go up nearly together or one by one"}
+  ],
+  "build": "They play the movement cheer, so the film has to have it: tools/blender/movement.py use cheer --film <film>. Say it after the poses and the shots, with room over the heads for the hands: a line names the shot that cuts them. The confetti goes round each face as every shot sees it, and stays lying to the end of the scene. confetti(2.0, bits=300, ways='top') is the confetti alone. An example: examples/moments/hooray/scene.py.",
+  "seconds": [2, 5],
+  "sound": "a pop for the confetti, and everybody's hooray",
+  "needs": ["people"],
+  "goes_with": ["letters-pour-in"]
+}

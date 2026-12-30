@@ -1,0 +1,90 @@
+"""Offline tests of the confetti, kit/cheer.py's plain half; with a Blender here also a small scene in which two cheer.
+    PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/previz/test_cheer.py [-v]"""
+import json, math, os, shutil, subprocess, sys, tempfile, unittest
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from kit import cheer as C, pour as P
+
+BLENDER = os.environ.get('BLENDER_BIN') or shutil.which('blender')
+NEAR, HIGH = ((0, -2.8, 1.25), (0, 1, 0), (1, 0, 0), (0, 0, 1), 0.45, 0.8), ((0.9, -2.2, 1.6), (0, 1, 0), (1, 0, 0), (0, 0, 1), 0.45, 0.8)
+view = lambda f: NEAR if f < 60 else HIGH                                                # (a cut on frame 60)
+faces = lambda f: [((-0.4 + 0.002 * f, 0.6, 0.9), 0.2), ((0.4, 0.6, 0.9), 0.2)]          # (one of the two leans over)
+body = lambda x, y: any(math.hypot(x - a, y - 0.7) < 0.25 for a in (-0.4, 0.4))
+table = lambda x, y, z: 0.4 if abs(x) < 0.5 and -0.4 < y < 0.0 and z > 0.4 else 0.0
+ROOM = (-2.5, -2.3, -0.1), (2.5, 2.3, 2.7); MIDDLE = 0.0, 0.6, 0.9
+def planned(bits=150, seed=1, last=120, **k): return C.plan(bits, 12, view, faces, MIDDLE, table, body, ROOM, last=last, seed=seed, **k)
+
+
+class Way(unittest.TestCase):
+    def test_the_air_stops_the_throw_and_it_sinks(self):
+        at = lambda s: C.fall((0, 0, 1.0), (2.6, 0, 6.0), 0.8, s); self.assertEqual(at(0), (0, 0, 1.0)); self.assertAlmostEqual(at(9)[0], 1.0, 3); self.assertAlmostEqual(at(8)[2] - at(9)[2], 0.8, 3)
+        for apex in (1.5, 2.5): push = C.thrown((0, 0, 1.0), apex, 0.8); self.assertAlmostEqual(max(C.fall((0, 0, 1.0), (0, 0, push), 0.8, i / 200)[2] for i in range(600)), apex, 3)
+
+
+class Bits(unittest.TestCase):
+    def test_never_before_a_face_and_in_nobody(self):
+        """as the heads move, also after the cut, on its way and where it lies"""
+        for seed in (1, 2, 3):
+            ones, lost = planned(seed=seed); self.assertGreater(len(ones), 135); self.assertEqual(len(ones) + lost, 150)
+            for q in ones:
+                for f in range(min(q['path']), 121): p = q['path'].get(f, (q['path'][max(q['path'])][0],))[0]; self.assertFalse(P.covers(view(f)[0], faces(f), p, C.SIZE[0]), (seed, f)); self.assertFalse(body(*p[:2]))
+
+    def test_up_first_then_down_onto_the_floor_and_the_table_in_the_room(self):
+        ones, _ = planned(last=400); on = set()
+        for q in ones:
+            z = [p[2] for p, _ in q['path'].values()]; self.assertLess(max(z), 2.7); self.assertEqual(q['lies'], max(q['path'])); self.assertGreater(max(z), z[-1] + 0.3); x, y, last = q['path'][q['lies']][0]; self.assertAlmostEqual(last, table(x, y, 9) + C.THIN); on.add(round(last, 1))
+            self.assertTrue(all(abs(p[0]) < 2.5 and abs(p[1]) < 2.3 for p, _ in q['path'].values()))
+        self.assertEqual(on, {0.0, 0.4})
+
+    def test_in_a_small_room_none_goes_through_a_wall(self):
+        ones, _ = C.plan(80, 12, view, faces, MIDDLE, table, body, ((-0.9, -0.8, -0.1), (0.9, 1.2, 2.7)), last=200); self.assertGreater(len(ones), 40); self.assertTrue(all(abs(p[0]) < 0.9 and -0.8 < p[1] < 1.2 for q in ones for p, _ in q['path'].values()))
+
+    def test_one_that_lies_there_is_before_no_face_in_a_later_shot_from_low_down(self):
+        low = (0, -1.2, 0.45), (0, 1, 0), (1, 0, 0), (0, 0, 1), 0.45, 0.8; one = lambda f: [((0.0, 0.6, 0.42), 0.25)] if f >= 110 else []; ones, _ = C.plan(300, 12, lambda f: NEAR if f < 110 else low, one, MIDDLE, table, lambda x, y: False, ROOM, last=130); lie = [q['path'][q['lies']][0] for q in ones if q['lies'] and q['lies'] < 110]
+        self.assertGreater(len(lie), 100); self.assertFalse(any(P.covers(low[0], one(110), p, C.SIZE[0]) for p in lie))
+
+    def test_all_are_out_soon_and_come_from_where_they_are_asked_to(self):
+        first = [min(q['path']) for q in planned()[0]]; self.assertGreaterEqual(min(first), 12); self.assertLessEqual(max(first), 12 + C.OUT * 24 + 1); start = lambda q: q['path'][min(q['path'])][0]
+        self.assertTrue(all(start(q)[2] > 2.0 for q in planned(ways=('top',))[0])); self.assertTrue(all(abs(start(q)[0]) > 0.8 and start(q)[2] < 0.6 for q in planned(ways=('sides',))[0]))
+
+    def test_the_same_seed_is_the_same_confetti(self): self.assertEqual(planned(40), planned(40)); self.assertNotEqual(planned(40), planned(40, seed=2))
+
+
+SCENE = """import json, os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
+setup('S1', 4.0); a, b, dog = figure('ANNA'), figure('BEN'), figure('DOG', own=True, size=(0.7, 0.25, 0.5)); world((1, 1, 1), 1)
+def refused(f, *a, **k):
+    try: f(*a, **k)
+    except SystemExit as e: return str(e)
+no = [refused(confetti, 1.0)]
+for f, x in ((a, -0.4), (b, 0.4)): stand(f, 0, (x, 0), 270); stand(f, 3.9, (x, 0), 270)
+stand(dog, 0, (1.2, 0), 270); shot('1', 0, 4, 80, (0, -3.4, 1.2), (0, 0, 0.8), in_frame=['ANNA', 'BEN'])
+hand = lambda t: [round(bone_world(f, 'hand.' + s, t, tail=True).z - eyes_world(f, t).z, 3) for f in (a, b) for s in 'LR']
+low = hand(0.4); done = cheer(0.5, bits=60, colours=['#ff0000', '#00ff00']); bits = [o for o in S.sc.objects if o.name.startswith('confetti-')]
+seen = lambda t: [S.sc.frame_set(F(t)), sum(not o.hide_render for o in bits)][1]; n = [seen(0), seen(0.4), seen(1.2), seen(3.9)]
+no += [refused(confetti, 9), refused(confetti, 1, bits=0), refused(confetti, 1, ways='up'), refused(confetti, 1, size=0), refused(confetti, 1, colours=['red-ish']), refused(cheer, 1, whom='CARL')]
+print('SAID', json.dumps(dict(no=no, low=low, high=hand(1.55), done=done, n=n, all=len(bits), sheets=len({o.data.name for o in bits}))))
+"""
+
+
+@unittest.skipUnless(BLENDER, 'no Blender here')
+class InBlender(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        t = tempfile.TemporaryDirectory(); cls.addClassCleanup(t.cleanup); os.makedirs(os.path.join(t.name, 'previz', 'movements')); shutil.copy(os.path.join(HERE, '..', '..', 'movements', 'cheer', 'cheer.json'), os.path.join(t.name, 'previz', 'movements'))
+        with open(os.path.join(t.name, 'previz', 'film.json'), 'w') as fh: json.dump(dict(title='T', prefix='T', ratio='9:16', fps=24, res=216, cast=dict(ANNA=dict(height=1.0), BEN=dict(height=1.0))), fh)
+        with open(os.path.join(t.name, 'S1.py'), 'w') as fh: fh.write(SCENE)
+        r = subprocess.run([BLENDER, '-b', '--factory-startup', '--python-exit-code', '1', '-P', os.path.join(t.name, 'S1.py'), '--', '--film', t.name], env=dict(os.environ, KIT=HERE, PREVIZ_SLOT='1', PYTHONDONTWRITEBYTECODE='1'), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+        cls.log = r.stdout + r.stderr; line = next((x for x in cls.log.split('\n') if x.startswith('SAID ')), None); cls.said = json.loads(line[5:]) if line else None
+
+    def setUp(self): self.assertIsNotNone(self.said, self.log[-3000:])
+
+    def test_the_arms_go_up_not_all_at_once(self):
+        s = self.said; self.assertLess(max(s['low']), -0.2); self.assertGreater(min(s['high']), 0.0); self.assertEqual(set(s['done']), {'ANNA', 'BEN'}); self.assertNotEqual(*s['done'].values()); self.assertIn('DOG has no arms to raise', self.log)
+
+    def test_none_is_there_before_and_all_stay(self): s = self.said; self.assertEqual(s['n'][:2], [0, 0]); self.assertGreater(s['n'][2], 50); self.assertEqual(s['n'][2:], [s['all']] * 2); self.assertEqual(s['sheets'], 2)
+
+    def test_what_makes_no_sense_is_refused_in_a_line(self):
+        for line, why in zip(self.said['no'], ('say it after the shots', 'is no time of the scene', 'bits is a number', 'ways are any of sides, top', 'size is more than 0', 'is not a colour', 'there is no CARL'), strict=True): self.assertIn(why, line or '')
+
+
+if __name__ == '__main__': unittest.main()

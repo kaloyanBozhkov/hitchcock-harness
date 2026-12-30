@@ -17,7 +17,7 @@ if bpy is not None:
     from .output import *
     from .shared import location
     from .backdrop import *
-    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, looks as _looks, moods as _moods, nametag as _nametag, bubble as _bubble, pour as _pour
+    from . import core as _core, lights as _lights, rooms as _rooms, figures as _figures, props as _props, cameras as _cameras, talk as _talk, movements as _movements, looks as _looks, moods as _moods, nametag as _nametag, bubble as _bubble, pour as _pour, cheer as _cheer
     from . import speech as _speech
     from .speech import camera_style, camera_move
     from .talk import talk, close_up, two_shot, stand_together      # (after the module's own import above: kit.talk is the function from here on)
@@ -27,6 +27,7 @@ if bpy is not None:
     from .bubble import bubble, thinking_shot
     from .titles import *
     from .pour import pour_in
+    from .cheer import cheer, confetti
     from .moods import feel, close_eyes
     from .film import Film
     for _m in (_lights, _rooms, _figures, _props, _cameras, _talk, _movements, _speech, _moods, _nametag, _bubble, _pour):

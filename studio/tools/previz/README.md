@@ -614,6 +614,15 @@ Say it after the acting (`kit/looks.py`): it goes over what each one does then, 
 look at each other; hands, feet and seat stay. Somebody who walks is followed. Past about 100 degrees round a neck ends, and a line names who doesn't get there: `turn()` them first. An animal turns by its own look.
 `examples/moments/all-turn-to-one/scene.py` shows it in 3.2 s.
 
+## Hooray, with confetti
+```python
+cheer(2.0)                                      # everybody's arms go up, no two alike, and confetti flies up from both sides and comes down
+cheer(2.0, until=6.0, whom=[anna], bits=0)      # one of them, on and on, without confetti;   confetti(2.0, bits=300, ways='top') is the confetti alone, let fall from above
+```
+After the poses and the shots (`kit/cheer.py`). They play the movement `cheer`: `tools/blender/movement.py use cheer --film $FILM` first. A shot needs room for the hands; a line names the one that cuts them.
+No bit is before a face, in no shot, and none goes through anybody; they stay lying on the floor and the furniture. `colours`, `size`, `seed`, and `spread` for how nearly together the arms go up.
+`examples/moments/hooray/scene.py` shows it in 4.6 s.
+
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every
 shot of the scene. Call it once, after the last `shot()`. Two characters with a camera each work too, on a place
