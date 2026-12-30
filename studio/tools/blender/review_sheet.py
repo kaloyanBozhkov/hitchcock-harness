@@ -23,7 +23,7 @@ The keys of both, and what a missing part says: tools/blender/README.md, The rev
 The talking test waits for lip-sync (#21, #22): talk() is its place, and its item is in every index already.
 Prints a line for each part, one for each gate that did not pass clean, and REVIEW <id> v<n> ok; or REVIEW refused: <why> (exit 1), or no such model or version (exit 2).
 What the index and the stats say is plain Python, tested by tools/blender/test_review_sheet.py."""
-import argparse, json, math, os, shutil, struct, subprocess, sys, time
+import argparse, json, math, os, shutil, signal, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(TOOLS, 'previz')]
@@ -42,6 +42,7 @@ SCHEMA = 1                                      # index.json's and stats.json's:
 INDEX, STATS = 'index.json', 'stats.json'
 SIDE, FPS, TURN_S = 1080, 24, 6                 # the turntable: px (480 before 30 Dec 2026: those sheets stay), frames a second, seconds a turn
 FRAMES = FPS * TURN_S
+HEAVY = 5e6                                     # bytes: a turntable over this is said, as it is slow to load on a phone
 STILLS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))   # degrees, as import_model.py's turntable
 TALK_LATER = 'the talking test comes with lip-sync'
 PATHS = {'rigid_parts': 'A', 'auto_weights': 'B', 'external': 'C'}            # path D: auto_weights with a bone map
@@ -346,21 +347,19 @@ def count(meshes):
 
 
 def turntable(spin, meshes, height, part):
-    """turntable.mp4 and the four stills, its own frames, in part"""
+    """turntable.mp4 and the four stills, its own frames, in part. The frames (some 170 MB) are never in the library, and gone when this returns or fails"""
     sc = imports.neutral_scene(SIDE)
     v = imports.posed(meshes)
     reach = float(np.max(np.hypot(v[:, 0], v[:, 1])))
     tall = max(height or 0.0, float(v[:, 2].max()))
     imports.camera(sc, 'turntable', 1.08 * max(tall, 2 * reach), (0, -10 * max(tall, reach), tall / 2), 30 * max(tall, reach))
-    frames = os.path.join(part, '.frames')
-    os.makedirs(frames)
-    for i in range(FRAMES):
-        spin.rotation_euler = (0, 0, math.radians(-360 * i / FRAMES))
-        sc.render.filepath = os.path.join(frames, frame(i))
-        bpy.ops.render.render(write_still=True)
-    stills(frames, part)
-    film(frames, part)
-    shutil.rmtree(frames)
+    with tempfile.TemporaryDirectory(prefix='turntable-') as frames:
+        for i in range(FRAMES):
+            spin.rotation_euler = (0, 0, math.radians(-360 * i / FRAMES))
+            sc.render.filepath = os.path.join(frames, frame(i))
+            bpy.ops.render.render(write_still=True)
+        stills(frames, part)
+        film(frames, part)
 
 
 def write(part, name, data):
@@ -410,6 +409,7 @@ def main(argv):
     if why:
         print(f'REVIEW refused: {why}', file=sys.stderr)
         return 1
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # the runner's stop, too, clears what this run has made so far
     try:
         k, folder, sheet, checked = make(A.ref)
     except models.NoModel as e:
@@ -423,6 +423,8 @@ def main(argv):
         return 1
     for item in sheet['items']:
         print(f'REVIEW {item["key"]}: ' + '; '.join(filter(None, [', '.join(f['file'] for f in item['files']), item.get('missing')])))
+    heavy = os.path.getsize(os.path.join(folder, 'turntable.mp4'))
+    if heavy > HEAVY: print(f'REVIEW NOTE turntable.mp4 has {heavy / 1e6:.1f} MB: over {HEAVY / 1e6:.0f} it is slow to load on a phone')
     for g in checked:
         if g['result'] in ('fail', 'warn'):
             print(f'REVIEW gate {g["key"]}: {g["result"]}, {"; ".join(g["failed"]) or "see " + STATS}')

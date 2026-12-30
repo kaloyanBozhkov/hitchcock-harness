@@ -51,6 +51,12 @@ export function turntableOf(v: WorkshopVersion): { src: string; poster?: string 
   return f && { src: `v${v.v}/review/${f.file}`, ...(f.poster ? { poster: `v${v.v}/review/${f.poster}` } : {}) };
 }
 
+/** The addresses of a version's turntable: the video, and the still that stands there before it is seen, as wide as a thumbnail gets. */
+export function turntableUrls(id: string, v: WorkshopVersion): { src: string; poster?: string } | undefined {
+  const clip = turntableOf(v);
+  return clip && { src: modelFileUrl(id, clip.src, undefined, v.files), ...(clip.poster ? { poster: modelFileUrl(id, clip.poster, 960, v.files) } : {}) };
+}
+
 const EVERY_MS = 5000;
 /** Since when a read fails, and what the server said when it did answer. */
 export interface Lost { since: string; said?: string }

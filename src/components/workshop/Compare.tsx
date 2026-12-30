@@ -7,7 +7,7 @@ import type { WorkshopVersion, WorkshopView } from '@/server/workshop/view';
 import { Btn } from '@/components/shell/atoms';
 import { verdict } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
-import { modelFileUrl, turntableOf, VerdictLine } from './common';
+import { turntableOf, turntableUrls, VerdictLine } from './common';
 import { TurnBar, Turntable, type Turn } from './turn';
 
 export function Compare({ view, t, first, onClose }: { view: WorkshopView; t: Turn; first: number[]; onClose: () => void }) {
@@ -57,14 +57,14 @@ export function Compare({ view, t, first, onClose }: { view: WorkshopView; t: Tu
 }
 
 function Large({ id, v, t, closer }: { id: string; v: WorkshopVersion; t: Turn; closer: boolean }) {
-  const clip = turntableOf(v);
+  const clip = turntableUrls(id, v);
   if (!clip) return null;
   return (
     // the square is as large as its cell lets it be, by its width or its height
     <figure className="m-0 flex size-full min-h-0 min-w-0 flex-col items-center gap-1.5">
       <figcaption className="flex max-w-full flex-none items-baseline gap-3 text-[13px]"><span className="flex-none text-[15px] font-semibold">v{v.v}</span><VerdictLine v={verdict(v.gates)} className="text-[12.5px]" /></figcaption>
       <div className="grid min-h-0 w-full flex-1 place-items-center [container-type:size]">
-        <Turntable src={modelFileUrl(id, clip.src, undefined, v.files)} poster={clip.poster && modelFileUrl(id, clip.poster, 960, v.files)} label={`v${v.v}, the turntable, large`} t={t} closer={closer} className="size-[min(100cqw,100cqh)]" />
+        <Turntable {...clip} label={`v${v.v}, the turntable, large`} t={t} closer={closer} className="size-[min(100cqw,100cqh)]" />
       </div>
     </figure>
   );
