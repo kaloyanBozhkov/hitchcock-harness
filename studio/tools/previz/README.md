@@ -634,7 +634,7 @@ After the pose, the talk and the shots (`kit/phone.py`). The picture is an uprig
 - **Who holds it how.** In both hands before the chest when both get behind it. Short or thick arms don't: then in one, clear of the body and the face, the other at rest, and larger, as the hand is. `hands=` says which (`'both'`, `'L'`, `'R'`).
   It is laid on the palm by the figure's own surface: shown, one sees the back of the hand with the phone behind it; read, it stands on the open palm. Two hands reach round its sides. Where no arm can hold it, the run stops with a line: it never floats.
 - **Turned** to the lens of the shot that is on as it comes up, 35 degrees at most, and it stays so and goes along with the body: after a cut to another side, `to=[(0, 'us'), (4.0, 'us')]` turns it anew at 4 s.
-- `size` 0.5 to 3; `at=(0.1, 0.2)` moves it to the figure's left and up, in arms. A line names a shot that cuts it. It is there as the hand is up; from the first frame on (`t=0`) nobody sees it come.
+- `size` 0.5 to 3; `at=(0.1, 0.2)` moves it to the figure's left and up, in arms. A line names a shot that cuts it. It springs up as the hand is up, small for a picture or two; from the first frame on (`t=0`) nobody sees it come. One paw turns far about its arm for it, all in the wrist, and fur can fold there in a pale line.
 - The take json's `phones` has who holds one, in which hand, when, what is on it, and to whom it is turned.
 
 `examples/moments/phone-in-hands/scene.py` shows it in 4 s.
