@@ -17,7 +17,7 @@ library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a c
                                                moments/search-cases.json holds both to it. Whole words only: the page alone finds
                                                one that is half typed, too)
     find(text, cards) -> [(points, card)]      the best first
-    cards() -> ({id: (card, folder)}, [faults])    a card that can't be read is a fault, and nothing else
+    cards(roots) -> ({id: (card, folder)}, [faults])   a card that can't be read is a fault, and nothing else; roots: where from (the shipped ones and your own)
     kit() -> {name: [(where, {argument: default as it is written}, what it takes besides (Rest), is a method)]}     by reading the files: Blender isn't needed
     problems(card, all_) -> [str]
     private(card) -> [(where, name)]           names that are the owner's alone: a shipped card has none
@@ -70,9 +70,9 @@ def find(text, cards):
 def library_dir(): return os.path.join(styles.library_root(), 'moments')
 
 
-def cards():
+def cards(roots=None):
     out, faults = {}, []
-    for root in (SHIPPED, library_dir()):
+    for root in roots or (SHIPPED, library_dir()):
         for d in sorted(os.listdir(root)) if os.path.isdir(root) else ():
             p = os.path.join(root, d, 'card.json')
             if not os.path.isfile(p): continue                                 # a clip alone, of a shipped one
@@ -107,14 +107,15 @@ def shape(card, folder):
 
 
 def own_names():
-    """What is the owner's alone and never goes out with the app: their characters, the titles of their films (of two words and more: one can be any
-    word), and what stands in <library>/moments/private.txt, a line each"""
+    """What is the owner's alone and never goes out with the app: their characters, their films by the folder (of two words and more: one can be any
+    word), and what stands in <library>/moments/private.txt, a line each: a part of a longer name, a nickname, a title that isn't its folder's"""
     lib = styles.library_root(); out = []
     for d in sorted(os.listdir(os.path.join(lib, 'models'))) if os.path.isdir(os.path.join(lib, 'models')) else ():
         try:
             with open(os.path.join(lib, 'models', d, 'meta.json'), encoding='utf-8') as fh: out += [d, str(json.load(fh).get('name') or '')]
         except (OSError, ValueError, AttributeError): out.append(d)
-    films = os.path.join(os.path.dirname(lib), 'films'); out += [d for d in (sorted(os.listdir(films)) if os.path.isdir(films) else ()) if '-' in d]
+    for films in dict.fromkeys(os.path.join(os.path.expanduser(r), 'films') for r in (os.path.dirname(lib), os.environ.get('HARNESS_DRIVE_ROOT') or os.path.join(styles.STUDIO, 'assets'))):
+        out += [d for d in (sorted(os.listdir(films)) if os.path.isdir(films) else ()) if '-' in d]
     try:
         with open(os.path.join(lib, 'moments', 'private.txt'), encoding='utf-8') as fh: out += fh.read().split('\n')
     except OSError: pass
@@ -303,7 +304,9 @@ def main():
         if not 0 <= A.down <= 1: sys.exit('--down is 0 to 1')
         p, long = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {long:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')
     else:
-        out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for i, (c, d) in sorted(all_.items()) if not asked or i in asked for p in problems(c, all_)]
+        # what goes out has to hold by itself: also a card that one of your own stands in for, and without a moment that only you have
+        ships = cards((SHIPPED,))[0]; own = {i: v for i, v in all_.items() if i not in ships or v[1] != ships[i][1]}
+        out = ([] if asked else faults) + [f'{os.path.join(d, "card.json")}: {p}' for these, beside in ((ships, ships), (own, all_)) for i, (c, d) in sorted(these.items()) if not asked or i in asked for p in problems(c, beside)]
         print('\n'.join(out) or f'ok: {len(asked or all_)} moment{"" if len(asked or all_) == 1 else "s"}'); sys.exit(1 if out else 0)
 
 

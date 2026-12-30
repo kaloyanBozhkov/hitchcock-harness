@@ -17,7 +17,7 @@ CARD = dict(format=1, id='jam-jar', name='The jam jar', kind='effect', means='No
 class Moments(unittest.TestCase):
     def setUp(self):
         os.makedirs(SCRATCH, exist_ok=True); self.lib = tempfile.mkdtemp(prefix='moments-', dir=SCRATCH); self.addCleanup(shutil.rmtree, self.lib, True)
-        p = mock.patch.dict(os.environ, HARNESS_LIBRARY=self.lib); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.dict(os.environ, HARNESS_LIBRARY=self.lib, HARNESS_DRIVE_ROOT=self.lib); p.start(); self.addCleanup(p.stop)
 
     def put(self, card, folder=None):
         d = os.path.join(self.lib, 'moments', folder or card['id']); os.makedirs(d, exist_ok=True)
@@ -88,6 +88,20 @@ class Moments(unittest.TestCase):
             self.assertEqual([p.split(' is ')[0] for p in ours(build='As in The Lost Lid.', knobs=[dict(name='t', does='when the Spoon-Box opens')])], ['knobs: "spoon box"', 'build: "the lost lid"'])
             self.assertEqual([p for p in M.problems(CARD, {'jam-jar': (CARD, d), 'thought-bubble': (None, '')}) if 'your own' in p], [])               # one's own card has Agnes in its call
 
+    def test_films_in_another_place_than_the_library(self):
+        os.makedirs(os.path.join(self.lib, 'films', 'the-lost-lid'))
+        with mock.patch.dict(os.environ, HARNESS_LIBRARY=os.path.join(self.lib, 'far', 'library')): self.assertEqual(M.own_names(), ['the lost lid'])
+
+    def test_a_shipped_one_holds_by_itself(self):
+        """also behind one of your own with its name, and without a moment that only you have"""
+        ship = os.path.join(self.lib, 'shipped'); os.makedirs(os.path.join(ship, 'jam-jar')); os.makedirs(os.path.join(self.lib, 'films', 'the-lost-lid')); self.put(dict(CARD, goes_with=[])); self.put(dict(CARD, id='my-hat', goes_with=['jam-jar']))
+        def check(**more):
+            with open(os.path.join(ship, 'jam-jar', 'card.json'), 'w', encoding='utf-8') as fh: json.dump(dict(CARD, **{'goes_with': [], **more}), fh)
+            with mock.patch.object(M, 'SHIPPED', ship), mock.patch.object(sys, 'argv', ['moment.py', 'check']), mock.patch('builtins.print') as p, self.assertRaises(SystemExit): M.main()
+            return p.call_args[0][0]
+        self.assertEqual(check(), 'ok: 2 moments'); card = os.path.join(ship, 'jam-jar', 'card.json')
+        self.assertEqual(check(build='As in The Lost Lid.', goes_with=['my-hat']), f'{card}: goes_with: there is no moment my-hat\n{card}: build: "the lost lid" is a name of your own, and this card goes out with the app')
+
     def test_a_broken_one_is_named_and_the_others_are_there(self):
         self.put('{"format": 1,', 'jam-jar'); out = self.run_('list'); self.assertIn('letters-pour-in: ', out); self.assertIn('jam-jar', out); self.assertIn('does not read', out); self.assertIn('does not read', self.run_('show', 'jam-jar', code=2))
 
@@ -108,7 +122,7 @@ class Moments(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(FF) and shutil.which(PROBE), 'needs ffmpeg')
 class Clip(Moments):
-    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_a_way_to_tell_it = test_no_name_of_the_owners_goes_out = test_your_own_wins = None
+    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_a_way_to_tell_it = test_no_name_of_the_owners_goes_out = test_films_in_another_place_than_the_library = test_a_shipped_one_holds_by_itself = test_your_own_wins = None
 
     def film(self, size='270x480', sound=True):
         """An upright film: a red second, a green one from frame 24 to 71, blue after that; its lower quarter is white, as captions are"""

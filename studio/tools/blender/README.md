@@ -457,7 +457,9 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
   "moment": "thought-bubble"}]`. `moment` is the effect that goes with the beat; its clip stands beside it on the page, so a story needs none of its own. Say only what worked in a film,
   and in `build` where it is from and what nobody has measured.
 - `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
-  And a shipped card against your own library: a name of one of your characters or films in it, or a line of `<library>/moments/private.txt`, is a fault, since the app is public.
+  And a shipped card against your own library, since the app is public: a name of one of your characters or films in it is a fault. It knows a character by its whole name and a film by
+  its folder. What else is yours goes into `<library>/moments/private.txt`, a line each: a short name, a nickname, a film's title. Only a Mac with your library can find them, so run
+  `check` there before a card is pushed.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
   top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
 
