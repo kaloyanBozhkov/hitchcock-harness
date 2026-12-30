@@ -26,6 +26,7 @@ FITS = 2.4, 1.7                 # in one hand it is so many times as wide as tha
 GRIP, EDGES = 0.34, 0.35        # so much of the one hand is over its lower edge; of a hand's thickness: so far two hands reach over its sides
 PALM, STANDS, TWIST = 0.6, 0.12, 180        # of that thickness: shown, the phone lies so far off the middle of the one hand, on its palm; read, it stands on the palm, so much of the hand over its lower edge; deg: as far as that hand turns on its arm
 WAYS = {False: (0.25, 0.65, 0.0), True: (-0.1, 0.6, -0.2)}      # arms from the shoulder (outward, forward, up): where one hand would like to be, to show it and to read it
+FREE = 0.03                     # body units: a hand farther from it than this doesn't hold it
 COMES, GOES, TURNS = 0.55, 0.5, 0.5         # s: the hands on their way up, and down; and as it is turned round
 SPRING = 0.3, 0.7, 1.04, 1.02, 1.0          # how large it is as it comes, a frame each
 BESIDE = 40.0                   # deg: so far a big head turns to a phone that is about as far out as its eyes
@@ -175,7 +176,9 @@ def _surface(who, arm, lines, far):
     for o in S.sc.objects:
         if o.type != 'MESH' or o.hide_render or o.get('hh_poured') or not (o.get('character') == who or top(o) == arm): continue
         e = o.evaluated_get(dg); me = e.to_mesh(); v = np.empty(3 * len(me.vertices)); me.vertices.foreach_get('co', v); W = np.array(e.matrix_world); v = v.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]; e.to_mesh_clear()
-        off = lambda a, b: np.linalg.norm(v - (a + np.clip((v - a) @ (b - a) / max(1e-9, (b - a) @ (b - a)), 0, 1)[:, None] * (b - a)), axis=1); out.append(v[np.min([off(np.array(a), np.array(b)) for a, b in lines], axis=0) < far])
+        def off(a, b):                                       # (what lies before the wrist is the arm's)
+            along = (v - a) @ (b - a) / max(1e-9, (b - a) @ (b - a)); d = np.linalg.norm(v - (a + np.clip(along, 0, 1)[:, None] * (b - a)), axis=1); d[along < 0] = 1e9; return d
+        out.append(v[np.min([off(np.array(a), np.array(b)) for a, b in lines], axis=0) < far])
     return np.concatenate(out) if out else np.empty((0, 3))
 
 
@@ -238,11 +241,14 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
     B.write(plan_, moved, M.AS_IS, f0, f1); M.PLAYED.setdefault(who, []).append(dict(t0=t, t1=stop, frames=(f0, f1), name='phone()', hands=used, file=None, touches=[])); clear_probes(); loose = []
     for i, f in enumerate(there):                            # (in the hand as it is there: a paw is thicker than a finger, and a grey one than the character's own)
         f = min(max(f, first), gone); S.sc.frame_set(f); bpy.context.view_layer.update(); p, q = where(f); v = _surface(who, arm, [tuple(poses[f][2] @ x for x in line_) for line_ in poses[f][3]], 1.5 * k * r); M_ = np.array(Matrix.LocRotScale(p, q, Vector((k,) * 3)).inverted()); v = v @ M_[:3, :3].T + M_[:3, 3]
+        every = v
         if len(used) == 1 and len(v): hi, lo = float(v[:, 1].max()), float(v[:, 1].min()); y = K._clip(hi - (STANDS if turns[i][1] == 'self' else GRIP) * (hi - lo) + high / 2, -0.12, 0.12); v = v[(abs(v[:, 0]) < wide / 2) & (v[:, 1] > hi - (2 if turns[i][1] == 'self' else 1) * GRIP * (hi - lo))]
         else: y = 0.0; v = v[(abs(v[:, 0]) < wide / 2 + 0.01) & (abs(v[:, 1]) < high / 2)]
         if len(v):                                           # (two hands: as much of them before it as behind; one: shown, on its palm, a little into the pads; read, standing on it)
             a, b = float(v[:, 2].min()), float(v[:, 2].max()); z = (a + b) / 2 if len(used) == 2 or turns[i][1] == 'self' else a + 0.15 * (b - a); moves[i] = Vector((0, y, K._clip(z, -0.15, 0.15)))
-        else: loose.append(sec(f))
+        gap = min((np.linalg.norm(np.maximum(abs(every - np.array(moves[i])) - (wide / 2, high / 2, DEEP / 2), 0), axis=1)).tolist(), default=9.0)
+        if gap > FREE: loose.append((sec(f), gap * k))
+    if loose: _stop('the hand of %s doesn\'t get to it at %s: a smaller one (size=), at= elsewhere, or the other hand (hands=)' % (who, ', '.join('%.2f s (%.0f mm)' % (t_, 1000 * v) for t_, v in loose)))
     root = bpy.data.objects.new('phone-%s-%d' % (who, len(MADE) + 1), None); S.sc.collection.objects.link(root); root.empty_display_size = 0.05; root.rotation_mode = 'QUATERNION'; was = None; ink, line = _line(views[0][0]); line *= (Vector(cam_state(views[0][0], max(up, views[0][0]['t0']))[0]) - where(max(first, min(there[0], gone)))[0]).length / k
     mesh, ring = _made(root.name, wide, high, (ink, line)); case = bpy.data.objects.new(root.name + '-case', mesh); S.sc.collection.objects.link(case); case.parent = root; case['hh_poured'] = True; sheets = []
     for f in range(first, gone + 1):
@@ -263,7 +269,6 @@ def phone(fig, screen, t=0.0, until=None, to='us', size=1.0, at=(0.0, 0.0), hand
     if gone < F(S.dur): [show(o, sec(gone + 1), False) for o in (case, sheets[-1])]
     S.sc[KEY] = json.dumps(record() + [dict(who=who, hands=''.join(used), t=[round(up, 3), round(last if last is not None else S.dur, 3)], screens=[dict(t=round(max(a, up), 3), picture=rel) for a, rel, _ in rows], to=[dict(t=round(a, 3), to=w) for a, w in turns])])
     print('previz kit: %s holds a phone in %s from %.2f s%s: %s' % (who, 'both hands' if len(used) == 2 else 'its %s hand' % ('left' if used == ['L'] else 'right'), up, '' if last is None else ' to %.2f s' % last, ', '.join(rel for _, rel, _ in rows)))
-    if loose: print('previz kit: WARN phone(): at %s no hand of %s is behind it: at= or size= brings it there' % (', '.join('%.2f s' % v for v in loose), who))
     for s_, side in _cut(root, wide, high, SHOTS, first, gone): print('previz kit: WARN phone(): shot %s cuts the phone of %s, at its %s: a wider shot, or at= moves it' % (s_['id'], who, side))
     return root
 
