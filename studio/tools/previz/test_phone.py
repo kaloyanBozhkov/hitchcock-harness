@@ -54,9 +54,14 @@ class Raised(unittest.TestCase):
 
     def test_clear_of_the_body_and_the_bent_head_and_not_before_the_face(self):
         for at, P, g in self.each():
-            self.assertIsNotNone(g, at); torso, _, head = K.regions(P); pts = Q._grid(g['at'], g['axes'], 0.14, 0.3); turn, nod = Q.bowed(P, g['at']) if at[3] else (0, 0); R = M._turned('L', dict(turn=turn, nod=nod, tilt=0))
-            for p in pts: self.assertEqual(K.push(torso, p, 0.01), (0, 0, 0), at); self.assertEqual(K.push(head, M.on_head(P, R, p, True), 0.01), (0, 0, 0), at)
+            self.assertIsNotNone(g, at); torso, _, head = K.regions(P); pts = Q._grid(g['at'], g['axes'], 0.14, 0.3); at_head = Q.on_bowed(P, Q.bowed(P, g['at']) if at[3] else (0, 0), pts)
+            for p, q in zip(pts, at_head): self.assertEqual(K.push(torso, p, 0.01), (0, 0, 0), at); self.assertEqual(K.push(head, q, 0.01), (0, 0, 0), at)
             self.assertFalse(Q.hides(P, g['at'], g['axes'], 0.14, 0.3, at[2]), at)
+
+    def test_who_reads_it_turns_to_it_and_never_away(self):
+        big = dict(BODIES['cute'], eyes=(BODIES['cute']['eyes'][0], 0.6))
+        for P in (*BODIES.values(), big):
+            for x in (-0.3, 0.3): neck = body.bones(P)['neck'][0]; turn, nod = Q.bowed(P, (x, neck[1] - 0.35, neck[2] - 0.1)); self.assertGreater(turn * x, 0); self.assertGreater(abs(turn), 10); self.assertGreater(nod, 2)
 
     def test_the_palm_is_behind_its_lower_part_and_in_reach(self):
         for at, P, g in self.each():

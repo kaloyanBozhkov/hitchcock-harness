@@ -26,6 +26,7 @@ PAW, FITS = 0.24, (2.4, 1.7)    # of its height: one hand is so far under its mi
 WAYS = {False: (0.25, 0.65, 0.0), True: (-0.1, 0.6, -0.2)}      # arms from the shoulder (outward, forward, up): where one hand would like to be, to show it and to read it
 COMES, GOES, TURNS = 0.55, 0.5, 0.5         # s: the hands on their way up, and down; and as it is turned round
 SPRING = 0.3, 0.7, 1.04, 1.02, 1.0          # how large it is as it comes, a frame each
+BESIDE = 40.0                   # deg: so far a big head turns to a phone that is nearer than its eyes
 SEEN = 0.8                      # of a picture's width or height: with less of it on the screen a line says so
 CASE, SIDE, LENS = '#20222b', '#4a4e5c', '#0c0d12'
 MADE = []
@@ -89,7 +90,13 @@ def hides(P, c, axes, wide, high, lens):
 
 def bowed(P, c):
     """(turn, nod) of the head that looks down at a point c: a cube's chin would go through its chest, and a big head would hide the phone, so they bend less"""
-    turn, nod = looks.aim(P, K._sub(c, body.bones(P)['neck'][0])); most = 18.0 if P.get('rigid') else looks.NOD * min(1.0, 0.45 * P['arm'] / K.regions(P)[2]['half'][2]); return K._clip(turn, -looks.TURN, looks.TURN), min(nod, most)
+    to = K._sub(c, body.bones(P)['neck'][0]); e = looks.eyes(P, 0.0, 0.0)[0]; near = math.hypot(*to[:2]) < 1.3 * math.hypot(*e[:2])          # (a big head's eyes are farther out than the phone: they can't be aimed at it, so the face is turned to its side)
+    turn, nod = (K._clip(math.degrees(math.atan2(to[0], -to[1])), -BESIDE, BESIDE), 90.0) if near else looks.aim(P, to); most = 18.0 if P.get('rigid') else looks.NOD * min(1.0, 0.45 * P['arm'] / K.regions(P)[2]['half'][2]); return K._clip(turn, -looks.TURN, looks.TURN), min(nod, most)
+
+
+def on_bowed(P, bow, pts):
+    """points as the head has them that is bowed(): the head turns on the neck, and the neck, which bends too, carries it forward"""
+    B = body.bones(P); neck = K._sub(B['head'][0], B['neck'][0]); part = 0.0 if P.get('rigid') else K.NECK; on = K._sub(looks._turned(part * bow[0], part * bow[1], neck), neck); R = M._turned('L', dict(turn=bow[0], nod=bow[1], tilt=0)); return [M.on_head(P, R, K._sub(p, on), True) for p in pts]
 
 
 def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
@@ -108,8 +115,7 @@ def raised(P, s, wide, high, to, own, lens, at=(0.0, 0.0)):
                 for _ in range(2): axes = facing(K._sub(to, c), own); c = K._add(K._add(tip, K._mul(axes[0], DEEP / 2 + 0.9 * r)), K._mul(axes[2], PAW * high))
                 if any(K.push(R, p, 0.012) != (0.0, 0.0, 0.0) for p in _grid(c, axes, wide, high) for R in (torso, head)) or min(p[2] for p in _grid(c, axes, wide, high)) < P['hip_h'] or hides(P, c, axes, wide, high, lens): continue
                 if own:                                      # (the head bent down to it is nearer)
-                    turn, nod = bowed(P, c); R_ = M._turned('L', dict(turn=turn, nod=nod, tilt=0))
-                    if any(K.push(head, M.on_head(P, R_, p, True), 0.02) != (0.0, 0.0, 0.0) for p in _grid(c, axes, wide, high)): continue
+                    if any(K.push(head, p, 0.03) != (0.0, 0.0, 0.0) for p in on_bowed(P, bowed(P, c), _grid(c, axes, wide, high))): continue
                 best = dict(at=c, axes=axes, tips={s: tip}, short=0.0, poles={s: _pole(P, s, 0.45)}, cost=cost)
     return best
 
