@@ -2,8 +2,8 @@
 - film_root(): the film folder, from --film PATH or the FILM environment variable
 - load_spec(): the film's own tables in <film>/voices/spec.py (copy spec_template.py there)
 - lines.json read/write, lock_lines() for a run that does both, a snapshot before a run changes it, and keep_previous() for a file about to be replaced
-- canon(): transcript folding so "23" matches "twenty-three" and "I'm" matches "I am"; as_written(): a recording's numbers
-  as the script has them, in digits or in Bulgarian words; whole_words(): where words stand in what was heard
+- canon(): transcript folding so "23" matches "twenty-three" and "I'm" matches "I am"; as_written(): a recording's numbers,
+  years and ranges as the script has them, in digits or in words; says(): whether a transcript is a line; whole_words(): where words stand in what was heard
 - stt_words(), stt_text(), words_of(): word times from Whisper on this Mac (tools/lib/stt.py); words_of() caches them in
   a <file>.stt.json beside the file; words_for(): cached in audio/caption-words.json under "LID:seconds"
 - the lines' input: parts_of() (a line's parts at its (beat)s), clean() (a part's words without [directions]),
@@ -212,7 +212,7 @@ def keep_previous(F, path, tag='t'):
 
 
 # spellings and numbers the transcriber may choose for the same spoken words; a film adds its own numbers in
-# spec.EQUIV ('100': 'a hundred'); 0 to 99 are known (number())
+# spec.EQUIV ('100': 'a hundred'), one word a key; 0 to 99, years, ranges and % are known (number(), as_written())
 EQUIV = {'summarize': 'summarise', 'summarized': 'summarised', 'neighbor': 'neighbour', 'honor': 'honour', 'ok': 'okay'}
 # a Bulgarian number's short form is the long one: двайсет, единайсет
 EQUIV.update({'двайсет': 'двадесет', 'трийсет': 'тридесет', 'четирийсет': 'четиридесет', 'шейсет': 'шестдесет'},
@@ -300,22 +300,75 @@ BULGARIAN = _bulgarian()
 BULGARIAN_IS = {form: n for n, forms in BULGARIAN.items() for form in forms}
 
 
+def year(n):
+    """How a year is said in English: 2015 is twenty fifteen, or two thousand (and) fifteen."""
+    h, u = divmod(n, 100); low = number(str(u)); high = number(str(h))
+    if 2000 <= n < 2010: return ['two thousand'] if not u else [f'two thousand {low}', f'two thousand and {low}', f'twenty oh {low}']
+    if not u: return [f'{high} hundred']
+    return ([f'{high} oh {low}'] if u < 10 else [f'{high} {low}']) + [f'{x} {low}' for x in ([f'two thousand', 'two thousand and'] if h == 20 else [f'{high} hundred', f'{high} hundred and'])]
+
+
+def said(n):
+    """The words a number in digits is said with: 0 to 99 in English and in Bulgarian, a year from 1100 to 2099 in English; else none."""
+    if re.fullmatch(r'\d|[1-9]\d', n): return [number(n), *(' '.join(f) for f in BULGARIAN[int(n)])]
+    return year(int(n)) if re.fullmatch(r'(1[1-9]|20)\d\d', n) else []
+
+
+DASH = '[-\u2010\u2011\u2013\u2014\u2212]'
+RANGE = re.compile(rf'(\d+)(\s?%)?\s?{DASH}\s?(\d+)')           # "1-4", and as Whisper cuts it: "1 -4", "1 - 4", "1% -4%"
+PER_CENT = ('процента', 'процент', 'на сто')
+
+
+def ranges(m):
+    """How a range is said ("1-4": 1 to 4, един до четири). 0 to 99 stay in digits, which canon() has as the English words."""
+    ways = lambda n: [n, *said(n)[1:]] if len(n) < 3 else said(n) or [n]
+    for a in ways(m[1]):
+        for b in ways(m[3]):
+            for unit in ('', ' percent') if m[2] else ('',):
+                bg = [bool(re.search('[а-я]', x)) for x in (a, b)]
+                if bg[0] == bg[1]: yield f'{a}{unit} {"до" if bg[0] else "to"} {b}'
+
+
 def as_written(W, texts, extra=None):
-    """The words heard in a recording, a number of 0 to 99 put as the lines have it: in digits or in Bulgarian words ("5", "пет"; "една"
-    is never "един"). texts: the lines' words. Everything else stays, for the person to be asked about; a name Whisper
-    keeps misspelling goes into the film's EQUIV."""
-    lines = [' ' + ' '.join(canon(t, extra)) + ' ' for t in texts]; has = lambda toks: any(f' {" ".join(toks)} ' in l for l in lines)
-    out, i = [], 0
+    """The words heard in a recording, with what can be written in digits or in words put as the lines have it, since Whisper writes the one or
+    the other: a number of 0 to 99 ("5", "пет"; "една" is never "един"), a year ("2015": twenty fifteen), a range ("1 -4": one to four, for "one
+    four" says something else) and, in Bulgarian, a "%". texts: the lines' words. Only what a line has is put so; everything else stays, for the
+    person to be asked about. A name Whisper keeps misspelling goes into the film's EQUIV."""
+    lines = [' ' + ' '.join(canon(t, extra)) + ' ' for t in texts]; has = lambda toks: any(f' {" ".join(toks)} ' in l for l in lines); fold = lambda t: tuple(canon(t, extra))
+    # what the lines have in digits, by the words it is said with
+    digits = {fold(s): m[0] for t in texts for m in re.finditer(r'(?<!\d)\d{4}(?!\d)', t) for s in said(m[0])}
+    digits.update({fold(s): m[0] for t in texts for m in RANGE.finditer(t) for s in ranges(m)}); digits[('per', 'cent')] = 'percent'; most = max(3, *map(len, digits))           # 3: двадесет и пет
+    toks = [fold(w['text']) for w in W]; out, i = [], 0
+
+    def put(i):
+        """(what stands there as the lines have it, how many words of W it is); None: as it was heard"""
+        for k in range(min(4, len(W) - i), 0, -1):
+            m = re.fullmatch(rf'(\D*?)({RANGE.pattern})(\D*)', ' '.join(w['text'] for w in W[i:i + k]))
+            if m and (k == 1 or re.search(r'\d', W[i]['text'])):
+                after = [m[6], *(m[6].replace('%', f' {u}') for u in PER_CENT if '%' in m[6])]
+                for s in ranges(RANGE.fullmatch(m[2])):
+                    for end in after:
+                        if has(fold(s + end)): return m[1] + s + end, k
+        for k in range(min(most, len(W) - i), 0, -1):
+            form = tuple(t for x in toks[i:i + k] for t in x)
+            if form in digits and not has(form) and (k > 1 or len(form) > 1): return digits[form], k
+            if k in (3, 1) and form in BULGARIAN_IS and not has(form) and has(fold(str(BULGARIAN_IS[form]))): return str(BULGARIAN_IS[form]), k
+        if has(toks[i]): return None
+        bare = words(W[i]['text'])
+        if len(bare) == 1 and bare[0].isdigit(): return next(((s, 1) for s in said(bare[0]) if has(fold(s))), None)
+        if bare and bare[-1] == 'percent' and '%' in W[i]['text']:                   # "4%", or "%" after the number
+            before = [f'{s} ' for s in said(bare[0])] if len(bare) == 2 else ['']; last = fold(out[-1]['text'])[-1:] if out and len(bare) == 1 else ()
+            return next(((s + u, 1) for s in before for u in PER_CENT if has(last + fold(s + u))), None)
+
     while i < len(W):
-        w, step = W[i], 1; toks = canon(w['text'], extra); bare = words(w['text'])
-        for k in (3, 1) if i + 3 <= len(W) else (1,):
-            form = tuple(t for x in W[i:i + k] for t in canon(x['text'], extra)); n = BULGARIAN_IS.get(form)
-            if n is not None and not has(form) and has(canon(str(n))): w, step = dict(w, text=str(n), end=W[i + k - 1]['end']), k; break
-        else:
-            if len(bare) == 1 and re.fullmatch(r'\d|[1-9]\d', bare[0]) and not has(toks):
-                w = dict(w, text=next((' '.join(f) for f in BULGARIAN[int(bare[0])] if has(f)), w['text']))
-        out.append(w); i += step
+        text, k = put(i) or (None, 1)
+        out.append(W[i] if text is None else dict(W[i], text=text, **({'end': W[i + k - 1]['end']} if k > 1 and 'end' in W[i] else {}))); i += k
     return out
+
+
+def says(heard, text, extra=None):
+    """Whether these words, a transcript, are the text's: as they are compared, with numbers put as the text has them."""
+    return canon(' '.join(w['text'] for w in as_written([dict(text=t) for t in heard.split()], [text], extra)), extra) == canon(text, extra)
 
 
 def language_of(spec, cid):

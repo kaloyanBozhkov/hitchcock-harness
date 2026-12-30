@@ -257,6 +257,14 @@ class Filing(Film):
         self.assertEqual(self.filed(1), d)                                                                   # what was filed is never changed
         self.assertIn('was filed already', self.file(3, code=2)); self.assertIn('no submission 9', self.file(9, code=2))
 
+    def test_an_answer_from_before_ranges_were_known(self):
+        """they said that it is the script, and were shown "1 -4" then; the same recording is shown as "1 to 4" now"""
+        for rel, text in (('script.md', SCRIPT), ('voices/spec.py', SPEC)): self.put(rel, text.replace('I paid $40 for it.', 'I paid one to four spoons for it.').replace('I paid 40 dollars for it.', 'I paid one to four spoons for it.'))
+        self.make('--own', 'C01', 'C02'); heard = 'I paid 1 -4 spoons for that.'
+        self.submit(1, dict(self.record('V04', heard), answer='script', heard=heard)); self.file(1); self.assertEqual([l['state'] for l in self.filed(1)['lines']], ['in'])
+        self.submit(2, self.record('V04', 'I paid 1 -4 spoons for it.', 2)); self.file(2); self.assertEqual([l['state'] for l in self.filed(2)['lines']], ['in'])          # and nothing to answer
+        self.submit(3, self.record('V04', 'I paid 1 4 spoons for it.', 3)); self.file(3, code=1); self.assertEqual([l['state'] for l in self.filed(3)['lines']], ['words'])
+
     def check(self, sent, code=0):
         env = {**os.environ, 'HARNESS_APP': self.root, 'HARNESS_UV': self.uv}
         r = subprocess.run([sys.executable, TOOL, 'check', '--film', self.film, '--take', sent['recording'], '--line', sent['line']], env=env, capture_output=True, text=True)

@@ -68,7 +68,7 @@ def take(lid, k, text, nparts, language='en'):
     if not fn: return None
     W = [w for w in film.words_of(fn, language=language) if w.get('type', 'word') == 'word']
     heard = ' '.join(w['text'] for w in W)
-    toks = [(i, t) for i, w in enumerate(W) for t in film.canon(w['text'], EQ)]
+    W = film.as_written(W, [text], EQ); toks = [(i, t) for i, w in enumerate(W) for t in film.canon(w['text'], EQ)]
     want = film.canon(text, EQ)
     info = dict(raw=os.path.relpath(fn, F))
     if [t for _, t in toks] == want:
@@ -92,7 +92,7 @@ def own_take(lid, text):
     fn = film.own_take(F, lid)
     if not fn: return None
     note = film.take_note(fn); heard = ' '.join(w['text'] for w in note.pop('words')); want = film.canon(text, EQ)
-    ok = note.get('said') == text or (bool(want) and film.canon(heard, EQ) == want)
+    ok = note.get('said') == text or (bool(want) and film.says(heard, text, EQ))
     return fn, heard, ok, dict(raw=os.path.relpath(fn, F), **note)
 
 

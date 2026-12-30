@@ -257,6 +257,25 @@ class Own(unittest.TestCase):
         # a contraction in the film's own EQUIV
         self.assertEqual(film.canon('I dunno', {'dunno': "don't know"}), film.canon("I don't know"))
 
+    def test_ranges_and_years(self):
+        """Whisper writes them in digits, a range in one piece or in three; the script has them one way or the other"""
+        def same(script, heard):
+            W = [dict(text=t, start=k, end=k + 0.9) for k, t in enumerate(heard.split())]; got = film.as_written(W, [script, 'Nobody else.']); self.assertEqual(got[-1]['end'], W[-1]['end'], heard)
+            return [t for w in got for t in film.canon(w['text'])] == film.canon(script)
+        line = "Because one to four percent of people can't."
+        for heard in ('1 -4 %', '1-4%', '1–4 %', '1 – 4%', '1% -4%', '1 to 4%', 'one to four per cent'): self.assertTrue(same(line, f"Because {heard} of people can't."), heard)
+        for heard in ('one four percent', '1 4 percent', '4-1%', '2-4%', '1-5%', '1-4', 'one or four percent'): self.assertFalse(same(line, f"Because {heard} of people can't."), heard)
+        for script, right, wrong in (('In twenty fifteen, Agnes came.', ('In 2015, Agnes came.', 'In 20 15 Agnes came'), ('In 2016, Agnes came.', 'In 2050 Agnes came', 'In 20 Agnes came')),
+                                     ('In 2015, Agnes came.', ('In twenty fifteen Agnes came', 'In two thousand and fifteen Agnes came', 'In two thousand fifteen Agnes came'), ('In twenty sixteen Agnes came', 'In twenty Agnes came', 'In fifteen Agnes came')),
+                                     ('In two thousand and five.', ('In 2005.',), ('In 2050.', 'In 1905.')), ('In nineteen oh five.', ('In 1905.',), ('In 1995.', 'In 2005.')), ('In 2000.', ('In two thousand.',), ('In 1000.',)),
+                                     ('From nineteen ninety to twenty fifteen.', ('From 1990 -2015.', 'From 1990 to 2015.', 'From 1990–2015.'), ('From 1990 2015.',)),
+                                     ('It is 1-4%.', ('It is one to four percent.', 'It is 1 -4 %.'), ('It is one to five percent.',)), ('Nine eleven.', ('9-11.',), ('9 to 11.',)), ('One four.', ('1-4', '1 4'), ('1 to 4',)), ('One, two, three!', ('1 -2 -3',), ('1 to 3',)),
+                                     ('От един до четири процента не могат.', ('От 1 -4 % не могат.', 'От 1-4% не могат.'), ('От един четири процента не могат.', 'От 1 -5 % не могат.')), ('Четири процента.', ('4%.', '4 %.'), ('5%.', '4.')), ('Пет на сто.', ('5%',), ('5',))):
+            for heard, want in [*((h, True) for h in right), *((h, False) for h in wrong)]: self.assertEqual(same(script, heard), want, (script, heard))
+        self.assertNotEqual(film.canon('one four'), film.canon('one to four')); self.assertTrue(film.says("Because 1 -4 % of people can't.", line)); self.assertFalse(film.says("Because 1 4 % of people can't.", line))
+        # handed in, and built: the line's own words, and nobody is asked
+        self.spec(line); self.ok('own_voice.py', *self.recording('a.wav', [0.6, "Because 1 -4 % of people can't.", 0.6]), '--lines', 'V01'); self.assertTrue(self.lines()['V01']['verified'])
+
     def test_an_ai_voice_that_says_the_opposite(self):
         """A line is looked for inside a take, which may speak the line before it too: only on whole words."""
         for script, heard, right in (('I can.', "I can't.", False), ('Yes, I do.', "Yes, I don't.", False), ('Now we will.', "Now we won't.", False), ('She is.', "She isn't.", False), ('Will you?', "I'll you?", False),

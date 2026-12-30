@@ -338,7 +338,7 @@ def said_in(make, how, voice, words, language, was=None, eq=None):
             got, wav = make(voice=voice, seed=voice_box.SEED + go)
             try: heard = film.stt_text(wav, language) if words else None
             except (SystemExit, OSError, ValueError, subprocess.SubprocessError): heard = None
-            if heard is None or film.canon(heard, eq) in [film.canon(w, eq) for w in words]:
+            if heard is None or any(film.says(heard, w, eq) for w in words):
                 return dict(got, seed=voice_box.SEED + go, tries={**tries, how: dict(seed=voice_box.SEED + go, goes=max(more, go + 1))}, **(dict(unheard=True) if heard is None else {}))
         return dict(make()[0], said_as=voice, other_words=heard, tries={**tries, how: dict(mine, goes=max(more, goes[-1] + 1))})
     except NoVoice as e: return dict(make()[0], said_as=voice, no_voice=str(e), tries=tries)
