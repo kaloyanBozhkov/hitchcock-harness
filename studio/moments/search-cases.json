@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {"find": "messages pouring in", "first": "letters-pour-in"},
+    {"find": "the letters throwing in", "first": "letters-pour-in"},
+    {"find": "communication coming in", "first": "letters-pour-in"},
+    {"find": "too many emails", "first": "letters-pour-in"},
+    {"find": "everybody is writing to us", "first": "letters-pour-in"},
+    {"find": "something is lost piece by piece", "first": "photos-go-blank"},
+    {"find": "he forgets their faces", "first": "photos-go-blank"},
+    {"find": "memories fading", "first": "photos-go-blank"},
+    {"find": "it finally gets a name", "first": "word-letter-by-letter"},
+    {"find": "the big reveal", "first": "word-letter-by-letter"},
+    {"find": "what is she imagining?", "first": "thought-bubble"},
+    {"find": "an empty head", "first": "thought-bubble"},
+    {"find": "a new chapter begins", "first": "title-in-a-frame"},
+    {"find": "I forgot your name", "first": "name-turns-up"},
+    {"find": "REMEMBERING who you are", "first": "name-turns-up"},
+    {"find": "one is different", "first": null},
+    {"find": "a car chase at night", "first": null},
+    {"find": "something with the", "first": null}
+  ]
+}

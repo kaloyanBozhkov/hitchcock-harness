@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "thought-bubble",
+  "name": "Thought bubble",
+  "kind": "effect",
+  "means": "What somebody imagines. Full, blurry, or empty: then they see nothing.",
+  "says": ["what somebody imagines", "picture it", "what she thinks of", "he sees nothing in his mind", "an empty head", "a blurry memory", "daydreaming", "thinking of food", "an idea pops up", "what do you see when you close your eyes"],
+  "when": "We need to see what is only in a head. One thing a beat: it pops up, changes, goes.",
+  "not": "For what they say aloud. Not with a name over the same head in a close shot: there is room for one.",
+  "use": "bubble(HER, apple, t=0.4)\nbubble(HER, 'empty', t=1.6)\nthinking_shot(HER, 0, 3)",
+  "knobs": [
+    {"name": "holds", "does": "what is in it: a thing of the scene, a picture's path, 'empty', or None: it pops away"},
+    {"name": "blur", "does": "0 sharp to 1: hardly to be made out"},
+    {"name": "size", "does": "of the bubble"},
+    {"name": "lean", "does": "to which side it stands; left out, where there is room"},
+    {"name": "push", "does": "how much nearer the camera comes"}
+  ],
+  "seconds": [1, 3],
+  "sound": "a soft pop each time it changes",
+  "needs": ["a character"],
+  "goes_with": ["photos-go-blank"]
+}

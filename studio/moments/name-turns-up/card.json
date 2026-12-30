@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "name-turns-up",
+  "name": "??? becomes a name",
+  "kind": "effect",
+  "means": "Now I know who you are.",
+  "says": ["now I know who you are", "remembering a name", "what was her name again", "a stranger becomes a friend", "getting to know somebody", "I forgot your name", "the penny drops"],
+  "when": "Somebody is a stranger to the one who looks, and then is not. It turns over on the word that is the name.",
+  "not": "For everybody in a crowd at once. Not when the audience knows the name from before.",
+  "use": "nametag(HER, '???')\nnametag(HER, 'Agnes', second='from the bakery', t=2.0)",
+  "knobs": [
+    {"name": "t", "does": "the second it turns over"},
+    {"name": "second", "does": "a small line under the name"},
+    {"name": "size", "does": "of the letters"},
+    {"name": "colour", "does": "of the name"},
+    {"name": "rim", "does": "how strong the dark edge round the letters is"}
+  ],
+  "seconds": [2, 4],
+  "sound": "a small bright note as it turns over",
+  "needs": ["a character"],
+  "goes_with": ["thought-bubble"]
+}

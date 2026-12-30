@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "title-in-a-frame",
+  "name": "A title in a frame",
+  "kind": "effect",
+  "means": "A new chapter begins, and we are in it already.",
+  "says": ["a new chapter", "the next part", "chapter title", "now the second story", "a short transition", "what comes next", "part two"],
+  "when": "Between two parts of a story. About 0.8 seconds, and the next voice starts under it. The paper then turns into a picture of the part that begins.",
+  "not": "Never before the hook. Not longer than a second, and not with a line that has to be heard at the same time.",
+  "use": "R.picture('poster', 'pictures/beach.png')\nR.fade('poster', 0)\ntitle_in(R, 'poster', 'THE LOST KEYS', number=2, t0=0, t1=0.8)\nshot('T2', 0, 0.8, in_frame=[], **frame_view(R, 'poster', 0, 0.8))\nR.fade('poster', 0.8, to='picture')",
+  "knobs": [
+    {"name": "number", "does": "a small number over it; left out: none"},
+    {"name": "font", "does": "a font file of the film, or a font of the Mac"},
+    {"name": "colour", "does": "of the letters"},
+    {"name": "share", "does": "how much of the picture's width the frame fills at the end"},
+    {"name": "to", "does": "what the paper turns into: the picture of the next part, or a colour"}
+  ],
+  "seconds": [0.8, 2],
+  "sound": "a page turning, or one note",
+  "needs": ["a place with a picture frame"],
+  "goes_with": ["photos-go-blank"]
+}

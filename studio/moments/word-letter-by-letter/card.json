@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "word-letter-by-letter",
+  "name": "A word, letter by letter",
+  "kind": "effect",
+  "means": "This word matters: it gets a name, and we remember it.",
+  "says": ["it gets a name", "the big reveal", "remember this word", "the name of the thing", "finally there is a word for it", "one word on the wall", "introducing a new idea"],
+  "when": "The voice says the word for the first time. The last letter lands as the word ends, and it stays for a second.",
+  "not": "For a sentence, or for more than one word in a scene: then none of them counts. Not where people stand before the wall.",
+  "use": "word_on('KEYS', (0, 2.2, 1.8), 3.0, t0=1.0, spring=0.6)",
+  "knobs": [
+    {"name": "width", "does": "how wide the word is, in metres"},
+    {"name": "spring", "does": "seconds until the last letter is there; 0: all at once"},
+    {"name": "colour", "does": "the front of the letters"},
+    {"name": "side", "does": "their edges"},
+    {"name": "glow", "does": "how much they shine by themselves"},
+    {"name": "tall", "does": "their height, times the font's own"},
+    {"name": "font", "does": "a font file of the film, or a font of the Mac"}
+  ],
+  "seconds": [2, 3],
+  "sound": "a small pop for each letter, a low note under the last",
+  "needs": ["a wall that faces the front"],
+  "goes_with": ["letters-pour-in"]
+}
