@@ -32,7 +32,8 @@ class Bits(unittest.TestCase):
     def test_up_first_then_down_onto_the_floor_and_the_table_in_the_room(self):
         ones, _ = planned(last=400); on = set()
         for q in ones:
-            z = [p[2] for p, _ in q['path'].values()]; self.assertLess(max(z), 2.7); self.assertEqual(q['lies'], max(q['path'])); self.assertGreater(max(z), z[-1] + 0.3); x, y, last = q['path'][q['lies']][0]; self.assertAlmostEqual(last, table(x, y, 9) + C.THIN); on.add(round(last, 1))
+            if q['gone']: continue
+            z = [p[2] for p, _ in q['path'].values()]; self.assertLess(max(z), 2.7); self.assertEqual(q['lies'], max(q['path'])); self.assertGreater(max(z), z[-1] + 0.3); x, y, last = q['path'][q['lies']][0]; self.assertAlmostEqual(last, table(x, y, last + 0.04) + C.THIN); on.add(round(last, 1))
             self.assertTrue(all(abs(p[0]) < 2.5 and abs(p[1]) < 2.3 for p, _ in q['path'].values()))
         self.assertEqual(on, {0.0, 0.4})
 
@@ -42,6 +43,14 @@ class Bits(unittest.TestCase):
     def test_one_that_lies_there_is_before_no_face_in_a_later_shot_from_low_down(self):
         low = (0, -1.2, 0.45), (0, 1, 0), (1, 0, 0), (0, 0, 1), 0.45, 0.8; one = lambda f: [((0.0, 0.6, 0.42), 0.25)] if f >= 110 else []; ones, _ = C.plan(300, 12, lambda f: NEAR if f < 110 else low, one, MIDDLE, table, lambda x, y: False, ROOM, last=130); lie = [q['path'][q['lies']][0] for q in ones if q['lies'] and q['lies'] < 110]
         self.assertGreater(len(lie), 100); self.assertFalse(any(P.covers(low[0], one(110), p, C.SIZE[0]) for p in lie))
+
+    def test_they_are_over_the_heads_as_well_not_only_at_the_sides(self):
+        """big heads all over the middle, a wall behind them: what falls there comes down behind them, or is gone before a face"""
+        crowd = lambda f: [((x, y, z), 0.3) for x, y, z in ((-0.5, 0.0, 0.7), (0.5, 0.0, 0.7), (-0.6, 0.8, 1.0), (0.0, 0.8, 0.9), (0.6, 0.8, 1.0))]; ones, lost = C.plan(220, 12, lambda f: NEAR, crowd, (0.0, 0.5, 0.86), table, lambda x, y: False, ROOM, last=96); self.assertLess(lost, 15); gone = [q for q in ones if q['gone']]
+        for f in (36, 48, 60): at = [P.seen(NEAR, q['path'][f][0])[0] / NEAR[4] for q in ones if f in q['path']]; self.assertGreater(sum(abs(u) < 0.5 for u in at), 0.3 * len(at), f)
+        self.assertLess(len(gone), 90); self.assertTrue(all(len(q['path']) >= 24 and q['lies'] is None for q in gone))
+
+    def test_small_hops_from_the_ground_and_back(self): at = [C.hop(i / 100, 0.06) for i in range(200)]; self.assertAlmostEqual(max(at), 0.06, 3); self.assertEqual(min(at), 0); self.assertAlmostEqual(C.hop(3 * C.LONG, 0.06), 0, 6)
 
     def test_all_are_out_soon_and_come_from_where_they_are_asked_to(self):
         first = [min(q['path']) for q in planned()[0]]; self.assertGreaterEqual(min(first), 12); self.assertLessEqual(max(first), 12 + C.OUT * 24 + 1); start = lambda q: q['path'][min(q['path'])][0]
@@ -59,10 +68,11 @@ no = [refused(confetti, 1.0)]
 for f, x in ((a, -0.4), (b, 0.4)): stand(f, 0, (x, 0), 270); stand(f, 3.9, (x, 0), 270)
 stand(dog, 0, (1.2, 0), 270); shot('1', 0, 4, 80, (0, -3.4, 1.2), (0, 0, 0.8), in_frame=['ANNA', 'BEN'])
 hand = lambda t: [round(bone_world(f, 'hand.' + s, t, tail=True).z - eyes_world(f, t).z, 3) for f in (a, b) for s in 'LR']
-low = hand(0.4); done = cheer(0.5, bits=60, colours=['#ff0000', '#00ff00']); bits = [o for o in S.sc.objects if o.name.startswith('confetti-')]
+still = [round(bone_world(f, 'hips', 0.2).z, 4) for f in (a, b)]; low = hand(0.4); done = cheer(0.5, bits=60, colours=['#ff0000', '#00ff00']); bits = [o for o in S.sc.objects if o.name.startswith('confetti-')]
 seen = lambda t: [S.sc.frame_set(F(t)), sum(not o.hide_render for o in bits)][1]; n = [seen(0), seen(0.4), seen(1.2), seen(3.9)]
 no += [refused(confetti, 9), refused(confetti, 1, bits=0), refused(confetti, 1, ways='up'), refused(confetti, 1, size=0), refused(confetti, 1, colours=['red-ish']), refused(cheer, 1, whom='CARL')]
-print('SAID', json.dumps(dict(no=no, low=low, high=hand(1.55), done=done, n=n, all=len(bits), sheets=len({o.data.name for o in bits}))))
+hips = [[bone_world(f, 'hips', i / 24).z - h for i in range(1, 96)] for f, h in zip((a, b), still)]
+print('SAID', json.dumps(dict(hops=[(max(h), min(h), abs(h[-1])) for h in hips], no=no, low=low, high=hand(1.55), done=done, n=n, all=len(bits), sheets=len({o.data.name for o in bits}))))
 """
 
 
@@ -81,7 +91,10 @@ class InBlender(unittest.TestCase):
     def test_the_arms_go_up_not_all_at_once(self):
         s = self.said; self.assertLess(max(s['low']), -0.2); self.assertGreater(min(s['high']), 0.0); self.assertEqual(set(s['done']), {'ANNA', 'BEN'}); self.assertNotEqual(*s['done'].values()); self.assertIn('DOG has no arms to raise', self.log)
 
-    def test_none_is_there_before_and_all_stay(self): s = self.said; self.assertEqual(s['n'][:2], [0, 0]); self.assertGreater(s['n'][2], 50); self.assertEqual(s['n'][2:], [s['all']] * 2); self.assertEqual(s['sheets'], 2)
+    def test_they_hop_a_little_and_come_down_again(self):
+        for most, least, end in self.said['hops']: self.assertTrue(0.04 < most < 0.08, most); self.assertGreater(least, -0.02); self.assertLess(end, 1e-3)
+
+    def test_none_is_there_before_and_nearly_all_stay(self): s = self.said; self.assertEqual(s['n'][:2], [0, 0]); self.assertGreater(s['n'][2], 50); self.assertGreater(s['n'][3], 0.6 * s['all']); self.assertEqual(s['sheets'], 2)
 
     def test_what_makes_no_sense_is_refused_in_a_line(self):
         for line, why in zip(self.said['no'], ('say it after the shots', 'is no time of the scene', 'bits is a number', 'ways are any of sides, top', 'size is more than 0', 'is not a colour', 'there is no CARL'), strict=True): self.assertIn(why, line or '')

@@ -14,7 +14,8 @@
     {"name": "bits", "does": "how much confetti there is, or none"},
     {"name": "ways", "does": "whether it is thrown up from the sides or comes from above"},
     {"name": "colours", "does": "its colours"},
-    {"name": "spread", "does": "whether all arms go up nearly together or one by one"}
+    {"name": "spread", "does": "whether all arms go up nearly together or one by one"},
+    {"name": "hops", "does": "whether they jump a little for joy"}
   ],
   "build": "They play the movement cheer, so the film has to have it: tools/blender/movement.py use cheer --film <film>. Say it after the poses and the shots, with room over the heads for the hands: a line names the shot that cuts them. The confetti goes round each face as every shot sees it, and stays lying to the end of the scene. confetti(2.0, bits=300, ways='top') is the confetti alone. An example: examples/moments/hooray/scene.py.",
   "seconds": [2, 5],
