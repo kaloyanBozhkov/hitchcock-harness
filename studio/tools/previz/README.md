@@ -611,7 +611,7 @@ got = all_look_at(odd, 2.0, until=3.6)          # and from 3.6 s each goes on wi
 all_look_at((0, 2, 1.4), 1.0, whom=[anna, ben], spread=0.2)     # two of them, nearly together, to a point; or to a thing of the scene
 ```
 Say it after the acting (`kit/looks.py`): it goes over what each one does then, a talk or an idle too, and leaves everything before and after as it was. The shoulders come along with a large turn, so two on one sofa
-look at each other; hands, feet and seat stay. Somebody who walks is followed. Past about 100 degrees round a neck ends, and a line names who doesn't get there: `turn()` them first. An animal turns by its own look.
+look at each other; hands, feet and seat stay. Somebody who walks is followed. Past about 100 degrees round a neck ends, and a line names who doesn't get there: `turn()` them first. An animal turns by its own look, aims anew as the one goes on, and one that has no look is named and stays as it is.
 `examples/moments/all-turn-to-one/scene.py` shows it in 3.2 s.
 
 ## Backgrounds
