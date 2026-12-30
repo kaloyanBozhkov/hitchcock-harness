@@ -233,16 +233,16 @@ def hand(plan_, s, t, under, moved, shift=AS_IS, turned=None):
             moved[s, i] = _mul(_sub(out[0], q), k), _mul(_sub(out[1], r), k)
         a, b = moved[s, i]; tip, pole = _add(tip, _mul(a, share)), _add(pole, _mul(b, share))
     long = far if P.get('rigid') else min(_len(_sub(tip, sh)), max(far, 0.97 * P['arm']))      # (never farther than the arm goes, or than the scene had it)
-    tip = _stretched(P, s, tip, long); return tip, pole, wrist, facing(P, s, tip, pole, wrist, palm), w
+    tip = _stretched(P, s, tip, long); return tip, pole, wrist, facing(P, s, tip, pole, wrist, palm, plan_.get('twist', PALM)), w
 
 
-def facing(P, s, tip, pole, wrist, way_):
-    """how far to turn a hand about itself (deg, PALM at most) for its palm to face way_. Left alone, a palm faces square to the plane the arm is
+def facing(P, s, tip, pole, wrist, way_, most=PALM):
+    """how far to turn a hand about itself (deg, most at most) for its palm to face way_. Left alone, a palm faces square to the plane the arm is
     bent in: inward as the arm hangs, forward with the elbow out to the side"""
     sh = body.shoulder(P, s); el, wr = K.arm(P, s, tip, pole, wrist); along = _unit(_sub(tip, wr))
     if P.get('rigid'): return 0.0
     now = _mul(_unit(_cross(_sub(tip, sh), _sub(pole, sh))), -1 if s == 'L' else 1); to = _sub(way_, _mul(along, K._dot(way_, along)))
-    size = min(1.0, _len(to)); return 0.0 if size < 1e-6 else size * K._clip(math.degrees(math.atan2(K._dot(_cross(now, to), along), K._dot(now, to))), -PALM, PALM)
+    size = min(1.0, _len(to)); return 0.0 if size < 1e-6 else size * K._clip(math.degrees(math.atan2(K._dot(_cross(now, to), along), K._dot(now, to))), -most, most)
 
 
 def suited(P, side, data):

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "phone-in-hands",
+  "name": "A phone with a real screen",
+  "kind": "effect",
+  "means": "Look at this: somebody holds up a phone, and we see what is on it.",
+  "says": ["show the app", "look what is on my phone", "a screen in the hands", "this is how it looks", "somebody reads a message", "scrolling at night", "a photo on the phone", "she texts him", "a demo of the product", "the message that changes everything"],
+  "when": "We need to see an app, a message or a photo, and who has it matters too.",
+  "not": "For small print: fill the whole picture with the screen for that. Not for longer than somebody can hold still.",
+  "use": "phone(HER, 'pictures/app.png', t=2.0, until=5.0)",
+  "knobs": [
+    {"name": "screen", "does": "what is on it: one picture, or several, one after the other"},
+    {"name": "to", "does": "whether the screen is turned to us, or to the one who reads it, or first to them and then to us"},
+    {"name": "t", "does": "when the hands come up with it; from the first frame, it is there all along"},
+    {"name": "until", "does": "when they put it away again"},
+    {"name": "size", "does": "how big the phone is"},
+    {"name": "hands", "does": "whether it is held in both hands or in one, and in which"},
+    {"name": "at", "does": "whether they hold it higher, lower or more to one side"}
+  ],
+  "build": "Say it after the pose, the talk and the shots. The picture is an upright file in the film's folder, 1080 x 2340 for a phone's own screenshot; screen=[(0, 'a.png'), (3.2, 'b.png')] changes it at 3.2 s. to: 'us' or 'self', which bends the head down to it; to=[(0, 'self'), (2.2, 'us')] turns it round at 2.2 s. Both hands hold it where both get behind it; short or thick arms hold it in one, whose paw covers a lower corner of the screen: nothing that has to be read belongs there. It springs up in the hand at t, small for a picture or two: with t=0, or t on a cut, nobody sees that. As one paw turns it round, fur can fold in a pale line round the wrist: cut there, or look from farther off. A line names a shot that cuts it, and the run stops where nobody could hold it. An example: examples/moments/phone-in-hands/scene.py.",
+  "seconds": [2, 5],
+  "sound": "a tap, or the tone of a message",
+  "needs": ["a character", "an upright picture for the screen"],
+  "goes_with": ["letters-pour-in"]
+}

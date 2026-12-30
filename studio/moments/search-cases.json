@@ -22,6 +22,8 @@
     {"find": "everybody celebrates", "first": "hooray"},
     {"find": "we did it!", "first": "hooray"},
     {"find": "a happy end", "first": "hooray"},
+    {"find": "show the app", "first": "phone-in-hands"},
+    {"find": "somebody reads a message on the phone", "first": "phone-in-hands"},
     {"find": "forgotten", "first": "photos-go-blank"},
     {"find": "imagination", "first": "thought-bubble"},
     {"find": "too many notifications", "first": "letters-pour-in"},

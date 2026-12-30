@@ -209,6 +209,8 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     tags = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _nametags()      # (last: it takes the colours the view shows then)
     from .bubble import build as _bubbles
     thoughts = [] if has('--mannequin') or has('--shots-file') or has('--project') or has('--plate') else _bubbles()
+    from .phone import build as _screens, record as _phones
+    _screens()
     if has('--shots-file'): write_shots_file(); sys.exit(0)
     if has('--project'):
         from bpy_extras.object_utils import world_to_camera_view as w2c
@@ -339,6 +341,7 @@ def run(panels=None, moves=None, lines=None, points=None, extra=None, header=Non
     if tags: data['nametags'] = tags          # which cuts show a name over a head, and which have no room for it
     from .pour import record as _poured
     if _poured(): data['poured'] = _poured()      # what poured in, and when each of it landed: for its sound
+    if _phones(): data['phones'] = _phones()      # who holds one, and what is on it
     if thoughts: data['bubbles'] = thoughts      # which cuts show what a character thinks
     data.update(extra or {})
     if B:
