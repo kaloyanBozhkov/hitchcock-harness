@@ -287,7 +287,7 @@ beauty run writes, what it refuses and where the look goes: Beauty runs, below.
 | `morph(fig, key, t, value=1, over=0.2)` | a shape of its model's own by name (a shape key that is not the face's), at `value` at `t`, coming to it over the seconds before |
 | `hand_shape(fig, side, shape, t0, t1, over=0.15)` | a hand of a model that has the keys `hand_<shape>_<L or R>` (`point`, `two`, `fist`) in that shape from `t0` to `t1`. Asked for again from `t1` on, it stays; another shape from `t1` on comes as this one goes; for a gesture beside it, `play()` or `talk()` |
 | `feel(fig, mood, t0, t1, much=1, ease=0.25)` | it feels `'happy'`, `'sad'`, `'angry'`, `'laugh'`, `'cry'` or `'surprised'` from `t0` to `t1`, beside whatever it says and does (The mouth and the blinks, below) |
-| `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); returns when it ends |
+| `play(fig, t, name, side=None, size=1, speed=1, part=None, until=None, over_head=False)` | a movement by name, over whatever it does then: `play(baker, 2.0, 'wave')` (below); `over_head`: its hands may lie over the head's outline; returns when it ends |
 | `walk(fig, [(x,y), ...], t0, t1, step=None, arms=True, settle=True)` | walks the path, feet planted (step 0.6 m, a fitted figure's by its leg) and level (a grey fitted figure's stand 2 to 4 mm above the floor: its foot parts' rest pose): the heel lifts about the toes as the leg goes behind, and the swinging foot eases back to level. The feet blend in from the pose before (its legs' last key) and back out at the next `stand`/`sit`/`kneel`/`lie` or a `turn`'s end, over the legs' frames; `settle=False` still striding at t1 |
 | `turn(fig, t0, t1, facing, shuffle=True)` | turns on the spot (standing): the feet stay planted, each stepping in its turn to its stance at the new facing, as wide as it stood; `shuffle=False` turns the feet with the body |
 | `sit(fig, t, R.seat('chair'), lean=0, hands='lap')` | seated, thighs on the cushion (or `seat=(x, y, top)` + `facing`) |
@@ -620,9 +620,9 @@ cheer(2.0)                                      # everybody's arms go up, no two
 cheer(2.0, until=6.0, whom=[anna], bits=0)      # one of them, on and on, without confetti;   confetti(2.0, bits=300, ways='top') is the confetti alone, let fall from above
 ```
 After the poses and the shots (`kit/cheer.py`). They play the movement `cheer`: `tools/blender/movement.py use cheer --film $FILM` first. A shot needs room for the hands; a line names the one that cuts them.
-They hop a little as they do (`hops=False`: not). No bit is before a face, in no shot, and none goes through anybody: over a crowd they come down behind the heads, and one that finds no way shrinks away before it gets
+They hop a little as they do (`hops=False`: not), and an arm with a neighbour beside it goes up before the body. A head wider than the arms are long keeps the hands at about 30 degrees over the shoulders. No bit is before a face, in no shot, and none goes through anybody: over a crowd they come down behind the heads, and one that finds no way shrinks away before it gets
 to a face. The others stay lying on the floor and the furniture. In a wide shot they are larger by themselves; `size` is times that. Also `colours`, `seed`, and `spread` for how nearly together the arms go up.
-`examples/moments/hooray/scene.py` shows it in 4.6 s.
+`examples/moments/hooray/scene.py` shows it in 5 s.
 
 ## Backgrounds
 A talker in a close-up needs no built set: `backdrop()` stands a picture or a plain colour behind the character, sized for every

@@ -321,11 +321,12 @@ def _load(name):
     return data, path
 
 
-def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
+def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None, over_head=False, tune=None):
     """the person plays a movement of the film's from t, over what it does then: call it after stand, sit, walk and talk, and after the shots.
     side: the hand, 'L' or 'R' (default the one the shot holds, a free one first). size: 0.5 to 1.5, how far it goes. speed: 0.5 to 2.
     until: a movement with a loop repeats it, to end about then. part: 'upper', a whole-body movement's upper half alone. When the
     shot on then would cut the hand, its place is moved inward or down a little; when that is not enough, a WARN names the size that holds it; so when its head leaves the picture.
+    over_head: a hand may lie over the head's outline in the shot (arms thrown up). tune(data): the movement changed for this one play, as cheer() does beside a neighbour.
     Another play() later on the same hand takes over from this one. An own rig (an animal) plays its clip of that name. Returns when it ends (s); an animal's None without until="""
     from .core import S, F, sec
     from .figures import FIGS, _fig, _body, _clips, fig_key
@@ -337,7 +338,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
         if not (v is None and what == 'until') and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)): stop('%s is a number (got %r)' % (what, v))
     if not 0 <= t < S.dur: stop('%s at %.2f s is outside the scene (0 to %.2f s)' % (name, t, S.dur))
     if _clips.is_own(who): _clips.act(who, t, files().slug(name).replace('-', '_'), until); return until
-    data, path = _load(name); arm = _fig(who)[0]; key = arm.name; P = _body(arm); n = data['name']
+    data, path = _load(name); data = tune(data) if tune else data; arm = _fig(who)[0]; key = arm.name; P = _body(arm); n = data['name']
     if side not in (None, 'L', 'R'): stop('side is L or R (got %r)' % (side,))
     if part not in (None, 'upper', 'whole'): stop('part is upper or whole (got %r)' % (part,))
     for what, v, (lo, hi) in (('size', size, SIZES), ('speed', speed, SPEEDS)):
@@ -351,7 +352,7 @@ def play(who, t, name, side=None, size=1.0, speed=1.0, part=None, until=None):
     leave = ('spine',) if B.whole and B.travels(F(t), F(t + 2 * data['length'])) else ()        # (blocks lean about their hips, and a walk's feet would shift under them)
     ways = {s: suited(P, s, data) for s in ([side] if side else 'LR')}
     busy = {s: ('other',) if _holding(arm, OTHER[s], F(t)) else () for s in ways}      # (the other hand keeps the thing it holds)
-    make = lambda s, speed: plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]); best = None
+    make = lambda s, speed: dict(plan(P, ways[s][0], s, t, size, speed, until, cuts, leave + busy[s]), over_head=over_head); best = None
     for s in ([side] if side else sorted('RL', key=free)):
         plan_ = make(s, speed); moved = {}; cut = _cut(B, plan_, shots, moved, AS_IS)
         if best is None or len(cut) < len(best[0]): best = cut, plan_, AS_IS, moved
@@ -415,7 +416,7 @@ def _cut(B, plan_, shots, moved, shift, last=None):
             t = sec(f); q = next((q for q in shots if F(q['t0']) <= f < F(q['t1'])), None)
             if q is None: continue
             X = B.pose(plan_, f, moved, shift); whole = K.shown(_at(q, t), B.world(f), plan_['P'], s, *(tuple(v) for v in X['targets'][s]), 0.01) == 1
-            up.append((q, s, t, 'is cut by the frame' if not whole else 'lies over the head' if not any(h['hand'] == s and h['on'] in FACE for h in plan_['touches']) and _hides(_at(q, t), t, B, f, s, X) else None, tuple(X['targets'][s][0])))
+            up.append((q, s, t, 'is cut by the frame' if not whole else 'lies over the head' if not plan_.get('over_head') and not any(h['hand'] == s and h['on'] in FACE for h in plan_['touches']) and _hides(_at(q, t), t, B, f, s, X) else None, tuple(X['targets'][s][0])))
             if last is not None and up[-1][3]: last.clear(); last[s] = f; return [up[-1][:4]]
         if shift != AS_IS: full = _spread([way(plan_, s, sec(f), B.under(s, sec(f)))[0] for f in ups])
         out += [u[:4] for u in up if u[3]] or ([(*u[:3], 'hardly moves') for u in up] if shift != AS_IS and full > NEAR and len(up) == len(ups) and _spread([u[4] for u in up]) < LEFT * full else [])
