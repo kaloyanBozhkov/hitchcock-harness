@@ -302,7 +302,7 @@ NOTED = 'movements'           # the scene's property with what was played (kept 
 def _reset(): PLAYED.clear()
 
 
-def played(): return [p['file'] for ps in PLAYED.values() for p in ps]
+def played(): return [p['file'] for ps in PLAYED.values() for p in ps if p['file']]
 def at_frame(key, f): return next((p for p in PLAYED.get(key, ()) if p['frames'][0] <= f <= p['frames'][1]), None)
 def during(key, t0, t1): return next((p for p in PLAYED.get(key, ()) if p['t0'] < t1 and p['t1'] > t0), None)
 

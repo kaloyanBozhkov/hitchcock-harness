@@ -1145,7 +1145,12 @@ def sinks(P, rel):
     """how far (body units, 0 or less) a cube head turned by rel on its body goes down: a box tilted on a box opens at the edge that rises, so it
     sinks as far, into the one below"""
     from mathutils import Vector
-    x_, y_, low = head_box(P)[:3]; joint = Vector(P['bones']['head'][0]); return -1.1 * max(0.0, max((rel @ c - c).z for c in (Vector((x, y, low)) - joint for x in x_ for y in y_)))
+    return sunk(P, lambda c: rel @ Vector(c))
+
+
+def sunk(P, turned):
+    """sinks() in plain Python: turned(c) gives a point of the head, from its joint, as it is turned"""
+    x_, y_, low = head_box(P)[:3]; joint = P['bones']['head'][0]; return -1.1 * max(0.0, max(turned(c)[2] - c[2] for c in (_sub((x, y, low), joint) for x in x_ for y in y_)))
 
 
 def beside(arm, t):

@@ -1,6 +1,6 @@
 // npx tsx scripts/previz-body-test.ts
 // A figure's proportions (#14), its beauty run (#17) and its acting while it talks (#19) in the previz kit: runs the
-// studio's studio/tools/previz/test_body.py, test_cast.py, test_beauty.py, test_faces.py, test_trails.py, test_talk.py, test_precheck.py and test_nametag.py with
+// studio's studio/tools/previz/test_body.py, test_cast.py, test_beauty.py, test_faces.py, test_trails.py, test_talk.py, test_precheck.py, test_nametag.py and test_looks.py with
 // the studio's Python. test_body: the mannequin keeps today's numbers exactly, the spike's three landmark fits, the fit of
 // the mannequin's own bones within 2 %, metres and body units round-trip, map() and every hand preset inside reach, and the
 // helpers' sums. test_cast: which body a figure gets (the script's, the pinned model's, the mannequin's), the pins it
@@ -11,12 +11,13 @@
 // test_style_look: the look's rules: no style key passed over, what is refused, the light's levels, the whites (#17).
 // test_precheck: a shot's size by its name, an adult's and one with a big head (#182).
 // test_nametag: where a name stands over a head, how small it gets, and when it is left out (#190).
+// test_looks: everybody turns to one: who starts when, how far a head and the shoulders go, the eyes on the point (#275).
 // test_faces: which mouth shape a frame shows and for how long, where the blinks go, and speech without its cues refused (#22).
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const STUDIO = path.resolve('studio');
-const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_trails.py', 'test_talk.py', 'test_style_look.py', 'test_precheck.py', 'test_speech.py', 'test_nametag.py'];
+const TESTS = ['test_body.py', 'test_cast.py', 'test_beauty.py', 'test_faces.py', 'test_trails.py', 'test_talk.py', 'test_style_look.py', 'test_precheck.py', 'test_speech.py', 'test_nametag.py', 'test_looks.py'];
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');

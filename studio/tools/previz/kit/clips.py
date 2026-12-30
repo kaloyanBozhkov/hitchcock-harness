@@ -447,9 +447,10 @@ def look_at(fig, t, point, hold=None, neck=None, max_yaw=None, max_pitch=None):
     f0 = max(1, F(t - LOOK_EASE))
     if f0 < f:                                               # eased from where it looked
         hd.rotation_euler = [fcurve(hd, 'rotation_euler', i).evaluate(f0) if fcurve(hd, 'rotation_euler', i) else hd.rotation_euler[i] for i in range(3)]
-        hd.keyframe_insert('rotation_euler', frame=f0)
+        _unkey_after(hd, 'rotation_euler', f0, 3); hd.keyframe_insert('rotation_euler', frame=f0)      # (the look before may still be on its way out: taken over here)
     hd.rotation_euler = (math.radians(tp), 0, math.radians(ty))
     for ff in [f] + ([F(hold)] if hold is not None else []): hd.keyframe_insert('rotation_euler', frame=ff)
+    if hold is not None: hd.rotation_euler = (0, 0, 0); hd.keyframe_insert('rotation_euler', frame=F(hold + LOOK_EASE))      # (and out again, as an own rig's)
     return ty, -tp
 
 
@@ -642,6 +643,11 @@ def _unkey_after(o, path, f, n=1):
         for kp in reversed(list(fc.keyframe_points)):
             if kp.co[0] > f + 1e-6: fc.keyframe_points.remove(kp)
         fc.update()
+
+
+def looks(fig):
+    """whether look_at() can turn it: a stand-in's head, or an own rig whose record has a look bone and eyes"""
+    e = _entry(fig); return bool(e.get('stand_in')) or None not in (_rest(e)['bone'], _rest(e)['eyes'], _rest(e)['axis'])
 
 
 def _gaze(e):
