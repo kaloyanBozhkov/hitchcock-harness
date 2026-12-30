@@ -40,7 +40,7 @@ if bpy is not None:
 
 SCHEMA = 1                                      # index.json's and stats.json's: raised when a key they have changes or goes
 INDEX, STATS = 'index.json', 'stats.json'
-SIDE, FPS, TURN_S = 480, 24, 6                  # the turntable: px, frames a second, seconds a turn
+SIDE, FPS, TURN_S = 1080, 24, 6                 # the turntable: px (480 before 30 Dec 2026: those sheets stay), frames a second, seconds a turn
 FRAMES = FPS * TURN_S
 STILLS = (('front', 0), ('three-quarter', 45), ('side', 90), ('back', 180))   # degrees, as import_model.py's turntable
 TALK_LATER = 'the talking test comes with lip-sync'

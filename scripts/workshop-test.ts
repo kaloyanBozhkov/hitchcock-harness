@@ -159,6 +159,8 @@ async function main(): Promise<void> {
   // ---- versions handed in, with their sheets
   const gate = (key: string, title: string, result: string, more: object = {}) => ({ key, title, result, from: `check/${key}.json`, failed: [], measures: [], ...more });
   /** v<v>/ written as publish and review_sheet.py leave it, then handed in. */
+  /** The turntable's size: v1 is from when it was 480, before 30 December 2026. */
+  const sideOf = (v: number): number => (v === 1 ? 480 : 1080);
   const handIn = (v: number, o: { gates?: ReturnType<typeof gate>[]; words?: Record<string, string>; items?: object[]; schema?: number; noSheet?: string; notes?: string } = {}) => {
     const at = path.join(dir, `v${v}`);
     py('next', id);
@@ -173,7 +175,7 @@ async function main(): Promise<void> {
       schema: o.schema ?? 1, id, version: v, gates: o.words ?? Object.fromEntries(gates.map((x) => [x.key, x.result])),
       made_from: { [`${id}-model-v${v}.blend`]: sum(path.join(at, `${id}-model-v${v}.blend`)), 'model.json': sum(path.join(at, 'model.json')) },
       items: o.items ?? [
-        { key: 'turntable', title: 'Turntable', files: [{ file: 'turntable.mp4', kind: 'video', label: 'turntable', w: 480, h: 480, poster: 'front.png' }] },
+        { key: 'turntable', title: 'Turntable', files: [{ file: 'turntable.mp4', kind: 'video', label: 'turntable', w: sideOf(v), h: sideOf(v), poster: 'front.png' }] },
         { key: 'stills', title: 'Four sides', files: [{ file: 'front.png', kind: 'image', label: 'front' }, { file: 'back.png', kind: 'image', label: 'back' }, { file: 'side.png', kind: 'image', label: 'side' }] },
         { key: 'rig', title: 'Rig', files: [], missing: 'not rigged yet' },
         { key: 'talk', title: 'Talking test', files: [{ file: '../../meta.json', kind: 'image', label: 'x' }] },
@@ -199,6 +201,7 @@ async function main(): Promise<void> {
   handIn(2, { words: { import: 'pass', rig: 'pass', face: 'pass', scene: 'fail' } });
   v = (await workshopView(id))!;
   check('v2 stands beside v1, the newest first', v.versions.map((x) => x.v).join() === '2,1' && v.versions[0].asked === 'a rounder belly' && !v.capped);
+  check('…a sheet from before the pictures were larger, beside one of now: each as it was made', v.versions.map((x) => x.items?.find((i) => i.key === 'turntable')?.files[0].w).join() === '1080,480', v.versions.map((x) => x.items?.[0]));
   check('…a sheet whose two files differ shows the worse word', v.versions[0].gates?.find((x) => x.key === 'scene')?.result === 'fail');
   await sendNotes(id, 'a smaller hat', 2, false, recipe);
   await refused('notes on v1 while v2 is the newest', () => sendNotes(id, 'x', 1, false, recipe), 409, 'round 3 is open');

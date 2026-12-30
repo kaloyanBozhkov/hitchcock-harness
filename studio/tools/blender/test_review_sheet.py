@@ -13,7 +13,7 @@ from kit import body as bodies
 from test_model import STUDIO, Case, Library
 
 PNG = b'\x89PNG\r\n\x1a\n' + struct.pack('>I4s', 13, b'IHDR') + struct.pack('>II', 640, 360)
-PLAYS = {'w': 480, 'h': 480, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0}
+PLAYS = {'w': sheet.SIDE, 'h': sheet.SIDE, 'fps': 24.0, 'frames': sheet.FRAMES, 'seconds': 6.0}
 DRAWN = {'polys': {'triangles': 900, 'vertices': 460, 'face_triangles': 144}, 'materials': [{'name': 'Skin', 'textures': []}]}
 FACE = {'mouth': 'texture', 'images': ['closed', 'open'], 'shapes': {c: 'closed' if c in 'AX' else 'open' for c in 'ABCDEFGHX'}, 'blink': 'texture'}
 CHECKS = {'proportions': 'pass', 'weights': 'pass', 'mouth': 'pass'}
