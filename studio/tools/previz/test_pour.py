@@ -120,6 +120,7 @@ class Look(unittest.TestCase):
         cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
         for paint, side in (((0.1, 0.3, 0.8), 1), ((1, 1, 1), -1)):
             s = P._Shape(); P._chat(s, paint, (0, 0, 0), '...', None); ring = [v[:2] for v in s.v[:len(s.f[0])]]; tip = min(ring, key=lambda q: q[1]); n = len(ring); self.assertGreater(side * tip[0], 0.05); self.assertEqual(s.body, n + 2)
+            for k, big in ((0, 0.246), (1, 0.222), (2, 0.04)): self.assertAlmostEqual(max(v[k] for v in s.v[:2 * n]) - min(v[k] for v in s.v[:2 * n]), big, 6, 'its size is what finds it its place: another one, and the bubbles of every scene hang elsewhere')
             for i in range(n):
                 self.assertGreater(math.dist(ring[i], ring[i - 1]), 0.005)
                 for j in range(i + 2, n - (i == 0)): a, b, c, d = ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]; self.assertFalse(cross(a, b, c) * cross(a, b, d) < 0 and cross(c, d, a) * cross(c, d, b) < 0, (side, i, j))

@@ -229,7 +229,7 @@ def _letter(s, paint, accent, text, font):
 
 def _chat(s, paint, accent, text, font):
     """a speech bubble with its tail to one side, a few words in it or three dots"""
-    light = sum(paint) / 3 > 0.6; w = min(0.62, 0.15 + 0.032 * max(3, len(text))); h = SIZES['chat'][1]; z = 0.02; ring = _round(w, h, 0.075); side = -1 if light else 1; tail = [(side * (w / 2 - 0.105), -h / 2), (side * (w / 2 - 0.010), -h / 2 - 0.055)]
+    light = sum(paint) / 3 > 0.6; w = min(0.62, 0.15 + 0.032 * max(3, len(text))); h = SIZES['chat'][1]; z = 0.02; ring = _round(w, h, 0.075); side = -1 if light else 1; tail = [(side * (w / 2 - 0.105), -h / 2), (side * (w / 2 - 0.010), -h / 2 - 0.052)]
     ring = ring[:20] + tail[::-1] + ring[24:] if light else ring[:24] + tail + ring[28:]          # (one outline: the tail takes the place of a corner's lower part)
     s.slab(ring, -z, z, paint, _mix(paint, (0, 0, 0), 0.15)); s.body = len(s.f); ink = (0.02, 0.02, 0.05) if light else (1, 1, 1)
     if text.strip() in ('...', '…'):
