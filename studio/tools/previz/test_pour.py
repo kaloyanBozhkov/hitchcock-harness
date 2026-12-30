@@ -114,6 +114,17 @@ class Asked(unittest.TestCase):
         self.assertEqual(self.python("P.THERE.append(((), ())); [f() for f in core.RESET]; print(P.THERE)"), ['[]'])
 
 
+class Look(unittest.TestCase):
+    def test_a_chat_bubble_and_its_tail_are_one_outline(self):
+        """dark ones have the tail on the right, light ones on the left; its line crosses itself nowhere, so nothing shows where the tail begins"""
+        cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        for paint, side in (((0.1, 0.3, 0.8), 1), ((1, 1, 1), -1)):
+            s = P._Shape(); P._chat(s, paint, (0, 0, 0), '...', None); ring = [v[:2] for v in s.v[:len(s.f[0])]]; tip = min(ring, key=lambda q: q[1]); n = len(ring); self.assertGreater(side * tip[0], 0.05); self.assertEqual(s.body, n + 2)
+            for i in range(n):
+                self.assertGreater(math.dist(ring[i], ring[i - 1]), 0.005)
+                for j in range(i + 2, n - (i == 0)): a, b, c, d = ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]; self.assertFalse(cross(a, b, c) * cross(a, b, d) < 0 and cross(c, d, a) * cross(c, d, b) < 0, (side, i, j))
+
+
 SCENE = """import json, os, sys; sys.path.insert(0, os.environ['KIT']); from kit import *
 setup('S1', 3.0); a, b = figure('ANNA'), figure('BEN'); world((1, 1, 1), 1)
 for f, x in ((a, -0.4), (b, 0.4)): stand(f, 0, (x, 0), 270); stand(f, 2.9, (x, 0), 270)
