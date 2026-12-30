@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "the-first-three-seconds",
+  "name": "The first three seconds",
+  "kind": "story",
+  "means": "A face asks us something, and the thing itself is there at once.",
+  "says": ["how it begins", "grab their attention", "stop scrolling", "a question to whoever watches", "an opening that hooks", "the hook", "the very first shot"],
+  "when": "At the very beginning of a reel, before any title and before anybody says hello.",
+  "not": "With a greeting, a title or an explanation in front of it. Not with a question that nobody can answer for themselves.",
+  "beats": [
+    {"what": "a face, close and straight to us, begins the question", "seconds": [0.8, 1.5]},
+    {"what": "the thing itself is there on its word, over the head", "seconds": [0.8, 1.5], "moment": "thought-bubble"},
+    {"what": "closer, or from another side, for the end of the question", "seconds": [0.7, 1.2]}
+  ],
+  "build": "The two reels it is taken from both begin with a face into the lens, a few words and a second, closer shot within three seconds: one with a question and the thing in a bubble, the other with the trouble said in five words. It was chosen by eye: nobody has counted how many viewers stayed. The first title comes after it: title-in-a-frame.",
+  "seconds": [2.5, 3.5],
+  "sound": "the voice from the first frame on, and a pop on the word",
+  "needs": ["a character"],
+  "goes_with": ["thought-bubble", "title-in-a-frame", "the-odd-one-out"]
+}

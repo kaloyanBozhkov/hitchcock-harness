@@ -4,7 +4,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from '../config';
-import { asRecord, asString } from '../films/util';
+import { asNumber, asRecord, asString } from '../films/util';
 
 export interface Beat { what: string; seconds?: number[]; moment?: string }
 export interface Moment {
@@ -30,7 +30,7 @@ export interface Moment {
   /** The owner's own, not the app's. */
   own?: true;
   /** For the media route; `v` changes with the file. */
-  clip?: { path: string; v: number; bytes: number; /** It has none to hear. */ silent?: true };
+  clip?: { path: string; v: number; bytes: number; /** How long it is. */ seconds?: number; /** It has none to hear. */ silent?: true };
 }
 export interface MomentShelf { moments: Moment[]; /** Cards that can't be read, and why. */ broken: { id: string; why: string }[] }
 
@@ -72,9 +72,12 @@ function cardOf(id: string, text: string): Moment {
   };
 }
 
-/** What clip.json says of the clip's sound; nothing else of it is shown: it names a video, and a title can be private. */
-async function isSilent(file: string): Promise<boolean> {
-  try { return asRecord(JSON.parse(await fs.readFile(file, 'utf8')))?.sound === false; } catch { return false; }
+/** What clip.json says of the clip's length and sound; nothing else of it is shown: it names a video, and a title can be private. */
+async function aboutClip(file: string): Promise<{ seconds?: number; silent?: true }> {
+  let c: Record<string, unknown> | undefined;
+  try { c = asRecord(JSON.parse(await fs.readFile(file, 'utf8'))); } catch { /* it may not be there */ }
+  const seconds = asNumber(c?.seconds);
+  return { ...(seconds && seconds > 0 ? { seconds } : {}), ...(c?.sound === false ? { silent: true as const } : {}) };
 }
 
 const folders = async (dir: string): Promise<string[]> => (await fs.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && ID.test(d.name)).map((d) => d.name);
@@ -97,7 +100,7 @@ export async function readMoments(): Promise<MomentShelf> {
         if (st.size > MOST_BYTES) throw new Error('it is too large for a card');
         const clip = path.join(own, id, 'clip.mp4');
         const cs = await fs.lstat(clip).catch(() => undefined);
-        return { ...cardOf(id, await fs.readFile(file, 'utf8')), ...(dir === own ? { own: true as const } : {}), ...(cs?.isFile() && cs.size ? { clip: { path: place(clip), v: Math.round(cs.mtimeMs), bytes: cs.size, ...((await isSilent(path.join(own, id, 'clip.json'))) ? { silent: true as const } : {}) } } : {}) };
+        return { ...cardOf(id, await fs.readFile(file, 'utf8')), ...(dir === own ? { own: true as const } : {}), ...(cs?.isFile() && cs.size ? { clip: { path: place(clip), v: Math.round(cs.mtimeMs), bytes: cs.size, ...(await aboutClip(path.join(own, id, 'clip.json'))) } } : {}) };
       } catch (e) { broken.push({ id, why: (e as Error).message }); return undefined; }
     }
     return undefined;

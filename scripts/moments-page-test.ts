@@ -7,7 +7,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findMoments, findTyped, wordsOf } from '../src/lib/momentSearch';
+import { createElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Beats, WayTile } from '../src/components/library/Beats';
+import { secondOf } from '../src/components/library/Loop';
+import { shelfWalk, type Browser } from '../src/components/library/shelfWalk';
+import { findMoments, findTyped, shelvesOf, wordsOf } from '../src/lib/momentSearch';
 import type { Moment, MomentShelf } from '../src/server/library/moments';
 
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
@@ -43,6 +48,9 @@ async function main(): Promise<void> {
   s = await shelf();
   const clip = s.moments[0].clip!;
   check('its clip lies in the library: where the media route finds it, with the file’s own time', clip.path === 'assets/library/moments/a-spoon-falls/clip.mp4' && clip.v > 0 && clip.bytes === 6 && clip.silent === true && !s.moments[0].own && (await resolveMedia(clip.path)).real === own('a-spoon-falls', 'clip.mp4'), clip);
+  put(own('a-spoon-falls', 'clip.json'), { format: 1, video: 'My private title.mp4', sound: true, seconds: 4 });
+  s = await shelf();
+  check('…with how long it is', s.moments[0].clip?.seconds === 4 && s.moments[0].clip.silent === undefined && clip.seconds === undefined, s.moments[0].clip);
   check('…and nothing of where it was cut from', !JSON.stringify(s).includes('private'));
   put(own('the-jar', 'clip.mp4'), '');
   check('an empty clip is none', !(await shelf()).moments[1].clip);
@@ -78,6 +86,12 @@ async function main(): Promise<void> {
   check('…two letters more change nothing about what is found', typed('messages po').join() === typed('messages ').join() && typed('messages ')[0] === 'letters-pour-in');
   check('a space ends a word: then it is a whole one', !typed('mess ').length && typed('messages ').length > 0 && !typed('xylophone').length);
   for (const c of cases.filter((x) => x.first)) if (typed(c.find)[0] !== c.first) check(`typed to its end, “${c.find}”: ${c.first}`, false, typed(c.find));
+  // two shelves, the best find in the first one
+  const firstOf = (text: string) => shelvesOf(findTyped(real, text), real)[0]?.moments[0].id;
+  check('the best find is the first one on the page, whichever shelf it stands on', cases.filter((c) => c.first).every((c) => firstOf(c.find) === c.first), cases.map((c) => [c.find, firstOf(c.find)]));
+  check('nothing asked: the effects, then the ways to tell it', shelvesOf(findTyped(real, ''), real).map((x) => x.kind).join() === 'effect,story');
+  const two = [{ kind: 'story' as const }, { kind: 'effect' as const }];
+  check('…also when a way to tell it is the first by its name, and nothing found is no shelf', shelvesOf(two, two).map((x) => x.kind).join() === 'effect,story' && !shelvesOf([], real).length);
   const jar = [card('jam-jar', { means: 'Nobody admits it.', says: ['who ate the jam'] }) as unknown as Moment];
   check('half of the words are enough, and less is not', findMoments(jar, 'ate the last jam yesterday').length === 1 && !findMoments(jar, 'ate the very last yesterday').length && !findTyped(jar, 'ate very last yesterday ').length);
   // 3 in what it means or says, 2 in its name, 1 in when, as test_moment.py has it: 4, 3, 3 and 2 for these
@@ -87,6 +101,53 @@ async function main(): Promise<void> {
   check('one word, half typed or whole', findMoments(real, 'messages')[0]?.id === 'letters-pour-in' && findMoments(real, '  ').length === real.length);
   check('endings are cut the same way on both sides', JSON.stringify(wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café')) === JSON.stringify(['pour', 'hop', 'piec', 'box', 'glass', 'caf']), wordsOf('Pouring poured pours, hopping HOPPED; pieces piece boxes glass café'));
   check('small words alone find nothing', !findMoments(real, 'something with the').length);
+
+  // ---- a way to tell something: its shots, each with its moment's clip, further on in it each time
+  const jam: Moment = { ...(card('jam', { name: 'Jam' }) as unknown as Moment), knobs: [], beats: [], needs: [], goes_with: [], clip: { path: 'assets/library/moments/jam/clip.mp4', v: 7, bytes: 9, seconds: 4 } };
+  const way: Moment = { ...jam, id: 'way', name: 'A way', kind: 'story', clip: undefined, seconds: [3, 5], beats: [{ what: 'the jar', seconds: [1, 1.5], moment: 'jam' }, { what: 'nobody' }, { what: 'the jar again', moment: 'jam' }, { what: 'a lid', moment: 'gone' }] };
+  check('the still of a shot is further on each time the same moment comes', way.beats.map((_, i) => secondOf(way.beats, i, jam.clip!)).slice(0, 3).join() === '1,2,3' && secondOf(way.beats, 0, { ...jam.clip!, seconds: undefined }) === undefined);
+  const drawn = (el: ReactElement) => renderToStaticMarkup(el).replaceAll('&amp;', '&');
+  const tile = drawn(createElement(WayTile, { m: way, all: [jam, way], onOpen: () => undefined }));
+  check('on the shelf: a small picture for each shot that has one, a number for the others, and how long it all is', (tile.match(/<img/g) ?? []).length === 2 && /t=1&/.test(tile) && /t=3&/.test(tile) && !tile.includes('<video') && tile.includes('4 shots, 3 to 5 seconds'), tile);
+  const beats = drawn(createElement(Beats, { m: way, all: [jam, way], stills: false, onRefused: () => undefined, onShow: () => undefined }));
+  check('open: each shot in its order, and only one with a moment that is there leads on', (beats.match(/<li/g) ?? []).length === 4 && (beats.match(/<button/g) ?? []).length === 2 && ['The jar<', 'Nobody<', 'The jar again<', 'A lid<'].every((t, i, all) => beats.indexOf(t) > (i ? beats.indexOf(all[i - 1]) : 0)) && beats.includes('1 to 1.5 seconds'), beats);
+  const real_ = real.filter((m) => m.kind === 'story');
+  check('what ships: every shot of a way to tell it names a moment that is there, or none', real_.length >= 4 && real_.every((m) => m.beats.length > 2 && m.beats.every((b) => !b.moment || real.some((x) => x.id === b.moment && x.kind === 'effect'))));
+
+  // ---- in and out of the moments: the browser's history, as the phone's back button uses it
+  const browser = (first: string) => {
+    const at = [{ url: '/elsewhere', state: null as unknown }, { url: first, state: null as unknown }];
+    let i = 1, asked = 0;
+    const b: Browser = {
+      history: {
+        get state() { return at[i].state; },
+        pushState: (state, _, url) => { at.splice(++i, at.length, { url: String(url), state }); },
+        replaceState: (state, _, url) => { at[i] = { url: String(url), state }; },
+        go: (n = 0) => { asked += n; },   // a browser goes only after the tap
+      },
+      location: { get search() { return at[i].url.replace(/^[^?]*/, ''); } },
+    };
+    return { b, url: () => at[i].url, steps: () => i - 1, back: () => { i--; }, goes: () => { i = Math.max(0, i + asked); asked = 0; } };
+  };
+  const SHELF = '/library?tab=moments';
+  {
+    const { b, url, back, goes, steps } = browser(SHELF); const w = shelfWalk(b);
+    w.to('way'); w.to('jam');
+    check('a moment opened from another: the address names it', url() === `${SHELF}&m=jam` && w.arrived() === 'jam', url());
+    back(); check('the back button goes one back', w.arrived() === 'way');
+    w.to('jam'); const again = shelfWalk(b);   // the page read again in between
+    check('All moments goes all of the way, also after a reload', !again.toShelf() && (goes(), again.arrived()) === undefined && url() === SHELF && steps() === 0, [url(), steps()]);
+    check('…and once there, it is there at once', again.toShelf() && url() === SHELF, url());
+    w.to('way'); w.to('jam'); w.toShelf(); w.toShelf(); goes();
+    check('two quick taps do not leave the library', w.arrived() === undefined && url() === SHELF && steps() === 0, [url(), steps()]);
+    w.to('jam'); check('…and the next one opens as ever', w.arrived() === 'jam');
+  }
+  {
+    const { b, url, goes } = browser(`${SHELF}&m=way`); const w = shelfWalk(b);
+    w.to('jam');
+    check('begun with a link to a moment: All moments leads to the shelf, too', !w.toShelf() && (goes(), w.arrived()) === undefined && url() === SHELF, url());
+    const one = browser(`${SHELF}&m=way`); check('…and straight from it', shelfWalk(one.b).toShelf() && one.url() === SHELF, one.url());
+  }
 
   // ---- the cards that ship can all be read, as the page reads them
   process.env.HARNESS_FILM_REPO = path.resolve('studio'); process.env.HARNESS_LIBRARY = path.join(root, 'none');
