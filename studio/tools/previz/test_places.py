@@ -98,6 +98,9 @@ class InTheWay(unittest.TestCase):
 
 
 class Switches(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): import numpy  # noqa: F401 (realset's; it can be loaded only once, and each test puts back the modules there were)
+
     def test_what_a_scene_may_change(self):
         with mock.patch.dict(sys.modules, {'bpy': mock.MagicMock(), 'mathutils': mock.MagicMock()}):
             for n in ('place', 'realset'): sys.modules.pop(n, None)
