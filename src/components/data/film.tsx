@@ -18,6 +18,7 @@ import type { FilmState } from '@/server/types';
 import { listedKeys, withSent } from '@/components/lib/sent';
 import { unsend, useSent } from './choices';
 import { keptState, keepState } from './keptStates';
+import { whileShown } from './whileShown';
 import { fromWire, withStamp } from '@/lib/stateWire';
 
 interface FilmValue {
@@ -132,7 +133,8 @@ export function FilmProvider({ film, children }: { film: string; children: React
         take(m.data, m.lastEventId || undefined);
       };
     };
-    void load(true).finally(openStream);
+    // the page brought back by the Back button opens its stream again with the state it holds, and hears if that changed
+    const stop = whileShown((back) => { lastHeard = Date.now(); if (back) openStream(); else void load(true).finally(openStream); }, () => { es?.close(); es = undefined; });
     const timer = setInterval(() => {
       const now = Date.now();
       if (now - lastHeard > SILENT_AFTER_MS && now - lastPoll >= POLL_MS) {
@@ -140,7 +142,7 @@ export function FilmProvider({ film, children }: { film: string; children: React
         void load(false);
       }
     }, 1000);
-    return () => { live = false; ac.abort(); es?.close(); clearInterval(timer); clearTimeout(retry); };
+    return () => { live = false; ac.abort(); stop(); clearInterval(timer); clearTimeout(retry); };
   }, [film]);
   const sent = useSent(film);
   const raw = v.state;

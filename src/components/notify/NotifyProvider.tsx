@@ -20,6 +20,7 @@
 // notification shows only while a harness page is open somewhere (a tab, or the home-screen app awake).
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { whileShown } from '@/components/data/whileShown';
 import type { FilmRef, HarnessNotice } from '@/server/types';
 
 export interface Unread { count: number; last?: string; at?: string }
@@ -180,10 +181,10 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
   // one stream for every film; ?after= asks only for what this browser has not seen
   useEffect(() => {
     let es: EventSource | null = null;
-    let closed = false;
-    const after = read<number | null>(SEQ_KEY, null);
-    const open = () => {
-      if (closed) return;
+    const open = (back: boolean) => {
+      // brought back by the Back button: what other pages of this browser counted and read meanwhile, as a new page has it
+      if (back) setUnread(read<Record<string, Unread>>(UNREAD_KEY, {}));
+      const after = read<number | null>(SEQ_KEY, null);
       es = new EventSource(`/api/notify${after ? `?after=${after}` : ''}`);
       es.onmessage = (m) => {
         let n: HarnessNotice;
@@ -248,8 +249,7 @@ export function NotifyProvider({ children }: { children: React.ReactNode }) {
         });
       });
     };
-    open();
-    return () => { closed = true; es?.close(); };
+    return whileShown(open, () => es?.close());
   }, [show]);
 
   // the service worker makes the app installable (and shows notifications where `new Notification` cannot)
