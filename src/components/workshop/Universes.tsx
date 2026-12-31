@@ -7,7 +7,7 @@ import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { IconCheck, IconPlus } from '@/components/shell/icons';
 import { andWords, UNIVERSE_NAME_MAX, universesWith, type Universe } from '@/lib/universe';
 import { cn } from '@/lib/utils';
-import { Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
+import { bringIntoView, Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
 
 /** Whether a model is the owner's to decide on: a version, or a price. */
 export const waitsForOwner = (m: WorkshopRow): boolean => m.waits || !!m.paid;
@@ -82,8 +82,9 @@ function Member({ m, list, on, also, disabled, onFlip }: { m: WorkshopRow; list:
   );
 }
 
-/** New universe, and Change (`u`: the one as it was when this opened). `onDone`: made or saved, by its id. */
-export function UniverseForm({ list, u, onDone, onClose }: { list: WorkshopList; u?: Universe; onDone: (id: string) => void; onClose: () => void }) {
+/** New universe, and Change (`u`: the one as it was when this opened). `onDone`: made or saved, by its id. `onEdited`: whether it holds what is not
+ *  saved yet. `asked`: how often something was pressed that would have put it away with that in it: it stays, and says how to go on. */
+export function UniverseForm({ list, u, asked, onEdited, onDone, onClose }: { list: WorkshopList; u?: Universe; asked: number; onEdited: (edited: boolean) => void; onDone: (id: string) => void; onClose: () => void }) {
   const id = useId();
   const [name, setName] = useState(u?.name ?? '');
   const [style, setStyle] = useState(u?.style ?? '');
@@ -91,11 +92,16 @@ export function UniverseForm({ list, u, onDone, onClose }: { list: WorkshopList;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const flip = (m: string) => { setError(undefined); setInside((s) => new Set(s.has(m) ? [...s].filter((x) => x !== m) : [...s, m])); };
+  const [more, less] = [[...inside].filter((m) => !u?.characters.includes(m)), (u?.characters ?? []).filter((m) => !inside.has(m))];
+  const edited = name.trim() !== (u?.name ?? '') || style !== (u?.style ?? '') || !!more.length || !!less.length;
+  useEffect(() => { onEdited(edited); return () => onEdited(false); }, [edited, onEdited]);
+  const [askedAt] = useState(asked);
+  const first = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (asked > askedAt) bringIntoView(first.current); }, [asked, askedAt]);
 
   async function save() {
-    const [more, less] = [[...inside].filter((m) => !u?.characters.includes(m)), (u?.characters ?? []).filter((m) => !inside.has(m))];
     const changed = u && { ...(name.trim() !== u.name ? { name } : {}), ...(style !== (u.style ?? '') ? { style: style || null } : {}), ...(more.length ? { in: more } : {}), ...(less.length ? { out: less } : {}) };
-    if (changed && !Object.keys(changed).length) { onClose(); return; }
+    if (u && !edited) { onClose(); return; }
     setBusy(true);
     setError(undefined);
     const r = changed ? await press<{ universe?: Universe }>(`/api/universes/${encodeURIComponent(u.id)}`, changed, false, 'PUT') : await press<{ universe?: Universe }>('/api/universes', { name, ...(style ? { style } : {}), characters: more });
@@ -132,6 +138,7 @@ export function UniverseForm({ list, u, onDone, onClose }: { list: WorkshopList;
           <Btn primary disabled={busy || !name.trim()} onClick={() => void save()} className="max-[760px]:h-11 max-[760px]:px-5">{busy && <Dot state="running" />}{busy ? 'Saving…' : u ? 'Save' : 'Make it'}</Btn>
           <Btn ghost disabled={busy} onClick={onClose} className="max-[760px]:h-11 max-[760px]:px-4">Cancel</Btn>
         </div>
+        {asked > askedAt && edited && !busy && <p ref={first} key={asked} role="alert" data-save-first="" className="m-0 text-[13px] font-medium leading-normal text-warn">Save or cancel first.</p>}
         {error && <p role="alert" className="m-0 text-[13px] leading-normal text-bad [overflow-wrap:anywhere]">{error}</p>}
       </div>
     </Card>

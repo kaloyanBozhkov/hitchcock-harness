@@ -172,14 +172,15 @@ export function ModelPage() {
     void act('heard-voices', { round }, false, setVoiceFailed);
   };
   const next = view.discarded ? '' : standingOf(view).next;
-  const inside = view.universes.length ? ` · in ${andWords(view.universes)}` : '';
+  const inside = andWords(view.universes);
+  const head = inside && ` · in ${inside}`;
 
   return (
     <>
-      <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}${inside}`} phoneSub={`${view.styleName} · round ${view.rounds}${inside}`} />
+      <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}${head}`} phoneSub={`${view.styleName} · round ${view.rounds}${head}`} />
       <section className="box-border flex w-full max-w-[2400px] flex-col gap-5 px-6 pb-8 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
         <LostLine lost={lost} />
-        <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined}
+        <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={inside ? <>{next && <span className="block">{next}</span>}<span data-universes="" className="block [overflow-wrap:anywhere]">In {inside}.</span></> : next || undefined}
           right={!view.discarded && <StatusChip status={view.status === 'in review' && !view.waits ? 'approved' : view.status} />} />
         <WaitingArea view={view} busy={busy} alma={workingSince !== undefined} said={said?.text} onDismiss={() => setSaid(undefined)}
           onAnswer={(j, yes) => act('go', { card: j.card, sum: j.sum, yes }, true)} onTell={(j) => act('tell', { card: j.card }, true)}>{voiceRow(view, hear)}</WaitingArea>

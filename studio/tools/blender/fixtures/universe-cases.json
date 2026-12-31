@@ -58,6 +58,12 @@
     {"what": "a logo of another kind", "file": {"format": 1, "id": "x", "name": "X", "brand": {"logo": "logo.svg"}}, "ok": false},
     {"what": "an address that is none", "file": {"format": 1, "id": "x", "name": "X", "brand": {"web": "javascript:alert(1)"}}, "ok": false},
     {"what": "an address with a page", "file": {"format": 1, "id": "x", "name": "X", "brand": {"web": "https://photos.example/sunnybakery"}}, "ok": true},
+    {"what": "an address with a no-break space", "file": {"format": 1, "id": "x", "name": "X", "brand": {"web": "https://x.example/a\u00a0b"}}, "ok": false},
+    {"what": "a note about the file, as some others have", "file": {"_about": "x", "format": 1, "id": "x", "name": "X"}, "ok": false},
+    {"what": "one colour twice, its parts in another order", "file": {"format": 1, "id": "x", "name": "X", "brand": {"colours": [{"name": "crust", "hex": "#C98B3C"}, {"hex": "#C98B3C", "name": "crust"}]}}, "ok": false},
+    {"what": "bytes that are not UTF-8", "hex": "7b22666f726d6174223a312c226964223a2278222c226e616d65223a2258ff227d", "ok": false},
+    {"what": "the same bytes without the wrong one", "hex": "7b22666f726d6174223a312c226964223a2278222c226e616d65223a2258227d", "ok": true},
+    {"what": "a byte order mark", "hex": "efbbbf7b22666f726d6174223a312c226964223a2278222c226e616d65223a2258227d", "ok": false},
     {"what": "a part of the brand nobody knows", "file": {"format": 1, "id": "x", "name": "X", "brand": {"color": "red"}}, "ok": false}
   ]
 }

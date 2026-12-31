@@ -521,7 +521,8 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
 
 - **A film's universe is its brief's `- Project:` line:** the name of a universe, or one it had before, so a renamed one keeps its films. A project that is no universe's name stays what
   it was. The line's rules are `tools/lib/project.py`, and the app's `src/lib/project.ts`.
-- A character or a moment that is gone is skipped when a universe is read, and named by `check`. A file that can't be read is left out, and named.
+- A character or a moment that is gone is skipped when a universe is read, and named by `check`. A file that can't be read,
+  or a folder that is a link to another place, is left out, and named.
 - `fixtures/universe-cases.json` holds the tool and the app to the same answers: a brief's project, whose film that is, and which file can be read.
 - A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
 - Nothing in a universe is approved, and each change is undone by another.

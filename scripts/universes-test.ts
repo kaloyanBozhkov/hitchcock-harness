@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -65,12 +65,13 @@ async function main(): Promise<void> {
   const before = metas();
 
   await ok('what the tool answers too: a brief\'s project, whose film it is, and which file can be read', async () => {
-    const cases = JSON.parse(readFileSync(path.join(STUDIO, 'tools', 'blender', 'fixtures', 'universe-cases.json'), 'utf8')) as { briefs: { what: string; brief: string; project: string | null }[]; universes: { id: string; name: string; was?: string[] }[]; of: { project: string | null; id: string | null }[]; files: { what: string; file?: unknown; text?: string; ok: boolean }[] };
+    const cases = JSON.parse(readFileSync(path.join(STUDIO, 'tools', 'blender', 'fixtures', 'universe-cases.json'), 'utf8')) as { briefs: { what: string; brief: string; project: string | null }[]; universes: { id: string; name: string; was?: string[] }[]; of: { project: string | null; id: string | null }[]; files: { what: string; file?: unknown; text?: string; hex?: string; ok: boolean }[] };
     for (const c of cases.briefs) assert.equal(briefProject(c.brief) ?? null, c.project, c.what);
     const universes = cases.universes.map((u) => ({ was: [], characters: [], moments: [], brand: {}, ...u }));
     for (const c of cases.of) assert.equal(universeOf(c.project, universes)?.id ?? null, c.id, JSON.stringify(c));
     for (const c of cases.files) {
-      put(file('x'), c.text ?? JSON.stringify(c.file));
+      put(file('x'), c.text ?? JSON.stringify(c.file ?? null));
+      if (c.hex) writeFileSync(file('x'), Buffer.from(c.hex, 'hex'));
       const r = await readUniverses();
       assert.deepEqual([r.universes.length, r.broken.length], c.ok ? [1, 0] : [0, 1], `${c.what} ${JSON.stringify(r.broken)}`);
     }
@@ -166,6 +167,20 @@ async function main(): Promise<void> {
     const list = await workshopList();
     assert.deepEqual([list.universes[0].characters, list.brokenUniverses.map((b) => b.id), list.models.length], [['grumpy-baker', 'tired-cat'], ['moon-radio'], 3]);
     assert.equal((await change('moon-radio', { name: 'X' })).status, 422);
+    // a linked folder is named too, also one that leads nowhere, and its id is not given again
+    for (const [id, to] of [['linked', path.dirname(file('sunny-bakery'))], ['star', 'nowhere']]) symlinkSync(to, path.join(library, 'universes', id));
+    assert.deepEqual((await get()).body.broken?.map((b) => b.id), ['linked', 'moon-radio', 'star']);
+    assert.equal((await post({ name: 'Star' })).body.universe?.id, 'star-2');
+    for (const id of ['linked', 'star', 'star-2']) rmSync(path.join(library, 'universes', id), { recursive: true });
+  });
+
+  await ok('what cannot be written is said in a line, never in the tool\'s own trouble', async () => {
+    const at = path.join(library, 'universes');
+    renameSync(at, `${at}-kept`);
+    put(at, 'a file in its place');
+    assert.deepEqual([await post({ name: 'X' })].map((r) => [r.status, r.body.error]), [[422, 'Could not be written: File exists']]);
+    rmSync(at);
+    renameSync(`${at}-kept`, at);
   });
 
   await ok('no library: 503, and nothing written', async () => {

@@ -59,7 +59,7 @@ class Universes(unittest.TestCase):
 
     def tree(self, *under):
         top = os.path.join(self.studio, 'assets', *under)
-        return {os.path.relpath(os.path.join(d, f), top): hashlib.sha256(raw(os.path.join(d, f))).hexdigest() for d, _, fs in os.walk(top) for f in fs}
+        return {os.path.relpath(os.path.join(d, f), top): hashlib.sha256(raw(os.path.join(d, f))).hexdigest() for d, _, fs in os.walk(top) for f in fs if os.path.isfile(os.path.join(d, f))}
 
     # ---- what the app reads alike
 
@@ -68,7 +68,7 @@ class Universes(unittest.TestCase):
         full = [{'was': [], **u} for u in CASES['universes']]
         for c in CASES['of']: self.assertEqual((U.universe_of(c['project'], full) or {}).get('id'), c['id'], c)
         for c in CASES['files']:
-            self.put('assets', 'library', 'universes', 'x', 'universe.json', data=c.get('text', c.get('file')))
+            self.put('assets', 'library', 'universes', 'x', 'universe.json', data=bytes.fromhex(c['hex']) if 'hex' in c else c.get('text', c.get('file')))
             there, broken = U.read_universes(); self.assertEqual((len(there), len(broken)), (1, 0) if c['ok'] else (0, 1), (c['what'], broken))
 
     # ---- the commands
@@ -149,6 +149,26 @@ class Universes(unittest.TestCase):
         for i in ('a', 'b'): self.put('assets', 'library', 'universes', i, 'universe.json', data={'format': 1, 'id': i, 'name': 'Twin', 'moments': ['song'], 'style': 'gone'})
         self.moment('song'); out = self.run_('check', code=1); self.assertIn('a/universe.json: name: Twin is a name of Twin (b) too', out); self.assertIn('song: this moment is in Twin too', out); self.assertIn('style: gone: no such style', out)
 
+    def test_links_are_named_and_never_written_through(self):
+        top = os.path.join(self.lib, 'universes'); self.bakery(); os.symlink(os.path.join(top, 'sunny-bakery'), os.path.join(top, 'linked')); os.symlink('nowhere', os.path.join(top, 'gone'))
+        out = self.run_('check', code=1); self.assertIn('gone/universe.json: its folder is a link', out); self.assertIn('linked/universe.json: its folder is a link', out); self.assertIn('sunny-bakery · Sunny Bakery', self.run_('list'))
+        for i in ('gone', 'linked'):
+            self.refused('new', i, '--name', 'Other', said='already'); self.refused('set', i, '--name', 'Other', said='is a link'); self.run_('remove', i)
+        self.assertEqual(self.run_('check'), 'ok: 1 universe')                                   # the link went, not what it led to
+        os.symlink(os.path.join(self.lib, 'models', 'grumpy-baker', 'v1'), os.path.join(top, 'sunny-bakery', 'brand')); self.refused('brand', 'sunny-bakery', '--logo', self.put('logo.png', data=PNG), said='brand/ is a link')
+
+    def test_one_damaged_model_hides_nobody_else(self):
+        self.bakery('--in', 'tired-cat', 'grumpy-baker'); p = os.path.join(self.lib, 'models', 'tired-cat', 'meta.json')
+        for data in (b'{"name": "\xff"}', b'{', b'[]', b'{"id": 5}'):
+            self.put(p, data=data); out = self.run_('show', 'sunny-bakery'); self.assertIn('tired-cat · tired-cat · its record cannot be read: model.py check tired-cat', out); self.assertIn('grumpy-baker · Grumpy Baker · cute · approved v1', out)
+
+    def test_what_cannot_be_written_is_said_in_a_line(self):
+        self.refused('set', 'gone', '--name', 'X', said='no universe gone', code=2); self.refused('new', 'x', '--name', 'X', '--in', 'nobody', said='no model nobody', code=2)
+        self.assertFalse(os.path.exists(os.path.join(self.lib, 'universes')))                     # a refusal makes no folder
+        self.put('assets', 'library', 'universes', data='a file in its place'); self.assertEqual(self.run_('new', 'x', '--name', 'X', code=1), 'refused: could not be written: File exists')
+        os.unlink(os.path.join(self.lib, 'universes')); self.bakery(); d = os.path.join(self.lib, 'universes'); os.chmod(d, 0o555); self.addCleanup(os.chmod, d, 0o755)
+        if not os.access(d, os.W_OK): self.assertEqual(self.run_('set', 'sunny-bakery', '--name', 'X', code=1), 'refused: could not be written: Permission denied')   # root may write all the same
+
     # ---- a film's brief
 
     def test_a_films_line(self):
@@ -172,7 +192,9 @@ class Universes(unittest.TestCase):
             ('# T\n- Project: none\r\n- Budget: 1\n', '# T\n- Project: X\r\n- Budget: 1\n'), ('# T\n> - **Project:** Y  ', '# T\n- Project: X'), ('# T\n- Aspect ratio: 9:16', '# T\n- Aspect ratio: 9:16\n- Project: X\n')):
             self.assertEqual(with_project(before, 'X'), after); self.assertEqual(brief_project(after), 'X')
         self.assertEqual(with_project('# T\n- Project: A\n- Budget: 1\n- Project: B', None), '# T\n- Budget: 1\n')
-        with self.assertRaises(ValueError): with_project('# T\n- Project: A\r- Budget: 1\n', 'X')
+        for end in ('\r', chr(0x2028), chr(0x2029)):                                              # the app sees another line there, which would go with the old name
+            for name in ('X', None):
+                with self.assertRaises(ValueError): with_project(f'# T\n- Project: A{end}- Budget: 1\n', name)
 
     # ---- what never changes, and two at once
 

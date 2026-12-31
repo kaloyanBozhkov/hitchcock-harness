@@ -16,7 +16,7 @@
 //   for good goes out of every universe, since its id can be given again;
 // - New universe, and Change: universe.py makes and changes them (src/server/library/universes.ts). A new model may start in one.
 // Only characters: a prop cannot be published yet (#121).
-import { existsSync, promises as fs } from 'node:fs';
+import { lstatSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
 import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, ASSISTANT_NAME_MAX, type Assistant, type Start } from '@/lib/workshop';
@@ -130,13 +130,16 @@ async function firstWords(m: ModelEntry, recipe: string): Promise<string> {
   return `${start === 'refine' ? 'It starts from a file: make that ready first, as the recipe says under "A start from a file". ' + await startWords(m) + 'Then: ' : ''}${dispatchWords(m, recipe)}`;
 }
 
+/** Something has this name, also a link that leads nowhere. */
+const taken = (file: string): boolean => { try { lstatSync(/*turbopackIgnore: true*/ file); return true; } catch { return false; } };
+
 /** An id nothing in that folder of the library has: "grumpy-baker", "grumpy-baker-2" …, in plain letters whatever alphabet the
  *  name is in ("Мой пекарь": moy-pekar), and `bare` for one whose letters have none. */
 function freeId(name: string, root: string = modelsRoot(), bare = 'model'): string {
   const base = libraryId(latin(name)).slice(0, 100) || bare;
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base}-${n}`;
-    if (!existsSync(/*turbopackIgnore: true*/ path.join(root, id))) return id;
+    if (!taken(path.join(root, id))) return id;
   }
 }
 
@@ -149,8 +152,9 @@ async function libraryPy(tool: string, w: Writer, folder: string, args: string[]
   if (!ok) throw new WorkshopError(r.signal === 'SIGALRM' ? `${tool} did not finish within a minute` : refused(said || `${tool} ended with ${r.code}`), 422);
 }
 const modelPy = (w: Writer, folder: string, args: string[]): Promise<void> => libraryPy('model.py', w, folder, args, (said) => `The model was not made. ${said}`);
-/** universe.py's own words, as a sentence: "refused: Moon Radio has that name already" is "Moon Radio has that name already". */
-const universePy = (w: Writer, id: string, args: string[]): Promise<void> => libraryPy('universe.py', w, path.join(universesRoot(), id), args, (said) => said.replace(/^refused: /gm, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()));
+/** universe.py's own words, as a sentence: "refused: Moon Radio has that name already" is "Moon Radio has that name already".
+ *  What it says when it breaks is for the log, not for the owner. */
+const universePy = (w: Writer, id: string, args: string[]): Promise<void> => libraryPy('universe.py', w, path.join(universesRoot(), id), args, (said) => (said.includes('Traceback (most recent call last)') ? 'It was not saved: the studio’s tool for universes stopped with an error. Ask Alma to run it.' : said).replace(/^refused: /gm, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()));
 
 async function ready(recipe: string): Promise<void> {
   if (!(await libraryReachable())) throw new LibraryUnavailable();
@@ -480,7 +484,7 @@ export async function changeUniverse(id: string, b: Record<string, unknown>): Pr
   const args = [...(name !== undefined ? [`--name=${name}`] : []), ...(style !== undefined ? [`--style=${style ?? 'none'}`] : []), ...ids('in').map((x) => `--in=${x}`), ...ids('out').map((x) => `--out=${x}`)];
   if (!args.length) throw new WorkshopError('Nothing to change was sent');
   if (!(await libraryReachable())) throw new LibraryUnavailable();
-  if (!LIBRARY_ID.test(id) || !existsSync(/*turbopackIgnore: true*/ path.join(universesRoot(), id))) throw new WorkshopError('There is no such universe', 404);
+  if (!LIBRARY_ID.test(id) || !taken(path.join(universesRoot(), id))) throw new WorkshopError('There is no such universe', 404);
   await universePy(writer(`change universe ${id}`), id, ['set', id, ...args]);
   return universeNow(id);
 }

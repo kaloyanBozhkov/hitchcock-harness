@@ -59,16 +59,17 @@ def _place(head):
 
 def with_project(markdown, name):
     named = [m for m, _ in _named(markdown)]
-    if any('\r' in m.group(1).removesuffix('\r') for m in named):
+    blank = [m for m in _LINE.finditer(_head(markdown)) if not project_name(m.group(1))]      # "- Project:", waiting for a name
+    lines = named if name is None else (named or blank)[:1]
+    if any(c in m.group(1).removesuffix('\r') for m in lines for c in _ENDS):                 # another line stands in it for the app
         raise ValueError('its lines end in a way this cannot keep; change its Project line by hand')
     if name is None:
         for m in reversed(named):
             markdown = markdown[:m.start()] + markdown[m.end():].removeprefix('\n')
         return markdown
     line = f'- Project: {name}'
-    blank = [m for m in _LINE.finditer(_head(markdown)) if not project_name(m.group(1))]      # "- Project:", waiting for a name
-    if named or blank:
-        m = (named or blank)[0]
+    if lines:
+        m = lines[0]
         return markdown[:m.start()] + line + '\r' * m.group(1).endswith('\r') + markdown[m.end():]
     head, eol = _head(markdown), '\r\n' if '\r\n' in markdown else '\n'
     at = _place(head)

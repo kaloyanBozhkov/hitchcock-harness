@@ -40,7 +40,7 @@ FILE = 'universe.json'
 ID = re.compile(r'[a-z0-9][a-z0-9-]{0,120}')                         # as a model's (src/server/library/store.ts LIBRARY_ID)
 NAME_MAX, COLOURS_MAX, LOGO_MAX = 60, 8, 5 * 1024 * 1024
 LOGO = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|webp)', re.I | re.A)
-WEB = re.compile(r'(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:/\S*)?', re.I | re.A)
+WEB = re.compile(r'(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:/[!-~]*)?', re.I | re.A)
 
 
 class Refused(Exception):
@@ -82,6 +82,7 @@ def problems(data, where=None):
         return ['is no universe']
     out = []
     walk(data, SCHEMA, '', 'a universe', out, 'key', 'every universe has one')
+    if '_about' in data: out.append('_about: not a key of a universe')         # walk lets it by for the files that are written by hand
     brand = data.get('brand') if isinstance(data.get('brand'), dict) else {}
     if where and isinstance(data.get('id'), str) and data['id'] != os.path.basename(os.path.dirname(where)):
         out.append('id: is not the name of its folder')
@@ -95,8 +96,10 @@ def folder(i): return os.path.join(root(), i)
 def file_of(i): return os.path.join(folder(i), FILE)
 
 
-def _read(path):
-    """A file as (universe with every list there, faults)"""
+def _read(i):
+    """A universe with every list there, and its faults. A link is one: what is written through it would land somewhere else"""
+    path = file_of(i)
+    if os.path.islink(folder(i)): return None, ['its folder is a link to another place']
     try:
         with open(path, encoding='utf-8') as fh: data, faults = parse(fh.read(), problems, path)
     except FileNotFoundError: return None, [f'has no {FILE}']
@@ -105,8 +108,8 @@ def _read(path):
 
 
 def read_universes():
-    ids = sorted(d for d in (os.listdir(root()) if os.path.isdir(root()) else ()) if ID.fullmatch(d) and os.path.isdir(folder(d)))
-    read = [(i, *_read(file_of(i))) for i in ids]
+    ids = sorted(d for d in (os.listdir(root()) if os.path.isdir(root()) else ()) if ID.fullmatch(d) and (os.path.isdir(folder(d)) or os.path.islink(folder(d))))
+    read = [(i, *_read(i)) for i in ids]
     return [u for _, u, faults in read if not faults], [(i, faults) for i, _, faults in read if faults]
 
 
@@ -117,9 +120,9 @@ def universe_of(name, universes):
 
 def one(i):
     """The universe of this id"""
-    if not ID.fullmatch(i) or not os.path.isdir(folder(i)):
+    if not ID.fullmatch(i) or not os.path.lexists(folder(i)):
         raise Missing(f'there is no universe {i}: {", ".join(u["id"] for u in read_universes()[0]) or "none is made yet"}')
-    u, faults = _read(file_of(i))
+    u, faults = _read(i)
     if faults: raise Refused(f'refused: {rel(file_of(i), styles.STUDIO)} cannot be read: {"; ".join(faults)}')
     return u
 
@@ -195,10 +198,13 @@ def _with(there, more, less):
 
 def new(i, name, style=None, characters=()):
     if not ID.fullmatch(i): raise Refused(f'refused: "{i}" is no id: lower case, digits and hyphens')
-    with _writing():
-        if os.path.exists(folder(i)): raise Refused(f'refused: there is a universe {i} already')
-        u = _checked({'format': 1, 'id': i, 'name': _called(name, read_universes()[0]), 'was': [], 'characters': _with([], _there(characters, model_there, 'model'), []), 'moments': [], 'brand': {},
+    def made():
+        if os.path.lexists(folder(i)): raise Refused(f'refused: there is a universe {i} already')
+        return _checked({'format': 1, 'id': i, 'name': _called(name, read_universes()[0]), 'was': [], 'characters': _with([], _there(characters, model_there, 'model'), []), 'moments': [], 'brand': {},
                       **({'style': style} if _style(style) else {})})
+    made()                                                             # what is refused leaves no folder behind
+    with _writing():
+        u = made()
         part = os.path.join(root(), f'.new-{i}-{os.getpid()}')
         os.mkdir(part)
         try:
@@ -212,6 +218,7 @@ def new(i, name, style=None, characters=()):
 
 def change(i, do):
     """A universe with do(it, the others) made of it, in one write"""
+    one(i)                                                             # before a folder is made for it
     with _writing():
         u = one(i)
         now = _checked(do(u, [o for o in read_universes()[0] if o['id'] != i]))
@@ -242,10 +249,11 @@ def _logo(i, path):
     if not ext: raise Refused('refused: a logo is a png, jpg or webp')
     stem = re.sub(r'[^A-Za-z0-9_-]+', '-', latin(os.path.splitext(os.path.basename(path))[0])).strip('-_')[:80] or 'logo'
     there = os.path.join(folder(i), 'brand')
+    if os.path.islink(there): raise Refused('refused: brand/ is a link to another place, so no logo is put there')
     os.makedirs(there, exist_ok=True)
     n = 1
-    while os.path.exists(to := os.path.join(there, f'{stem}{"" if n == 1 else f"-{n}"}{ext}')):
-        if filecmp.cmp(path, to, shallow=False): return os.path.basename(to)
+    while os.path.lexists(to := os.path.join(there, f'{stem}{"" if n == 1 else f"-{n}"}{ext}')):
+        if os.path.isfile(to) and filecmp.cmp(path, to, shallow=False): return os.path.basename(to)
         n += 1
     part = os.path.join(there, f'.{os.getpid()}.part')
     try:
@@ -278,7 +286,7 @@ def brand(i, web=None, colours=None, logo=None, outro=None, note=None):
 
 
 def remove(i):
-    if not ID.fullmatch(i) or not os.path.isdir(folder(i)): one(i)
+    if not ID.fullmatch(i) or not os.path.lexists(folder(i)): one(i)
     with _writing():
         to = os.path.join(root(), f'.removed-{i}-{datetime.datetime.now():%Y%m%d-%H%M%S-%f}')
         os.rename(folder(i), to)
@@ -340,7 +348,7 @@ def _character(i, u, others):
     where = os.path.join(models.models_root(), i)
     out = {'id': i, 'also': [o['name'] for o in others if i in o['characters']]}
     try: meta, state, _ = models._library(where)
-    except models.ModelError: return {**out, 'name': i, 'standing': [f'its record cannot be read: model.py check {i}']}
+    except (models.ModelError, OSError, ValueError): return {**out, 'name': i, 'standing': [f'its record cannot be read: model.py check {i}']}
     ok, newest = state['approved'], state['lockedThrough']
     record, _ = models.read(os.path.join(where, f'v{ok}', 'model.json')) if ok else (None, None)
     height = record.get('height') if isinstance(record, dict) else None
@@ -413,6 +421,8 @@ def main():
     try: sys.exit(run(A))
     except Refused as e:
         print(e, file=sys.stderr); sys.exit(2 if isinstance(e, Missing) else 1)
+    except (OSError, UnicodeError) as e:
+        print(f'refused: could not be written: {getattr(e, "strerror", None) or e}', file=sys.stderr); sys.exit(1)
 
 
 def run(A):
