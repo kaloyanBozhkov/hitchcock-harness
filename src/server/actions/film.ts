@@ -17,6 +17,7 @@ export interface FilmTarget {
   show: ShowPath;               // absolute → "assets/films/<slug>/…"
   aspect?: Aspect;              // the brief's aspect ratio: the cut's frame follows it (src/lib/frame.ts)
   video?: FilmVideo;            // the brief's Video line, when it has one (src/lib/video.ts)
+  project?: string;             // the brief's Project line, when it has one (src/lib/project.ts): which universe the film is in
   voices?: VoicesRoute;         // the brief's Voices line, when it has one: ask voicesOnFal (src/lib/video.ts)
 }
 
@@ -41,7 +42,7 @@ export async function filmTarget(slug: string, repo = harnessConfig().filmRepo):
     return undefined;
   }
   const brief = await readBrief({ dir, warn: new Warnings() });
-  return { slug, repo, dir, title: brief?.title ?? slug, show: showPathFor(repo, dir), ...(brief?.aspect ? { aspect: brief.aspect } : {}), ...(brief?.video ? { video: brief.video } : {}), ...(brief?.voices ? { voices: brief.voices } : {}) };
+  return { slug, repo, dir, title: brief?.title ?? slug, show: showPathFor(repo, dir), ...(brief?.aspect ? { aspect: brief.aspect } : {}), ...(brief?.video ? { video: brief.video } : {}), ...(brief?.voices ? { voices: brief.voices } : {}), ...(brief?.project ? { project: brief.project } : {}) };
 }
 
 /** Paths inside the repo read "assets/films/…" (never the volume path); the real folder behind the link maps back. */

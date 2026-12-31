@@ -346,6 +346,10 @@ if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'u
   if (shots.length < 5 || shots.some(([from, to], i) => to - from > 3 || to <= from || from !== (shots[i - 1]?.[1] ?? 0))) fail(`${name}: a shot of its plan is longer than 3 s, or does not start where the one before ends`);
 }
 
+// whose characters and style a film starts from: both recipes ask the studio which universe it is in, and one more puts a new film there
+for (const [name, command] of [['talk.md', /universe\.py show/], ['talk.md', /new_film\.py [^\n`]*--project/], ['blender-film.md', /universe\.py show --film/], ['model.md', /universe\.py set <universe> --in <id>/]] as const)
+  if (!command.test(readFileSync(path.join(path.dirname(RECIPES.blender), name), 'utf8'))) fail(`${name} does not say ${command.source}`);
+
 // what a Blender film takes from the shelf (#273): the recipes send whoever plans to it first, story.md too; and each `Moments:` line they
 // show names moments that are there, with a reason for what is new. (precheck.py reads such a line: test_precheck.py)
 {

@@ -517,16 +517,17 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
 | `id` | the folder's name, as a model's id; it never changes |
 | `name` | 1 to 60 characters on one line. No other universe has it, or had it before; other capitals are the same name |
 | `was` | its names before. Taking an old one back takes it off the list |
-| `style` | its usual style; left out: not yet. A new character made there starts in it, and may have any other |
+| `style` | its usual style; left out: not yet. A new character made there, and a Blender film whose idea names none, start in it; both may have any other |
 | `characters` | ids of library models. **A universe lists its characters; nothing about it is written into the model.** One may be on two lists |
 | `moments` | private ones (with a card in the library), each in one universe only |
 | `brand` | every part may be left out; up to 8 colours, `outro` one of `moments`, `note` up to 400 characters |
 
 - **A film's universe is its brief's `- Project:` line:** the name of a universe, or one it had before, so a renamed one keeps its films. A project that is no universe's name stays what
-  it was. The line's rules are `tools/lib/project.py`, and the app's `src/lib/project.ts`.
+  it was. The New film form writes it, `new_film.py --project` and `universe.py film`. The line's rules are `tools/lib/project.py`, and the app's `src/lib/project.ts`.
 - A character or a moment that is gone is skipped when a universe is read, and named by `check`. A file that can't be read,
   or a folder that is a link to another place, is left out, and named.
 - `fixtures/universe-cases.json` holds the tool and the app to the same answers: a brief's project, whose film that is, and which file can be read.
+- Casting a character on a film's page offers the universe's own first, and any other behind one line. It puts nobody into a universe.
 - A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
 - Nothing in a universe is approved, and each change is undone by another.
 

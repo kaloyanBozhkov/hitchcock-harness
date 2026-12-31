@@ -113,7 +113,8 @@ async function main(): Promise<void> {
     assert.deepEqual([taken.status, taken.body.error], [422, 'Sunny Bakery has that name already']);
     assert.equal((await post({ name: 'Луна' })).body.universe?.id, 'luna');
     assert.equal((await post({ name: '面包' })).body.universe?.id, 'universe');
-    assert.deepEqual((await get()).body.universes?.map((u) => u.id), ['luna', 'sunny-bakery', 'universe']);
+    const now = (await get()).body as Answer['body'] & { styles: { id: string; name: string }[] };
+    assert.deepEqual([now.universes?.map((u) => u.id), now.styles.find((s) => s.id === 'cute')], [['luna', 'sunny-bakery', 'universe'], { id: 'cute', name: 'Cute' }]);
     for (const id of ['luna', 'universe']) rmSync(path.dirname(file(id)), { recursive: true });
   });
 
@@ -219,7 +220,8 @@ async function main(): Promise<void> {
 
   await ok('no library: 503, and nothing written', async () => {
     process.env.HARNESS_LIBRARY = path.join(root, 'away', 'library');
-    assert.deepEqual([(await get()).body, (await post({ name: 'X' })).status, (await change('x', { name: 'X' })).status], [{ universes: [], broken: [] }, 503, 503]);
+    const none = (await get()).body;
+    assert.deepEqual([none.universes, none.broken, (await post({ name: 'X' })).status, (await change('x', { name: 'X' })).status], [[], [], 503, 503]);
     process.env.HARNESS_LIBRARY = library;
     assert.ok(!existsSync(path.join(root, 'away')));
   });

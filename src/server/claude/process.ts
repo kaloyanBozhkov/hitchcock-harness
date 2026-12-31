@@ -10,7 +10,7 @@ import { prefixContext } from '../context';
 import { defuse } from '../../lib/defuse';
 import { cardBlock, readCard, withCardEnv, type Card } from '../flow';
 import { claudeConfig } from './config';
-import { harnessConfig, harnessUrl } from '../config';
+import { harnessConfig, harnessUrl, studioDir } from '../config';
 import { redact } from './redact';
 import { HARNESS_ROOT, RECIPES } from '../recipes';
 import { claudeCodeDefaultModel, getAlmaModel, setAlmaModel, withModelEnv } from './model';
@@ -19,7 +19,7 @@ import { StreamParser, type StreamSignals } from './stream';
 import { recordInit } from './lastInit';
 import { CAP_LINE, capHow, foregroundCapMs, withForegroundCap } from './foreground';
 import { AGENTS_LINE, agentsBackground, agentsHook, almaSettingsArgs } from './almaSettings';
-import { blenderGuardOn, blenderRoots, isBlenderFilm, withBlenderEnv } from './blenderGuard';
+import { blenderFilmUniverse, blenderGuardOn, blenderRoots, isBlenderFilm, withBlenderEnv } from './blenderGuard';
 import { addReserveSpend, almaEnv, hasReserveKey, readReserve, reserveKeyForStart } from './reserve';
 import { lastStepOf, TaskTracker } from './tasks';
 import { hideable, quietScheduled, type Turn } from './quietTurns';
@@ -69,11 +69,19 @@ export function almaShellEnv(reserveKey?: string, base: NodeJS.ProcessEnv = proc
 /** The standing line of a film whose own route is Blender, and of no other thread (one Blender scene is not enough): the recipe that takes the place of Higgsfield's steps. */
 export const BLENDER_FILM_LINE = `This film is made in Blender: its brief says so on a "Video:" line. Before you plan, cast, stage or render anything on it, read the recipe ${RECIPES.blender}. It has the whole way to the finished 1080p, with its commands, and it says which steps of the flow, the other recipes and the app's messages such a film does not have: never offer, quote or ask for one of those.`;
 
+/** …and of one that is in a universe of the user's: who and what belongs together, asked for when it is needed, since the user can change it.
+ *  The name stands in quotes and before a command: what could end either, or begin a tag, is left out of it. */
+export const universeLine = (u: { name: string; folder: string }): string => {
+  const inside = path.relative(studioDir(), u.folder);
+  const folder = inside.startsWith('..') ? u.folder : inside;
+  return `This film belongs to the user's universe "${u.name.replace(/["`<>]/g, '')}". Who is in it, its usual style, its brand and its other films: \`.venv/bin/python tools/blender/universe.py show --film ${/^[\w./-]+$/.test(folder) ? folder : `"${folder}"`}\`. Run it before you plan or cast, as the user can change it at any time. Use somebody or something of another universe only when the user asks for it by name.`;
+};
+
 /** Alma's standing text for a start: almaAppendPrompt(), the line of each switch that is on (the foreground cap, her
- *  sub-agents in the background) and of a film on Blender, then the flow's card when the live flow folder has one
+ *  sub-agents in the background) and of a film on Blender, with its universe's when it is in one, then the flow's card when the live flow folder has one
  *  (flow.ts; given again after each compaction by the hook). With all of them off it is almaAppendPrompt() itself. */
-export function almaStandingText(card: Card | undefined, cap: boolean, agents: boolean, blenderFilm = false): string {
-  const t = [almaAppendPrompt(), ...(cap ? [CAP_LINE] : []), ...(agents ? [AGENTS_LINE] : []), ...(blenderFilm ? [BLENDER_FILM_LINE] : [])].join('\n');
+export function almaStandingText(card: Card | undefined, cap: boolean, agents: boolean, blenderFilm = false, universe?: { name: string; folder: string }): string {
+  const t = [almaAppendPrompt(), ...(cap ? [CAP_LINE] : []), ...(agents ? [AGENTS_LINE] : []), ...(blenderFilm ? [BLENDER_FILM_LINE, ...(universe ? [universeLine(universe)] : [])] : [])].join('\n');
   return card ? `${t}\n\n${cardBlock(card.file, card.text)}` : t;
 }
 
@@ -164,6 +172,7 @@ export class AlmaSession {
   private onKey = false;              // the running process was started on the reserve API key
   private card: Card | undefined;     // the live flow's card, read fresh before each start (flow.ts); none in an older flow
   private blenderFilm = false; // the film's own route is Blender (blenderGuard.ts): her standing text names the recipe
+  private universe?: { name: string; folder: string }; // …and the universe it is in, when there is one
   private blender: string[] | undefined; // on Blender: the folders Blender may use, read fresh before each start (blenderGuard.ts); none off Blender
   private dryStarted = false;         // a dry run recorded what its first start would have been
   // account switching (accounts.ts): nothing changes while HARNESS_CLAUDE_ACCOUNTS names fewer than two accounts
@@ -455,7 +464,7 @@ export class AlmaSession {
       ...(process.env.HARNESS_ALMA_PERMISSIONS === 'ask'
         ? ['--permission-mode', 'acceptEdits', '--permission-prompts', 'none']
         : ['--dangerously-skip-permissions']),
-      '--append-system-prompt', almaStandingText(this.card, cap !== undefined, agents, this.blenderFilm),
+      '--append-system-prompt', almaStandingText(this.card, cap !== undefined, agents, this.blenderFilm, this.universe),
     ];
     // one --settings file with every hook of this start (almaSettings.ts; two files do not merge): the foreground cap
     // the hook way, her sub-agents in the background, the card again after each compaction, the Blender guard, and
@@ -486,6 +495,7 @@ export class AlmaSession {
     const was = !!this.blender;
     this.blender = await blenderRoots(this.film).catch(() => undefined);
     this.blenderFilm = !!this.blender && await isBlenderFilm(this.film).catch(() => false);
+    this.universe = this.blenderFilm ? await blenderFilmUniverse(this.film).catch(() => undefined) : undefined;
     if (was !== !!this.blender) this.emitInfo();
   }
 
