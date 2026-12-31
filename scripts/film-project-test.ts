@@ -120,6 +120,22 @@ void (async () => {
     assert.deepEqual(['later', 'earlier'].map((s) => reg.films.find((f) => f.slug === s)?.project), ['Harbour Tales', 'Harbour Tales']);
   });
 
+  await ok('a film started in a universe is one with its name as the project: Alma\'s first message is the same bytes as with no universe there', async () => {
+    const make = async () => {
+      const r = await nf.startFilm(nf.parseNewFilm({ title: 'The Last Bun', code: 'BUN', ratio: '9:16', idea: 'Two bakers, one bun.', project: 'Sunny Bakery' }));
+      const brief = await fs.readFile(path.join(repo, 'assets', 'films', r.slug, 'brief.md'), 'utf8');
+      await fs.rm(path.join(repo, 'assets', 'films', r.slug), { recursive: true });
+      await fs.writeFile(path.join(repo, 'films.txt'), (await fs.readFile(path.join(repo, 'films.txt'), 'utf8')).replace(`${r.slug}\n`, ''));
+      return { message: r.message, brief, slug: r.slug };
+    };
+    const before = await make();
+    const { universesRoot } = await import('../src/server/library/universes');
+    await fs.mkdir(path.join(universesRoot(), 'sunny-bakery'), { recursive: true });
+    await fs.writeFile(path.join(universesRoot(), 'sunny-bakery', 'universe.json'), JSON.stringify({ format: 1, id: 'sunny-bakery', name: 'Sunny Bakery', style: 'cute' }));
+    assert.deepEqual(await make(), before);
+    assert.ok(before.brief.includes('\n- Project: Sunny Bakery\n') && !/universe/i.test(before.message.replaceAll(root, '').replaceAll(path.resolve('.'), '')));
+  });
+
   // the dry-run Almas finish writing (at most 5 s) before the folder goes
   const { allAlmas } = await import('../src/server/claude/process');
   for (const t0 = Date.now(); allAlmas().some((a) => a.busy) && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 20));

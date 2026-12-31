@@ -5,7 +5,8 @@
 // with the files and the style it must have, and nothing is written else; the default voice comes along when it may be
 // used, the film's own stays, and without one the page is told; the height and a character that has a model are asked
 // first; two at once; a cast cut off is taken back on the next look; Alma is told; the Characters page then has the 3D
-// character in place of a face, clothing, a sheet and an element; a Higgsfield film has none of it. Temp folder deleted.
+// character in place of a face, clothing, a sheet and an element; a film in a universe is offered that one's characters first and any
+// other behind one line; a Higgsfield film has none of it. Temp folder deleted.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -125,6 +126,35 @@ async function main(): Promise<void> {
   check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex', silent: true }]) && r.body.free === 'C03', r.body);
   const no = await list('old');
   check('a Higgsfield film: no list at all', no.status === 409 && /not made in Blender/.test(no.body.error ?? ''), no);
+
+  // ---- a film in a universe: its characters first, the others offered all the same (nothing is cast yet)
+  const { castOffer, inFilm } = await import('../src/components/cast/offer');
+  const asIs = JSON.stringify(r.body);
+  const universe = (id: string, name: string, characters: string[], was: string[] = []) => put(path.join(library, 'universes', id, 'universe.json'), { format: 1, id, name, was, characters });
+  const inUniverse = async (project: string) => { const brief = path.join(reel, 'brief.md'); const was = readFileSync(brief, 'utf8'); writeFileSync(brief, was.replace('- Video:', `- Project: ${project}\n- Video:`)); try { return (await list()).body; } finally { writeFileSync(brief, was); } };
+  const offered = (b: Castables) => { const o = castOffer(b); return [o.ready.map((m) => m.id).sort(), o.notReady.map((m) => m.id).sort(), o.others.map((m) => m.id).sort(), o.line]; };
+  const whole = offered(r.body);
+  universe('sunny-bakery', 'Sunny Bakery', ['baker', 'quiet', 'waits'], ['The Bakery']);
+  universe('moon-radio', 'Moon Radio', ['square', 'waits']);
+  universe('empty', 'Night Shift', []);
+  check('universes there, the film in none: the list is the same, byte for byte', JSON.stringify((await list()).body) === asIs && whole[2].length === 0 && whole[3] === '4 characters of the Workshop are ready for this film.', whole);
+  check('…a project that is no universe: the same', JSON.stringify(await inUniverse('Some Project')) === asIs);
+  let u = await inUniverse('sunny bakery');
+  check('in one: its characters, those that are ready first, and all others behind one line', JSON.stringify(u.universe) === '{"id":"sunny-bakery","name":"Sunny Bakery"}' && JSON.stringify(offered(u)) === JSON.stringify([['baker', 'quiet'], ['waits'], ['early', 'forged', 'singer', 'square'], '2 characters of Sunny Bakery are ready for this film.']), offered(u));
+  check('…each other one as it is offered anywhere: castable, or why not', JSON.stringify(u.models.map(({ outside, ...m }) => (void outside, m))) === JSON.stringify(r.body.models));
+  check('…by the name it had before, too', (await inUniverse('The Bakery')).universe?.id === 'sunny-bakery');
+  u = await inUniverse('Moon Radio');
+  check('none of its characters is ready: said by its name', offered(u)[3] === 'None of Moon Radio’s characters is ready for this film yet. See why below.' && offered(u)[0].length === 0, offered(u));
+  u = await inUniverse('Night Shift');
+  check('nobody is in it: said, and everybody is below', offered(u)[3] === 'Night Shift has no characters yet. Put some in, in the Workshop, or look at the others below.' && offered(u)[2].length === r.body.models.length, offered(u));
+  put(path.join(library, 'universes', 'sunny-bakery', 'universe.json'), '{');
+  check('its file can\'t be read: the film counts as in none, and everybody shows', JSON.stringify(await inUniverse('Sunny Bakery')) === asIs);
+  universe('sunny-bakery', 'Sunny Bakery', ['baker', 'quiet', 'waits'], ['The Bakery']);
+  {
+    const b = await inUniverse('Sunny Bakery');
+    const there: Castables = { ...b, people: [{ cid: 'C01', name: 'Bruno', now: { version: 1, id: 'singer', v: 1 } }] };
+    check('whoever is in this film already stands above, wherever they belong, and is not counted as its own', inFilm(there, 'singer') && castOffer(there).ready.some((m) => m.id === 'singer') && !castOffer(there).others.some((m) => m.id === 'singer') && castOffer(there).line === '2 characters of Sunny Bakery are ready for this film.', offered(there));
+  }
 
   // ---- refused, nothing written
   const go = (id: string, more: object = {}) => { const m = r.body.models.find((x) => x.id === id)!; return { cid: 'C01', v: m.v, files: m.files, ...more }; };
@@ -260,6 +290,19 @@ async function main(): Promise<void> {
   check('cast over a character who speaks with own recordings: the recording stays, and the row as it was', marked.status === 0 && x.body.done?.version === 2 && x.body.done.voice === 'kept' && json<Record<string, { voice_type: string }>>(path.join(duo, 'voices', 'cast.json')).C02.voice_type === 'own'
     && Object.entries(recorded).every(([f, was]) => !/^(voices|audio)\//.test(f) || files(duo)[f] === was), [marked.stderr, x]);
   check('…and the page calls it an own recording', (await page('duo')).s.characters.find((c) => c.id === 'C02')?.voice?.own === true);
+
+  // ---- one from outside the film's universe: the same press, and the universe stays as it was
+  {
+    film('guest', '- Project: Sunny Bakery\n- Video: Blender, style cute');
+    const its = path.join(library, 'universes', 'sunny-bakery', 'universe.json');
+    const was = readFileSync(its, 'utf8');
+    const n = told().length;
+    const o = (await list('guest')).body;
+    x = await press('singer', go('singer', { film: 'guest', cid: 'C01' }));
+    check('cast from outside its universe: it goes in, and into no universe', o.models.find((m) => m.id === 'singer')?.outside === true && x.body.done?.name === 'Bruno' && readFileSync(its, 'utf8') === was, x);
+    check('…and stands among the film\'s own from then on', !castOffer((await list('guest')).body).others.some((m) => m.id === 'singer'));
+    await heard(n + 1);
+  }
 
   // ---- a new look of the style alone, and one that changes the models
   const lookFile = path.join(duo, 'blender', 'style.json');

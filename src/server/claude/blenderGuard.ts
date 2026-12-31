@@ -6,12 +6,16 @@
 // and her environment is as it was. The hook's command names its log, <harnessDir>/blender-guard.log (almaSettings.ts),
 // so one settings file still serves every film. HARNESS_BLENDER_GUARD=off in .env.local leaves the guard out of every
 // start. Read at each Alma start: a film switched to Blender while its Alma runs gets its folders at her next start.
-// The same read says which threads are on Blender for the default model (model.ts), with the guard on or off.
+// The same read says which threads are on Blender for the default model (model.ts), with the guard on or off, and in which of
+// the owner's universes a Blender film is (src/lib/universe.ts), for her standing text.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { briefProject } from '../../lib/project';
+import { universeOf } from '../../lib/universe';
 import { briefVideo, type FilmVideo } from '../../lib/video';
 import { harnessConfig, studioDir } from '../config';
 import { filmFolder } from '../films/folder';
+import { readUniverses } from '../library/universes';
 
 type Env = Record<string, string | undefined>;
 
@@ -34,18 +38,26 @@ const readBriefMd = (folder: string): Promise<string | undefined> => fsp.readFil
 
 /** A film's folder and its route from its brief, read now; undefined for the library thread, no folder, or a brief that
  *  cannot be read or has no Video line. */
-async function routeOf(film: string, deps: RootsDeps): Promise<{ folder: string; video: FilmVideo } | undefined> {
+async function routeOf(film: string, deps: RootsDeps): Promise<{ folder: string; brief: string; video: FilmVideo } | undefined> {
   if (film === 'library') return undefined;
   const folder = await (deps.folder ?? filmFolder)(film);
   const brief = folder ? await (deps.readBrief ?? readBriefMd)(folder) : undefined;
   const video = brief === undefined ? undefined : briefVideo(brief);
-  return folder && video ? { folder, video } : undefined;
+  return folder && brief !== undefined && video ? { folder, brief, video } : undefined;
 }
 
 /** Whether the film itself is made in Blender: its own Video line, not a scene's. A film with one Blender scene line stays
  *  Higgsfield's, as its pages have it. */
 export async function isBlenderFilm(film: string, deps: RootsDeps = {}): Promise<boolean> {
   return (await routeOf(film, deps))?.video.backend === 'blender';
+}
+
+/** The universe a Blender film is in, by its brief's Project line, and the film's folder; undefined for a film in none and for every other thread. */
+export async function blenderFilmUniverse(film: string, deps: RootsDeps = {}): Promise<{ name: string; folder: string } | undefined> {
+  const route = await routeOf(film, deps);
+  const project = route?.video.backend === 'blender' ? briefProject(route.brief) : undefined;
+  const universe = project && universeOf(project, (await readUniverses()).universes);
+  return universe ? { name: universe.name, folder: route!.folder } : undefined;
 }
 
 /** The folders Blender may use from this thread: the library thread's, a Blender film's, else undefined (the hook then

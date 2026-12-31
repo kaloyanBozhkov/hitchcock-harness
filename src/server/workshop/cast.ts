@@ -4,6 +4,8 @@
 //   were), asked again at the press, and then model.py's own check of the library at that moment; never `castable` or
 //   `approved`, which say only what meta.json says. The character's style must be the film's; a version of it with other
 //   models (proportions, rig, face) takes the owner's yes (style.py fit).
+// - A film in a universe (src/lib/universe.ts) is offered that one's characters first; the others can be cast all the same, by the
+//   owner's own press, and none is put into the universe by it.
 // - The work is one run of studio/tools/blender/model.py cast (cast_model.py says how): all of it, or the film is as it was.
 //   The default voice goes in with it: giveVoice writes it into a folder of its own first, and the tool moves it in with
 //   the rest. A voice the film chose for that character itself stays.
@@ -16,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
 import { latin } from '@/lib/latin';
+import { universeOf } from '@/lib/universe';
 import { filmVideo } from '@/lib/video';
 import { filmTarget, type FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
@@ -29,6 +32,7 @@ import { pokeFilm } from '../films/watcher';
 import { getModel, handedInAs, isDiscarded, listModels, ModelRefused, type ModelEntry } from '../library/models';
 import { readJson } from '../library/sources';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
+import { readUniverses } from '../library/universes';
 import { castReady, type CastReady } from './ready';
 import { giveVoice, voiceNow } from './voice';
 import { voiceClicks } from './click';
@@ -50,6 +54,8 @@ export interface CastModel {
   /** Made in a version of the film's style whose models are others: the version, and what differs ("proportions"; none when that
    *  can't be told). It may be cast, and the press sends the version back as the owner's yes. */
   older?: { made: number; parts: string[]; newer?: true };
+  /** It is not in the universe this film is in. */
+  outside?: true;
   /** `there`: it has a voice, which can't be used. */
   voice: { name: string; words?: string; play?: string } | { why: string; there?: true };
 }
@@ -69,6 +75,8 @@ export interface CastPerson {
 export interface Castables {
   models: CastModel[];
   people: CastPerson[];
+  /** The universe this film is in; absent: in none. */
+  universe?: { id: string; name: string };
   /** The id a new character gets. */
   free: string;
   /** Why nothing can be cast now, in plain words. */
@@ -216,6 +224,7 @@ export async function castables(slug: string): Promise<Castables> {
   const [style, styles] = [await styleOf(film), new Map((await modelStyles()).map((s) => [s.id, s.name]))];
   const mine = (await listModels()).filter((m) => m.meta.type === 'character' && !isDiscarded(m.meta));
   const fits = await fitsOf(film, style, mine);
+  const universe = film.project ? universeOf(film.project, (await readUniverses()).universes) : undefined;
   const models = (await Promise.all(mine.map(async (m): Promise<CastModel | undefined> => {
     const ready = await castReady(m.meta.id);
     if (!ready) return undefined;
@@ -225,11 +234,11 @@ export async function castables(slug: string): Promise<Castables> {
     const files = v === undefined ? undefined : handedInAs(m, v);
     return {
       id: m.meta.id, name: m.meta.name, style: styles.get(m.meta.style) ?? m.meta.style, ...(v ? { v } : {}), ...(files ? { files } : {}), ...(picture ? { picture } : {}),
-      ...(num(record.height) ? { height: num(record.height) } : {}), ...against(m, ready, style, styles, fits), voice: await voiceOf(m, ready),
+      ...(num(record.height) ? { height: num(record.height) } : {}), ...against(m, ready, style, styles, fits), ...(universe && !universe.characters.includes(m.meta.id) ? { outside: true as const } : {}), voice: await voiceOf(m, ready),
     };
   }))).filter((m): m is CastModel => !!m).sort((a, b) => Number(!!a.cannot) - Number(!!b.cannot));
   const blocked = stuck ?? (blenderHere() ? undefined : 'Blender was not found on this computer, and the film’s copy of a character is made in it. Settings, Services says how to set it up.');
-  return { models, people, free, ...(blocked ? { blocked } : {}), ...(busy ? { busy } : {}), ...(settled.has(slug) ? { note: settled.get(slug) } : {}) };
+  return { models, people, ...(universe ? { universe: { id: universe.id, name: universe.name } } : {}), free, ...(blocked ? { blocked } : {}), ...(busy ? { busy } : {}), ...(settled.has(slug) ? { note: settled.get(slug) } : {}) };
 }
 
 // ---- The press

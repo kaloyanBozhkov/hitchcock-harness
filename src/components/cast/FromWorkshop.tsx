@@ -1,7 +1,8 @@
 'use client';
 // "Cast from the Workshop" at the head of a Blender film's Cast tab (the Characters page), and on no other film: the
 // characters made in the Workshop, those that can be cast first, each other one with why it can't; then who in this film
-// it is, what the press does, and once it is done what comes next. What can be cast, and the casting itself, is the
+// it is, what the press does, and once it is done what comes next. Of a film in a universe, that one's characters stand there
+// and all others behind one closed line, with the same button. What can be cast, and the casting itself, is the
 // server's word (server/workshop/cast.ts); the press works like the Workshop's own buttons.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { Btn } from '@/components/shell/atoms';
 import { IconCheck, IconChevronDown } from '@/components/shell/icons';
 import { Reveal } from '@/components/shell/Reveal';
 import { cn } from '@/lib/utils';
+import { castOffer, inFilm } from './offer';
 import { CastGlyph } from './parts';
 
 /** 1 m, 0.6 m, 1.55 m */
@@ -42,9 +44,10 @@ function Who({ on, disabled, onClick, children }: { on: boolean; disabled: boole
 }
 
 /** What the press will do, in the order it matters. */
-function Effects({ m, who, name, takes, silent }: { m: CastModel; who?: CastPerson; name: string; /** the takes this person is in */ takes: number; silent: boolean }) {
+function Effects({ m, universe, who, name, takes, silent }: { m: CastModel; /** the film's, when this character is behind its closed line */ universe?: string; who?: CastPerson; name: string; /** the takes this person is in */ takes: number; silent: boolean }) {
   const lines: React.ReactNode[] = [
     who?.now && <><b className="font-medium text-warn">{who.name} has a 3D character already</b>{who.now.name ? `, ${who.now.name}${who.now.v ? ` v${who.now.v}` : ''}` : ''}. {m.name} takes its place. The earlier one is kept in the film’s folder.{takes > 0 && ` ${takes === 1 ? `The take with ${who.name} stays as it is, and shows` : `The ${takes} takes with ${who.name} stay as they are, and show`} the earlier one: make a scene again if it should match.`}</>,
+    m.outside && universe && <>{m.name} is not in {universe}. Casting it here does not put it there.</>,
     m.older && <><b className="font-medium text-warn">{olderWords(m.older)}</b>, so it may look a little different beside the others.</>,
     silent ? undefined : who?.voice === 'own' ? <>{who.name} keeps the voice this film chose.</> : 'name' in m.voice ? <>Its voice, {m.voice.name}, comes along.{who?.voice && who.now?.id !== m.id && ` ${who.name}’s lines recorded so far are in the earlier voice, and are recorded again in the new one.`}</> : who?.voice ? <>{m.voice.why} {who.name} keeps the voice they have now.</> : <>{m.voice.why} This film then makes voices for {name} to choose from, in its Voices step.</>,
     <>The film gets a copy of its own. The character in the Workshop stays as it is, and later changes there do not change this film.</>,
@@ -116,7 +119,7 @@ function Choose({ s, m, data, busy, error, ask, onCast, onNo }: { s: FilmState; 
           <Who on={pick === NEW} disabled={busy || !!ask} onClick={() => setPick(NEW)}>Someone new{data.people.length ? '' : `, ${m.name}`}</Who>
         </span>
       </div>
-      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} who={who} name={name} takes={takes} silent={!!who && (!!who.silent || silentIn(s, who.cid))} />}
+      {already ? <p className="m-0 text-[12.5px] leading-normal text-sub">{name} is this character already, in this version. There is nothing to do.</p> : <Effects m={m} universe={inFilm(data, m.id) ? undefined : data.universe?.name} who={who} name={name} takes={takes} silent={!!who && (!!who.silent || silentIn(s, who.cid))} />}
       {error && <Problem p={error} />}
       {busy ? (
         <p ref={here} tabIndex={-1} role="status" data-casting="" className="m-0 flex items-center gap-2 text-[13px] leading-normal outline-none"><CastGlyph m="run" />Casting {m.name}. Blender makes the film’s own copy, usually in a few seconds. You can leave this page.</p>
@@ -158,6 +161,7 @@ function Done({ d, silent, base, onClose }: { d: CastDone; silent: boolean; base
 export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
   const { data, error, lost, again } = useFresh<Castables>(`/api/films/${encodeURIComponent(s.film.slug)}/castables`);
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<Failed>();
@@ -189,13 +193,14 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
     again();
   };
   const can = data?.models.filter((m) => !m.cannot) ?? [];
-  const cannot = data?.models.filter((m) => m.cannot) ?? [];
+  const { ready, notReady, others, line: offered } = data ? castOffer(data) : { ready: [], notReady: [], others: [], line: '' };
+  const universe = data?.universe?.name;
   const elsewhere = !busy && !lost && (data !== before ? data?.busy : undefined);
   // the character chosen may be out of the list by the time its refusal is read: then the words stand above it
   const loose = failed && !can.some((m) => m.id === chosen) ? { ...failed, words: failed.words.replace(/^Not cast\./, `${data?.models.find((m) => m.id === chosen)?.name ?? 'The character'} was not cast.`) } : undefined;
   const line = !data ? error ?? 'Looking into the Workshop…'
     : elsewhere ? `${elsewhere.name} is being cast into this film right now.`
-      : data.blocked ?? (can.length ? `${can.length === 1 ? '1 character of the Workshop is' : `${can.length} characters of the Workshop are`} ready for this film.` : data.models.length ? 'None is ready for this film yet. See why below.' : 'There are no characters in the Workshop yet.');
+      : data.blocked ?? offered;
   const rows = (ms: CastModel[]) => ms.map((m) => (
     <Row key={m.id} m={m} as={data?.people.filter((p) => p.now?.id === m.id).map((p) => p.name) ?? []} open={chosen === m.id} busy={busy || !!elsewhere || !!data?.blocked} onOpen={() => choose(m.id)}>
       {chosen === m.id && !m.cannot && data && <Choose s={s} m={m} data={data} busy={busy} error={failed} ask={ask} onNo={no} onCast={(...a) => void cast(m, ...a)} />}
@@ -213,17 +218,26 @@ export function FromWorkshop({ s, base }: { s: FilmState; base: string }) {
             <span className="text-[14px] font-medium">3D characters from the Workshop</span>
             <span role="status" className={cn('flex items-center gap-1.5 text-[12.5px] leading-normal text-sub', (data?.blocked || (!data && error)) && 'text-warn')}>{elsewhere && <CastGlyph m="run" />}<span>{line}</span></span>
           </span>
-          <Btn primary={!open && can.length > 0 && (!data?.people.length || data.people.some((p) => !p.now))} aria-expanded={open} data-open-castables="" disabled={!data || (busy && open)} onClick={() => { setOpen((x) => !x); choose(); }} className="max-[760px]:h-11 max-[760px]:flex-[1_1_100%] max-[760px]:justify-center">
+          <Btn primary={!open && ready.length > 0 && (!data?.people.length || data.people.some((p) => !p.now))} aria-expanded={open} data-open-castables="" disabled={!data || (busy && open)} onClick={() => { setOpen((x) => !x); setAll(false); choose(); }} className="max-[760px]:h-11 max-[760px]:flex-[1_1_100%] max-[760px]:justify-center">
             {open ? 'Close' : 'Cast from the Workshop'}<IconChevronDown size={13} className={cn('transition-transform duration-200', open && 'rotate-180')} />
           </Btn>
         </div>
         <Reveal open={open}>
           <div className="border-t border-line">
-            {can.length > 0 && <ul aria-label="Characters that can be cast" className="m-0 flex list-none flex-col p-0">{rows(can)}</ul>}
-            {cannot.length > 0 && (
-              <div data-cannot-list="" className={cn(can.length > 0 && 'border-t border-line')}>
+            {ready.length > 0 && <ul aria-label="Characters that can be cast" className="m-0 flex list-none flex-col p-0">{rows(ready)}</ul>}
+            {notReady.length > 0 && (
+              <div data-cannot-list="" className={cn(ready.length > 0 && 'border-t border-line')}>
                 <h3 className="m-0 px-3.5 pt-3 text-[12px] font-medium text-sub">Can’t be cast in this film</h3>
-                <ul aria-label="Characters that can’t be cast in this film" className="m-0 flex list-none flex-col p-0">{rows(cannot)}</ul>
+                <ul aria-label="Characters that can’t be cast in this film" className="m-0 flex list-none flex-col p-0">{rows(notReady)}</ul>
+              </div>
+            )}
+            {others.length > 0 && (
+              <div data-outside={others.length} className={cn(others.length < (data?.models.length ?? 0) && 'border-t border-line')}>
+                <button type="button" aria-expanded={all} disabled={busy} onClick={() => { setAll((x) => !x); if (others.some((m) => m.id === chosen)) choose(); }}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent px-3.5 py-2 text-left text-[13px] font-medium text-sub transition-colors hover:text-ink disabled:cursor-not-allowed">
+                  <IconChevronDown size={13} className={cn('flex-none transition-transform duration-200', all ? 'rotate-0' : '-rotate-90')} /><span className="min-w-0 [overflow-wrap:anywhere]">Not in {universe} · {others.length}</span>
+                </button>
+                <Reveal open={all}><ul aria-label={`Characters that are not in ${universe}`} className="m-0 flex list-none flex-col border-t border-line p-0">{rows(others)}</ul></Reveal>
               </div>
             )}
             <p className="m-0 border-t border-line px-3.5 py-3 text-[12.5px] leading-normal text-sub">{data && !data.models.length ? 'Make one first: ' : 'Another character is made in '}<Link href="/workshop" className="text-ink underline underline-offset-2">{data && !data.models.length ? 'open the Workshop' : 'the Workshop'}</Link>{data && !data.models.length ? ', and approve a version you like.' : ', and shows here once you approve a version.'}</p>
