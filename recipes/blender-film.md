@@ -102,7 +102,7 @@ One sub-agent a scene, `previz · S1`, with this file and the two examples to re
 
 **The scene file,** `$FILM/generations/S1/S1-scene.md`: its length, its characters by tag, where they start and end, and each shot's size and who does what. Short: there is no prompt to feed. A character who talks to the lens is written as looking *into the lens*.
 
-**Look on the shelf before you write an effect,** anything that shows a meaning and is no talk and no gesture: `.venv/bin/python tools/blender/moment.py find "something is lost"`, by what it should *say*. It has the call to copy, and when not to use it. One line in the scene file says what you took and where, and why anything is new; `Moments: none` when there is nothing of the kind:
+**Look on the shelf before you write an effect,** anything that shows a meaning and is no talk and no gesture: `.venv/bin/python tools/blender/moment.py find "something is lost"`, by what it should *say*. It has the call to copy, and when not to use it. A film in a universe adds `--universe <id>`, so that nothing that is only for another one is offered. One line in the scene file says what you took and where, and why anything is new; `Moments: none` when there is nothing of the kind:
 
 `Moments: thought-bubble (V02); new: the light goes out (V06), as nothing on the shelf ends on the dark`
 
@@ -216,6 +216,7 @@ Take 2 does not go into the cut by itself: put it there with the take tool (the 
 - Subtitles when the user presses **Create subtitles**, by the flow note 12 Release, steps 1 to 7.
 - Music: their own file, free. A song made on Higgsfield costs credits and has its own go (11 Sound and music).
 - **Render master** makes the finished 1080p, with subtitles and without. Then its one yes and the delivery, as on any film.
+- **The outro,** once the user has said yes to the film, and only when its universe has one: `.venv/bin/python tools/blender/universe.py show --film $FILM` names it after `outro`, and `.venv/bin/python tools/blender/moment.py show <outro>` says how it goes behind a film. Offer it in one sentence, once. A no, or no answer, is a no: don't ask again, and never put it there unasked.
 - Before the release texts, `.venv/bin/python tools/blender/model.py credits --film $FILM` says whom to credit for a model.
 
 ## When a tool says no

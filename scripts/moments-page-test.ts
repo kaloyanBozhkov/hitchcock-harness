@@ -1,6 +1,6 @@
 // npx tsx scripts/moments-page-test.ts
 // The library's moments as the page gets them (src/server/library/moments.ts, GET /api/library/moments) on a temp studio and library: the shipped
-// cards and the owner's own, which win by name; a clip that is there, missing, empty or a link; every kind of broken card left out and named.
+// cards and the owner's own, which win by name, and may be only for one universe; a clip that is there, missing, empty or a link; every kind of broken card left out and named.
 // And finding one by what it says (src/lib/momentSearch.ts), on the cards that ship and the cases the studio's moment.py is tested with, too
 // (studio/moments/search-cases.json). The temp folder is deleted after.
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Beats, WayTile } from '../src/components/library/Beats';
+import { Beats, OnlyFor, WayTile } from '../src/components/library/Beats';
 import { secondOf } from '../src/components/library/Loop';
 import { shelfWalk, type Browser } from '../src/components/library/shelfWalk';
 import { findMoments, findTyped, shelvesOf, wordsOf } from '../src/lib/momentSearch';
@@ -60,6 +60,13 @@ async function main(): Promise<void> {
   put(own('the-jar', 'card.json'), card('the-jar', { name: 'My jar' })); put(own('my-hat', 'card.json'), card('my-hat'));
   s = await shelf();
   check('the owner’s own card wins by name, and theirs alone is there, too', s.moments.map((m) => `${m.name}${m.own ? ' own' : ''}`).join() === 'The a-spoon-falls,The my-hat own,My jar own', s.moments);
+  const universe = (id: string, name: string, moments: string[]) => put(path.join(library, 'universes', id, 'universe.json'), { format: 1, id, name, moments });
+  universe('sunny-bakery', 'Sunny Bakery', ['my-hat', 'a-spoon-falls', 'long-gone']); universe('moon-radio', 'Moon Radio', []);
+  s = await shelf();
+  check('one on a universe’s list says so, and is there all the same; a shipped one is for everybody, whatever a list says', s.moments.map((m) => m.universe ?? '-').join() === '-,Sunny Bakery,-' && !s.broken.length, s.moments);
+  put(path.join(library, 'universes', 'sunny-bakery', 'universe.json'), '{');
+  check('…and a universe that can’t be read takes no moment away', (await shelf()).moments.map((m) => m.universe ?? '-').join() === '-,-,-');
+  rmSync(path.join(library, 'universes'), { recursive: true });
   put(own('the-jar', 'card.json'), '{"format": 1');
   s = await shelf();
   check('…a broken one of theirs doesn’t bring the other back by stealth: it is named', s.moments.length === 2 && s.broken[0].id === 'the-jar', s);
@@ -109,6 +116,8 @@ async function main(): Promise<void> {
   const drawn = (el: ReactElement) => renderToStaticMarkup(el).replaceAll('&amp;', '&');
   const tile = drawn(createElement(WayTile, { m: way, all: [jam, way], onOpen: () => undefined }));
   check('on the shelf: a small picture for each shot that has one, a number for the others, and how long it all is', (tile.match(/<img/g) ?? []).length === 2 && /t=1&/.test(tile) && /t=3&/.test(tile) && !tile.includes('<video') && tile.includes('4 shots, 3 to 5 seconds'), tile);
+  const only = drawn(createElement(WayTile, { m: { ...way, universe: 'Sunny Bakery' }, all: [], onOpen: () => undefined }));
+  check('only for one universe: said on the shelf, and nothing where it is for all', only.includes('>Only for Sunny Bakery<') && !tile.includes('Only for') && drawn(createElement(OnlyFor, { m: way })) === '', only);
   const beats = drawn(createElement(Beats, { m: way, all: [jam, way], stills: false, onRefused: () => undefined, onShow: () => undefined }));
   check('open: each shot in its order, and only one with a moment that is there leads on', (beats.match(/<li/g) ?? []).length === 4 && (beats.match(/<button/g) ?? []).length === 2 && ['The jar<', 'Nobody<', 'The jar again<', 'A lid<'].every((t, i, all) => beats.indexOf(t) > (i ? beats.indexOf(all[i - 1]) : 0)) && beats.includes('1 to 1.5 seconds'), beats);
   const real_ = real.filter((m) => m.kind === 'story');
