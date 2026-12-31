@@ -154,6 +154,12 @@ function ApprovedForYou({ v, by, before, busy, onTakeBack }: { v: number; by: Fo
         <span className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5 [overflow-wrap:anywhere]">
           <span><b className="font-medium">Approved by {by.name}, for you</b><span className="text-sub">{whenAt(by.at)}</span></span>
           <span className="text-sub">{by.looked ? `Looked at: ${by.looked}` : 'It did not say what it looked at.'}</span>
+          {by.despite?.map((d) => (
+            <span key={d.warning} data-despite="" className="mt-1 flex flex-col border-l border-warn/60 pl-2.5">
+              <span className="text-[12px] text-sub">Warning · {d.warning.replace(/_/g, ' ')}</span>
+              <span>Why it may stay: {d.reason}</span>
+            </span>
+          ))}
         </span>
         {onTakeBack && !sure && <Btn data-ask="take-back" disabled={!!busy} onClick={() => setSure(true)}>Take it back…</Btn>}
       </div>

@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Despite } from '../../lib/workshop';
 import { isDir, isFile, WriteRefused, type Writer } from '../actions/writes';
 import { realInside } from './save';
 import { readJson } from './sources';
@@ -34,9 +35,9 @@ export interface ModelRound {
 }
 
 /** An approval: the owner's click, or one their assistant made for them while they let it (server/workshop/assistant.ts),
- *  with its name and what it looked at. */
-export type ModelApproval = { v: number; at: string; by: 'owner' } | { v: number; at: string; by: 'assistant'; name: string; looked: string };
-export interface TakenBack { v: number; at: string; name: string; looked: string; back: string }
+ *  with its name, what it looked at and why each warning may stay. */
+export type ModelApproval = { v: number; at: string; by: 'owner' } | { v: number; at: string; by: 'assistant'; name: string; looked: string; despite?: Despite[] };
+export interface TakenBack { v: number; at: string; name: string; looked: string; despite?: Despite[]; back: string }
 
 export interface ModelMeta {
   id: string;
@@ -401,7 +402,9 @@ export function madeForYou(m: Pick<ModelMeta, 'approvals'>): Extract<ModelApprov
   const a = m.approvals.at(-1);
   if (a?.by !== 'assistant') return undefined;
   // (one written by hand may lack them)
-  return { ...a, name: typeof a.name === 'string' && a.name.trim() ? a.name : 'your assistant', looked: typeof a.looked === 'string' ? a.looked : '' };
+  const { despite, ...rest } = a;
+  const kept = Array.isArray(despite) ? despite.filter((d) => typeof d?.warning === 'string' && typeof d?.reason === 'string').map(({ warning, reason }) => ({ warning, reason })) : [];
+  return { ...rest, name: typeof a.name === 'string' && a.name.trim() ? a.name : 'your assistant', looked: typeof a.looked === 'string' ? a.looked : '', ...(kept.length ? { despite: kept } : {}) };
 }
 
 /** Takes an assistant's approval of the approved version back: the version waits for the owner again, and the one approved
@@ -411,7 +414,7 @@ export async function takeBack(id: string, v: number, w: Writer): Promise<ModelE
   const { entry, text: before } = await toChange(id);
   const a = madeForYou(entry.meta);
   if (!a || a.v !== v) throw new ModelRefused(`v${v} is not a version your assistant approved for you, or not the approved one any more: look again`);
-  return save(entry, before, { ...entry.meta, approvals: entry.meta.approvals.slice(0, -1), taken_back: [...(entry.meta.taken_back ?? []), { v, at: a.at, name: a.name, looked: a.looked, back: stamp() }] }, w, `take back the approval of v${v}`);
+  return save(entry, before, { ...entry.meta, approvals: entry.meta.approvals.slice(0, -1), taken_back: [...(entry.meta.taken_back ?? []), { v, at: a.at, name: a.name, looked: a.looked, ...(a.despite ? { despite: a.despite } : {}), back: stamp() }] }, w, `take back the approval of v${v}`);
 }
 
 /** Whether `rel` is a file of `dir`'s own, with no link on the way to it (`dir` itself may be one). */

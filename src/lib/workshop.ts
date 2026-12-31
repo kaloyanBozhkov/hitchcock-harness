@@ -100,10 +100,12 @@ export function againstApproving(v: { gates?: Gate[]; sheet: boolean; noSheet?: 
 /** "Let my assistant approve for me" (server/workshop/assistant.ts): whether it is on, and what the assistant is called. */
 export interface Assistant { on: boolean; name: string }
 export const ASSISTANT_NAME_MAX = 40;
-/** An approval an assistant made for the owner: who, what it looked at, when. */
-export interface ForYou { name: string; looked: string; at: string }
+/** A warning an assistant approved a version despite, in the check's own words, and why it may stay. */
+export interface Despite { warning: string; reason: string }
+/** An approval an assistant made for the owner: who, what it looked at, when, and the warnings it let stay. */
+export interface ForYou { name: string; looked: string; at: string; despite?: Despite[] }
 /** What the switch allows and what it does not, in the page's words. */
-export const ASSISTANT_MAY = 'It may approve a character’s new version for you, once every check has passed and it has said what it looked at. This switch allows nothing else: no spending money, no paid voices, no deleting.';
+export const ASSISTANT_MAY = 'It may approve a character’s new version for you, once no check has failed, and it says what it looked at and why any warning may stay. This switch allows nothing else: no spending money, no paid voices, no deleting.';
 export const TAKEN_BACK = (v: number): string => `v${v} waits for you again. Films that already have it keep theirs.`;
 
 /** Where a model stands, in one line for its page's title (`next`), its bar (`bar`) and its card on the list. The version

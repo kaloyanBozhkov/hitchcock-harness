@@ -1,9 +1,9 @@
 // npx tsx scripts/workshop-assistant-test.ts
 // "Let my assistant approve for me" (src/server/workshop/assistant.ts, `model.py approve`) on a temp library, with the
 // studio's own model.py: the switch is off until the owner's click, which only a page can send and which is logged; the
-// command is refused while it is off, for a sum, a version or a check that is not right, without a word on what was looked
-// at, and in a shell of the app's own agents; then the approval is named for what it is, on the page, the list, for casting
-// and in the bell. An approval, a switch or a log line written by hand opens nothing. Take it back: the version waits for
+// command is refused while it is off, for a sum, a version or a check that is not right, for a warning without a reason,
+// without a word on what was looked at, and in a shell of the app's own agents; then the approval is named for what it is,
+// on the page, the list, for casting and in the bell. An approval, a switch or a log line written by hand opens nothing. Take it back: the version waits for
 // the owner again and no assistant approves it a second time. The owner's own approvals, old files too, stay as they were.
 // What stands against approving is one rule in the app and in model.py: studio/tools/blender/fixtures/against-approving.json.
 // The temp folder is deleted after.
@@ -36,8 +36,8 @@ const json = <T = Record<string, unknown>>(file: string): T => JSON.parse(readFi
 const lines = (file: string): Record<string, unknown>[] => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : []);
 const sum = (file: string): string => `sha256:${createHash('sha256').update(readFileSync(file)).digest('hex')}`;
 
-interface Approval { v: number; at: string; by: string; name?: string; looked?: string }
-interface Meta { approvals: Approval[]; taken_back?: { v: number; name: string }[]; rounds: Record<string, unknown>[]; tags?: string[] }
+interface Approval { v: number; at: string; by: string; name?: string; looked?: string; despite?: object[] }
+interface Meta { approvals: Approval[]; taken_back?: { v: number; name: string; despite?: object[] }[]; rounds: Record<string, unknown>[]; tags?: string[] }
 const GATES = ['import', 'rig', 'face', 'scene'];
 const LOOKED = 'the turntable, the four sides and every check';
 
@@ -65,13 +65,14 @@ async function main(): Promise<void> {
   const log = () => lines(approvalsLog());
 
   /** The model's next version, written as publish and review_sheet.py leave it, then handed in. */
-  const handIn = (id: string, v: number, o: { gates?: Record<string, string>; asked?: string; noSheet?: boolean } = {}) => {
+  const handIn = (id: string, v: number, o: { gates?: Record<string, string>; stats?: object[]; asked?: string; noSheet?: boolean } = {}) => {
     py('next', id, ...(o.asked ? ['--asked', o.asked] : []));
     const at = path.join(dirOf(id), `v${v}`);
     put(path.join(at, `${id}-model-v${v}.blend`), `blend ${v}`);
     put(path.join(at, 'model.json'), { id, name: 'Grumpy Baker', version: v, made: '2026-12-31', height: 1.1, style: { id: 'cute', version: 2 }, provenance: { kind: 'built', by: 'modeler', base: null } });
     if (o.noSheet) { py('hand-in', id, '--no-sheet', 'the Mac was away'); return; }
     put(path.join(at, 'review', 'front.png'), `front ${v}`);
+    if (o.stats) put(path.join(at, 'review', 'stats.json'), { schema: 1, gates: o.stats });
     put(path.join(at, 'review', 'index.json'), {
       schema: 1, id, version: v, gates: o.gates ?? Object.fromEntries(GATES.map((k) => [k, 'pass'])),
       made_from: { [`${id}-model-v${v}.blend`]: sum(path.join(at, `${id}-model-v${v}.blend`)), 'model.json': sum(path.join(at, 'model.json')) },
@@ -81,8 +82,8 @@ async function main(): Promise<void> {
   };
   const make = (id: string, type = 'character') => py('new', id, '--name', 'Grumpy Baker', '--type', type, '--style', 'cute', '--asked', 'A grumpy baker');
   const filesOf = async (id: string, v: number): Promise<string> => (await workshopView(id))!.versions.find((x) => x.v === v)!.files!;
-  const approve = async (id: string, v: number, o: { files?: string; looked?: string; env?: Record<string, string> } = {}) =>
-    tool(['approve', id, '--v', String(v), '--files', o.files ?? (await filesOf(id, v)), '--looked', o.looked ?? LOOKED], o.env);
+  const approve = async (id: string, v: number, o: { files?: string; looked?: string; despite?: string[]; env?: Record<string, string> } = {}) =>
+    tool(['approve', id, '--v', String(v), '--files', o.files ?? (await filesOf(id, v)), '--looked', o.looked ?? LOOKED, ...(o.despite ?? []).flatMap((d) => ['--despite', d])], o.env);
 
   const PAGE = { host: 'localhost:8800', origin: 'http://localhost:8800', referer: 'http://localhost:8800/workshop', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'user-agent': 'Safari', cookie: 'hh_auth=secret' };
   const flip = async (body: unknown, headers: Record<string, string> = PAGE) => {
@@ -161,14 +162,33 @@ async function main(): Promise<void> {
   put(front, 'another picture');
   await no('files changed since the hand-in', await approve(id, 1), /not what was handed in/);
   put(front, wasFront);
-  for (const [what, o, said] of [['a failed check', { gates: { import: 'pass', rig: 'fail', face: 'pass', scene: 'pass' } }, /own yes\. Failed: Rig\./], ['a warning', { gates: { import: 'pass', rig: 'pass', face: 'warn', scene: 'pass' } }, /A warning: Face/], ['no review sheet', { noSheet: true }, /no review sheet/]] as const) {
+  for (const [what, o, said] of [['a failed check', { gates: { import: 'pass', rig: 'fail', face: 'pass', scene: 'pass' } }, /own yes\. Failed: Rig\./], ['a check that did not run', { gates: { import: 'pass', rig: 'pass', face: 'not_run', scene: 'pass' } }, /Not checked: Face/], ['no review sheet', { noSheet: true }, /no review sheet/]] as const) {
     const other = `other-${what.replace(/\W+/g, '-')}`;
     make(other);
     handIn(other, 1, o);
     await no(what, await approve(other, 1), said, other);
+    await no(`${what}, with a reason`, await approve(other, 1, { despite: ['Rig: it looks fine to me'] }), /--despite is for warnings only/, other);
     const v = (await workshopView(other))!.versions[0];
     check('…and the page warns the owner of the same, whose own yes it still is', (await approve(other, 1)).said.endsWith(lib.againstApproving({ gates: v.gates, sheet: !!v.items, noSheet: v.noSheet })!) && (await press(other, 'approve', { v: 1, files: v.files })).status === 200);
   }
+
+  // a harmless warning, as a character with its arms down has: named with a reason, or refused
+  const warned = 'arms-down';
+  const POSE = 'not a T-pose (arms 35° down): no landmark proportions for this kept rig';
+  make(warned);
+  handIn(warned, 1, { gates: { import: 'warn', rig: 'pass', face: 'pass', scene: 'pass' }, stats: [{ key: 'import', title: 'Import', result: 'warn', failed: [POSE], measures: [] }] });
+  for (const [what, despite, said] of [['a warning without a reason', [], /^refused: a warning is not answered/], ['a warning named, and no reason', ['not a T-pose'], /needs a reason/], ['a reason for a warning that is not there', ['not a T-pose: its arms hang', 'joint_collapse: fine'], /"joint_collapse: fine" names no warning/]] as const) {
+    const r = await approve(warned, 1, { despite: [...despite] });
+    check(`${what}: refused, the warning printed word for word, nothing approved`, r.code === 1 && said.test(r.said) && r.said.endsWith(`\n- Import: ${POSE}`) && !meta(warned).approvals.length && !log().some((l) => l.decision === 'approved'), r);
+  }
+  const REASON = 'its arms hang slightly, the rig check passed';
+  const despite = [{ warning: `Import: ${POSE}`, reason: REASON }];
+  const dr = await approve(warned, 1, { despite: [`not a T-pose: ${REASON}`] });
+  check('…with its reason: approved; the file, the log and the page have the warning and why it may stay', dr.code === 0 && [meta(warned).approvals[0].despite, log().at(-1)!.despite, (await workshopView(warned))!.versions[0].forYou?.despite].every((x) => JSON.stringify(x) === JSON.stringify(despite)) && (await castReady(warned))?.ready === true, [dr, (await workshopView(warned))!.versions[0].forYou]);
+  check('…and kept when it is taken back', (await press(warned, 'take-back', { v: 1 })).status === 200 && JSON.stringify(meta(warned).taken_back?.[0].despite) === JSON.stringify(despite) && tool(['look', warned]).code === 0);
+  // the rest reads the log and the bell from here on
+  put(approvalsLog(), log().filter((l) => l.model !== warned).map((l) => `${JSON.stringify(l)}\n`).join(''));
+  rmSync(path.join(harness, 'bell-inbox'), { recursive: true });
 
   // ---- approved, and said to be whose it is
   const r1 = await approve(id, 1);

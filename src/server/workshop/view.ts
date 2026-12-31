@@ -262,7 +262,7 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick 
   const a = m.approved === x.v ? madeForYou(m.meta) : undefined;
   return {
     v: x.v, round: r.n, asked: r.asked, by: r.by, askedAt: r.at, handed: r.handed ?? '', approved: x.approved, current: m.approved === x.v,
-    ...(files ? { files } : {}), ...(a ? { forYou: { name: a.name, looked: a.looked, at: a.at } } : {}), ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
+    ...(files ? { files } : {}), ...(a ? { forYou: { name: a.name, looked: a.looked, at: a.at, ...(a.despite ? { despite: a.despite } : {}) } } : {}), ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
     ...(notes ? { notes } : {}), ...(r.no_sheet ? { noSheet: r.no_sheet } : {}),
     ...(sheet.items ? { items: sheet.items } : {}), ...(sheet.problem ? { sheetProblem: sheet.problem } : {}),
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),
