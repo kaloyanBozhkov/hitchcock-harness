@@ -264,14 +264,16 @@ def _colours(given):
 
 
 def brand(i, web=None, colours=None, logo=None, outro=None, note=None):
-    is_none = lambda v: v.strip().lower() == 'none'
+    given = {k: v for k, v in dict(web=web, colours=colours, logo=logo, outro=outro, note=note).items() if v}
+    made = {k: v for k, v in given.items() if ' '.join([v] if isinstance(v, str) else v).strip().lower() != 'none'}       # the others are taken away
     def do(u, others):
-        made = {'web': web and (None if is_none(web) else web.strip()), 'colours': colours and (None if len(colours) == 1 and is_none(colours[0]) else _colours(colours)),
-                'outro': outro and (None if is_none(outro) else _moments([outro], others)[0]), 'note': note and (None if is_none(note) else ' '.join(note.split()))}
-        given = {'web': web, 'colours': colours, 'logo': logo, 'outro': outro, 'note': note}
-        its = {k: v for k, v in {**u['brand'], **{k: v for k, v in made.items() if given[k]}}.items() if v and not (k == 'logo' and logo)}
-        now = _checked({**u, 'brand': its, 'moments': _with(u['moments'], [its['outro']] if outro and 'outro' in its else [], [])})
-        return {**now, 'brand': {**its, 'logo': _logo(i, logo)}} if logo and not is_none(logo) else now       # copied once all the rest holds
+        its, moments = {k: v for k, v in u['brand'].items() if k not in given}, u['moments']
+        if 'web' in made: its['web'] = made['web'].strip()
+        if 'colours' in made: its['colours'] = _colours(made['colours'])
+        if 'note' in made: its['note'] = ' '.join(made['note'].split())
+        if 'outro' in made: its['outro'], moments = made['outro'], _with(moments, _moments([made['outro']], others), [])
+        now = _checked({**u, 'brand': its, 'moments': moments})
+        return {**now, 'brand': {**its, 'logo': _logo(i, made['logo'])}} if 'logo' in made else now                       # copied once all the rest holds
     return change(i, do)
 
 
