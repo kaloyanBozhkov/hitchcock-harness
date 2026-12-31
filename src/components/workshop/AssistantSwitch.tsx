@@ -2,12 +2,12 @@
 // "Let my assistant approve for me", at the foot of the Workshop's list: the owner's switch for an assistant of theirs
 // outside this app (server/workshop/assistant.ts), with its name. Off until they turn it on; its name is asked for
 // first, and is written on every approval it makes.
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { WorkshopList } from '@/server/workshop/view';
 import { Card, Switch } from '@/components/shell/atoms';
 import { ASSISTANT_MAY, ASSISTANT_NAME_MAX, type Assistant } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
-import { press } from './common';
+import { bringIntoView, press } from './common';
 
 export function AssistantSwitch({ list, again, className }: { list: WorkshopList; again: () => void; className?: string }) {
   const id = useId();
@@ -19,6 +19,8 @@ export function AssistantSwitch({ list, again, className }: { list: WorkshopList
   const name = typed ?? now.name;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // sent here by its address (/workshop#assistant): the card is drawn after the list is read, too late for the browser
+  useEffect(() => { if (window.location.hash === '#assistant') bringIntoView(document.getElementById('assistant'), false, true); }, []);
   async function flip() {
     if (!now.on && !name.trim()) { setError('Say first what your assistant is called.'); box.current?.focus(); return; }
     setBusy(true);

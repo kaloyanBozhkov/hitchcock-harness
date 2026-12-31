@@ -209,10 +209,13 @@ async function main(): Promise<void> {
   // ---- turned off: what is approved stays, nothing new is
   sw = await flip({ on: false });
   check('off again by a click: its name is kept for the next time, what it approved stays approved', sw.body.on === false && sw.body.name === 'Robin' && log().at(-1)!.on === false && (await castReady(id))?.ready === true, sw);
+  // meta.json's times are whole seconds, and a version handed in within the second of an approval does not wait
+  await new Promise((done) => setTimeout(done, Math.max(0, Date.parse(meta(id).approvals.at(-1)!.at) + 1000 - Date.now())));
   handIn(id, 2, { asked: 'a rounder belly' });
   await notLet('off again', id, 2);
   await flip({ on: true, name: 'Robin' });
-  check('on again: v2 is approved, and films get it', (await approve(id, 2)).code === 0 && (await castReady(id))?.v === 2 && (await castReady(id))?.ready === true);
+  const next = await approve(id, 2);
+  check('on again: v2 is approved, and films get it', next.code === 0 && (await castReady(id))?.v === 2 && (await castReady(id))?.ready === true, [next, await castReady(id), meta(id)]);
   check('…v1, approved before: going back to it is the owner\'s own', /refused/.test((await approve(id, 1)).said) && (await castReady(id))?.v === 2);
 
   // ---- Take it back
