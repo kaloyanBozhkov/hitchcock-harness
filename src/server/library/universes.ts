@@ -1,14 +1,15 @@
 // The owner's universes (<library>/universes/<id>/universe.json, src/lib/universe.ts). Read here only: studio/tools/blender/universe.py is the one
 // that writes them, and the app runs it (workshop/actions.ts). Its README section has the rules of the file; the two answer alike by
-// studio/tools/blender/fixtures/universe-cases.json. A file that can't be read is left out, and named. A character or a moment that is gone is skipped.
+// studio/tools/blender/fixtures/universe-cases.json. A file that can't be read is left out, and named. A character, a moment or a logo that is gone is skipped.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { projectName } from '../../lib/project';
-import { UNIVERSE_NAME_MAX, type BrokenUniverse, type Universe } from '../../lib/universe';
+import { UNIVERSE_NAME_MAX, type Brand, type BrokenUniverse, type Universe } from '../../lib/universe';
 import { isFile } from '../actions/writes';
-import { asRecord } from '../films/util';
+import { asRecord, asString } from '../films/util';
 import { modelsRoot } from './models';
-import { LIBRARY_ID, libraryRoot } from './store';
+import { readJson } from './sources';
+import { LIBRARY_ID, libraryRoot, mediaPath } from './store';
 
 export const universesRoot = (): string => path.join(libraryRoot(), 'universes');
 
@@ -23,7 +24,7 @@ const thing = (x: unknown): string => { const r = asRecord(x); return JSON.strin
 const each = (rule: Rule): Rule => (v) => Array.isArray(v) && v.every(rule) && new Set(v.map(thing)).size === v.length;
 const colour: Rule = (v) => { const c = asRecord(v); return !!c && Object.keys(c).length === 2 && text(40)(c.name) && like(/^#[0-9A-Fa-f]{6}$/)(c.hex); };
 
-const BRAND: Record<keyof Universe['brand'], Rule> = {
+const BRAND: Record<keyof Brand, Rule> = {
   web: (v) => text(200)(v) && like(/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/[!-~]*)?$/i)(v),
   colours: (v) => each(colour)(v) && (v as unknown[]).length >= 1 && (v as unknown[]).length <= 8,
   logo: like(/^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp)$/i),
@@ -41,6 +42,20 @@ function wrong(u: Record<string, unknown> | undefined, folder: string): string |
   const brand = asRecord(u.brand) ?? {};
   return odd(u, KEYS) ?? odd(brand, BRAND, 'brand.') ?? (u.id !== folder ? 'its id is not the name of its folder' : undefined)
     ?? (brand.outro !== undefined && !((u.moments ?? []) as unknown[]).includes(brand.outro) ? 'its outro is not one of its moments' : undefined);
+}
+
+/** The file, once nothing is wrong with it: its brand names a file in brand/ and one of its moments. */
+type Raw = Pick<Universe, 'id' | 'name'> & Partial<Omit<Universe, 'brand'>> & { brand?: Omit<Brand, 'logo' | 'outro'> & { logo?: string; outro?: string } };
+const cardOf = (moment: string): string => path.join(/*turbopackIgnore: true*/ libraryRoot(), 'moments', moment, 'card.json');
+
+/** The brand as a page shows it. `moments`: those that are there. */
+async function brandOf({ id: folder, brand: { logo, outro, ...rest } = {} }: Raw, moments: string[]): Promise<Brand> {
+  const file = logo && path.join(/*turbopackIgnore: true*/ universesRoot(), folder, 'brand', logo);
+  const st = file ? await fs.stat(file).catch(() => undefined) : undefined;
+  return {
+    ...rest, ...(file && st?.isFile() ? { logo: { path: mediaPath(file), v: Math.round(st.mtimeMs) } } : {}),
+    ...(outro && moments.includes(outro) ? { outro: { id: outro, name: asString((await readJson(cardOf(outro)))?.name)?.trim() || outro } } : {}),
+  };
 }
 
 /** As the tool reads it: a wrong byte, or a byte order mark, is no text of its own. */
@@ -61,12 +76,12 @@ export async function readUniverses(): Promise<{ universes: Universe[]; broken: 
     }
     const why = wrong(u, folder);
     if (why) return { id: folder, why };
-    const x = u as unknown as Partial<Universe> & Pick<Universe, 'id' | 'name'>;
+    const x = u as unknown as Raw;
     const [characters, moments] = await Promise.all([
       there(x.characters ?? [], (m) => path.join(/*turbopackIgnore: true*/ modelsRoot(), m, 'meta.json')),
-      there(x.moments ?? [], (m) => path.join(/*turbopackIgnore: true*/ libraryRoot(), 'moments', m, 'card.json')),
+      there(x.moments ?? [], cardOf),
     ]);
-    return { id: x.id, name: x.name, was: x.was ?? [], ...(x.style ? { style: x.style } : {}), characters, moments, brand: x.brand ?? {} };
+    return { id: x.id, name: x.name, was: x.was ?? [], ...(x.style ? { style: x.style } : {}), characters, moments, brand: await brandOf(x, moments) };
   }));
   return { universes: read.filter((u): u is Universe => !('why' in u)), broken: read.filter((u): u is BrokenUniverse => 'why' in u) };
 }

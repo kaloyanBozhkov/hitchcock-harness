@@ -3,7 +3,16 @@
 // names: the universe's name, or one it had before. Client-safe: no node imports.
 import { sameKey } from './project';
 
-export interface Brand { web?: string; colours?: { name: string; hex: string }[]; /** A file in the universe's brand/. */ logo?: string; /** One of its moments. */ outro?: string; note?: string }
+/** Every part may be missing, and one whose file is gone is. */
+export interface Brand {
+  web?: string;
+  colours?: { name: string; hex: string }[];
+  /** For the media route; `v` changes with the file. */
+  logo?: { path: string; v: number };
+  /** One of its moments, by the name on its card. */
+  outro?: { id: string; name: string };
+  note?: string;
+}
 export interface Universe {
   id: string;
   name: string;

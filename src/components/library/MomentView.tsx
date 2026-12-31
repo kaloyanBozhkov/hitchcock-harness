@@ -8,7 +8,7 @@ import { hush, onSoundStart } from '@/components/media/Sound';
 import { Tap } from '@/components/record/parts';
 import { IconChevronLeft } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
-import { Beats, long } from './Beats';
+import { Beats, long, OnlyFor } from './Beats';
 import { clipUrl } from './Loop';
 
 const big = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
@@ -94,6 +94,7 @@ function Body({ m, all, stills, onRefused, onShow }: Shown) {
         <div className="flex flex-col gap-2">
           <h2 id="moment-name" className="m-0 text-[22px] font-semibold leading-tight tracking-[-0.01em] [overflow-wrap:anywhere]">{m.name}</h2>
           <p className="m-0 text-[17px] leading-normal text-ink-2 [overflow-wrap:anywhere]">{m.means}</p>
+          <OnlyFor m={m} />
         </div>
         {way && <Beats key={m.id} m={m} all={all} stills={stills} onRefused={onRefused} onShow={onShow} />}
         <CopyName key={m.id} name={m.name} />

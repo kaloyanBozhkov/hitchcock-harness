@@ -15,6 +15,9 @@ const FRAME = 'relative block aspect-[4/5] overflow-hidden rounded-md border bor
 /** A shot that no moment goes with: its number. */
 const Empty = ({ n }: { n: number }) => <span className="absolute inset-0 flex items-center justify-center text-[13px] tabular-nums text-mute">{n}</span>;
 
+/** Whose it is, when it is only for one universe. */
+export const OnlyFor = ({ m }: { m: Moment }) => m.universe && <span data-only-for="" className="text-[13px] leading-normal text-ink-3 [overflow-wrap:anywhere]">Only for {m.universe}</span>;
+
 /** On the shelf. */
 export function WayTile({ m, all, onOpen }: { m: Moment; all: readonly Moment[]; onOpen: () => void }) {
   return (
@@ -31,6 +34,7 @@ export function WayTile({ m, all, onOpen }: { m: Moment; all: readonly Moment[];
           <span className="text-[15px] font-medium leading-snug text-ink [overflow-wrap:anywhere]">{m.name}</span>
           <span className="text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">{m.means}</span>
           <span className="text-[13px] leading-normal text-mute">{plural(m.beats.length, 'shot')}{m.seconds && `, ${long(m.seconds)}`}</span>
+          <OnlyFor m={m} />
         </span>
       </button>
     </li>

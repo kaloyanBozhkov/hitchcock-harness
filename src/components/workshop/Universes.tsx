@@ -7,6 +7,7 @@ import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { IconCheck, IconPlus } from '@/components/shell/icons';
 import { andWords, UNIVERSE_NAME_MAX, universesWith, type Universe } from '@/lib/universe';
 import { cn } from '@/lib/utils';
+import { Brand } from './Brand';
 import { bringIntoView, Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
 
 /** Whether a model is the owner's to decide on: a version, or a price. */
@@ -51,15 +52,18 @@ export function UniverseRow({ list, picked, onPick, onNew, making }: { list: Wor
 
 const styleName = (list: WorkshopList, id: string): string => list.styles.find((s) => s.id === id)?.name ?? id;
 
-/** The picked one, above its characters: its name, how many it has, its usual style. */
+/** The picked one, above its characters: its name, how many it has, its usual style, its brand. */
 export function UniverseHead({ list, u, n, onChange, changing }: { list: WorkshopList; u: Universe; n: number; onChange: () => void; changing: boolean }) {
   return (
-    <div data-universe-head={u.id} className="flex items-center justify-between gap-4">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{u.name}</h2>
-        <p className="m-0 text-[13px] leading-normal text-sub">{n === 0 ? 'no characters yet' : n === 1 ? '1 character' : `${n} characters`} · {u.style ? `usual style ${styleName(list, u.style)}` : 'no usual style yet'}</p>
+    <div data-universe-head={u.id} className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{u.name}</h2>
+          <p className="m-0 text-[13px] leading-normal text-sub">{n === 0 ? 'no characters yet' : n === 1 ? '1 character' : `${n} characters`} · {u.style ? `usual style ${styleName(list, u.style)}` : 'no usual style yet'}</p>
+        </div>
+        <Btn disabled={changing} onClick={onChange} className="flex-none max-[760px]:h-11 max-[760px]:px-4">Change</Btn>
       </div>
-      <Btn disabled={changing} onClick={onChange} className="flex-none max-[760px]:h-11 max-[760px]:px-4">Change</Btn>
+      <Brand u={u} />
     </div>
   );
 }

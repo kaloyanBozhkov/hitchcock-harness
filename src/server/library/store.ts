@@ -59,6 +59,12 @@ export function libraryRoot(): string {
   return cfg.library ?? path.join(cfg.driveRoot, 'library');
 }
 
+/** Where a file of the library is for the media route: from the studio on, where it lies in there. */
+export function mediaPath(file: string): string {
+  const rel = path.relative(harnessConfig().filmRepo, file);
+  return rel.startsWith('..') || path.isAbsolute(rel) ? file : rel;
+}
+
 export class LibraryUnavailable extends Error {
   constructor() {
     super(DRIVE_MISSING);
