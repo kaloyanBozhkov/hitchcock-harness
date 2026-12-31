@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react';
 import type { TaskCard } from '@/server/types';
 import type { JobLine } from '@/server/workshop/jobs';
 import type { WorkshopView } from '@/server/workshop/view';
+import { andWords } from '@/lib/universe';
 import { onceMoved, type Said } from '@/lib/workshop';
 import { useThread } from '@/components/data/thread';
 import { useUIActions } from '@/components/data/ui';
@@ -171,10 +172,11 @@ export function ModelPage() {
     void act('heard-voices', { round }, false, setVoiceFailed);
   };
   const next = view.discarded ? '' : standingOf(view).next;
+  const inside = view.universes.length ? ` · in ${andWords(view.universes)}` : '';
 
   return (
     <>
-      <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}`} phoneSub={`${view.styleName} · round ${view.rounds}`} />
+      <Header crumbs={crumbs} back={back} meta={`${view.styleName} · ${view.type} · round ${view.rounds}${inside}`} phoneSub={`${view.styleName} · round ${view.rounds}${inside}`} />
       <section className="box-border flex w-full max-w-[2400px] flex-col gap-5 px-6 pb-8 pt-6 max-[760px]:px-4 max-[760px]:pt-5">
         <LostLine lost={lost} />
         <StageTitle kicker={`Workshop · ${view.styleName} ${view.type}`} title={<span className="[overflow-wrap:anywhere]">{view.name}</span>} sub={next || undefined}
