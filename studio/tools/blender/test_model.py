@@ -1110,7 +1110,7 @@ class TestLibraryModel(Library):
             approvals=[{'v': 3, 'at': '2026-12-21T12:00:40Z', 'by': 'alma'}, {'v': 3, 'at': '2026-12-21T12:00:41Z', 'by': 'owner'}])
         self.assertEqual(model.meta_problems(bad), [
             'kind: one of model (got "face")',
-            'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, tags, note, voice, voices)',
+            'extra: not a meta key (a model has id, kind, name, type, style, made, rounds, approvals, taken_back, tags, note, voice, voices)',
             'rounds.0.at: a UTC time, YYYY-MM-DDTHH:MM:SSZ (got "2026-12-21 10:02")', 'rounds.0.by: one of owner, alma (got "me")',
             'rounds.0.n: 2 but it is round 1 (rounds run 1, 2, 3 ... in order)',
             'rounds.0.handed: missing (hand-in sets v, handed and sums together)',
@@ -1119,7 +1119,7 @@ class TestLibraryModel(Library):
             'rounds.1: open, but only the last round may be (a round is handed in before the next starts)',
             'rounds.2.at: 2026-12-21T11:04:00Z is before rounds.1.at (2026-12-21T11:05:00Z); times never go backwards',
             'rounds.2.v: 4 but round 3 makes v3 (each round makes one version)',
-            'approvals.0.by: one of owner (got "alma")',
+            'approvals.0.by: one of owner, assistant (got "alma")',
             'approvals.1.v: v3 is the approved version already (the approval before it)'])
         early = [{'v': 1, 'at': '2026-12-21T12:00:40Z', 'by': 'owner'}, {'v': 1, 'at': '2026-12-21T10:00:00Z', 'by': 'owner'}]
         self.assertEqual(model.meta_problems(dict(good, approvals=early)), [
@@ -1804,6 +1804,111 @@ class TestBench(Library):
         os.rmdir(source)
         os.symlink(elsewhere, source)
         refused('source/baker.glb')
+
+
+class TestApproveForMe(Library):
+    """`model.py approve`, for the user's own assistant: every way past the user's switch, the version's sum and its
+    checks is refused in one line and writes nothing; what gets through is named for what it is."""
+
+    CLEAN = {'gates': {'import': 'pass', 'rig': 'pass', 'face': 'pass', 'scene': 'pass'}, 'items': [{'key': 'turntable', 'files': [{'file': 'turntable.mp4'}, {'file': '../../meta.json'}]}]}
+
+    def setUp(self):
+        super().setUp()
+        self.harness = os.path.join(self.d, 'harness'); os.makedirs(self.harness)
+        env = mock.patch.dict(os.environ, HARNESS_DIR=self.harness, HARNESS_APP=self.d); env.start(); self.addCleanup(env.stop); os.environ.pop('HARNESS_AGENT', None)
+        self.new(); self.made(1); self.let('Robin')
+
+    def made(self, k, index=None):
+        """v<k> handed in, with a review sheet whose checks passed"""
+        self.run_tool('next', self.ID); self.version(k); v = os.path.join(self.folder, f'v{k}')
+        self.write(os.path.join(v, 'review', 'index.json'), json.dumps({**(index or self.CLEAN), 'made_from': model.made_from(self.ID, k, model._files(v)[0])}))
+        self.assertEqual(self.run_tool('hand-in', self.ID)[:2], (0, f'handed in: {self.ID} v{k}\n'))
+
+    def log(self, *lines):
+        with open(os.path.join(self.harness, 'workshop-approvals.jsonl'), 'a', encoding='utf-8') as fh:
+            fh.write(''.join((x if isinstance(x, str) else json.dumps(x)) + '\n' for x in lines))
+
+    def lines(self):
+        with open(os.path.join(self.harness, 'workshop-approvals.jsonl'), encoding='utf-8') as fh: return [json.loads(x) for x in fh if x.startswith('{"')]
+
+    def file(self, **data): self.write(os.path.join(self.harness, 'workshop-assistant.json'), json.dumps(data))
+    def let(self, name, on=True): self.log({'what': 'assistant', 'model': '', 'v': None, 'on': on, 'name': name, 'decision': 'clicked', 'origin': {}}); self.file(on=on, name=name)
+    def sum(self, k=1): return model.handed_in_as(self.meta()['rounds'][k - 1]['sums'])
+    def approve_(self, v=1, files=None, looked='The turntable and both close-ups', ref=None): return self.run_tool('approve', ref or self.ID, '--v', str(v), '--files', files or self.sum(), '--looked', looked)
+
+    def refused(self, why, *a, code=1, **k):
+        """refused in one line that says why; nothing written, neither in the model nor in the log nor for the bell"""
+        before = self.meta(), self.lines(); got = self.approve_(*a, **k)
+        self.assertEqual((got[0], got[1]), (code, ''), got); self.assertIn(why, got[2]); self.assertEqual(len(got[2].strip().split('\n')), 1, got[2]); self.assertEqual((self.meta(), self.lines()), before); self.assertFalse(os.path.exists(os.path.join(self.harness, 'bell-inbox')))
+
+    def test_approved_by_its_own_name(self):
+        code, out, err = self.approve_(looked='The turntable,\nboth  close-ups'); self.assertEqual((code, out, err), (0, f'approved: {self.ID} v1, by Robin for the user\n', ''))
+        a = self.meta()['approvals']; self.assertEqual([{k: v for k, v in x.items() if k != 'at'} for x in a], [{'v': 1, 'by': 'assistant', 'name': 'Robin', 'looked': 'The turntable, both close-ups'}]); self.assertEqual(self.run_tool('check', self.ID)[0], 0)
+        line = self.lines()[-1]; self.assertEqual({k: line[k] for k in ('model', 'v', 'files', 'by', 'name', 'looked', 'decision')}, {'model': self.ID, 'v': 1, 'files': self.sum(), 'by': 'assistant', 'name': 'Robin', 'looked': 'The turntable, both close-ups', 'decision': 'approved'})
+        box = os.path.join(self.harness, 'bell-inbox'); (name,) = os.listdir(box)
+        with open(os.path.join(box, name), encoding='utf-8') as fh: self.assertEqual({k: v for k, v in json.load(fh).items() if k != 'at'}, {'film': 'library', 'kind': 'info', 'title': 'Robin approved Grumpy baker v1 for you', 'link': f'/workshop/{self.ID}'})
+        got = self.approve_(); self.assertEqual(got[0], 1); self.assertIn('v1 is approved already', got[2])
+
+    def test_only_while_the_user_lets_it(self):
+        """the switch's file and the user's last click in the log, both, for one name; and nobody the app runs"""
+        nobody = 'nobody lets an assistant approve here'; log = os.path.join(self.harness, 'workshop-approvals.jsonl'); path = os.path.join(self.harness, 'workshop-assistant.json')
+        self.let('Robin', on=False); self.refused(nobody)
+        self.file(on=True, name='Robin'); self.refused(nobody)                                             # the file written by hand
+        self.let('Robin'); self.file(on=False, name='Robin'); self.refused(nobody)
+        for data in ({'on': True, 'name': 'Alma'}, {'on': 'true', 'name': 'Robin'}, {'on': 1, 'name': 'Robin'}, {'on': True}, [], 'on'): self.write(path, json.dumps(data)); self.refused(nobody)
+        os.remove(path); self.refused(nobody)
+        self.let('Robin'); self.log({'what': 'assistant', 'model': '', 'on': True, 'name': 'Robin', 'decision': 'refused'}); self.assertEqual(model.assistant_let(), 'Robin')
+        self.log('{', '[]', '7', {'what': 'assistant', 'on': False, 'name': 'Robin', 'decision': 'clicked'}); self.refused(nobody)
+        self.log({'what': 'assistant', 'on': False, 'name': 'Robin', 'decision': 'not made'}); self.assertEqual(model.assistant_let(), 'Robin')
+        with open(log, 'w', encoding='utf-8') as fh: fh.write('')
+        self.refused(nobody)
+        self.log({'what': 'assistant', 'on': True, 'name': 'Robin', 'decision': 'refused'}, {'what': 'voice', 'on': True, 'name': 'Robin', 'decision': 'clicked'}, {'on': True, 'name': 'Robin', 'decision': 'clicked'}); self.refused(nobody)
+        self.let('Robin')
+        with mock.patch.dict(os.environ, HARNESS_AGENT='app'): self.refused("not for the app's own agents")
+
+    def test_only_what_was_looked_at(self):
+        self.refused('--looked says what you looked at', looked='  \n '); self.refused('--looked says what you looked at', looked='x' * 1001)
+        self.refused('is not the version of that sum', files='sha256:' + '0' * 64)
+        blend = os.path.join(self.folder, 'v1', f'{self.ID}-model-v1.blend'); was = self.sum(); self.write(blend, 'EVIL'); self.refused('v1 is not what was handed in'); self.write(blend, '')
+        self.write(os.path.join(self.folder, 'v1', 'more.txt'), 'x'); self.refused('v1 is not what was handed in'); os.remove(os.path.join(self.folder, 'v1', 'more.txt'))
+        rounds = self.meta()['rounds']; self.write(blend, 'EVIL'); rounds[0]['sums'][os.path.basename(blend)] = model.file_sum(blend); self.meta(rounds=rounds); self.refused('is not the version of that sum', files=was)      # its sums rewritten with it
+
+    def test_only_a_characters_newest_version_that_waits(self):
+        self.refused('v2 is not handed in', v=2); self.refused('v0 is not handed in', v=0); self.refused('no such model', ref='nobody', code=2); self.refused('no such model', ref='../models/' + self.ID, code=2); self.refused('no such model', ref=self.folder, code=2)
+        self.notes(); self.refused('round 2 is open'); self.made(2); self.refused('v2 is the newest'); self.approve(1); self.assertEqual(self.approve_(v=2, files=self.sum(2))[0], 1)
+        self.meta(approvals=[]); self.meta(tags=['discarded']); self.refused('is discarded', v=2, files=self.sum(2)); self.meta(tags=[])
+        self.meta(type='prop'); self.refused('a prop waits', v=2, files=self.sum(2)); self.meta(type='character')
+        self.meta(taken_back=[{'v': 2, 'at': model.now(), 'name': 'Robin', 'looked': 'x', 'back': model.now()}]); self.refused('took the approval of v2 back', v=2, files=self.sum(2)); self.meta(taken_back=[])
+        other = os.path.join(self.d, 'library', 'models', 'other'); os.symlink(self.folder, other); self.refused('is a link to another place', ref='other', files=self.sum(2)); os.remove(other)
+        self.assertEqual(self.approve_(v=2, files=self.sum(2))[0], 0)
+
+    def test_a_check_that_failed_or_no_sheet_is_the_users(self):
+        for gates, why in (({'rig': 'fail'}, 'Failed: Rig.'), ({'rig': 'warn'}, 'A warning: Rig.'), ({'rig': 'not_run'}, 'Not checked: Rig.')):
+            k = len(self.meta()['rounds']) + 1; self.notes(); self.made(k, {**self.CLEAN, 'gates': {**self.CLEAN['gates'], **gates}}); self.refused(f"v{k} waits for the user's own yes. {why}", v=k, files=self.sum(k))
+        self.notes(); self.run_tool('next', self.ID); self.version(5); self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'Blender stopped')[0], 0); self.refused('It has no review sheet of its own.', v=5, files=self.sum(5))
+
+    def test_one_that_cannot_be_written_down_is_not_made(self):
+        os.remove(log := os.path.join(self.harness, 'workshop-approvals.jsonl')); self.let('Robin'); before = self.meta()
+        with mock.patch.object(model, '_log_approval', side_effect=OSError('full')): self.assertRaisesRegex(model.ModelError, 'nothing approved', model.approve_for_owner, self.ID, 1, self.sum(), 'x')
+        with mock.patch.object(model, 'replace_held', side_effect=model.Changed('meta.json changed')): self.assertRaisesRegex(model.ModelError, 'changed', model.approve_for_owner, self.ID, 1, self.sum(), 'x')
+        self.assertEqual(self.meta(), before); self.assertEqual([x['decision'] for x in self.lines()], ['clicked', 'approved', 'not made']); self.assertTrue(log)
+
+    def test_the_rule_is_the_pages(self):
+        with open(os.path.join(HERE, 'fixtures', 'against-approving.json'), encoding='utf-8') as fh: cases = json.load(fh)['cases']
+        self.assertGreater(len(cases), 15)
+        for i, c in enumerate(cases):
+            top = os.path.join(self.d, f'case-{i}'); v = os.path.join(top, 'v1'); self.write(os.path.join(v, 'model.json'), json.dumps(c.get('record', {})))
+            for key, name in (('index', 'index.json'), ('stats', 'stats.json')):
+                if key in c: self.write(os.path.join(v, 'review', name), c[key] if isinstance(c[key], str) else json.dumps(c[key]))
+            self.assertEqual(model.against_approving(top, {'v': 1, **({'no_sheet': c['no_sheet']} if 'no_sheet' in c else {})}), c['against'], c['what'])
+
+    def test_look_says_what_there_is_to_judge(self):
+        code, out, _ = self.run_tool('look', self.ID); self.assertEqual(code, 0); self.assertEqual(out.split('\n')[1:-1], [f'files: {self.sum()}', 'asked: A grumpy baker, flour on his apron', f'look at: {self.folder}/v1/review/turntable.mp4', 'against it: nothing', 'it waits for a yes'])
+        self.approve(1); self.assertIn('it waits for no yes (approved)', self.run_tool('look', self.ID, '--v', '1')[1]); self.assertEqual(self.run_tool('look', self.ID, '--v', '3')[::2], (1, 'refused: v3 is not handed in\n'))
+
+    def test_an_approval_says_whose_it_is(self):
+        good = {'v': 1, 'at': model.now(), 'by': 'assistant', 'name': 'Robin', 'looked': 'x'}; bad = lambda **k: [p for p in model.meta_problems(dict(self.meta(), approvals=[{a: b for a, b in {**good, **k}.items() if b is not None}]))]
+        self.assertEqual(bad(), []); self.assertIn('approvals.0.name: missing', bad(name=None)[0]); self.assertIn('approvals.0.looked: missing', bad(looked=None)[0]); self.assertEqual(keys(bad(by='owner')), ['approvals.0.name', 'approvals.0.looked']); self.assertEqual(bad(by='owner', name=None, looked=None), []); self.assertIn('one of owner, assistant', bad(by='alma')[0])
 
 
 if __name__ == '__main__':

@@ -41,7 +41,7 @@ the block and not at its name. Bones, vertex groups, shape keys' own names and a
 character's, and its records name them: they stay. The written file is opened again and must hold the same things under the
 new names (facts()), else nothing is kept. --build puts it in the fast lane: it renders nothing.
 Tested by tools/blender/test_cast_model.py (plain Python, Blender stood in for) and scripts/workshop-cast-test.ts."""
-import contextlib, fcntl, glob, hashlib, json, os, re, secrets, shutil, signal, subprocess, sys, time
+import contextlib, fcntl, glob, json, os, re, secrets, shutil, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -335,10 +335,7 @@ def _round(meta, v):
     return next(r for r in meta['rounds'] if r.get('v') == v)
 
 
-def handed_in_as(sums):
-    """One sum over a version's sums, as the app's handedInAs (src/server/library/models.ts) makes it"""
-    pairs = [[k, sums[k]] for k in sorted(sums, key=lambda s: s.encode('utf-16-be'))]     # JavaScript's order
-    return 'sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+handed_in_as = models.handed_in_as
 
 
 def film_style(film):

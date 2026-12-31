@@ -11,6 +11,8 @@ tools/blender/README.md, Models.
     python tools/blender/model.py new <id> --name <name> --type character|prop --style <id> --asked "<brief>" [--start build|generate|refine] [--by owner|alma]
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
     python tools/blender/model.py hand-in <id | models/<id> folder> [--no-sheet "<why>"]
+    python tools/blender/model.py look <id> [--v <n>]
+    python tools/blender/model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>"   (the user's own assistant's, never Alma's)
     python tools/blender/model.py bench <id | models/<id> folder> [--height <m>]
     python tools/blender/model.py base <id | models/<id> folder> --from <a model file | library:<id>@v<n>> [--provenance <json>]
     python tools/blender/model.py publish <id | models/<id> folder> --bench-version <k>
@@ -28,7 +30,7 @@ credits --film prints the credit lines the models pinned in blender/cast.json ow
 model's base too), sorted, each once; --json prints [{tag, cid, version, title, author, licence, url, line}].
 A library model, <library>/models/<id>/ with its meta.json, is made in rounds, one version folder v<N>/ each. A version
 is open until it is handed in; from then on it is locked and every change goes into v<N+1>. An approved version is a
-locked one the owner approved, in the app (there is no command for it); films pin it. (The rule's one home:
+locked one the owner approved, by a click in the app, or an assistant of theirs for them while they let it (approve); films pin it. (The rule's one home:
 tools/blender/README.md, Library models.)
 new makes the model's folder, source/ and meta.json, with round 1 open. next prints the folder to write into (the open
 version, made when it is not there yet) and, on a second line, why; it never gives a locked one. It is refused while the
@@ -36,6 +38,15 @@ latest version waits for the owner's review; on an approved model it needs --ask
 hand-in locks the open version, once its model.json passes the check, it holds no symbolic link and it has a review sheet
 of itself as it is (review_sheet.py; --no-sheet "<why>" lets it through without one, and the round keeps the reason),
 records the sums of its files and asks for the owner's review. meta.json is written under meta.json.lock, which the app takes too.
+look prints a handed-in version for whoever is to judge it: its files' sum, the pictures of its review sheet, what stands
+against approving it (the page's own words) and whose turn it is.
+approve is for an assistant the owner has outside this app, and works only while they let it: the switch "Let my assistant
+approve for me" on the Workshop page, which only their click turns on. It is no command of Alma's, her Modeler's or any agent
+of the app's (scripts/workshop-approve-hook.py refuses it). It approves a character's newest version, handed in and waiting,
+whose files are still those of --files (look prints the sum), with every check passed and its review sheet there, once --looked
+says what was looked at; never a version the owner took back. The approval is named for what it is: by "assistant", with
+its name and those words, in meta.json and in the app's log of approvals, where it counts only after the owner's own click
+on the switch. It spends nothing, chooses no voice, deletes nothing and casts nobody. The bell says it, once.
 bench prints the model's bench, <model>/bench/, and on a second line whether it was made: its working film, a Blender
 film with one character, C01, in the model's style, where every Blender tool and fal_tts.py run as in a film (a new
 one needs --height; an existing one is kept as it is, given only the cards file one from before #115 lacks). It is never
@@ -1249,6 +1260,7 @@ META = {
     'made': SCHEMA['made'],
     'rounds': Leaf(REQUIRED, 'a list of one or more rounds', _is(list, len), None),
     'approvals': Leaf(REQUIRED, 'a list of approvals (empty when there is none)', _is(list), None),
+    'taken_back': Leaf(None, 'a list of the approvals the owner took back', _is(list), None),
     'tags': Leaf(None, 'a list of strings', _is(list, lambda v: all(isinstance(t, str) for t in v)), None),
     'note': text(None, 400),
     'voice': _block(None, 'voice_id, voice_type, model, fal, preview, source, at and by'),
@@ -1288,7 +1300,8 @@ ROUND = {
                  _is(dict, lambda v: all(k and isinstance(x, str) and SUM.fullmatch(x) for k, x in v.items())), None),
     'no_sheet': text(None, 4000),
 }
-APPROVAL = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'by': one_of(REQUIRED, 'owner')}
+APPROVAL = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'by': one_of(REQUIRED, 'owner', 'assistant'), 'name': text(None, 40), 'looked': text(None, 1000)}
+TAKEN = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'name': text(REQUIRED, 40), 'looked': text(REQUIRED, 1000), 'back': _stamp(REQUIRED)}   # an assistant's approval the owner took back, in the app
 
 
 def _later(times, key, value, out):
@@ -1388,6 +1401,9 @@ def meta_problems(data, where=None):
             out.append(f'approvals.{i}: an object with {", ".join(APPROVAL)} (got {got(a)})')
             continue
         walk(a, APPROVAL, f'approvals.{i}.', 'an approval', out, 'approval key', 'an approval has v, at and by')
+        own = a.get('by') == 'owner'
+        out += [f'approvals.{i}.{key}: ' + ('only an assistant\'s approval has it' if own else 'missing (an assistant\'s approval says its name and what it looked at)')
+                for key in ('name', 'looked') if a.get('by') in ('owner', 'assistant') and (key in a) == own]
         _later(times, f'approvals.{i}.at', a.get('at'), out)
         v = valid(a, APPROVAL, 'v')
         if v is None:
@@ -1400,6 +1416,13 @@ def meta_problems(data, where=None):
         elif stamp(a.get('at')) and stamp(a['at']) < stamp(handed[v]):
             out.append(f'approvals.{i}.at: {a["at"]} is before v{v} was handed in ({handed[v]}); times never go backwards')
         before = v
+    for i, a in enumerate(valid(data, META, 'taken_back') or []):
+        if not isinstance(a, dict):
+            out.append(f'taken_back.{i}: an object with {", ".join(TAKEN)} (got {got(a)})')
+            continue
+        walk(a, TAKEN, f'taken_back.{i}.', 'an approval taken back', out, 'key', 'one has v, at, name, looked and back')
+        if valid(a, TAKEN, 'v') is not None and int(a['v']) not in handed:
+            out.append(f'taken_back.{i}.v: v{int(a["v"])} was not handed in')
     _voices(data, out)
     folder = os.path.basename(os.path.dirname(os.path.abspath(where))) if where else None
     if folder and isinstance(data.get('id'), str) and data['id'] != folder:
@@ -1688,6 +1711,219 @@ def hand_in(folder, no_sheet=None):
     except Changed as e:
         raise ModelError(f'refused: {e}') from None
     return k
+
+
+def handed_in_as(sums):
+    """One sum over a version's sums, as the app's handedInAs (src/server/library/models.ts) makes it"""
+    pairs = [[k, sums[k]] for k in sorted(sums, key=lambda s: s.encode('utf-16-be'))]     # JavaScript's order
+    return 'sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+
+# ---- what stands against approving a version: the page's rule (src/lib/workshop.ts againstApproving, over what
+# src/server/workshop/view.ts reads), once more here. One list of cases holds both to it: fixtures/against-approving.json
+_RESULTS = ('pass', 'warn', 'fail', 'not_run', 'n/a')
+_RANK = ('n/a', 'pass', 'not_run', 'unknown', 'warn', 'fail')
+_TITLES = {'import': 'Import', 'rig': 'Rig', 'face': 'Face', 'scene': 'Figure check'}
+_obj = lambda v: v if isinstance(v, dict) else {}
+_result = lambda v: v if isinstance(v, str) and v in _RESULTS else 'unknown'
+_said = lambda v: v if isinstance(v, str) and v.strip() else None
+
+
+def _json(path):
+    """A file's JSON object, or None"""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _sheet(folder, k):
+    """v<k>'s review sheet as (index, stats); None when there is none, or none this reader knows"""
+    top = os.path.join(folder, f'v{k}', REVIEW)
+    index = _json(os.path.join(top, 'index.json'))
+    schema = index and index.get('schema')
+    if index is None or (isinstance(schema, (int, float)) and not isinstance(schema, bool) and schema > 1):
+        return None
+    return index, _json(os.path.join(top, 'stats.json')) or {}
+
+
+def _gates(sheet, record):
+    """A version's checks as [(title, result)]: its sheet's, the worse word of the two files; without one, its record's"""
+    index, stats = sheet or ({}, {})
+    words, out = _obj(index.get('gates')), {}
+    for g in map(_obj, stats['gates'] if isinstance(stats.get('gates'), list) else ()):
+        key = _said(g.get('key'))
+        if key:
+            r = _result(g.get('result'))
+            other = _result(words[key]) if key in words else r
+            out.setdefault(key, []).append((_said(g.get('title')) or _TITLES.get(key, key), max(r, other, key=_RANK.index)))
+    for key, r in words.items():
+        out.setdefault(key, [(_TITLES.get(key, key), _result(r))])
+    if out:
+        return [x for xs in out.values() for x in xs]
+    c, own = _obj(record.get('checks')), _obj(record.get('rig')).get('kind') == 'own'
+    run = lambda key: _result('not_run' if c.get(key) is None else c[key])
+    return [(_TITLES['import'], run('proportions')), (_TITLES['rig'], 'n/a' if own else run('weights')), (_TITLES['face'], run('mouth')),
+            ('Clip check', run('weights')) if own else (_TITLES['scene'], 'n/a' if record.get('kind') == 'prop' else 'unknown')]
+
+
+def against_approving(folder, r):
+    """What stands against approving the handed-in version of round r, in the page's words; None when nothing does"""
+    k, bare = int(r['v']), r.get('no_sheet')
+    sheet = _sheet(folder, k)
+    gates = _gates(None if bare else sheet, _json(os.path.join(folder, f'v{k}', 'model.json')) or {})
+    of = lambda *want: ', '.join(title for title, result in gates if result in want)
+    lines = [f'{word}: {titles}' for word, titles in (('Failed', of('fail')), ('A warning', of('warn')), ('Not checked', of('not_run')), ('Not known', of('unknown'))) if titles]
+    if not lines and not of('pass'):
+        lines = ['Nothing here needed a check']
+    return ' '.join(([' · '.join(lines) + '.'] if lines else [])
+                    + (['It has no review sheet of its own.'] if bare else ['It has no review sheet.'] if sheet is None else [])) or None
+
+
+# ---- the user's own assistant, who may approve for them while they let it (approve; src/server/workshop/assistant.ts)
+APPROVALS_LOG, ASSISTANT_FILE = 'workshop-approvals.jsonl', 'workshop-assistant.json'
+NOT_LET = ('refused: nobody lets an assistant approve here. The user turns that on with their own click, "Let my assistant approve for me" on the '
+           'Workshop page; until then a version waits for their own yes')
+
+
+def assistant_let():
+    """The name of the assistant the user lets approve for them: the switch's file and their last click on it in the app's
+    log say so, both, for one name. ModelError when they do not, or when this runs for an agent of the app's own."""
+    if os.environ.get('HARNESS_AGENT'):
+        raise ModelError('refused: this is not for the app\'s own agents. Whoever builds a model, or sends who does, never approves it')
+    harness, clicks = _fallib()._harness_dir(), []
+    try:
+        with open(os.path.join(harness, APPROVALS_LOG), encoding='utf-8') as fh:
+            lines = fh.read().split('\n')
+    except (OSError, ValueError):
+        lines = []
+    for line in lines:
+        try:
+            x = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(x, dict) and x.get('what') == 'assistant':
+            if x.get('decision') == 'clicked':
+                clicks.append(x)
+            elif x.get('decision') == 'not made' and clicks:
+                clicks.pop()
+    file, click = _json(os.path.join(harness, ASSISTANT_FILE)) or {}, clicks[-1] if clicks else {}
+    name = _said(file.get('name'))
+    if not (file.get('on') is True and click.get('on') is True and name and click.get('name') == name):
+        raise ModelError(NOT_LET)
+    return name
+
+
+def _log_approval(line):
+    """One line in the app's log of approvals, on the disk when this returns"""
+    harness = _fallib()._harness_dir()
+    at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    with open(os.path.join(harness, APPROVALS_LOG), 'a', encoding='utf-8') as fh:
+        fh.write(json.dumps({'at': at, **line, 'origin': {'command': 'model.py approve'}}, ensure_ascii=False) + '\n')
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _waits(meta, state):
+    """Whether the newest version is the user's to decide on: handed in, and nothing approved since (view.ts waitsFor)"""
+    last = meta['approvals'][-1] if meta['approvals'] else None
+    return state['status'] == 'in review' and not (last and stamp(last['at']) >= stamp(meta['rounds'][-1]['handed']))
+
+
+def _may_approve(folder, v, files):
+    """The model as (meta, before), when an assistant may approve its v<v> with these files; ModelError says why not"""
+    meta, state, before = _library(folder)
+    locked_, r = state['lockedThrough'], next((r for r in meta['rounds'] if r.get('v') == v), None)
+    if r is None:
+        raise ModelError(f'refused: v{v} is not handed in' + (f'; the newest that is, is v{locked_}' if locked_ else ''))
+    if meta['type'] != 'character':
+        raise ModelError('refused: only a character\'s version is approved this way; a prop waits for the user\'s own yes')
+    if 'discarded' in (meta.get('tags') or []):
+        raise ModelError(f'refused: {meta["id"]} is discarded')
+    if any(int(t['v']) == v for t in meta.get('taken_back') or []):
+        raise ModelError(f'refused: the user took the approval of v{v} back; it waits for their own yes')
+    if v in state['approvedVersions']:
+        raise ModelError(f'refused: v{v} is approved already' + ('' if state['approved'] == v else '; going back to it is the user\'s own click'))
+    if v != locked_ or not _waits(meta, state):
+        raise ModelError(f'refused: v{v} does not wait for a yes: ' + (f'v{locked_} is the newest' if v != locked_ else f'round {len(meta["rounds"])} is open' if state['status'] == 'draft' else 'another version was approved since it was handed in'))
+    if files != handed_in_as(r['sums']):
+        raise ModelError(f'refused: v{v} is not the version of that sum; look at it again (model.py look {meta["id"]})')
+    probs = _version(folder, meta, v) + _changed(folder, v, r)[0]
+    if probs:
+        raise ModelError(f'refused: v{v} is not what was handed in: {"; ".join(probs[:3])}')
+    against = against_approving(folder, r)
+    if against:
+        raise ModelError(f'refused: v{v} waits for the user\'s own yes. {against}')
+    return meta, before
+
+
+def approve_for_owner(ref, v, files, looked):
+    """The user's own assistant approves the newest version for them, as the docstring at the top says: logged first, then
+    written, both under meta.json's lock. Returns (the assistant's name, a note when the bell could not be told). NoModel,
+    ModelError."""
+    assistant_let()                                               # before a word about the model
+    folder = os.path.join(models_root(), ref) if SLUG.fullmatch(ref) else None
+    if not folder or not os.path.isfile(os.path.join(folder, META_FILE)):
+        raise NoModel(f'no such model in the library: {ref}')
+    if not _unlinked(models_root(), folder):
+        raise ModelError(f'refused: {ref} is a link to another place')
+    looked = _one_line(looked or '')
+    if not looked or not APPROVAL['looked'].ok(looked):
+        raise ModelError('refused: --looked says what you looked at, in 1 to 1000 characters')
+    try:
+        with locked(os.path.join(folder, META_FILE)):
+            name = assistant_let()                                # as it is now: the switch may have been turned off meanwhile
+            meta, before = _may_approve(folder, v, files)
+            meta['approvals'].append({'v': v, 'at': now(), 'by': 'assistant', 'name': name, 'looked': looked})
+            _checked(meta)
+            line = {'model': meta['id'], 'v': v, 'files': files, 'by': 'assistant', 'name': name, 'looked': looked}
+            try:
+                _log_approval({**line, 'decision': 'approved'})
+            except OSError as e:
+                raise ModelError(f'refused: it could not be written into the app\'s log of approvals ({e}); nothing approved') from None
+            try:
+                replace_held(os.path.join(folder, META_FILE), before, _dump(meta))
+            except BaseException as e:
+                _log_approval({**line, 'decision': 'not made', 'why': str(e)})
+                raise
+    except Changed as e:
+        raise ModelError(f'refused: {e}') from None
+    return name, _tell_bell(meta, v, name)
+
+
+def _tell_bell(meta, v, name):
+    """One quiet line in the app's bell (scripts/notify-add.ts); why not, when it cannot be written: the approval stands"""
+    box = os.path.join(_fallib()._harness_dir(), 'bell-inbox')
+    file = f'{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%S}-{os.getpid()}-approved.json'
+    title = f'{name} approved {_one_line(meta["name"])} v{v} for you'
+    try:
+        os.makedirs(box, exist_ok=True)
+        with open(os.path.join(box, f'.{file}.tmp'), 'w', encoding='utf-8') as fh:
+            json.dump({'film': 'library', 'kind': 'info', 'title': title, 'link': f'/workshop/{meta["id"]}', 'at': now()}, fh, ensure_ascii=False)
+        os.rename(os.path.join(box, f'.{file}.tmp'), os.path.join(box, file))
+    except OSError as e:
+        return f'the bell could not be told ({e})'
+    return None
+
+
+def look(ref, v=None):
+    """A handed-in version (default the newest) for whoever is to judge it, as lines. NoModel, ModelError."""
+    folder = model_folder(ref)
+    meta, state, _ = _library(folder)
+    k = v or state['lockedThrough']
+    r = next((r for r in meta['rounds'] if r.get('v') == k and k), None)
+    if r is None:
+        raise ModelError(f'refused: v{v} is not handed in' if v else 'refused: no version is handed in yet')
+    sheet, top = _sheet(folder, k), os.path.join(folder, f'v{k}', REVIEW)
+    files = [_said(_obj(f).get('file')) for i in (sheet or ({}, {}))[0].get('items') or [] for f in _obj(i).get('files') or []]
+    changed = _changed(folder, k, r)[0]
+    waits = k == state['lockedThrough'] and _waits(meta, state)
+    return [f'{meta["id"]} v{k} · {meta["name"]}, a {meta["type"]} in the style {meta["style"]}', f'files: {handed_in_as(r["sums"])}',
+            f'asked: {_one_line(r["asked"])}', *(f'look at: {os.path.join(top, f)}' for f in dict.fromkeys(files) if f and _PLAIN(f)),
+            f'against it: {" ".join([*changed, against_approving(folder, r) or ""]).strip() or "nothing"}',
+            'it waits for a yes' if waits else f'it waits for no yes ({"approved" if k in state["approvedVersions"] else state["status"]})']
 
 
 def _sheet_command(folder, model_id):
@@ -2345,7 +2581,7 @@ def _credits(film, as_json):
 
 
 def _library_command(A):
-    """new, next, hand-in, bench, base or publish: their lines, or why not (exit 1 refused, 2 no such model)."""
+    """new, next, hand-in, look, approve, bench, base or publish: their lines, or why not (exit 1 refused, 2 no such model)."""
     try:
         if A.command == 'new':
             print(new_model(A.id, A.name, A.type, A.style, A.asked, A.start, A.by))
@@ -2366,6 +2602,11 @@ def _library_command(A):
             folder = model_folder(A.ref)
             n_, k = publish_bench(folder, A.bench_version)
             print(f'published: {os.path.basename(os.path.abspath(folder))} v{n_} from bench {BENCH_CID} v{k}')
+        elif A.command == 'look':
+            print('\n'.join(look(A.ref, A.v)))
+        elif A.command == 'approve':
+            name, note = approve_for_owner(A.ref, A.v, A.files, A.looked)
+            print(f'approved: {A.ref} v{A.v}, by {name} for the user' + (f'\n{note}' if note else ''))
         else:
             folder = model_folder(A.ref)
             k = hand_in(folder, A.no_sheet)
@@ -2469,6 +2710,14 @@ def main():
     p = sub.add_parser('hand-in', help='lock the open version and ask for the owner\'s review')
     p.add_argument('ref', help='the library id, or the model\'s folder')
     p.add_argument('--no-sheet', metavar='WHY', help='hand it in without a review sheet, which it can never get after: why')
+    p = sub.add_parser('look', help='a handed-in version, for whoever is to judge it: its sum, its pictures, what stands against it')
+    p.add_argument('ref', help='the library id, or the model\'s folder')
+    p.add_argument('--v', type=int, metavar='N', help='the version (default the newest handed in)')
+    p = sub.add_parser('approve', help='the user\'s own assistant approves the newest version for them, while they let it in the app')
+    p.add_argument('ref', help='the library id')
+    p.add_argument('--v', type=int, required=True, metavar='N', help='the version')
+    p.add_argument('--files', required=True, metavar='SUM', help='the sum of the files that were looked at (model.py look)')
+    p.add_argument('--looked', required=True, metavar='WHAT', help='what was looked at, in words: the user reads it')
     p = sub.add_parser('bench', help='the model\'s bench, its working film: made, or returned as it is')
     p.add_argument('ref', help='the library id, or the model\'s folder')
     p.add_argument('--height', type=float, help='metres: the model\'s standing height (a new bench needs it)')
@@ -2511,7 +2760,7 @@ def main():
         sys.exit(_cast(A))
     if A.command == 'pick':
         sys.exit(_pick(A.film, A.cid, A.n))
-    if A.command in ('new', 'next', 'hand-in', 'bench', 'base', 'publish'):
+    if A.command in ('new', 'next', 'hand-in', 'look', 'approve', 'bench', 'base', 'publish'):
         sys.exit(_library_command(A))
     if A.command == 'credits':
         sys.exit(_credits(A.film, A.json))
