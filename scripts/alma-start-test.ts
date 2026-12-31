@@ -330,7 +330,8 @@ async function main(): Promise<void> {
   const alone = await bytes('');
   universe();
   const [inOne, other] = [await bytes('\n- Project: Sunny Bakery'), await bytes('\n- Project: Night Shift')];
-  check('start, a Higgsfield film: in a universe, with another project or with none, the same bytes', alone.length > 1000 && inOne === alone && other === alone && !/universe/i.test(alone.replaceAll(root, '').replaceAll(REPO, '')), [alone.length, inOne.length, other.length]);
+  // (the word is looked for in the arguments only: the environment is that of whatever shell runs this)
+  check('start, a Higgsfield film: in a universe, with another project or with none, the same bytes', alone.length > 1000 && inOne === alone && other === alone && !/universe/i.test(JSON.stringify((JSON.parse(alone) as { argv: string[] }).argv).replaceAll(root, '').replaceAll(REPO, '')), [alone.length, inOne.length, other.length]);
   for (const [what, lines] of [['with one Blender scene', '- Video for S2: Blender, style cute\n- Project: Sunny Bakery']]) {
     await made('alma-start-hf2', lines);
     check(`start, a Higgsfield film ${what} in a universe: the standing text as it was`, saysOf(await startWith('alma-start-hf2', ALL_OFF)) === ALMA_APPEND_PROMPT);
