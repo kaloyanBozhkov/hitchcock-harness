@@ -24,7 +24,7 @@ export function modelContext(view: WorkshopView | undefined, id: string): Worksh
   const lines = [
     `Folder: ${view.dir}`,
     `Model: ${view.id} (${one(view.name)}) · ${view.type} · style ${view.style} · ${view.discarded ? 'discarded' : view.status}`,
-    ...view.versions.map((v) => `- v${v.v}${v.current ? ' (approved, the one films get)' : v.approved ? ' (approved before)' : ''}: ${verdict(v.gates).words}${v.noSheet ? ` · no review sheet: ${one(v.noSheet)}` : ''} · asked: ${one(v.asked)}`),
+    ...view.versions.map((v) => `- v${v.v}${v.current ? ` (approved${v.forYou ? ` for the user by their own assistant, ${one(v.forYou.name, 40)}` : ''}, the one films get)` : v.approved ? ' (approved before)' : ''}: ${verdict(v.gates).words}${v.noSheet ? ` · no review sheet: ${one(v.noSheet)}` : ''} · asked: ${one(v.asked)}`),
     view.voice ? `Default voice: ${view.voice.now ? `${view.voice.now.name}, ${view.voice.now.service}${view.voice.now.use ? '' : ` (not used: ${view.voice.now.why ?? ''})`}` : 'none yet'}${view.voice.rounds.length ? ` · voices made for it: ${view.voice.rounds.map((r) => `${r.round} (${r.options.length})`).join(', ')}` : ''}` : '',
     view.open ? `Being made: v${view.open.v}, round ${view.open.round} · asked: ${one(view.open.asked)}` : '',
     ...view.jobs.prices.map((j) => `Waits for the user's press on this page, nothing paid yet: ${j.quote}, ${j.service}, €${j.eur}`),

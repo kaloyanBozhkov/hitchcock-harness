@@ -11,9 +11,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { JobLine, PaidJob } from '@/server/workshop/jobs';
 import type { WorkshopView } from '@/server/workshop/view';
 import { Btn, Dot } from '@/components/shell/atoms';
-import { fmtDate } from '@/components/lib/format';
 import { dollars, euros, longAgo } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
+import { whenAt } from './common';
 import type { Busy } from './Decide';
 
 const REST_MS = 1200;
@@ -45,13 +45,6 @@ function nameOf(j: Pick<JobLine, 'kind' | 'service' | 'voices'>): { it: string; 
 }
 const first = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** "at 22:54", with its day when that was not today. */
-function when(at?: string): string {
-  if (!at) return '';
-  const d = new Date(at);
-  return ` at ${d.toTimeString().slice(0, 5)}${d.toDateString() === new Date().toDateString() ? '' : `, ${fmtDate(at)}`}`;
-}
-
 const dot = (s: string): string => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
 /** An answered job in one plain line, and what the owner may do about it. `idle`: Alma is not at work, or it has taken
@@ -60,7 +53,7 @@ export function lineOf(j: JobLine, idle: boolean): { text: string; more?: string
   const { it, many } = nameOf(j);
   const [is, was] = many ? ['are', 'were'] : ['is', 'was'];
   const price = j.eur === undefined ? '' : ` for ${euros(j.eur)}`;
-  const yes = j.at ? `You said yes${when(j.at)}.` : '';
+  const yes = j.at ? `You said yes${whenAt(j.at)}.` : '';
   const b = j.batch;
   const things = j.kind.startsWith('voice') ? 'voices' : 'parts';
   const made = (n: number) => `${n} of ${b!.of} ${things} ${n === 1 ? 'was' : 'were'} made`;

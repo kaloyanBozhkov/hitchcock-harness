@@ -6,6 +6,7 @@ What changed in each version of Hitchcock Harness, newest first.
 
 ### New
 
+- **Your assistant can approve for you.** If you have an assistant outside this app, let it approve a character's new version in the Workshop: a switch at the foot of the page, off until you turn it on. It says what it looked at, and why each warning or failed check may stay; a version nobody checked waits for you. The page shows "Approved by" with its name, the bell tells you, and Take it back makes the version wait for you again. Alma never approves.
 - **Messages pour in.** On a Blender film letters, chat bubbles, notifications, parcels or a thing of your own can come in on the characters, first one, then a few, then many. They lie on the floor and in laps, or hang round the heads, and never cover a face.
 - **Characters can be surprised.** On a Blender film a character can feel surprised too: high brows and a small round mouth, also while it talks. A character that brings its own face, with a smile and a laugh, can do it at once; one with a drawn mouth gets it with a new version of its face.
 - **A narrator nobody sees.** On a Blender film you can tell the story yourself while the characters act it out, and some of them answer. Your lines are on the record page like anyone's, and no mouth moves for them.

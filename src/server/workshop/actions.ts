@@ -6,6 +6,7 @@
 // - Notes: the next round, and the same ask; past the cap (rounds.ts) only with the owner's yes. They name the version they
 //   were written on, and are refused when a newer one was handed in meanwhile;
 // - Ask again: the same ask for a round nobody is at work on;
+// - Take it back: an approval their assistant made for them (assistant.ts), logged as an approval is;
 // - Approve: the version, logged with where the click came from before it is made. The approved version once more, when no
 //   click stands behind its approval, logs the click and changes nothing else. Nothing is sent to Alma;
 // - Ask for voices: the library's Alma is asked to quote a round of voices in the model's bench. Nothing is paid until
@@ -16,15 +17,16 @@
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
-import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, type Start } from '@/lib/workshop';
+import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, ASSISTANT_NAME_MAX, type Assistant, type Start } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { latin } from '@/lib/latin';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
-import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, type ModelEntry } from '../library/models';
+import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, madeForYou, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, takeBack, type ModelEntry } from '../library/models';
 import { readJson } from '../library/sources';
 import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
+import { assistantName, assistantNow, setAssistant } from './assistant';
 import { clicks, logApproval, originOf, voiceClicks } from './click';
 import { answerJob, askedJob, modelJobs, runWords, type PaidJob } from './jobs';
 import { behindOf } from './ready';
@@ -287,7 +289,7 @@ export async function approve(id: string, v: unknown, shown: unknown, headers: H
   }
   try {
     if (files !== undefined && shown !== files) throw new ModelRefused(`Not approved: v${String(v)} changed since this page loaded it: look again`);
-    if (again) {
+    if (again && !madeForYou(m.meta)) {
       const why = await notAsHandedIn(kept(m), m.approved!);
       if (why) throw new ModelRefused(`v${m.approved} was not approved: ${why}. Ask for a new version instead`);
       return { view: await viewOf(m) };
@@ -296,6 +298,33 @@ export async function approve(id: string, v: unknown, shown: unknown, headers: H
   } catch (e) {
     await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     throw e;
+  }
+}
+
+/** The press of "Take it back" on an approval their assistant made for them: logged, then made. */
+export async function takenBack(id: string, v: unknown, headers: Headers): Promise<Done> {
+  const line = { model: id, v: typeof v === 'number' ? v : null, what: 'back' as const, origin: originOf(headers) };
+  try {
+    await logApproval({ ...line, decision: 'clicked' });
+  } catch (e) {
+    throw new WorkshopError(`Not taken back: the click could not be written into the approvals log (${e instanceof Error ? e.message : String(e)})`, 500);
+  }
+  try {
+    return { view: await viewOf(await takeBack(id, v as number, writer(`take back ${id}`))) };
+  } catch (e) {
+    await logApproval({ ...line, decision: 'not made', why: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** The switch "Let my assistant approve for me", as the owner clicked it. */
+export async function switchAssistant(on: unknown, called: unknown, headers: Headers): Promise<Assistant> {
+  const name = on === true ? assistantName(called) : (await assistantNow()).name;
+  if (name === undefined) throw new WorkshopError(`Say what your assistant is called, in 1 to ${ASSISTANT_NAME_MAX} characters`);
+  try {
+    return await setAssistant(on === true, name, headers);
+  } catch (e) {
+    throw new WorkshopError(`Not changed: the switch could not be written down (${e instanceof Error ? e.message : String(e)})`, 500);
   }
 }
 

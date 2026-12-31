@@ -1,10 +1,10 @@
 // Library models: <library>/models/<id>/ with meta.json, source/ and one folder per version, v<N>/ (the .blend, the
 // .glb, model.json, notes-v<N>.md, review/). A model is made in rounds, one version each. A version is open until it is
 // handed in; from then on it is locked and every change goes into v<N+1>. An approved version is a locked one the
-// owner approved; it stays approved, and films pin it. The rule's one home: studio/tools/blender/README.md, Library
+// owner approved, or an assistant of theirs for them while they let it (`model.py approve`; workshop/assistant.ts); it stays approved, unless they take such an assistant's approval back, and films pin it. The rule's one home: studio/tools/blender/README.md, Library
 // models. studio/tools/blender/model.py makes a model, gives the folder to write into and hands a version in; the app
-// reads models here and records the owner's actions: notes (the next round); approve, which is the owner's only (no shell
-// command makes it; server/workshop/click.ts keeps the click); discard, a tag that hides the model from the Workshop's
+// reads models here and records the owner's actions: notes (the next round); approve, a click of the owner's own (no shell
+// command makes that one; server/workshop/click.ts keeps the click), and taking an assistant's approval back; discard, a tag that hides the model from the Workshop's
 // list and deletes nothing; and, for a discarded model that was never approved, deleting its folder. meta.json is written under meta.json.lock, which model.py takes too
 // (Writer.replaceWhole). The default voice (`voice`, those before it in `voices`, their files in voice/) is the owner's
 // choice too, and no version's: setVoice writes it, server/workshop/voice.ts says which voices may be one. Status and the approved version are derived, never stored: modelState, the same rule as
@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Despite } from '../../lib/workshop';
 import { isDir, isFile, WriteRefused, type Writer } from '../actions/writes';
 import { realInside } from './save';
 import { readJson } from './sources';
@@ -33,6 +34,11 @@ export interface ModelRound {
   no_sheet?: string;            // why v<N> was handed in without a review sheet (model.py hand-in --no-sheet); shown in its place
 }
 
+/** An approval: the owner's click, or one their assistant made for them while they let it (server/workshop/assistant.ts),
+ *  with its name, what it looked at and why what the checks found may stay. */
+export type ModelApproval = { v: number; at: string; by: 'owner' } | { v: number; at: string; by: 'assistant'; name: string; looked: string; despite?: Despite[] };
+export interface TakenBack { v: number; at: string; name: string; looked: string; despite?: Despite[]; back: string }
+
 export interface ModelMeta {
   id: string;
   kind: 'model';
@@ -41,7 +47,8 @@ export interface ModelMeta {
   style: string;
   made: string;
   rounds: ModelRound[];
-  approvals: { v: number; at: string; by: 'owner' }[];
+  approvals: ModelApproval[];
+  taken_back?: TakenBack[];     // an assistant's approvals the owner took back: that version is theirs alone to approve from then on
   tags?: string[];
   note?: string;
   voice?: ModelVoice;           // the default voice; a film gets it with the model
@@ -206,7 +213,7 @@ function isMeta(v: unknown, id: string): v is ModelMeta {
   return !!m && typeof m === 'object' && m.kind === 'model' && m.id === id && typeof m.name === 'string' && typeof m.style === 'string'
     && Array.isArray(m.rounds) && m.rounds.length > 0 && m.rounds.every((r) => !!r && typeof r === 'object' && typeof r.at === 'string' && typeof r.asked === 'string')
     && Array.isArray(m.approvals) && m.approvals.every((a) => !!a && typeof a === 'object' && typeof a.v === 'number' && typeof a.at === 'string')
-    && (m.tags === undefined || Array.isArray(m.tags));
+    && (m.tags === undefined || Array.isArray(m.tags)) && (m.taken_back === undefined || Array.isArray(m.taken_back));
 }
 
 const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
@@ -377,15 +384,37 @@ export async function notAsHandedIn(m: Pick<ModelEntry, 'dir' | 'meta'>, v: numb
 }
 
 /** The owner's approval of a handed-in version, any of them (an older one too, or one approved before); the latest
- *  approval made is the model's approved version. Only ever the owner's own click. */
+ *  approval made is the model's approved version. Only ever the owner's own click. One an assistant approved for them
+ *  becomes theirs in its place. */
 export async function approveModel(id: string, v: number, w: Writer): Promise<ModelEntry> {
   const { entry, text: before } = await toChange(id);
   if (!Number.isInteger(v) || v < 1 || v > entry.lockedThrough) throw new ModelRefused(`v${v} is not handed in; only a handed-in version can be approved`);
-  if (entry.approved === v) throw new ModelRefused(`v${v} is the approved version already`);
+  const theirs = entry.approved === v && entry.meta.approvals.at(-1)?.by === 'assistant';
+  if (entry.approved === v && !theirs) throw new ModelRefused(`v${v} is the approved version already`);
   if (isDiscarded(entry.meta)) throw new ModelRefused(`${id} is discarded; bring it back first`);
   const why = await notAsHandedIn(entry, v);
   if (why) throw new ModelRefused(`v${v} was not approved: ${why}. Ask for a new version instead`);
-  return save(entry, before, { ...entry.meta, approvals: [...entry.meta.approvals, { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
+  return save(entry, before, { ...entry.meta, approvals: [...(theirs ? entry.meta.approvals.slice(0, -1) : entry.meta.approvals), { v, at: stamp(), by: 'owner' }] }, w, `approve v${v}`);
+}
+
+/** The approval an assistant made of the approved version, for the owner; undefined for one of their own. */
+export function madeForYou(m: Pick<ModelMeta, 'approvals'>): Extract<ModelApproval, { by: 'assistant' }> | undefined {
+  const a = m.approvals.at(-1);
+  if (a?.by !== 'assistant') return undefined;
+  // (one written by hand may lack them)
+  const { despite, ...rest } = a;
+  const kept = Array.isArray(despite) ? despite.filter((d) => (d?.result === 'warn' || d?.result === 'fail') && typeof d.said === 'string' && typeof d.reason === 'string').map(({ result, said, reason }) => ({ result, said, reason })) : [];
+  return { ...rest, name: typeof a.name === 'string' && a.name.trim() ? a.name : 'your assistant', looked: typeof a.looked === 'string' ? a.looked : '', ...(kept.length ? { despite: kept } : {}) };
+}
+
+/** Takes an assistant's approval of the approved version back: the version waits for the owner again, and the one approved
+ *  before it is what films get. It is kept apart, so that no assistant approves that version a second time. Only ever the
+ *  owner's own click. */
+export async function takeBack(id: string, v: number, w: Writer): Promise<ModelEntry> {
+  const { entry, text: before } = await toChange(id);
+  const a = madeForYou(entry.meta);
+  if (!a || a.v !== v) throw new ModelRefused(`v${v} is not a version your assistant approved for you, or not the approved one any more: look again`);
+  return save(entry, before, { ...entry.meta, approvals: entry.meta.approvals.slice(0, -1), taken_back: [...(entry.meta.taken_back ?? []), { v, at: a.at, name: a.name, looked: a.looked, ...(a.despite ? { despite: a.despite } : {}), back: stamp() }] }, w, `take back the approval of v${v}`);
 }
 
 /** Whether `rel` is a file of `dir`'s own, with no link on the way to it (`dir` itself may be one). */
@@ -486,8 +515,8 @@ export async function discardModel(id: string, on: boolean, w: Writer): Promise<
 }
 
 /** Whether the model's files may be deleted: only one the owner discarded, and only one that was never approved, since a
- *  film may have pinned an approved version. */
-export const deletable = (m: Pick<ModelMeta, 'tags' | 'approvals'>): boolean => isDiscarded(m) && m.approvals.length === 0;
+ *  film may have pinned an approved version, one taken back since too. */
+export const deletable = (m: Pick<ModelMeta, 'tags' | 'approvals' | 'taken_back'>): boolean => isDiscarded(m) && m.approvals.length === 0 && !m.taken_back?.length;
 
 /** Deletes a discarded, never approved model's folder, for good. It is first moved out of the way under a hidden name, so
  *  no other writer finds it, and read again there: an approval made meanwhile puts it back. */

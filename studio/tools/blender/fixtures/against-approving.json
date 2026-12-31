@@ -1,0 +1,438 @@
+{
+ "about": "What stands against approving a version, by what its files say (null: nothing). The app (scripts/workshop-assistant-test.ts) and model.py (test_model.py) each answer every case: the two rules are one.",
+ "cases": [
+  {
+   "what": "every check passed",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "pass"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "pass"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "against": null
+  },
+  {
+   "what": "no numbers beside the sheet, its own words are enough",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "against": null
+  },
+  {
+   "what": "a check that was not needed is no reason",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "n/a",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "n/a"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "pass"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "against": null
+  },
+  {
+   "what": "one failed",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "fail",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "fail"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "pass"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "against": "Failed: Rig."
+  },
+  {
+   "what": "the sheet says passed and its numbers say failed: the worse word",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "pass"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "fail"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "against": "Failed: Face."
+  },
+  {
+   "what": "…and the other way round",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "fail",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "pass"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "pass"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "against": "Failed: Face."
+  },
+  {
+   "what": "all kinds of doubt, the worst first",
+   "index": {
+    "gates": {
+     "import": "not_run",
+     "rig": "warn",
+     "face": "splendid",
+     "scene": "fail"
+    }
+   },
+   "against": "Failed: Figure check · A warning: Rig · Not checked: Import · Not known: Face."
+  },
+  {
+   "what": "a word nobody knows is no pass",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": true
+    }
+   },
+   "against": "Not known: Figure check."
+  },
+  {
+   "what": "a check with a name of its own",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass",
+     "hair": "fail"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "hair",
+      "title": "The hair",
+      "result": "fail"
+     }
+    ]
+   },
+   "against": "Failed: The hair."
+  },
+  {
+   "what": "only checks that were not needed",
+   "index": {
+    "gates": {
+     "rig": "n/a"
+    }
+   },
+   "against": "Nothing here needed a check."
+  },
+  {
+   "what": "numbers that are no list, and entries that are none",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": "fail"
+   },
+   "against": null
+  },
+  {
+   "what": "…",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     null,
+     "x",
+     {
+      "result": "fail"
+     },
+     {
+      "key": " ",
+      "result": "fail"
+     }
+    ]
+   },
+   "against": null
+  },
+  {
+   "what": "no sheet: the record says how the checks went, and never of the figure check",
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "auto_weights"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "pass",
+     "mouth": "pass"
+    }
+   },
+   "against": "Not known: Figure check. It has no review sheet."
+  },
+  {
+   "what": "no sheet, and the record has none of them",
+   "record": {
+    "kind": "character",
+    "checks": {
+     "weights": null
+    }
+   },
+   "against": "Not checked: Import, Rig, Face · Not known: Figure check. It has no review sheet."
+  },
+  {
+   "what": "no sheet, its own rig: the clip check is the weights' word",
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "own"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "fail",
+     "mouth": "n/a"
+    }
+   },
+   "against": "Failed: Clip check. It has no review sheet."
+  },
+  {
+   "what": "handed in without a sheet of its own, though a clean one lies there",
+   "index": {
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "stats": {
+    "gates": [
+     {
+      "key": "import",
+      "title": "Import",
+      "result": "pass"
+     },
+     {
+      "key": "rig",
+      "title": "Rig",
+      "result": "pass"
+     },
+     {
+      "key": "face",
+      "title": "Face",
+      "result": "pass"
+     },
+     {
+      "key": "scene",
+      "title": "Figure check",
+      "result": "pass"
+     }
+    ]
+   },
+   "no_sheet": "Blender stopped",
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "auto_weights"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "pass",
+     "mouth": "pass"
+    }
+   },
+   "against": "Not known: Figure check. It has no review sheet of its own."
+  },
+  {
+   "what": "a sheet of a newer kind says nothing here",
+   "index": {
+    "schema": 2,
+    "gates": {
+     "import": "pass",
+     "rig": "pass",
+     "face": "pass",
+     "scene": "pass"
+    }
+   },
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "auto_weights"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "pass",
+     "mouth": "pass"
+    }
+   },
+   "against": "Not known: Figure check. It has no review sheet."
+  },
+  {
+   "what": "a sheet that does not read",
+   "index": "{",
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "auto_weights"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "pass",
+     "mouth": "pass"
+    }
+   },
+   "against": "Not known: Figure check. It has no review sheet."
+  },
+  {
+   "what": "a sheet with no word on any check",
+   "index": {
+    "items": []
+   },
+   "record": {
+    "kind": "character",
+    "rig": {
+     "kind": "auto_weights"
+    },
+    "checks": {
+     "proportions": "pass",
+     "weights": "pass",
+     "mouth": "pass"
+    }
+   },
+   "against": "Not known: Figure check."
+  }
+ ]
+}

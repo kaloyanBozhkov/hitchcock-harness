@@ -637,6 +637,6 @@ export function cleanAdd(raw: unknown): BellAdd | string {
   const title = str(r.title, 200);
   if (!title) return '--title: one line saying what happened';
   const link = str(r.link, 300);
-  if (link && !/^(page:|\/films\/|\/library|\/settings)/.test(link)) return '--link: a page link as chat links are written (page:edit, page:scenes/S3) or an app path';
+  if (link && !/^(page:|\/films\/|\/library|\/workshop|\/settings)/.test(link)) return '--link: a page link as chat links are written (page:edit, page:scenes/S3) or an app path';
   return { film, kind, title, ...(link ? { link } : {}), ...(iso(r.at) ? { at: iso(r.at) } : {}) };
 }

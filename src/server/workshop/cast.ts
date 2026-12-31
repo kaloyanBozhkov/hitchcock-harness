@@ -146,8 +146,8 @@ function against(m: ModelEntry, ready: CastReady, film: StyleNow | undefined, na
   if (film && m.meta.style !== film.id) return { cannot: `It is made in the style ${named(m.meta.style)}, and this film is in ${film.name}.` };
   if (ready.v === null) return { cannot: 'No version of it is approved yet.', mend: true };
   // approving changed files again is refused (approveModel), so what mends those is a new version
-  if (ready.changed) return { cannot: 'Its files changed after you approved it. Open it in the Workshop and ask for a new version.', mend: true };
-  if (ready.noClick) return { cannot: `The app has no click of yours for v${ready.v} as it is now. Open it in the Workshop and approve it once more.`, mend: true };
+  if (ready.changed) return { cannot: 'Its files changed after it was approved. Open it in the Workshop and ask for a new version.', mend: true };
+  if (ready.noClick) return { cannot: `The app has no record that v${ready.v} was approved as it is now. Open it in the Workshop and approve it once more.`, mend: true };
   if (!ready.ready) return { cannot: `Not ready: ${ready.why}.`, mend: true };
   const made = obj(m.versions.find((x) => x.v === ready.v)?.record?.style);
   if (!film) return { cannot: 'This film has no style yet, so nobody can tell whether it fits. Ask Alma to set the film’s style.' };

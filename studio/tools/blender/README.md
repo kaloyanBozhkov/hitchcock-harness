@@ -1852,7 +1852,7 @@ models/<id>/
 
 **The rule.** A model is made in rounds; each round makes one version, `v<N>/`. A version is **open** until it is
 handed in for review. From then on it is **locked**: nothing in it changes again, and every later change goes into
-`v<N+1>`. An **approved** version is a locked version the owner approved; it stays approved for good, and films pin it
+`v<N+1>`. An **approved** version is a locked version the owner approved, or an assistant of theirs for them (`approve`, below); it stays approved for good, unless the owner takes such an assistant's approval back, and films pin it
 (`from: library:<id>@v<n>` in `blender/cast.json`). The owner may approve any handed-in version, an older one too, or
 one approved before (going back to it); the model's approved version is the latest approval made. Status and the approved version are never stored: they follow
 from the rounds and approvals.
@@ -1876,7 +1876,8 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `style` | a style id there is (shipped or the library's); every version's `model.json` `style.id` is the same (its style version may differ) |
 | `made` | `YYYY-MM-DD` |
 | `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?, no_sheet?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. `no_sheet` (1–4000 characters) is why it was handed in without a review sheet: a page shows it in the sheet's place. Only the last round may be open |
-| `approvals` | `{v, at, by: "owner"}` each, possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+| `approvals` | `{v, at, by: "owner"}` each, or `{v, at, by: "assistant", name, looked, despite?}` (its name, 1–40 characters; what it looked at, 1–1000; and each thing the checks found that it let stay, `{result: "warn" or "fail", said, reason}`), possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+| `taken_back` | optional: an assistant's approvals the owner took back, `{v, at, name, looked, despite?, back}` each; no assistant approves such a version again, and the model is never deleted, since a film may have it |
 | `voice`, `voices` | optional, a character's only: its default voice, and the ones before it, the latest last (The default voice, below) |
 
 Times never go backwards: each round's `at` and `handed` come after the ones before, and so do the approvals'.
@@ -1912,11 +1913,33 @@ that makes `meta.json.lock.takeover` takes it over), re-reads the file and
 writes it only when it is as it was read. Otherwise nothing is written, and the line says so.
 
 **The owner's actions are the app's** (`src/server/library/models.ts`, behind the Workshop's buttons): notes on a
-handed-in version start the next round (`next` then gives its folder), and **approve**. There is no command for it;
-an approval is only ever made by the owner's click in the Workshop, and one with no click behind it is not ready
-for a film: `castable` here says only that `meta.json` has an approval; whether the approved version may be used is the
-app's word (`castReady` in `src/server/workshop/ready.ts`: the owner's last click was for that version with
-those files, and they are as they were handed in).
+handed-in version start the next round (`next` then gives its folder), and **approve**. An approval `by: "owner"` is only ever made by their click in the Workshop: no command makes one. One
+with no click behind it is not ready for a film: `castable` here says only that `meta.json` has an approval; whether the
+approved version may be used is the app's word (`castReady` in `src/server/workshop/ready.ts`: the owner's last click, or
+the last approval an assistant made while they let it, was for that version with those files, and they are as they were
+handed in).
+
+**An assistant of the owner's own** (one outside this app, that they talk to elsewhere) may approve for them while they let
+it: the switch "Let my assistant approve for me" at the foot of the Workshop page (`/workshop#assistant`), off until their
+own click turns it on, with the assistant's name. Never Alma, the Modeler or any other agent of the app: whoever builds a
+model, or sends who does, does not approve it, and a hook and the command itself refuse them. Two commands:
+
+- `model.py look <id> [--v <n>]` prints a handed-in version for whoever is to judge it: the sum of its files, the files of
+  its review sheet, what stands against approving it, each warning and failure word for word, and whether it waits for a yes. It changes nothing.
+- `model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>" [--despite "<what a check found>: <why it may stay>" …]` approves it. Refused, in one line, unless
+  the switch is on (its file `harness/workshop-assistant.json` and the owner's last click on it in the app's log agree); the
+  version is a character's newest, handed in and waiting, not discarded and never taken back; `--files` is the sum of its
+  files, and they are as they were handed in; it has its review sheet, and no check
+  was left out (that one can be run, in a new version); each warning and each failure is named with a reason; and `--looked` says something. The rule for the checks is the page's own
+  (`againstApproving` in `src/lib/workshop.ts`): `fixtures/against-approving.json` holds both to it.
+- `--despite "not a T-pose: its arms hang slightly, and the rig check passed"`, once for each warning or failure: its first words are
+  enough, with the check before them (`Rig: …`) where two begin alike. What counts is what the check says is wrong, else a
+  number past its limit, else the check's name. Without a reason for each the command prints them all and approves nothing;
+  a reason for something they did not find is refused too. The page shows each with its reason, a failure as one.
+
+Such an approval has the assistant's name and words, in `meta.json` and in the app's log, and the bell says it once. The
+model's page shows it with **Take it back**: the version waits for the owner again, and films that have it keep theirs. It
+is a matter of trust, not a lock: the switch says that the owner lets an assistant do this, not who sits at the keyboard.
 **Discard** hides a model from the Workshop's list by the tag `discarded` in its `meta.json` and deletes nothing; only a
 discarded model that was never approved can then be deleted, whole, on a second confirm.
 

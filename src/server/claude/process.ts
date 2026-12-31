@@ -62,7 +62,8 @@ export const almaAppendPrompt = (url: string = harnessUrl()): string => [
  *  recipes' API calls use, at the port this server really listens on, and HARNESS_APP, the app's own folder, where the
  *  recipes' commands (scripts/…) run. */
 export function almaShellEnv(reserveKey?: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...almaEnv(base, reserveKey), HARNESS_URL: harnessUrl(), HARNESS_APP: /*turbopackIgnore: true*/ process.cwd() };
+  // HARNESS_AGENT: who runs in it is the app's own, so model.py approve is not for them (workshop/assistant.ts)
+  return { ...almaEnv(base, reserveKey), HARNESS_URL: harnessUrl(), HARNESS_APP: /*turbopackIgnore: true*/ process.cwd(), HARNESS_AGENT: 'app' };
 }
 
 /** The standing line of a film whose own route is Blender, and of no other thread (one Blender scene is not enough): the recipe that takes the place of Higgsfield's steps. */

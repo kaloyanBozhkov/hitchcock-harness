@@ -46,6 +46,20 @@ export function CardHead({ label, right, className }: { label: React.ReactNode; 
   );
 }
 
+/** On or off; the press reaches further than what is drawn, for a finger. */
+export function Switch({ on, className, ...rest }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { on: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} {...rest}
+      className={cn('group flex h-10 w-12 flex-none cursor-pointer items-center justify-end disabled:cursor-not-allowed disabled:opacity-50', className)}>
+      <span className={cn('relative inline-flex h-5 w-9 items-center rounded-full border transition-colors duration-200 ease-out motion-reduce:transition-none',
+        on ? 'border-ink bg-ink' : 'border-edge-strong bg-raised group-hover:border-sub')}>
+        <span className={cn('absolute left-[2px] size-3.5 rounded-full transition-[translate,background-color] duration-200 ease-out motion-reduce:transition-none',
+          on ? 'translate-x-4 bg-bg' : 'translate-x-0 bg-sub')} />
+      </span>
+    </button>
+  );
+}
+
 export function Btn({ children, primary, ghost, className, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; ghost?: boolean }) {
   return (
     <button

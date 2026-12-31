@@ -1,11 +1,11 @@
 // Whether a model's approved version may go into a film. An approval in meta.json is not enough, since anything on this Mac
-// can write one: the model's last press of Approve must be for that version with those files (click.ts), the files must
+// can write one: the model's last press of Approve, or the last approval an assistant made while the owner let it, must be for that version with those files (click.ts), the files must
 // still be as they were handed in, and the model must not be discarded. models.ts's and model.py's `castable` and
 // `approved` say only what meta.json says; whatever casts a model (#39) asks here.
 // The default voice is answered apart, and never makes a version not ready: it is no file of a version, and a character
 // without one can be cast (its film then chooses a voice). So a voice the owner did not choose with a click is left out,
 // `voice.use` false, and the model goes into the film without it.
-import { getModel, handedInAs, isDiscarded, notAsHandedIn, type ModelEntry, type ModelVoice } from '../library/models';
+import { getModel, handedInAs, isDiscarded, madeForYou, notAsHandedIn, type ModelEntry, type ModelVoice } from '../library/models';
 import { clicks, pressBehind, voiceClicks, type ApprovalLine, type Behind } from './click';
 import { voiceNow, type VoiceReady } from './voice';
 
@@ -15,20 +15,20 @@ export interface Ready { ready: boolean; why?: string; noClick?: boolean; /** It
 
 const NO_CLICK: Record<Exclude<Behind, 'yes'>, (v: number) => string> = {
   never: (v) => `the app has no click of yours for the approval of v${v}`,
-  'other version': (v) => `the last version you approved with your own click was not v${v}`,
-  'other files': (v) => `v${v} has other files now than when you approved it`,
+  'other version': (v) => `by the app’s record, the last version approved was not v${v}`,
+  'other files': (v) => `v${v} has other files now than when it was approved`,
 };
 
 /** Whether the owner's last press is behind the approved version; undefined when nothing is approved. */
 export const behindOf = (m: ModelEntry, pressed: ApprovalLine[]): Behind | undefined =>
-  (m.approved === null ? undefined : pressBehind(m.meta.id, m.approved, handedInAs(m, m.approved), pressed));
+  (m.approved === null ? undefined : pressBehind(m.meta.id, m.approved, handedInAs(m, m.approved), pressed, madeForYou(m.meta) ? 'assistant' : 'owner'));
 
 export async function readyOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<Ready> {
   const behind = behindOf(m, pressed);
   if (m.approved === null || behind === undefined) return { ready: false, why: 'no version is approved' };
   const changed = await notAsHandedIn(m, m.approved);
   if (changed) return { ready: false, why: `v${m.approved} is not what was approved: ${changed}`, changed: true };
-  if (behind !== 'yes') return { ready: false, why: NO_CLICK[behind](m.approved), noClick: true };
+  if (behind !== 'yes') return { ready: false, why: behind === 'never' && madeForYou(m.meta) ? `the app has no record that you let ${madeForYou(m.meta)!.name} approve v${m.approved} for you` : NO_CLICK[behind](m.approved), noClick: true };
   if (isDiscarded(m.meta)) return { ready: false, why: 'the model is discarded' };
   return { ready: true };
 }

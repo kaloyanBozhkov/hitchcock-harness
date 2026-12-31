@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   let r = await list();
   const of = (id: string) => r.body.models.find((m) => m.id === id)!;
   check('the characters that can be cast come first, with their voice, height and picture', r.status === 200 && r.body.models.slice(0, 3).every((m) => !m.cannot) && 'name' in of('baker').voice && (of('baker').voice as { name: string }).name === 'Roger' && of('baker').height === 1 && of('baker').v === 1 && of('baker').picture === 'v1/turntable.png', r.body);
-  check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /no click of yours/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
+  check('…each other one says why it can\'t, in plain words', of('waits').cannot === 'No version of it is approved yet.' && of('square').cannot === 'It is made in the style Blocky, and this film is in Cute.' && /no record that v1 was approved as it is now/.test(of('forged').cannot ?? ''), r.body.models.map((m) => m.cannot));
   check('…one made in a version of the style with other proportions can be, and says what differs', !of('early').cannot && JSON.stringify(of('early').older) === JSON.stringify({ made: 1, parts: ['proportions'] }) && !of('baker').older, of('early'));
   check('…and one without a voice says so', 'why' in of('quiet').voice);
   check('the people of the film are those of its script, and the next id is free', JSON.stringify(r.body.people) === JSON.stringify([{ cid: 'C01', name: 'Bruno' }, { cid: 'C02', name: 'Rex', silent: true }]) && r.body.free === 'C03', r.body);
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
   await refused('a call that is no click', 'baker', go('baker'), /owner’s own button/, 403, { host: 'localhost:8800' });
   await refused('a click from another site', 'baker', go('baker'), /owner’s own button/, 403, { ...PAGE, 'sec-fetch-site': 'cross-site' });
   await refused('not approved', 'waits', { cid: 'C01', v: 1, files: 'x' }, /^Not cast\. No version of it is approved yet\./);
-  await refused('approved without a click', 'forged', go('forged'), /no click of yours/);
+  await refused('approved without a click', 'forged', go('forged'), /no record that v\d+ was approved as it is now/);
   await refused('another style', 'square', go('square'), /style Blocky/);
   await refused('other proportions, without the owner\'s yes to them', 'early', go('early'), /made in version 1 of this film’s style, and the page did not say so/);
   await refused('other files than the page showed', 'baker', go('baker', { files: 'sha256:x' }), /the page showed you another/);
@@ -148,7 +148,7 @@ async function main(): Promise<void> {
   await refused('no such film', 'baker', go('baker', { film: 'none' }), /no such film/, 404);
   const blend = path.join(baker, 'v1', 'baker-model-v1.blend');
   put(blend, 'C01-model C01-rig!');
-  await refused('files changed since the approval', 'baker', go('baker'), /^Not cast\. Its files changed after you approved it\. Open it in the Workshop and ask for a new version\./);
+  await refused('files changed since the approval', 'baker', go('baker'), /^Not cast\. Its files changed after it was approved\. Open it in the Workshop and ask for a new version\./);
   put(blend, 'C01-model C01-rig');
   setBlender('#!/bin/sh\necho "cast_model: it ran out of memory"\nexit 1\n');
   await refused('Blender fails', 'baker', go('baker', { cid: 'C02' }), /^Not cast\. Blender could not make the copy\. The film is as it was\./);

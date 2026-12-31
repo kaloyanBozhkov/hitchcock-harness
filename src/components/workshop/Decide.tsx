@@ -1,7 +1,7 @@
 'use client';
 // What the owner decides on a model: the bar at the foot of its page (notes for the next round, and approve), written in
 // while the pictures scroll above it; Alma's question once three rounds are made and nothing is approved; the character
-// preset an approved version is; and discarding. Approving anything but a newest version with clean checks asks once more,
+// preset an approved version is, with who approved it when their assistant did, and the way to take that back; and discarding. Approving anything but a newest version with clean checks asks once more,
 // naming the version.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkshopView } from '@/server/workshop/view';
@@ -9,12 +9,12 @@ import { Btn, Card } from '@/components/shell/atoms';
 import { Reveal } from '@/components/shell/Reveal';
 import { IconCheck } from '@/components/shell/icons';
 import { fmtNum } from '@/components/lib/format';
-import { againstApproving, faceWords, rigWords, standing, verdict, WORDS_MAX } from '@/lib/workshop';
+import { againstApproving, faceWords, rigWords, standing, TAKEN_BACK, verdict, WORDS_MAX, type ForYou } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
-import { Question, VerdictLine } from './common';
+import { Question, VerdictLine, whenAt } from './common';
 import { PresetVoice } from './Voice';
 
-export type Busy = 'notes' | 'approve' | 'go' | 'tell' | 'again' | 'discard' | 'restore' | 'delete' | 'voice' | 'ask-voices' | 'heard-voices' | undefined;
+export type Busy = 'notes' | 'approve' | 'take-back' | 'go' | 'tell' | 'again' | 'discard' | 'restore' | 'delete' | 'voice' | 'ask-voices' | 'heard-voices' | undefined;
 
 /** Where the model stands, in words (lib/workshop.ts). */
 export const standingOf = (view: WorkshopView): { next: string; bar: string } => standing({
@@ -145,12 +145,40 @@ export function CapAsk({ view, busy, onMore, onTalk }: { view: WorkshopView; bus
   );
 }
 
+/** An approval the owner's assistant made for them: who, what it looked at and when, and the way to take it back. */
+function ApprovedForYou({ v, by, before, waits, busy, onTakeBack }: { v: number; by: ForYou; /** Another version was approved before it. */ before: boolean; /** Taken back, it is the one to decide on. */ waits: boolean; busy: Busy; onTakeBack?: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <div data-for-you={v} className="flex flex-col gap-2 border-t border-line pt-3 text-[13px] leading-normal">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <span className="flex min-w-0 flex-[1_1_260px] flex-col gap-0.5 [overflow-wrap:anywhere]">
+          <span><b className="font-medium">Approved by {by.name}, for you</b><span className="text-sub">{whenAt(by.at)}</span></span>
+          <span className="text-sub">{by.looked ? `Looked at: ${by.looked}` : 'It did not say what it looked at.'}</span>
+          {by.despite?.map((d) => (
+            <span key={d.said} data-despite={d.result} className={cn('mt-1 flex flex-col border-l pl-2.5', d.result === 'fail' ? 'border-bad/60' : 'border-warn/60')}>
+              <span className="text-[12px] text-sub">{d.result === 'fail' ? 'Failed check' : 'Warning'} · {d.said.replace(/_/g, ' ')}</span>
+              <span>Why it may stay: {d.reason}</span>
+            </span>
+          ))}
+        </span>
+        {onTakeBack && !sure && <Btn data-ask="take-back" disabled={!!busy} onClick={() => setSure(true)}>Take it back…</Btn>}
+      </div>
+      {onTakeBack && sure && (
+        <Question label={`Take back the approval of v${v}?`} back="take-back" onNo={() => setSure(false)}>
+          <span className="min-w-0 flex-[1_1_260px]"><b className="font-medium">Take back the approval of v{v}?</b> <span className="text-sub">{TAKEN_BACK(v, waits)}{before ? ' New films get the version that was approved before it.' : ''}</span></span>
+          <span className="flex flex-none flex-wrap gap-2"><Btn ghost data-no="" disabled={!!busy} onClick={() => setSure(false)}>Leave it</Btn><Btn disabled={!!busy} onClick={onTakeBack}>{busy === 'take-back' ? 'Taking it back…' : 'Yes, take it back'}</Btn></span>
+        </Question>
+      )}
+    </div>
+  );
+}
+
 /** The bundle a film gets: the approved version, its rig, its mouth and its default voice. */
-export function PresetCard({ view }: { view: WorkshopView }) {
+export function PresetCard({ view, busy, onTakeBack }: { view: WorkshopView; busy: Busy; onTakeBack: (v: number) => void }) {
   const p = view.preset;
   if (!p) return null;
-  const gates = view.versions.find((v) => v.v === p.v)?.gates;
-  const said = verdict(gates);
+  const approved = view.versions.find((v) => v.v === p.v);
+  const said = verdict(approved?.gates);
   const facts: [string, string][] = [
     ['Version', `v${p.v}`], ['Style', `${p.style.id}${p.style.version ? ` v${p.style.version}` : ''}`], ['Height', p.height === null ? 'not known' : `${fmtNum(p.height)} m`],
     ['Rig', rigWords(p.rig)], ['Mouth', faceWords(p.face)],
@@ -172,9 +200,10 @@ export function PresetCard({ view }: { view: WorkshopView }) {
         : (
           <p role="alert" data-not-ready="" className="m-0 text-[12.5px] leading-normal">
             {p.why ? `${p.why.charAt(0).toUpperCase()}${p.why.slice(1)}. ` : ''}
-            <span className="text-sub">{p.noClick ? `Only the button on this page approves a version. If you want v${p.v}, look at it and press Approve v${p.v} again; if not, approve another.` : view.discarded ? 'Bring it back to use it.' : 'Films cannot use it as it is. Approve another version, or ask for a change, which makes a new one.'}</span>
+            <span className="text-sub">{p.noClick ? `If you want v${p.v}, look at it and press Approve v${p.v} again; if not, approve another.` : view.discarded ? 'Bring it back to use it.' : 'Films cannot use it as it is. Approve another version, or ask for a change, which makes a new one.'}</span>
           </p>
         )}
+      {approved?.forYou && <ApprovedForYou key={p.v} v={p.v} by={approved.forYou} before={view.versions.some((v) => v.approved && !v.current)} waits={!view.open && view.versions[0]?.v === p.v} busy={busy} onTakeBack={view.discarded ? undefined : () => onTakeBack(p.v)} />}
     </Card>
   );
 }
