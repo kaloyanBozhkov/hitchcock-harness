@@ -1,15 +1,16 @@
 """Moments: things that worked in a film, found by what they say, to be used again. Look here before an effect is made anew.
 
-    python3 tools/blender/moment.py find "messages pouring in"      the best few: what each means, when not, its call with the code's own defaults
-    python3 tools/blender/moment.py list                            all of them, a line each
+    python3 tools/blender/moment.py find "messages pouring in" [--universe <id>]   the best few: what each means, when not, its call with the code's own defaults
+    python3 tools/blender/moment.py list [--universe <id>]          all of them, a line each; --universe leaves out what is only for another one
     python3 tools/blender/moment.py show <id>                       one, whole
     python3 tools/blender/moment.py check [<id> …]                  "ok: 6 moments", or every fault, a line each
     python3 tools/blender/moment.py clip <id> --from <video> --at 40.9 --to 45.2 [--top | --down 0.1]
                                                                     cuts its clip out of a finished film, into the library
-Exit 0 ok (also when nothing fits), 1 faults or refused, 2 no such moment.
+Exit 0 ok (also when nothing fits), 1 faults or refused, 2 no such moment or universe.
 
 A moment is a card: moments/<id>/card.json in this studio (shipped with the app, which is public: nobody's own things in it), and
-<library>/moments/<id>/card.json (your own; it wins by id. The library is style.py's). The code it calls stays in the kit
+<library>/moments/<id>/card.json (your own; it wins by id. The library is style.py's). One of your own may be only for one universe, a page or
+a show of yours (universe.py: its list of moments): find, list and show say so. The code it calls stays in the kit
 (tools/previz/kit/), and check holds the card against it: a card names no function and no knob that isn't there. The clip is only in the
 library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a card is written: tools/blender/README.md, Moments.
 
@@ -19,6 +20,7 @@ library: <library>/moments/<id>/clip.mp4, 4:5, with clip.json beside it. How a c
     find(text, cards) -> [(points, card)]      the best first
     cards(roots) -> ({id: (card, folder)}, [faults])   a card that can't be read is a fault, and nothing else; roots: where from (the shipped ones and your own)
     kit() -> {name: [(where, {argument: default as it is written}, what it takes besides (Rest), is a method)]}     by reading the files: Blender isn't needed
+    whose(all_) -> {id: universe}              the one a moment of your own is only for
     problems(card, all_) -> [str]
     private(card) -> [(where, name)]           names that are the owner's alone: a shipped card has none
 Standard library only. Tested by tools/blender/test_moment.py and the app's scripts/blender-moments-test.ts."""
@@ -26,7 +28,7 @@ import argparse, ast, collections, datetime, functools, json, os, re, shutil, su
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import style as styles
+import style as styles, universe as worlds
 
 SHIPPED = os.path.join(styles.STUDIO, 'moments')
 KIT = os.path.join(styles.STUDIO, 'tools', 'previz', 'kit')
@@ -85,6 +87,12 @@ def cards(roots=None):
     return out, faults
 
 
+def whose(all_):
+    """{a moment: the universe it is only for}. Only your own are on such a list: a shipped one is for everybody"""
+    mine = library_dir() + os.sep
+    return {m: u for u in worlds.read_universes()[0] for m in u['moments'] if m in all_ and all_[m][1].startswith(mine)}
+
+
 def shape(card, folder):
     """What is wrong with a card by itself, and keeps it from being shown."""
     if not isinstance(card, dict): return ['is no card']
@@ -107,13 +115,15 @@ def shape(card, folder):
 
 
 def own_names():
-    """What is the owner's alone and never goes out with the app: their characters, their films by the folder (of two words and more: one can be any
+    """What is the owner's alone and never goes out with the app: their characters, their universes with the names they had, their films by the folder (of two words and more: one can be any
     word), and what stands in <library>/moments/private.txt, a line each: a part of a longer name, a nickname, a title that isn't its folder's"""
     lib = styles.library_root(); out = []
     for d in sorted(os.listdir(os.path.join(lib, 'models'))) if os.path.isdir(os.path.join(lib, 'models')) else ():
         try:
             with open(os.path.join(lib, 'models', d, 'meta.json'), encoding='utf-8') as fh: out += [d, str(json.load(fh).get('name') or '')]
         except (OSError, ValueError, AttributeError): out.append(d)
+    universes, broken = worlds.read_universes()
+    out += [x for u in universes for x in (u['id'], u['name'], *u['was'])] + [i for i, _ in broken]
     for films in dict.fromkeys(os.path.join(os.path.expanduser(r), 'films') for r in (os.path.dirname(lib), os.environ.get('HARNESS_DRIVE_ROOT') or os.path.join(styles.STUDIO, 'assets'))):
         out += [d for d in (sorted(os.listdir(films)) if os.path.isdir(films) else ()) if '-' in d]
     try:
@@ -229,8 +239,8 @@ def clip_of(card):
 def seconds(v): return f'{v[0]:g} s' if v[0] == v[1] else f'{v[0]:g} to {v[1]:g} s'
 
 
-def shown(card, whole=False):
-    out = [f'{card["id"]} · {card["name"]}', f'  means: {card["means"]}', f'  when: {card["when"]}', f'  not: {card["not"]}']
+def shown(card, only=None, whole=False):
+    out = [f'{card["id"]} · {card["name"]}', *([f'  only for: {only["name"]}'] if only else []), f'  means: {card["means"]}', f'  when: {card["when"]}', f'  not: {card["not"]}']
     if card['kind'] == 'story': out += ['  beats:'] + [f'    {seconds(b["seconds"])}: {b["what"]}' + (f'  ({b["moment"]})' if 'moment' in b else '') for b in card['beats']]
     elif 'use' in card:
         out += ['  use:'] + [f'    {l}' for l in card['use'].split('\n')] + ['  what can be changed:'] * bool(card.get('knobs'))
@@ -286,9 +296,10 @@ def clip(card, video, start, end, down):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
-    sub.add_parser('find', help='the best few for what it should say').add_argument('text', nargs='+'); sub.add_parser('list', help='all of them, a line each'); sub.add_parser('show', help='one, whole').add_argument('id')
+    fi = sub.add_parser('find', help='the best few for what it should say'); fi.add_argument('text', nargs='+'); li = sub.add_parser('list', help='all of them, a line each'); sub.add_parser('show', help='one, whole').add_argument('id')
     sub.add_parser('check', help='every card against the kit').add_argument('id', nargs='*'); cl = sub.add_parser('clip', help='cuts a clip out of a finished film'); cl.add_argument('id'); cl.add_argument('--from', dest='video', required=True, metavar='VIDEO')
     cl.add_argument('--at', type=float, required=True); cl.add_argument('--to', type=float, required=True); where = cl.add_mutually_exclusive_group(); where.add_argument('--top', action='store_true', help='the top of an upright picture, without its captions'); where.add_argument('--down', type=float, default=0.5, metavar='0-1', help='how far down the picture it begins (0.5: the middle)')
+    for p in (fi, li): p.add_argument('--universe', metavar='ID', help='the one it is for: what is only for another one is left out')
     A = ap.parse_args(); all_, faults = cards(); asked = A.id if isinstance(getattr(A, 'id', None), list) else [A.id] if getattr(A, 'id', None) is not None else []
     if A.do != 'check': [print(f, file=sys.stderr) for f in faults]
     for i in asked:
@@ -297,9 +308,15 @@ def main():
         if its and A.do == 'check': print('\n'.join(its)); sys.exit(1)
         if not its: print(f'there is no moment {i}: {", ".join(sorted(all_))}', file=sys.stderr)
         sys.exit(2)
-    if A.do == 'find': print('\n\n'.join(shown(c) for _, c in find(' '.join(A.text), [c for c, _ in all_.values()])[:FEW]) or NOTHING)
-    elif A.do == 'list': print('\n'.join(f'{i}: {c["means"]}' + ('' if c['kind'] == 'story' or 'use' in c else '  (made for one film so far)') for i, (c, _) in sorted(all_.items())) or 'no moment yet')
-    elif A.do == 'show': print(shown(all_[A.id][0], whole=True))
+    only = whose(all_) if A.do in ('find', 'list', 'show') else {}
+    if A.do != 'clip': [print(f'{worlds.file_of(i)} cannot be read: {"; ".join(why)}', file=sys.stderr) for i, why in worlds.read_universes()[1]]      # what is only for that one is not known, nor what it was called
+    if getattr(A, 'universe', None) is not None:
+        try: here = worlds.one(A.universe)['id']
+        except worlds.Refused as e: print(e, file=sys.stderr); sys.exit(2 if isinstance(e, worlds.Missing) else 1)
+        all_ = {i: v for i, v in all_.items() if i not in only or only[i]['id'] == here}
+    if A.do == 'find': print('\n\n'.join(shown(c, only.get(c['id'])) for _, c in find(' '.join(A.text), [c for c, _ in all_.values()])[:FEW]) or NOTHING)
+    elif A.do == 'list': print('\n'.join(f'{i}: {c["means"]}' + ('' if c['kind'] == 'story' or 'use' in c else '  (made for one film so far)') + (f'  (only for: {only[i]["name"]})' if i in only else '') for i, (c, _) in sorted(all_.items())) or 'no moment yet')
+    elif A.do == 'show': print(shown(all_[A.id][0], only.get(A.id), whole=True))
     elif A.do == 'clip':
         if not 0 <= A.down <= 1: sys.exit('--down is 0 to 1')
         p, long = clip(all_[A.id][0], A.video, A.at, A.to, 0.0 if A.top else A.down); print(f'{p} · {long:.1f} s · {os.path.getsize(p) / 1e6:.2f} MB')

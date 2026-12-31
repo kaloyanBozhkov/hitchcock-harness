@@ -133,6 +133,7 @@ class Universes(unittest.TestCase):
         self.run_(*b, '--web', 'none', '--colour', 'none', '--logo', 'none', '--outro', 'none', '--note', 'none'); self.assertNotIn('brand', self.file()); self.assertEqual(self.file()['moments'], ['bakery-outro'])
         self.run_('set', 'sunny-bakery', '--moment', 'bun-song', '--no-moment', 'bakery-outro'); self.assertEqual(self.file()['moments'], ['bun-song'])
         self.run_(*b, '--logo', logo); os.unlink(os.path.join(self.lib, 'universes', 'sunny-bakery', 'brand', 'My-logo-2.png')); self.assertIn('brand: none yet', self.run_('show', 'sunny-bakery')); self.assertIn('is not in brand/', self.run_('check', code=1))
+        self.moment('bakery-outro'); self.run_(*b, '--logo', 'none', '--outro', 'bakery-outro'); shutil.rmtree(os.path.join(self.lib, 'moments', 'bakery-outro')); self.assertIn('brand: none yet', self.run_('show', 'sunny-bakery')); self.assertIn('bakery-outro: this moment is not', self.run_('check', code=1))
 
     def test_remove_puts_it_aside(self):
         self.bakery('--in', 'grumpy-baker'); film = self.film('bun', '# Bun\n- Project: Sunny Bakery\n'); was = self.raw(); models = self.tree('library', 'models')

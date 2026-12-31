@@ -11,7 +11,7 @@ from the studio folder with `.venv/bin/python`.
   `style.load(None, film)`, which returns it complete (every default filled in) or raises `StyleError`.
 - `movement.py`: movements by name that any person can play (Movements, below). `movement.py check <name | path>`,
   `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
-- `moment.py`: things that worked in a film, found by what they say (Moments, below). `moment.py find "messages pouring in"`, `list`, `show <id>`, `check`,
+- `moment.py`: things that worked in a film, found by what they say (Moments, below). `moment.py find "messages pouring in" [--universe <id>]`, `list`, `show <id>`, `check`,
   `clip <id> --from <video> --at 40.9 --to 45.2`. Tested by `test_moment.py` and the app's `scripts/blender-moments-test.ts`.
 - `universe.py`: which characters, films and moments belong together, with their usual style and brand (Universes, below). `universe.py list`,
   `show <id> | --film <film>`, `new`, `set`, `brand`, `film`, `remove`, `check`. Tested by `test_universe.py` and the app's `scripts/blender-universe-test.ts`
@@ -459,9 +459,12 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
 - A `story` is a way to tell something, an order of shots and no function: `beats` in place of `use` and `knobs`, `[{"what": "three who can, one after the other", "seconds": [1, 2],
   "moment": "thought-bubble"}]`. `moment` is the effect that goes with the beat; its clip stands beside it on the page, so a story needs none of its own. Say only what worked in a film,
   and in `build` where it is from and what nobody has measured.
+- **Only for one universe:** a moment of your own can be on a universe's list (`universe.py set <id> --moment <m>`, or as its outro). `find`, `list` and `show` then say
+  `only for: Sunny Bakery`, and so does the app's page. `find` and `list` take `--universe <id>`, which leaves out what is only for another one: use it whenever you know which page
+  a film is for, so that somebody else's outro doesn't come first. It hides nothing else.
 - `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
-  And a shipped card against your own library, since the app is public: a name of one of your characters or films in it is a fault. It knows a character by its whole name and a film by
-  its folder. What else is yours goes into `<library>/moments/private.txt`, a line each: a short name, a nickname, a film's title. Only a Mac with your library can find them, so run
+  And a shipped card against your own library, since the app is public: a name of one of your characters, universes or films in it is a fault. It knows a character by its whole name, a
+  universe by each name it has or had, and a film by its folder. What else is yours goes into `<library>/moments/private.txt`, a line each: a short name, a nickname, a film's title. Only a Mac with your library can find them, so run
   `check` there before a card is pushed.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
   top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
