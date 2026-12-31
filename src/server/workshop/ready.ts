@@ -15,8 +15,8 @@ export interface Ready { ready: boolean; why?: string; noClick?: boolean; /** It
 
 const NO_CLICK: Record<Exclude<Behind, 'yes'>, (v: number) => string> = {
   never: (v) => `the app has no click of yours for the approval of v${v}`,
-  'other version': (v) => `the last version you approved with your own click was not v${v}`,
-  'other files': (v) => `v${v} has other files now than when you approved it`,
+  'other version': (v) => `by the app’s record, the last version approved was not v${v}`,
+  'other files': (v) => `v${v} has other files now than when it was approved`,
 };
 
 /** Whether the owner's last press is behind the approved version; undefined when nothing is approved. */

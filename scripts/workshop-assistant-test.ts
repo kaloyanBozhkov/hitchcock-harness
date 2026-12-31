@@ -1,7 +1,7 @@
 // npx tsx scripts/workshop-assistant-test.ts
 // "Let my assistant approve for me" (src/server/workshop/assistant.ts, `model.py approve`) on a temp library, with the
 // studio's own model.py: the switch is off until the owner's click, which only a page can send and which is logged; the
-// command is refused while it is off, for a sum, a version or a check that is not right, for a warning without a reason,
+// command is refused while it is off, for a sum, a version or a check that is not right, for a warning or a failure without a reason,
 // without a word on what was looked at, and in a shell of the app's own agents; then the approval is named for what it is,
 // on the page, the list, for casting and in the bell. An approval, a switch or a log line written by hand opens nothing. Take it back: the version waits for
 // the owner again and no assistant approves it a second time. The owner's own approvals, old files too, stay as they were.
@@ -162,32 +162,42 @@ async function main(): Promise<void> {
   put(front, 'another picture');
   await no('files changed since the hand-in', await approve(id, 1), /not what was handed in/);
   put(front, wasFront);
-  for (const [what, o, said] of [['a failed check', { gates: { import: 'pass', rig: 'fail', face: 'pass', scene: 'pass' } }, /own yes\. Failed: Rig\./], ['a check that did not run', { gates: { import: 'pass', rig: 'pass', face: 'not_run', scene: 'pass' } }, /Not checked: Face/], ['no review sheet', { noSheet: true }, /no review sheet/]] as const) {
+  for (const [what, o, said] of [['a check that did not run', { gates: { import: 'pass', rig: 'pass', face: 'not_run', scene: 'pass' } }, /Not checked: Face/], ['no review sheet', { noSheet: true }, /no review sheet/]] as const) {
     const other = `other-${what.replace(/\W+/g, '-')}`;
     make(other);
     handIn(other, 1, o);
     await no(what, await approve(other, 1), said, other);
-    await no(`${what}, with a reason`, await approve(other, 1, { despite: ['Rig: it looks fine to me'] }), /--despite is for warnings only/, other);
+    await no(`${what}, with a reason`, await approve(other, 1, { despite: ['Rig: it looks fine to me'] }), /No reason answers that/, other);
     const v = (await workshopView(other))!.versions[0];
     check('…and the page warns the owner of the same, whose own yes it still is', (await approve(other, 1)).said.endsWith(lib.againstApproving({ gates: v.gates, sheet: !!v.items, noSheet: v.noSheet })!) && (await press(other, 'approve', { v: 1, files: v.files })).status === 200);
   }
+
+  // a check that failed, as a frog's whose eyes sit too high to look at a cup under its chin: the number is said with it
+  const frog = 'high-eyes';
+  make(frog);
+  handIn(frog, 1, { gates: { import: 'pass', rig: 'pass', face: 'pass', scene: 'fail' }, stats: [{ key: 'scene', title: 'Figure check', result: 'fail', failed: ['look.cup_angle'], measures: [{ name: 'look.cup_angle', value: 30.2, limit: '<= 5 deg', state: 'fail' }] }] });
+  const CUP = 'Figure check: look.cup_angle 30.2 (wanted <= 5 deg)';
+  const f0 = await approve(frog, 1);
+  check('a failed check without a reason: refused, and it is printed as a failure', f0.code === 1 && /not answered/.test(f0.said) && f0.said.endsWith(`\n- FAILED ${CUP}`) && !meta(frog).approvals.length, f0);
+  const f1 = await approve(frog, 1, { despite: ['look.cup_angle: no scene has a cup under its chin'] });
+  check('…with its reason: approved, and called a failure in the file, the log and on the page', f1.code === 0 && [meta(frog).approvals[0].despite, log().at(-1)!.despite, (await workshopView(frog))!.versions[0].forYou?.despite].every((x) => JSON.stringify(x) === JSON.stringify([{ result: 'fail', said: CUP, reason: 'no scene has a cup under its chin' }])) && (await castReady(frog))?.ready === true, f1);
 
   // a harmless warning, as a character with its arms down has: named with a reason, or refused
   const warned = 'arms-down';
   const POSE = 'not a T-pose (arms 35° down): no landmark proportions for this kept rig';
   make(warned);
   handIn(warned, 1, { gates: { import: 'warn', rig: 'pass', face: 'pass', scene: 'pass' }, stats: [{ key: 'import', title: 'Import', result: 'warn', failed: [POSE], measures: [] }] });
-  for (const [what, despite, said] of [['a warning without a reason', [], /^refused: a warning is not answered/], ['a warning named, and no reason', ['not a T-pose'], /needs a reason/], ['a reason for a warning that is not there', ['not a T-pose: its arms hang', 'joint_collapse: fine'], /"joint_collapse: fine" names no warning/]] as const) {
+  for (const [what, despite, said] of [['a warning without a reason', [], /^refused: one thing the checks found is not answered/], ['a warning named, and no reason', ['not a T-pose'], /needs a reason/], ['a reason for a warning that is not there', ['not a T-pose: its arms hang', 'joint_collapse: fine'], /"joint_collapse: fine" names nothing/]] as const) {
     const r = await approve(warned, 1, { despite: [...despite] });
-    check(`${what}: refused, the warning printed word for word, nothing approved`, r.code === 1 && said.test(r.said) && r.said.endsWith(`\n- Import: ${POSE}`) && !meta(warned).approvals.length && !log().some((l) => l.decision === 'approved'), r);
+    check(`${what}: refused, the warning printed word for word, nothing approved`, r.code === 1 && said.test(r.said) && r.said.endsWith(`\n- Import: ${POSE}`) && !meta(warned).approvals.length && !log().some((l) => l.decision === 'approved' && l.model === warned), r);
   }
   const REASON = 'its arms hang slightly, the rig check passed';
-  const despite = [{ warning: `Import: ${POSE}`, reason: REASON }];
+  const despite = [{ result: 'warn', said: `Import: ${POSE}`, reason: REASON }];
   const dr = await approve(warned, 1, { despite: [`not a T-pose: ${REASON}`] });
   check('…with its reason: approved; the file, the log and the page have the warning and why it may stay', dr.code === 0 && [meta(warned).approvals[0].despite, log().at(-1)!.despite, (await workshopView(warned))!.versions[0].forYou?.despite].every((x) => JSON.stringify(x) === JSON.stringify(despite)) && (await castReady(warned))?.ready === true, [dr, (await workshopView(warned))!.versions[0].forYou]);
   check('…and kept when it is taken back', (await press(warned, 'take-back', { v: 1 })).status === 200 && JSON.stringify(meta(warned).taken_back?.[0].despite) === JSON.stringify(despite) && tool(['look', warned]).code === 0);
   // the rest reads the log and the bell from here on
-  put(approvalsLog(), log().filter((l) => l.model !== warned).map((l) => `${JSON.stringify(l)}\n`).join(''));
+  put(approvalsLog(), log().filter((l) => l.model !== warned && l.model !== frog).map((l) => `${JSON.stringify(l)}\n`).join(''));
   rmSync(path.join(harness, 'bell-inbox'), { recursive: true });
 
   // ---- approved, and said to be whose it is
@@ -247,6 +257,12 @@ async function main(): Promise<void> {
   v = r.body.view!;
   check('Take it back: v2 waits for the owner again, films get v1 as before', r.status === 200 && v.waits && v.status === 'in review' && !v.versions[0].approved && !v.versions[0].forYou && v.preset?.v === 1 && v.preset.ready && v.versions[1].forYou?.name === 'Robin' && (await row(id)).waits, r.body.error ?? v);
   check('…who approved it, over what, is kept, and model.py reads the file as valid', meta(id).taken_back?.[0].v === 2 && meta(id).taken_back?.[0].name === 'Robin' && tool(['look', id]).code === 0);
+  check('…look says whose yes it waits for', /it waits for the user's own yes: they took its approval back$/.test(tool(['look', id]).said));
+  const twice = await back(2);
+  check('…pressed again, from a page that has not read it yet: refused, and v1 is as ready as before', twice.status === 409 && log().at(-1)!.decision === 'not made' && (await castReady(id))?.v === 1 && (await castReady(id))?.ready === true, await castReady(id));
+  make('somebody-else');
+  handIn('somebody-else', 1);
+  check('…and so it is after a refused one on another model', (await press('somebody-else', 'take-back', { v: 1 })).status === 409 && (await castReady(id))?.ready === true, await castReady(id));
   const again = await approve(id, 2);
   check('…the assistant cannot approve it a second time', again.code === 1 && /the user took the approval of v2 back/.test(again.said) && (await castReady(id))?.v === 1, again);
   appendFileSync(approvalsLog(), `${JSON.stringify({ ...log().filter(isApproval).at(-1)!, v: 2 })}\n`);

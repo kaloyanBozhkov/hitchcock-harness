@@ -12,7 +12,7 @@ tools/blender/README.md, Models.
     python tools/blender/model.py next <id | models/<id> folder> [--asked "<what changes>"]
     python tools/blender/model.py hand-in <id | models/<id> folder> [--no-sheet "<why>"]
     python tools/blender/model.py look <id> [--v <n>]
-    python tools/blender/model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>" [--despite "<a warning>: <why it may stay>" …]   (the user's own assistant's, never Alma's)
+    python tools/blender/model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>" [--despite "<what a check found>: <why it may stay>" …]   (the user's own assistant's, never Alma's)
     python tools/blender/model.py bench <id | models/<id> folder> [--height <m>]
     python tools/blender/model.py base <id | models/<id> folder> --from <a model file | library:<id>@v<n>> [--provenance <json>]
     python tools/blender/model.py publish <id | models/<id> folder> --bench-version <k>
@@ -43,9 +43,9 @@ against approving it (the page's own words) and whose turn it is.
 approve is for an assistant the owner has outside this app, and works only while they let it: the switch "Let my assistant
 approve for me" on the Workshop page, which only their click turns on. It is no command of Alma's, her Modeler's or any agent
 of the app's (scripts/workshop-approve-hook.py refuses it). It approves a character's newest version, handed in and waiting,
-whose files are still those of --files (look prints the sum), with its review sheet there and no check failed or left out, once
---looked says what was looked at and each warning is named with a reason, --despite "not a T-pose: its arms hang a little, and
-the rig check passed" (its first words are enough); never a version the owner took back. The approval is named for what it is: by "assistant", with
+whose files are still those of --files (look prints the sum), with its review sheet there and no check left out, once --looked
+says what was looked at and each warning and failure is named with a reason, --despite "not a T-pose: its arms hang a little,
+and the rig check passed" (its first words are enough); never a version the owner took back. The approval is named for what it is: by "assistant", with
 its name and those words, in meta.json and in the app's log of approvals, where it counts only after the owner's own click
 on the switch. It spends nothing, chooses no voice, deletes nothing and casts nobody. The bell says it, once.
 bench prints the model's bench, <model>/bench/, and on a second line whether it was made: its working film, a Blender
@@ -1301,10 +1301,10 @@ ROUND = {
                  _is(dict, lambda v: all(k and isinstance(x, str) and SUM.fullmatch(x) for k, x in v.items())), None),
     'no_sheet': text(None, 4000),
 }
-# the warnings an assistant approved a version despite, each with its reason
-_DESPITE = {'warning': 1100, 'reason': 400}
-DESPITE = Leaf(None, 'a list of one or more {warning, reason}, in words', _is(list, lambda v: v and all(
-    isinstance(d, dict) and set(d) == set(_DESPITE) and all(isinstance(d[k], str) and d[k].strip() and len(d[k]) <= n for k, n in _DESPITE.items()) for d in v)), None)
+# what the checks found that an assistant approved a version despite, each with its reason
+_DESPITE = {'said': 1100, 'reason': 400}
+DESPITE = Leaf(None, 'a list of one or more {result: warn or fail, said, reason}, in words', _is(list, lambda v: v and all(
+    isinstance(d, dict) and set(d) == {'result', *_DESPITE} and d['result'] in ('warn', 'fail') and all(isinstance(d[k], str) and d[k].strip() and len(d[k]) <= n for k, n in _DESPITE.items()) for d in v)), None)
 APPROVAL = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'by': one_of(REQUIRED, 'owner', 'assistant'), 'name': text(None, 40), 'looked': text(None, 1000), 'despite': DESPITE}
 TAKEN = {'v': integer(REQUIRED, 1), 'at': _stamp(REQUIRED), 'name': text(REQUIRED, 40), 'looked': text(REQUIRED, 1000), 'despite': DESPITE, 'back': _stamp(REQUIRED)}   # an assistant's approval the owner took back, in the app
 
@@ -1791,34 +1791,35 @@ def _checks(folder, r):
     return sheet, _gates(None if r.get('no_sheet') else sheet, _json(os.path.join(folder, f'v{k}', 'model.json')) or {})
 
 
-def against_approving(folder, r, warnings=True):
+def against_approving(folder, r, found=True):
     """What stands against approving the handed-in version of round r, in the page's words; None when nothing does.
-    warnings=False: warnings apart"""
+    found=False: without what the checks found (findings), which a reason can answer"""
     bare, (sheet, gates) = r.get('no_sheet'), _checks(folder, r)
     of = lambda *want: ', '.join(title for title, result, *_ in gates if result in want)
-    lines = [f'{word}: {titles}' for word, titles in (('Failed', of('fail')), ('A warning', warnings and of('warn')), ('Not checked', of('not_run')), ('Not known', of('unknown'))) if titles]
-    if not lines and not of('pass', 'warn'):
+    lines = [f'{word}: {titles}' for word, titles in (('Failed', found and of('fail')), ('A warning', found and of('warn')), ('Not checked', of('not_run')), ('Not known', of('unknown'))) if titles]
+    if not lines and not of('pass', 'warn', 'fail'):
         lines = ['Nothing here needed a check']
     return ' '.join(([' · '.join(lines) + '.'] if lines else [])
                     + (['It has no review sheet of its own.'] if bare else ['It has no review sheet.'] if sheet is None else [])) or None
 
 
-def warnings_of(folder, r):
-    """Each warning of a version as (check, its words, numbers past a limit that it does not name): what the check says is
-    wrong, else its numbers, else '' for a check that says nothing more than that"""
+def findings(folder, r):
+    """What the checks of a version found as (check, its words, numbers past a limit that it does not name, warn or fail): what
+    the check says is wrong, with its number when it names one, else its numbers, else '' for a check that says no more"""
     out = []
     for title, result, said, numbers in _checks(folder, r)[1]:
-        if result == 'warn':
-            rest = [n for n in numbers if n.split(' ')[0] not in said] if said else []
-            out += [(title, w, rest) for w in dict.fromkeys(said or numbers or [''])]
+        if result in ('warn', 'fail'):
+            number = {n.split(' ')[0]: n for n in numbers}
+            rest = [n for key, n in number.items() if key not in said] if said else []
+            out += [(title, w, rest, result) for w in dict.fromkeys([number.get(w, w) for w in said] or numbers or [''])]
     return out
 
 
 _full = lambda w: f'{w[0]}: {w[1]}' if w[1] else w[0]
 
 
-def _warning_lines(found):
-    return [f'- {_full(w)}' + (f' [{", ".join(w[2])}]' if w[2] else '') for w in found]
+def _found_lines(found):
+    return [f'- {"FAILED " if w[3] == "fail" else ""}{_full(w)}' + (f' [{", ".join(w[2])}]' if w[2] else '') for w in found]
 
 
 def _starts(text, name):
@@ -1827,33 +1828,42 @@ def _starts(text, name):
 
 
 def _names(w, name):
-    """Whether name is warning w's: its own first words, with or without its check before them; the check alone only for one without words"""
+    """Whether name is finding w's: its own first words, with or without its check before them; the check alone only for one without words"""
     check, _, words = name.partition(':')
     return _starts(w[1], name) or (check.strip().lower() == w[0].lower() and _starts(w[1], words.strip())) or (not w[1] and name.lower() == w[0].lower())
 
 
+def _named(found, name):
+    """The findings name may mean: the one it is in full (or whose measure it is), else every one it begins"""
+    mine = [w for w in found if _names(w, name)]
+    words = {name.lower(), name.partition(':')[2].strip().lower()}
+    whole = [w for w in mine if {w[1].lower(), w[1].split(' ')[0].lower()} & words]
+    return whole if len(whole) == 1 else mine
+
+
 def _reasons(found, despite):
-    """The warnings as [{warning, reason}], each named once with a reason by one of despite ("<a warning>: <reason>"); ModelError
-    says which one is not, and prints them all"""
-    no = lambda why: ModelError('\n'.join([f'refused: {why}', *_warning_lines(found)]))
+    """The findings as [{result, said, reason}], each named once with a reason by one of despite ("<its words>: <reason>");
+    ModelError says which one is not, and prints them all"""
+    no = lambda why: ModelError('\n'.join([f'refused: {why}', *_found_lines(found)]))
     out = {}
     for said in map(_one_line, despite):
-        # a warning has colons of its own: the longest beginning of what was said that names one
+        # a finding has colons of its own: the longest beginning of what was said that names one
         cuts = [(said[:m.start()].strip(), said[m.end():].strip()) for m in re.finditer(':', said)] + [(said, '')]
-        name, reason, mine = next(((n, why, got) for n, why in reversed(cuts) if (got := [w for w in found if _names(w, n)])), ('', '', []))
+        name, reason, mine = next(((n, why, got) for n, why in reversed(cuts) if (got := _named(found, n))), ('', '', []))
         if not mine:
-            raise no(f'--despite "{said[:120]}" names no warning of this version' + ('; its warnings, word for word:' if found else ': it has none'))
+            raise no(f'--despite "{said[:120]}" names nothing the checks of this version found' + ('; they found, word for word:' if found else ': they found nothing'))
         if len(mine) > 1:
-            raise no(f'--despite "{name[:120]}" is the beginning of more than one warning; say more of its words, with its check before them:')
+            raise no(f'--despite "{name[:120]}" is the beginning of more than one of these; say more of its words, with its check before them:')
         if not re.search(r'[^\W_]', reason) or len(reason) > _DESPITE['reason']:
-            raise no(f'--despite "{name[:120]}" needs a reason after it, in 1 to {_DESPITE["reason"]} characters: "<the warning>: <why it may stay>"')
+            raise no(f'--despite "{name[:120]}" needs a reason after it, in 1 to {_DESPITE["reason"]} characters: "<its first words>: <why it may stay>"')
         if _full(mine[0]) in out:
             raise no(f'--despite names "{name[:120]}" twice')
         out[_full(mine[0])] = reason
     left = [w for w in found if _full(w) not in out]
     if left:
-        raise ModelError('\n'.join([f'refused: {"a warning is" if len(left) == 1 else f"{len(left)} warnings are"} not answered. Look at each, and say why it may stay: --despite "<its first words>: <why>"', *_warning_lines(left)]))
-    return [{'warning': w if len(w) <= _DESPITE['warning'] else w[:_DESPITE['warning'] - 1] + '…', 'reason': why} for w, why in out.items()]
+        raise ModelError('\n'.join([f'refused: {"one thing the checks found is" if len(left) == 1 else f"{len(left)} things the checks found are"} not answered. Look at each, and say why it may stay: --despite "<its first words>: <why>"', *_found_lines(left)]))
+    cut = lambda s: s if len(s) <= _DESPITE['said'] else s[:_DESPITE['said'] - 1] + '…'
+    return [{'result': w[3], 'said': cut(_full(w)), 'reason': out[_full(w)]} for w in found]
 
 
 # ---- the user's own assistant, who may approve for them while they let it (approve; src/server/workshop/assistant.ts)
@@ -1907,7 +1917,7 @@ def _waits(meta, state):
 
 
 def _may_approve(folder, v, files, despite):
-    """The model as (meta, before) and its warnings with their reasons, when an assistant may approve its v<v> with these
+    """The model as (meta, before) and what its checks found with the reasons, when an assistant may approve its v<v> with these
     files; ModelError says why not"""
     meta, state, before = _library(folder)
     locked_, r = state['lockedThrough'], next((r for r in meta['rounds'] if r.get('v') == v), None)
@@ -1928,10 +1938,10 @@ def _may_approve(folder, v, files, despite):
     probs = _version(folder, meta, v) + _changed(folder, v, r)[0]
     if probs:
         raise ModelError(f'refused: v{v} is not what was handed in: {"; ".join(probs[:3])}')
-    against = against_approving(folder, r, warnings=False)
+    against = against_approving(folder, r, found=False)
     if against:
-        raise ModelError(f'refused: v{v} waits for the user\'s own yes. {against}' + (' --despite is for warnings only' if despite else ''))
-    return meta, before, _reasons(warnings_of(folder, r), despite)
+        raise ModelError(f'refused: v{v} waits for the user\'s own yes. {against}' + (' No reason answers that' if despite else ''))
+    return meta, before, _reasons(findings(folder, r), despite)
 
 
 def approve_for_owner(ref, v, files, looked, despite=()):
@@ -1998,8 +2008,8 @@ def look(ref, v=None):
     waits = k == state['lockedThrough'] and _waits(meta, state)
     return [f'{meta["id"]} v{k} · {meta["name"]}, a {meta["type"]} in the style {meta["style"]}', f'files: {handed_in_as(r["sums"])}',
             f'asked: {_one_line(r["asked"])}', *(f'look at: {os.path.join(top, f)}' for f in dict.fromkeys(files) if f and _PLAIN(f)),
-            f'against it: {" ".join([*changed, against_approving(folder, r) or ""]).strip() or "nothing"}', *_warning_lines(warnings_of(folder, r)),
-            'it waits for a yes' if waits else f'it waits for no yes ({"approved" if k in state["approvedVersions"] else state["status"]})']
+            f'against it: {" ".join([*changed, against_approving(folder, r) or ""]).strip() or "nothing"}', *_found_lines(findings(folder, r)),
+            'it waits for the user\'s own yes: they took its approval back' if any(int(t['v']) == k for t in meta.get('taken_back') or []) and k not in state['approvedVersions'] else 'it waits for a yes' if waits else f'it waits for no yes ({"approved" if k in state["approvedVersions"] else state["status"]})']
 
 
 def _sheet_command(folder, model_id):
@@ -2794,7 +2804,7 @@ def main():
     p.add_argument('--v', type=int, required=True, metavar='N', help='the version')
     p.add_argument('--files', required=True, metavar='SUM', help='the sum of the files that were looked at (model.py look)')
     p.add_argument('--looked', required=True, metavar='WHAT', help='what was looked at, in words: the user reads it')
-    p.add_argument('--despite', action='append', default=[], metavar='WARNING: WHY', help='a warning by its first words, and why it may stay; once for each')
+    p.add_argument('--despite', action='append', default=[], metavar='FOUND: WHY', help='a warning or failure by its first words, and why it may stay; once for each')
     p = sub.add_parser('bench', help='the model\'s bench, its working film: made, or returned as it is')
     p.add_argument('ref', help='the library id, or the model\'s folder')
     p.add_argument('--height', type=float, help='metres: the model\'s standing height (a new bench needs it)')

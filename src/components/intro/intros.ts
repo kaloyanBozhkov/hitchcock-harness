@@ -49,7 +49,7 @@ export const BLENDER_INTROS: Partial<Record<IntroKey, string>> = {
   shotdetails: 'One shot with its cards on the table: the scene as I staged it, and what Blender made it with. When a shot comes out wrong, the reason is usually on this page.',
   faces: 'Nothing to pick here: the 3D character you cast brings its own face. To change it, give notes on the character in the Workshop, or cast another one on the Cast tab.',
   clothing: 'Nothing to pick here: the 3D character already wears its clothes. To change them, give notes on it in the Workshop.',
-  sheet: 'Nothing to approve here: you said yes to the 3D character in the Workshop, and it stands in every scene itself. A character sheet is for films whose video model has never met your cast.',
+  sheet: 'Nothing to approve here: the 3D character was approved in the Workshop, and it stands in every scene itself. A character sheet is for films whose video model has never met your cast.',
   voices: 'A voice you chose in the Workshop comes along with its character, so there’s often nothing to pick. For anyone without one, listen to the few I made and choose. You can also speak a character yourself: tell me who, and attach the recording in the chat.',
   elements: 'Nobody needs a video element here: the 3D characters are on screen themselves, the same in every scene.',
   cast: CAST_BLENDER,
@@ -193,7 +193,7 @@ export const INTROS: Record<IntroKey, Intro> = {
   },
   workshop: {
     name: 'the Workshop',
-    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, or starts from a generated model or a file of yours, and each try comes back as a version you can turn around. Nothing goes into a film until you approve it.',
+    text: 'Here we make characters that any of your Blender films can use. You tell me who it is in a line or two, my Modeler builds it by hand in your open Blender, or starts from a generated model or a file of yours, and each try comes back as a version you can turn around. Nothing goes into a film until it is approved.',
   },
   model: {
     name: 'a model',

@@ -1882,11 +1882,11 @@ class TestApproveForMe(Library):
         other = os.path.join(self.d, 'library', 'models', 'other'); os.symlink(self.folder, other); self.refused('is a link to another place', ref='other', files=self.sum(2)); os.remove(other)
         self.assertEqual(self.approve_(v=2, files=self.sum(2))[0], 0)
 
-    def test_a_check_that_failed_or_no_sheet_is_the_users(self):
-        for gates, why in (({'rig': 'fail'}, 'Failed: Rig.'), ({'rig': 'fail', 'face': 'warn'}, 'Failed: Rig.'), ({'rig': 'not_run'}, 'Not checked: Rig.'), ({'rig': 'splendid'}, 'Not known: Rig.')):
+    def test_a_check_left_out_or_no_sheet_is_the_users(self):
+        for gates, why in (({'rig': 'not_run'}, 'Not checked: Rig.'), ({'rig': 'not_run', 'face': 'fail', 'import': 'warn'}, 'Not checked: Rig.'), ({'rig': 'splendid'}, 'Not known: Rig.')):
             k = len(self.meta()['rounds']) + 1; self.notes(); self.made(k, {**self.CLEAN, 'gates': {**self.CLEAN['gates'], **gates}}); self.refused(f"v{k} waits for the user's own yes. {why}\n", v=k, files=self.sum(k))
-            self.refused(f"{why} --despite is for warnings only", v=k, files=self.sum(k), despite=['Rig: the bends are fine', 'Face: fine'])
-        self.notes(); self.run_tool('next', self.ID); self.version(6); self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'Blender stopped')[0], 0); self.refused('It has no review sheet of its own.', v=6, files=self.sum(6))
+            self.refused(f"{why} No reason answers that", v=k, files=self.sum(k), despite=['Rig: the bends are fine', 'Face: fine'])
+        self.notes(); self.run_tool('next', self.ID); self.version(5); self.assertEqual(self.run_tool('hand-in', self.ID, '--no-sheet', 'Blender stopped')[0], 0); self.refused('It has no review sheet of its own.', v=5, files=self.sum(5))
 
     POSE = 'not a T-pose (arms 35° down): no landmark proportions for this kept rig'
 
@@ -1899,25 +1899,33 @@ class TestApproveForMe(Library):
     def test_a_warning_needs_a_reason(self):
         """without one it is refused, and the warnings are printed word for word"""
         self.warned(); on = {'v': 2, 'files': self.sum(2), 'lines': 2}; printed = f'\n- Import: {self.POSE} [arm_angle_deg 35.4 (wanted <= 25)]\n'
-        self.refused('refused: a warning is not answered', **on); self.refused(printed, **on); self.assertIn(printed, self.run_tool('look', self.ID)[1])
+        self.refused('refused: one thing the checks found is not answered', **on); self.refused(printed, **on); self.assertIn(printed, self.run_tool('look', self.ID)[1])
         for said in ('not a T-pose', 'not a T-pose:', 'not a T-pose: ', 'not a T-pose: ...', self.POSE, f'Import: {self.POSE}', 'not a T-pose: ' + 'x' * 401): self.refused('needs a reason after it', despite=[said], **on)
-        for said in ('', ':', ': fine', 'Import: fine', 'Import', 'no: fine', 'not a T-po: fine', 'a T-pose: fine', 'Rig: not a T-pose: fine', 'arm_angle_deg: fine'): self.refused('names no warning of this version', despite=[said], **on)
-        self.refused('names no warning', despite=['not a T-pose: its arms hang', 'joint_collapse: fine'], **on); self.refused('twice', despite=['not a T-pose: its arms hang', 'Import: not a: fine'], **on)
+        for said in ('', ':', ': fine', 'Import: fine', 'Import', 'no: fine', 'not a T-po: fine', 'a T-pose: fine', 'Rig: not a T-pose: fine', 'arm_angle_deg: fine'): self.refused('names nothing the checks of this version found', despite=[said], **on)
+        self.refused('names nothing', despite=['not a T-pose: its arms hang', 'joint_collapse: fine'], **on); self.refused('twice', despite=['not a T-pose: its arms hang', 'Import: not a: fine'], **on)
         code, out, err = self.approve_(v=2, files=self.sum(2), despite=['Not a T-pose: its arms hang a little;\n the rig check: passed']); self.assertEqual((code, err), (0, ''))
-        want = [{'warning': f'Import: {self.POSE}', 'reason': 'its arms hang a little; the rig check: passed'}]
+        want = [{'result': 'warn', 'said': f'Import: {self.POSE}', 'reason': 'its arms hang a little; the rig check: passed'}]
         self.assertEqual((self.meta()['approvals'][-1]['despite'], self.lines()[-1]['despite']), (want, want)); self.assertEqual(self.run_tool('check', self.ID)[0], 0)
 
     def test_a_reason_for_no_warning(self):
-        self.refused('names no warning of this version: it has none', despite=['not a T-pose: its arms hang'])
+        self.refused('names nothing the checks of this version found: they found nothing', despite=['not a T-pose: its arms hang'])
 
     def test_each_warning_its_own_reason(self):
         """words, else the numbers, else the check's name; two that begin alike are told apart by more words or the check before them"""
         self.warned(more=[{'key': 'rig', 'title': 'Rig', 'result': 'warn', 'failed': ['joint_collapse', 'joint_stretch', self.POSE]}, {'key': 'face', 'title': 'Face', 'result': 'pass', 'measures': [{'name': 'lids.gap_m', 'value': 0.2, 'limit': '<= 0.1', 'state': 'fail'}]}, {'key': 'hair', 'title': 'Hair', 'result': 'warn', 'failed': [' ', 3]}, {'key': 'hat', 'title': 'Hat', 'result': 'warn', 'measures': [{'name': 'gap_m', 'value': 0.2, 'limit': '<= 0.1', 'state': 'fail'}]}])
         on = {'v': 2, 'files': self.sum(2)}; good = ['import: not a T-pose: a', 'Rig: not a T-pose: b', 'joint_collapse: c', 'joint_stretch: d', 'Hair: e', 'gap_m: f']
-        self.refused('6 warnings are not answered', lines=7, **on); self.refused('is the beginning of more than one warning', lines=7, despite=['not a T-pose: x'], **on); self.refused('names no warning', lines=7, despite=['joint: x'], **on)
-        for i, d in enumerate(good): self.refused('a warning is not answered', lines=2, despite=good[:i] + good[i + 1:], **on)
+        self.refused('6 things the checks found are not answered', lines=7, **on); self.refused('is the beginning of more than one of these', lines=7, despite=['not a T-pose: x'], **on); self.refused('names nothing', lines=7, despite=['joint: x'], **on)
+        for i, d in enumerate(good): self.refused('one thing the checks found is not answered', lines=2, despite=good[:i] + good[i + 1:], **on)
         self.assertEqual(self.approve_(despite=good, **on)[0], 0)
-        self.assertEqual([(d['warning'], d['reason']) for d in self.meta()['approvals'][-1]['despite']], [(f'Import: {self.POSE}', 'a'), (f'Rig: {self.POSE}', 'b'), ('Rig: joint_collapse', 'c'), ('Rig: joint_stretch', 'd'), ('Hair', 'e'), ('Hat: gap_m 0.2 (wanted <= 0.1)', 'f')])
+        self.assertEqual([(d['said'], d['reason']) for d in self.meta()['approvals'][-1]['despite']], [(f'Import: {self.POSE}', 'a'), ('Rig: joint_collapse', 'c'), ('Rig: joint_stretch', 'd'), (f'Rig: {self.POSE}', 'b'), ('Hair', 'e'), ('Hat: gap_m 0.2 (wanted <= 0.1)', 'f')])
+
+    def test_a_failure_needs_a_reason_too(self):
+        """it is called a failure, with its number; one whose name another begins with is still named by its own"""
+        m = lambda name: {'name': name, 'value': 3, 'limit': '<= 1', 'state': 'fail'}; names = ['edge_p99', 'edge_p99@walk']
+        self.warned(more=[{'key': 'scene', 'title': 'Figure check', 'result': 'fail', 'failed': names, 'measures': [m(n) for n in names]}]); on = {'v': 2, 'files': self.sum(2)}; import_ = 'not a T-pose: a'
+        self.refused('- FAILED Figure check: edge_p99@walk 3 (wanted <= 1)', lines=2, despite=[import_, 'edge_p99: b'], **on)
+        self.assertEqual(self.approve_(despite=[import_, 'Figure check: edge_p99: b', 'edge_p99@walk: c'], **on)[0], 0)
+        self.assertEqual([(d['result'], d['said'], d['reason']) for d in self.meta()['approvals'][-1]['despite']], [('warn', f'Import: {self.POSE}', 'a'), ('fail', 'Figure check: edge_p99 3 (wanted <= 1)', 'b'), ('fail', 'Figure check: edge_p99@walk 3 (wanted <= 1)', 'c')])
 
     def test_one_that_cannot_be_written_down_is_not_made(self):
         os.remove(log := os.path.join(self.harness, 'workshop-approvals.jsonl')); self.let('Robin'); before = self.meta()
@@ -1941,8 +1949,8 @@ class TestApproveForMe(Library):
     def test_an_approval_says_whose_it_is(self):
         good = {'v': 1, 'at': model.now(), 'by': 'assistant', 'name': 'Robin', 'looked': 'x'}; bad = lambda **k: [p for p in model.meta_problems(dict(self.meta(), approvals=[{a: b for a, b in {**good, **k}.items() if b is not None}]))]
         self.assertEqual(bad(), []); self.assertIn('approvals.0.name: missing', bad(name=None)[0]); self.assertIn('approvals.0.looked: missing', bad(looked=None)[0]); self.assertEqual(keys(bad(by='owner')), ['approvals.0.name', 'approvals.0.looked']); self.assertEqual(bad(by='owner', name=None, looked=None), []); self.assertIn('one of owner, assistant', bad(by='alma')[0])
-        ok = [{'warning': 'Rig', 'reason': 'x'}]; self.assertEqual(bad(despite=ok), []); self.assertEqual(keys(bad(by='owner', name=None, looked=None, despite=ok)), ['approvals.0.despite'])
-        for wrong in ([], 'x', [{}], [{'warning': 'Rig'}], [{'warning': 'Rig', 'reason': ' '}], [{**ok[0], 'more': 1}]): self.assertEqual(keys(bad(despite=wrong)), ['approvals.0.despite'], wrong)
+        ok = [{'result': 'fail', 'said': 'Rig', 'reason': 'x'}]; self.assertEqual(bad(despite=ok), []); self.assertEqual(keys(bad(by='owner', name=None, looked=None, despite=ok)), ['approvals.0.despite'])
+        for wrong in ([], 'x', [{}], [{'result': 'warn', 'said': 'Rig'}], [{**ok[0], 'reason': ' '}], [{**ok[0], 'result': 'pass'}], [{**ok[0], 'more': 1}]): self.assertEqual(keys(bad(despite=wrong)), ['approvals.0.despite'], wrong)
 
 
 if __name__ == '__main__':

@@ -323,7 +323,7 @@ async function main(): Promise<void> {
     check(`rewritten in meta.json · ${what}: not ready, "${said}"`, c?.ready === false && !!c.noClick && c.why!.includes(said), c);
   };
   put(path.join(dir, 'v2', 'model.json'), record.replace('1.1', '9.9'));
-  await forge('v2\'s files changed and its sums with them', (m) => { m.rounds[1].sums!['model.json'] = sum(path.join(dir, 'v2', 'model.json')); }, 'v2 has other files now than when you approved it');
+  await forge('v2\'s files changed and its sums with them', (m) => { m.rounds[1].sums!['model.json'] = sum(path.join(dir, 'v2', 'model.json')); }, 'v2 has other files now than when it was approved');
   r = await press('approve', { v: 2 });
   check('…approving it as it is now is a yes to those files', r.body.view?.preset?.ready === true, r);
   put(path.join(dir, 'v2', 'model.json'), record);

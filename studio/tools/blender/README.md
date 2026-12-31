@@ -1876,7 +1876,7 @@ A model with an approved v2 and an open round 3 is `draft`, and v2 can still be 
 | `style` | a style id there is (shipped or the library's); every version's `model.json` `style.id` is the same (its style version may differ) |
 | `made` | `YYYY-MM-DD` |
 | `rounds` | one or more: `{n, at, by, asked, start?, v?, handed?, sums?, no_sheet?}`. `n` runs 1, 2, 3 …; `at` and `handed` are UTC (`2026-12-21T10:02:11Z`); `by` is `owner` \| `alma`; `asked` is the brief or the notes (1–4000 characters); `start` (`build` \| `generate` \| `refine`) only on round 1. `v`, `handed` and `sums` (each file of the version, `{"review/turntable.mp4": "sha256:<hex>"}`) are set together by `hand-in`, and round `n` hands in `v<n>`. `no_sheet` (1–4000 characters) is why it was handed in without a review sheet: a page shows it in the sheet's place. Only the last round may be open |
-| `approvals` | `{v, at, by: "owner"}` each, or `{v, at, by: "assistant", name, looked, despite?}` (its name, 1–40 characters; what it looked at, 1–1000; and each warning it let stay, `{warning, reason}`), possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
+| `approvals` | `{v, at, by: "owner"}` each, or `{v, at, by: "assistant", name, looked, despite?}` (its name, 1–40 characters; what it looked at, 1–1000; and each thing the checks found that it let stay, `{result: "warn" or "fail", said, reason}`), possibly none: a handed-in version, not the one the approval before it approved, at or after its hand-in |
 | `taken_back` | optional: an assistant's approvals the owner took back, `{v, at, name, looked, despite?, back}` each; no assistant approves such a version again, and the model is never deleted, since a film may have it |
 | `voice`, `voices` | optional, a character's only: its default voice, and the ones before it, the latest last (The default voice, below) |
 
@@ -1925,17 +1925,17 @@ own click turns it on, with the assistant's name. Never Alma, the Modeler or any
 model, or sends who does, does not approve it, and a hook and the command itself refuse them. Two commands:
 
 - `model.py look <id> [--v <n>]` prints a handed-in version for whoever is to judge it: the sum of its files, the files of
-  its review sheet, what stands against approving it, each warning word for word, and whether it waits for a yes. It changes nothing.
-- `model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>" [--despite "<a warning>: <why it may stay>" …]` approves it. Refused, in one line, unless
+  its review sheet, what stands against approving it, each warning and failure word for word, and whether it waits for a yes. It changes nothing.
+- `model.py approve <id> --v <n> --files <sum> --looked "<what was looked at>" [--despite "<what a check found>: <why it may stay>" …]` approves it. Refused, in one line, unless
   the switch is on (its file `harness/workshop-assistant.json` and the owner's last click on it in the app's log agree); the
   version is a character's newest, handed in and waiting, not discarded and never taken back; `--files` is the sum of its
-  files, and they are as they were handed in; it has its review sheet, and no check failed
-  or was left out (that one can be run, in a new version); each warning is named with a reason; and `--looked` says something. The rule for the checks is the page's own
+  files, and they are as they were handed in; it has its review sheet, and no check
+  was left out (that one can be run, in a new version); each warning and each failure is named with a reason; and `--looked` says something. The rule for the checks is the page's own
   (`againstApproving` in `src/lib/workshop.ts`): `fixtures/against-approving.json` holds both to it.
-- `--despite "not a T-pose: its arms hang slightly, and the rig check passed"`, once for each warning: its first words are
-  enough, with the check before them (`Rig: …`) where two begin alike. A warning is what the check says is wrong, else a
+- `--despite "not a T-pose: its arms hang slightly, and the rig check passed"`, once for each warning or failure: its first words are
+  enough, with the check before them (`Rig: …`) where two begin alike. What counts is what the check says is wrong, else a
   number past its limit, else the check's name. Without a reason for each the command prints them all and approves nothing;
-  a reason for a warning that is not there is refused too. The page shows each with its reason.
+  a reason for something they did not find is refused too. The page shows each with its reason, a failure as one.
 
 Such an approval has the assistant's name and words, in `meta.json` and in the app's log, and the bell says it once. The
 model's page shows it with **Take it back**: the version waits for the owner again, and films that have it keep theirs. It

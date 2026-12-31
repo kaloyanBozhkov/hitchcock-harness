@@ -22,6 +22,7 @@
 // (`what: 'back'`), after which that approval counts no more.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Despite } from '../../lib/workshop';
 import { claudeConfig } from '../claude/config';
 
 export const approvalsLog = (): string => path.join(claudeConfig().harnessDir, 'workshop-approvals.jsonl');
@@ -45,7 +46,7 @@ export function originOf(headers: Headers): Record<string, string> {
 /** `files`: one sum over the version's files as handed in (library/models.ts handedInAs), so a press says yes to them and
  *  not to whatever meta.json calls that version later. `clicked`: let through (written before the approval is made); `refused`: not a click; `not made`: a click the model
  *  could not take (no such version, already approved, changed files). */
-export interface ApprovalLine { at: string; model: string; v: number | null; /** Not an approval: a default voice, a paid job's go, the switch for an assistant, an assistant's approval taken back. */ what?: 'voice' | 'job' | 'assistant' | 'back'; /** The switch as it was clicked. */ on?: boolean; /** An approval that is no click: an assistant's, its name and what it looked at. */ by?: 'assistant'; name?: string; looked?: string; /** The warnings it let stay, and why. */ despite?: { warning: string; reason: string }[]; /** The voice's sum (voice.ts voiceSum). */ voice?: string; /** A paid job's quote, its sum as the card has it, and the answer: the tool that pays reads them here (studio/tools/fal/fallib.py _pressed). */ quote?: string; sum?: string; yes?: boolean; files?: string; decision: 'clicked' | 'approved' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
+export interface ApprovalLine { at: string; model: string; v: number | null; /** Not an approval: a default voice, a paid job's go, the switch for an assistant, an assistant's approval taken back. */ what?: 'voice' | 'job' | 'assistant' | 'back'; /** The switch as it was clicked. */ on?: boolean; /** An approval that is no click: an assistant's, its name and what it looked at. */ by?: 'assistant'; name?: string; looked?: string; /** What the checks found that it let stay, and why. */ despite?: Despite[]; /** The voice's sum (voice.ts voiceSum). */ voice?: string; /** A paid job's quote, its sum as the card has it, and the answer: the tool that pays reads them here (studio/tools/fal/fallib.py _pressed). */ quote?: string; sum?: string; yes?: boolean; files?: string; decision: 'clicked' | 'approved' | 'refused' | 'not made'; why?: string; origin: Record<string, string> }
 
 export async function logApproval(line: Omit<ApprovalLine, 'at'>): Promise<void> {
   const file = approvalsLog();
@@ -81,16 +82,22 @@ async function counted(mine: (x: ApprovalLine) => boolean, same: (a: ApprovalLin
 export async function clicks(): Promise<ApprovalLine[]> {
   const out: ApprovalLine[] = [];
   const switched: ApprovalLine[] = [];
-  const back: { line: ApprovalLine; at: number }[] = [];
+  const back: { model: string; v: number | null; at: number; /** What it took; none when nothing counted. */ line?: ApprovalLine }[] = [];
   const last = (x: ApprovalLine, by: ApprovalLine['by']) => out.findLastIndex((c) => c.model === x.model && c.v === x.v && c.by === by);
   for (const x of await lines()) {
     if (x.what === 'assistant') {
       if (x.decision === 'clicked') switched.push(x);
       else if (x.decision === 'not made') switched.pop();
     } else if (x.what === 'back') {
-      const i = last(x, 'assistant');
-      if (x.decision === 'clicked' && i >= 0) back.push({ line: out.splice(i, 1)[0], at: i });
-      else if (x.decision === 'not made') { const was = back.pop(); if (was) out.splice(was.at, 0, was.line); }
+      if (x.decision === 'clicked') {
+        const i = last(x, 'assistant');
+        back.push({ model: x.model, v: x.v, at: i, ...(i >= 0 ? { line: out.splice(i, 1)[0] } : {}) });
+      } else if (x.decision === 'not made') {
+        // undoes the press it is of, never an older one that was made
+        const k = back.findLastIndex((b) => b.model === x.model && b.v === x.v);
+        const was = k >= 0 ? back.splice(k, 1)[0] : undefined;
+        if (was?.line) out.splice(was.at, 0, was.line);
+      }
     } else if (x.what === undefined) {
       const now = switched.at(-1);
       const may = x.by === undefined ? x.decision === 'clicked' : x.by === 'assistant' && x.decision === 'approved' && now?.on === true && !!x.name && now.name === x.name && !!x.looked?.trim();

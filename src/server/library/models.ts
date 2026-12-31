@@ -35,7 +35,7 @@ export interface ModelRound {
 }
 
 /** An approval: the owner's click, or one their assistant made for them while they let it (server/workshop/assistant.ts),
- *  with its name, what it looked at and why each warning may stay. */
+ *  with its name, what it looked at and why what the checks found may stay. */
 export type ModelApproval = { v: number; at: string; by: 'owner' } | { v: number; at: string; by: 'assistant'; name: string; looked: string; despite?: Despite[] };
 export interface TakenBack { v: number; at: string; name: string; looked: string; despite?: Despite[]; back: string }
 
@@ -403,7 +403,7 @@ export function madeForYou(m: Pick<ModelMeta, 'approvals'>): Extract<ModelApprov
   if (a?.by !== 'assistant') return undefined;
   // (one written by hand may lack them)
   const { despite, ...rest } = a;
-  const kept = Array.isArray(despite) ? despite.filter((d) => typeof d?.warning === 'string' && typeof d?.reason === 'string').map(({ warning, reason }) => ({ warning, reason })) : [];
+  const kept = Array.isArray(despite) ? despite.filter((d) => (d?.result === 'warn' || d?.result === 'fail') && typeof d.said === 'string' && typeof d.reason === 'string').map(({ result, said, reason }) => ({ result, said, reason })) : [];
   return { ...rest, name: typeof a.name === 'string' && a.name.trim() ? a.name : 'your assistant', looked: typeof a.looked === 'string' ? a.looked : '', ...(kept.length ? { despite: kept } : {}) };
 }
 
