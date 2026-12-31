@@ -182,6 +182,8 @@ async function main(): Promise<void> {
   const f1 = await approve(frog, 1, { despite: ['look.cup_angle: no scene has a cup under its chin'] });
   check('…with its reason: approved, and called a failure in the file, the log and on the page', f1.code === 0 && [meta(frog).approvals[0].despite, log().at(-1)!.despite, (await workshopView(frog))!.versions[0].forYou?.despite].every((x) => JSON.stringify(x) === JSON.stringify([{ result: 'fail', said: CUP, reason: 'no scene has a cup under its chin' }])) && (await castReady(frog))?.ready === true, f1);
 
+  check('…the bell says that a check failed', readdirSync(path.join(harness, 'bell-inbox')).some((f) => json<{ title: string }>(path.join(harness, 'bell-inbox', f)).title === 'Robin approved Grumpy Baker v1 for you, with a failed check'));
+
   // a harmless warning, as a character with its arms down has: named with a reason, or refused
   const warned = 'arms-down';
   const POSE = 'not a T-pose (arms 35° down): no landmark proportions for this kept rig';
@@ -257,7 +259,7 @@ async function main(): Promise<void> {
   v = r.body.view!;
   check('Take it back: v2 waits for the owner again, films get v1 as before', r.status === 200 && v.waits && v.status === 'in review' && !v.versions[0].approved && !v.versions[0].forYou && v.preset?.v === 1 && v.preset.ready && v.versions[1].forYou?.name === 'Robin' && (await row(id)).waits, r.body.error ?? v);
   check('…who approved it, over what, is kept, and model.py reads the file as valid', meta(id).taken_back?.[0].v === 2 && meta(id).taken_back?.[0].name === 'Robin' && tool(['look', id]).code === 0);
-  check('…look says whose yes it waits for', /it waits for the user's own yes: they took its approval back$/.test(tool(['look', id]).said));
+  check('…look says whose yes it needs', /only the user can approve it: they took its approval back$/.test(tool(['look', id]).said));
   const twice = await back(2);
   check('…pressed again, from a page that has not read it yet: refused, and v1 is as ready as before', twice.status === 409 && log().at(-1)!.decision === 'not made' && (await castReady(id))?.v === 1 && (await castReady(id))?.ready === true, await castReady(id));
   make('somebody-else');

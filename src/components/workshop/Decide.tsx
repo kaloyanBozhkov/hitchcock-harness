@@ -200,7 +200,7 @@ export function PresetCard({ view, busy, onTakeBack }: { view: WorkshopView; bus
         : (
           <p role="alert" data-not-ready="" className="m-0 text-[12.5px] leading-normal">
             {p.why ? `${p.why.charAt(0).toUpperCase()}${p.why.slice(1)}. ` : ''}
-            <span className="text-sub">{p.noClick ? `The app’s record of approvals does not say that. If you want v${p.v}, look at it and press Approve v${p.v} again; if not, approve another.` : view.discarded ? 'Bring it back to use it.' : 'Films cannot use it as it is. Approve another version, or ask for a change, which makes a new one.'}</span>
+            <span className="text-sub">{p.noClick ? `If you want v${p.v}, look at it and press Approve v${p.v} again; if not, approve another.` : view.discarded ? 'Bring it back to use it.' : 'Films cannot use it as it is. Approve another version, or ask for a change, which makes a new one.'}</span>
           </p>
         )}
       {approved?.forYou && <ApprovedForYou key={p.v} v={p.v} by={approved.forYou} before={view.versions.some((v) => v.approved && !v.current)} waits={!view.open && view.versions[0]?.v === p.v} busy={busy} onTakeBack={view.discarded ? undefined : () => onTakeBack(p.v)} />}

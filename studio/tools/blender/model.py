@@ -1983,7 +1983,8 @@ def _tell_bell(meta, v, name):
     """One quiet line in the app's bell (scripts/notify-add.ts); why not, when it cannot be written: the approval stands"""
     box = os.path.join(_fallib()._harness_dir(), 'bell-inbox')
     file = f'{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%S}-{os.getpid()}-approved.json'
-    title = f'{name} approved {_one_line(meta["name"])} v{v} for you'
+    failed = any(d['result'] == 'fail' for d in meta['approvals'][-1].get('despite', ()))
+    title = f'{name} approved {_one_line(meta["name"])} v{v} for you' + (', with a failed check' if failed else '')
     try:
         os.makedirs(box, exist_ok=True)
         with open(os.path.join(box, f'.{file}.tmp'), 'w', encoding='utf-8') as fh:
@@ -2009,7 +2010,7 @@ def look(ref, v=None):
     return [f'{meta["id"]} v{k} · {meta["name"]}, a {meta["type"]} in the style {meta["style"]}', f'files: {handed_in_as(r["sums"])}',
             f'asked: {_one_line(r["asked"])}', *(f'look at: {os.path.join(top, f)}' for f in dict.fromkeys(files) if f and _PLAIN(f)),
             f'against it: {" ".join([*changed, against_approving(folder, r) or ""]).strip() or "nothing"}', *_found_lines(findings(folder, r)),
-            'it waits for the user\'s own yes: they took its approval back' if any(int(t['v']) == k for t in meta.get('taken_back') or []) and k not in state['approvedVersions'] else 'it waits for a yes' if waits else f'it waits for no yes ({"approved" if k in state["approvedVersions"] else state["status"]})']
+            'only the user can approve it: they took its approval back' if any(int(t['v']) == k for t in meta.get('taken_back') or []) and k not in state['approvedVersions'] else 'it waits for a yes' if waits else f'it waits for no yes ({"approved" if k in state["approvedVersions"] else state["status"]})']
 
 
 def _sheet_command(folder, model_id):
