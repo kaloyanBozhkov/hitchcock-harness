@@ -40,6 +40,7 @@ FEW = 3                                                 # find shows so many
 SIZE, LONGEST, FREE = (432, 540), {'effect': 6.0, 'story': 8.0}, 2e9
 CODE = re.compile(r'\w+(_\w+)+|\w+\(|[=/\\]|\bNone\b')              # what whoever looks for a moment should not have to read
 MADE_ONCE = 'Made for one film so far: there is no call yet.'
+ONE_WORD = ' (one word: when the card only means the word, leave it)'
 NOTHING = 'Nothing fits. Make it new, and say so in the plan.'
 
 
@@ -214,7 +215,7 @@ def problems(card, all_):
     out = [f'{k}: "{CODE.search(t)[0]}" is code: say it in plain words, and the rest in build' for k, t in plain if CODE.search(t)]
     out += [f'goes_with: there is no moment {m}' for m in card.get('goes_with', []) if m not in all_ or m == card['id']]
     out += [f'beats: there is no moment {b["moment"]}' for b in card.get('beats', []) if 'moment' in b and b['moment'] not in all_]
-    if all_.get(card['id'], (0, ''))[1].startswith(SHIPPED + os.sep): out += [f'{at}: "{name}" is a name of your own, and this card goes out with the app' for at, name in private(card)]
+    if all_.get(card['id'], (0, ''))[1].startswith(SHIPPED + os.sep): out += [f'{at}: "{name}" is a name of your own{"" if " " in name else ONE_WORD}, and this card goes out with the app' for at, name in private(card)]
     if 'use' not in card: return out + (['knobs: there is no use that takes them'] if card.get('knobs') else [])
     try: called = calls(card['use'])
     except SyntaxError as e: return out + [f'use: is no Python: {e.msg} in line {e.lineno}']
@@ -309,7 +310,7 @@ def main():
         if not its: print(f'there is no moment {i}: {", ".join(sorted(all_))}', file=sys.stderr)
         sys.exit(2)
     only = whose(all_) if A.do in ('find', 'list', 'show') else {}
-    if A.do != 'clip': [print(f'{worlds.file_of(i)} cannot be read: {"; ".join(why)}', file=sys.stderr) for i, why in worlds.read_universes()[1]]      # what is only for that one is not known, nor what it was called
+    if A.do != 'clip': [print(f'{worlds.file_of(i)} cannot be read: {"; ".join(why)}' + ('; its names are not looked for in the cards' if A.do == 'check' else ''), file=sys.stderr) for i, why in worlds.read_universes()[1]]      # what is only for that one is not known, nor what it was called
     if getattr(A, 'universe', None) is not None:
         try: here = worlds.one(A.universe)['id']
         except worlds.Refused as e: print(e, file=sys.stderr); sys.exit(2 if isinstance(e, worlds.Missing) else 1)

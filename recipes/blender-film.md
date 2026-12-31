@@ -104,7 +104,7 @@ One sub-agent a scene, `previz · S1`, with this file and the two examples to re
 
 **The scene file,** `$FILM/generations/S1/S1-scene.md`: its length, its characters by tag, where they start and end, and each shot's size and who does what. Short: there is no prompt to feed. A character who talks to the lens is written as looking *into the lens*.
 
-**Look on the shelf before you write an effect,** anything that shows a meaning and is no talk and no gesture: `.venv/bin/python tools/blender/moment.py find "something is lost"`, by what it should *say*. It has the call to copy, and when not to use it. A film in a universe adds `--universe <id>`, so that nothing that is only for another one is offered. One line in the scene file says what you took and where, and why anything is new; `Moments: none` when there is nothing of the kind:
+**Look on the shelf before you write an effect,** anything that shows a meaning and is no talk and no gesture: `.venv/bin/python tools/blender/moment.py find "something is lost"`, by what it should *say*. It has the call to copy, and when not to use it. A film in a universe adds `--universe <id>` (`universe.py show --film $FILM` has the id in brackets after the name), so that nothing that is only for another one is offered. One line in the scene file says what you took and where, and why anything is new; `Moments: none` when there is nothing of the kind:
 
 `Moments: thought-bubble (V02); new: the light goes out (V06), as nothing on the shelf ends on the dark`
 

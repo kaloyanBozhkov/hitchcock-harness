@@ -88,7 +88,7 @@ class Moments(unittest.TestCase):
         with mock.patch.dict(os.environ, HARNESS_LIBRARY=lib):
             self.assertEqual(M.own_names(), ['agnes', 'agnes marmalade', 'bram', 'the lost lid', 'spoon box'])
             ours = lambda **more: [p for p in M.problems(dict(CARD, use="nametag(HER, 'Ines', t=1.0)", **more), {'jam-jar': (CARD, os.path.join(M.SHIPPED, 'jam-jar')), 'thought-bubble': (None, '')}) if 'your own' in p]
-            self.assertEqual(ours(), []); self.assertEqual(ours(says=['who ate it, AGNES?', 'the bramble', 'a box']), ['says: "agnes" is a name of your own, and this card goes out with the app'])
+            self.assertEqual(ours(), []); self.assertEqual(ours(says=['who ate it, AGNES?', 'the bramble', 'a box']), ['says: "agnes" is a name of your own (one word: when the card only means the word, leave it), and this card goes out with the app'])
             self.assertEqual([p.split(' is ')[0] for p in ours(build='As in The Lost Lid.', knobs=[dict(name='t', does='when the Spoon-Box opens')])], ['knobs: "spoon box"', 'build: "the lost lid"'])
             self.assertEqual([p for p in M.problems(CARD, {'jam-jar': (CARD, d), 'thought-bubble': (None, '')}) if 'your own' in p], [])               # one's own card has Agnes in its call
 
@@ -108,7 +108,7 @@ class Moments(unittest.TestCase):
         line = 'bakery-outro: That was us.  (only for: Sunny Bakery)\n'; every = self.run_('list'); self.assertIn(line, every); self.assertEqual(self.run_('list', '--universe', 'sunny-bakery'), every); self.assertEqual(self.run_('list', '--universe', 'moon-radio'), every.replace(line, ''))
         self.assertIn('\n  only for: Sunny Bakery\n', self.run_('show', 'bakery-outro')); self.assertNotIn('only for', self.run_('show', 'any-outro') + self.run_('show', 'thought-bubble'))      # a shipped one is for everybody, whatever a list says
         for do in (find, ('list',)): self.assertIn('no universe gone: moon-radio, sunny-bakery', self.run_(*do, '--universe', 'gone', code=2))
-        self.universe('moon-radio', 'Moon Radio', format=2); self.assertIn('moon-radio/universe.json cannot be read', self.run_('list')); self.assertIn('cannot be read', self.run_('list', '--universe', 'moon-radio', code=1)); self.assertIn('ok: ', self.run_('check'))
+        self.universe('moon-radio', 'Moon Radio', format=2); self.assertIn('moon-radio/universe.json cannot be read', self.run_('list')); self.assertNotIn('looked for', self.run_('list')); self.assertIn('; its names are not looked for in the cards\n', self.run_('check')); self.assertIn('cannot be read', self.run_('list', '--universe', 'moon-radio', code=1)); self.assertIn('ok: ', self.run_('check'))
 
     def test_films_in_another_place_than_the_library(self):
         os.makedirs(os.path.join(self.lib, 'films', 'the-lost-lid'))

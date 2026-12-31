@@ -464,8 +464,9 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
   a film is for, so that somebody else's outro doesn't come first. It hides nothing else.
 - `moment.py check` holds every card against the kit: a function that isn't there, a knob that nothing in `use` has, a moment in `goes_with` or `beats` that doesn't exist.
   And a shipped card against your own library, since the app is public: a name of one of your characters, universes or films in it is a fault. It knows a character by its whole name, a
-  universe by each name it has or had, and a film by its folder. What else is yours goes into `<library>/moments/private.txt`, a line each: a short name, a nickname, a film's title. Only a Mac with your library can find them, so run
-  `check` there before a card is pushed.
+  universe by each name it has or had, and a film by its folder; it looks for names of three letters and more. A name of one word can be an ordinary word, so the fault says
+  "(one word: when the card only means the word, leave it)". What else is yours goes into `<library>/moments/private.txt`, a line each: a short name, a nickname, a film's title.
+  Only a Mac with your library can find them, so run `check` there before a card is pushed. The names of a universe that can't be read are not looked for, and `check` says so.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
   top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
 
