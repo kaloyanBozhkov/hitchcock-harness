@@ -1,0 +1,63 @@
+{
+  "_about": "What tools/blender/universe.py and tools/lib/project.py answer, and src/server/library/universes.ts, src/lib/universe.ts and src/lib/project.ts alike: which project a brief has, which universe that is, and which file can be read.",
+  "briefs": [
+    {"what": "the line new_film.py writes", "brief": "# T\n\n- Aspect ratio: 9:16\n- Project: Sunny Bakery\n- Budget: 1\n", "project": "Sunny Bakery"},
+    {"what": "no line", "brief": "# T\n\n- Budget: 1\n", "project": null},
+    {"what": "Windows line ends", "brief": "# T\r\n\r\n- Project: Sunny Bakery\r\n- Budget: 1\r\n", "project": "Sunny Bakery"},
+    {"what": "bold, with odd spaces", "brief": "# T\n\n- **Project**: **Sunny   Bakery**  \n", "project": "Sunny Bakery"},
+    {"what": "an equals sign, no bullet, small letters", "brief": "# T\nproject = sunny bakery", "project": "sunny bakery"},
+    {"what": "invisible characters", "brief": "# T\n- Project: Sunny\u200b Bakery\u202e\ufeff\n", "project": "Sunny Bakery"},
+    {"what": "None is no name", "brief": "# T\n- Project: None\n", "project": null},
+    {"what": "the template's stand-in, then a name", "brief": "# T\n- Project: <name>\n- Project: Moon Radio\n", "project": "Moon Radio"},
+    {"what": "two names: the first", "brief": "# T\n- Project: Moon Radio\n- Project: Sunny Bakery\n", "project": "Moon Radio"},
+    {"what": "a line too long to be a name", "brief": "# T\n- Project: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", "project": null},
+    {"what": "a line of the story", "brief": "# T\n\n## Story\nProject: Sunny Bakery is on fire.\n", "project": null},
+    {"what": "a line after another kind of line end", "brief": "# T\u2028- Project: Moon Radio\n", "project": "Moon Radio"},
+    {"what": "a word that only begins so", "brief": "# T\n- Projects: two\n- Higgsfield project: abc\n", "project": null}
+  ],
+  "universes": [
+    {"format": 1, "id": "moon-radio", "name": "Moon Radio", "was": ["Sunny Bakery Two"]},
+    {"format": 1, "id": "strasse", "name": "Straße"},
+    {"format": 1, "id": "sunny-bakery", "name": "Sunny Bakery", "was": ["The Bakery", "Moon radio"]}
+  ],
+  "of": [
+    {"project": "Sunny Bakery", "id": "sunny-bakery"},
+    {"project": "SUNNY bakery", "id": "sunny-bakery"},
+    {"project": "The Bakery", "id": "sunny-bakery"},
+    {"project": "the bakery", "id": "sunny-bakery"},
+    {"project": "Moon Radio", "id": "moon-radio"},
+    {"project": "sunny bakery two", "id": "moon-radio"},
+    {"project": "STRASSE", "id": "strasse"},
+    {"project": "Ｓunny Bakery", "id": "sunny-bakery"},
+    {"project": "Night Shift", "id": null},
+    {"project": null, "id": null}
+  ],
+  "files": [
+    {"what": "the least there is", "file": {"format": 1, "id": "x", "name": "X"}, "ok": true},
+    {"what": "all of it", "file": {"format": 1, "id": "x", "name": "Sunny Bakery", "was": ["The Bakery"], "style": "cute", "characters": ["grumpy-baker"], "moments": ["bakery-outro"], "brand": {"web": "sunnybakery.example", "colours": [{"name": "crust", "hex": "#C98B3C"}], "logo": "logo.png", "outro": "bakery-outro", "note": "Friendly, never loud."}}, "ok": true},
+    {"what": "a style that is not there, which check names", "file": {"format": 1, "id": "x", "name": "X", "style": "gone"}, "ok": true},
+    {"what": "no JSON", "text": "{", "ok": false},
+    {"what": "a list", "file": [], "ok": false},
+    {"what": "another format", "file": {"format": 2, "id": "x", "name": "X"}, "ok": false},
+    {"what": "no format", "file": {"id": "x", "name": "X"}, "ok": false},
+    {"what": "another id than its folder", "file": {"format": 1, "id": "y", "name": "X"}, "ok": false},
+    {"what": "no name", "file": {"format": 1, "id": "x"}, "ok": false},
+    {"what": "a name with a line break", "file": {"format": 1, "id": "x", "name": "X\nY"}, "ok": false},
+    {"what": "a name that is none", "file": {"format": 1, "id": "x", "name": "None"}, "ok": false},
+    {"what": "a name of 60 characters", "file": {"format": 1, "id": "x", "name": "aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffff"}, "ok": true},
+    {"what": "a name of 61", "file": {"format": 1, "id": "x", "name": "aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffg"}, "ok": false},
+    {"what": "a key nobody knows", "file": {"format": 1, "id": "x", "name": "X", "charcters": []}, "ok": false},
+    {"what": "a character twice", "file": {"format": 1, "id": "x", "name": "X", "characters": ["a", "a"]}, "ok": false},
+    {"what": "a character that is no id", "file": {"format": 1, "id": "x", "name": "X", "characters": ["../a"]}, "ok": false},
+    {"what": "characters as one word", "file": {"format": 1, "id": "x", "name": "X", "characters": "a"}, "ok": false},
+    {"what": "no list at all", "file": {"format": 1, "id": "x", "name": "X", "characters": null}, "ok": false},
+    {"what": "an outro that is not one of its moments", "file": {"format": 1, "id": "x", "name": "X", "brand": {"outro": "a"}}, "ok": false},
+    {"what": "a colour that is none", "file": {"format": 1, "id": "x", "name": "X", "brand": {"colours": [{"name": "crust", "hex": "brown"}]}}, "ok": false},
+    {"what": "no colours in the list", "file": {"format": 1, "id": "x", "name": "X", "brand": {"colours": []}}, "ok": false},
+    {"what": "a logo somewhere else", "file": {"format": 1, "id": "x", "name": "X", "brand": {"logo": "../logo.png"}}, "ok": false},
+    {"what": "a logo of another kind", "file": {"format": 1, "id": "x", "name": "X", "brand": {"logo": "logo.svg"}}, "ok": false},
+    {"what": "an address that is none", "file": {"format": 1, "id": "x", "name": "X", "brand": {"web": "javascript:alert(1)"}}, "ok": false},
+    {"what": "an address with a page", "file": {"format": 1, "id": "x", "name": "X", "brand": {"web": "https://photos.example/sunnybakery"}}, "ok": true},
+    {"what": "a part of the brand nobody knows", "file": {"format": 1, "id": "x", "name": "X", "brand": {"color": "red"}}, "ok": false}
+  ]
+}
