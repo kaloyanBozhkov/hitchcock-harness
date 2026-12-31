@@ -12,19 +12,24 @@
 // - Ask for voices: the library's Alma is asked to quote a round of voices in the model's bench. Nothing is paid until
 //   the owner's go on the quote's card, on the model's page;
 // - Use this voice: the default voice, logged and made as an approval is (voice.ts says which voices may be one);
-// - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler.
+// - Discard, bring back, delete: library/models.ts. Discarding while a round is open tells Alma to stop its Modeler. One deleted
+//   for good goes out of every universe, since its id can be given again;
+// - New universe, and Change: universe.py makes and changes them (src/server/library/universes.ts). A new model may start in one.
 // Only characters: a prop cannot be published yet (#121).
-import { existsSync, promises as fs } from 'node:fs';
+import { lstatSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defuse } from '@/lib/defuse';
 import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, NAME_MAX, STARTS, WORDS_MAX, heightWarning, voicesComing, ASSISTANT_NAME_MAX, type Assistant, type Start } from '@/lib/workshop';
 import { pythonBin, studioDir } from '../config';
 import { latin } from '@/lib/latin';
+import { projectName } from '@/lib/project';
+import { UNIVERSE_NAME_MAX, universesWith, type Universe } from '@/lib/universe';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
 import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, madeForYou, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, takeBack, type ModelEntry } from '../library/models';
 import { readJson } from '../library/sources';
-import { libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
+import { LIBRARY_ID, libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
+import { readUniverses, universesRoot } from '../library/universes';
 import { adoptPending, missingPending, pendingThread } from '../uploads';
 import { assistantName, assistantNow, setAssistant } from './assistant';
 import { clicks, logApproval, originOf, voiceClicks } from './click';
@@ -72,7 +77,7 @@ const quoteWords = (m: ModelEntry, recipe: string): string =>
   `It starts from a generated model, and every try costs money. Quote it as the recipe ${recipe} says under "A generated start", and send nobody yet. The model's library id is ${m.meta.id}, its folder ${m.dir}. The price shows on the model's page by itself, and only the user's press there is the go: a yes in the thread is none, and never write an answer on the card yourself. Say in one line that the price waits there, then end your turn; the app tells you when they press.`;
 
 /** A new model: `from` is where the file of a refine start came from, in the owner's words. */
-export interface NewModel { name: string; idea: string; style: string; height: number; start: Start; from?: string; pending?: { id: string; files: string[] } }
+export interface NewModel { name: string; idea: string; style: string; height: number; start: Start; from?: string; /** The id of the universe it starts in. */ universe?: string; pending?: { id: string; files: string[] } }
 
 /** Checks a POST body; throws with the first problem. */
 export function parseNewModel(b: Record<string, unknown>): NewModel {
@@ -95,7 +100,7 @@ export function parseNewModel(b: Record<string, unknown>): NewModel {
     if (files.filter(isModelFile).length !== 1) throw new WorkshopError(`attach the one file the model starts from (${MODEL_FILES.join(', ')})`);
     if (!from || from.length > FROM_MAX) throw new WorkshopError(`say where the file is from, in 1 to ${FROM_MAX} characters: its licence decides whether a film may use it`);
   }
-  return { name, idea, style: str(b.style), height, start, ...(start === 'refine' ? { from } : {}), ...(files.length ? { pending: { id: str(b.pending), files: [...new Set(files)] } } : {}) };
+  return { name, idea, style: str(b.style), height, start, ...(str(b.universe) ? { universe: str(b.universe) } : {}), ...(start === 'refine' ? { from } : {}), ...(files.length ? { pending: { id: str(b.pending), files: [...new Set(files)] } } : {}) };
 }
 
 /** Where a refine start's file is and where the user says it is from, kept in the model as start.json: the form asked for
@@ -125,24 +130,31 @@ async function firstWords(m: ModelEntry, recipe: string): Promise<string> {
   return `${start === 'refine' ? 'It starts from a file: make that ready first, as the recipe says under "A start from a file". ' + await startWords(m) + 'Then: ' : ''}${dispatchWords(m, recipe)}`;
 }
 
-/** An id nothing in the library's models has: "grumpy-baker", "grumpy-baker-2" …, in plain letters whatever alphabet the
- *  name is in ("Мой пекарь": moy-pekar), and "model" for one whose letters have none. */
-function freeId(name: string): string {
-  const base = libraryId(latin(name)).slice(0, 100) || 'model';
+/** Something has this name, also a link that leads nowhere. */
+const taken = (file: string): boolean => { try { lstatSync(/*turbopackIgnore: true*/ file); return true; } catch { return false; } };
+
+/** An id nothing in that folder of the library has: "grumpy-baker", "grumpy-baker-2" …, in plain letters whatever alphabet the
+ *  name is in ("Мой пекарь": moy-pekar), and `bare` for one whose letters have none. */
+function freeId(name: string, root: string = modelsRoot(), bare = 'model'): string {
+  const base = libraryId(latin(name)).slice(0, 100) || bare;
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base}-${n}`;
-    if (!existsSync(/*turbopackIgnore: true*/ path.join(modelsRoot(), id))) return id;
+    if (!taken(path.join(root, id))) return id;
   }
 }
 
-/** One model.py run in the studio, logged; its own words when it refuses. */
-async function modelPy(w: Writer, folder: string, args: string[]): Promise<void> {
-  const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'blender', 'model.py'), ...args], studioDir());
+/** One run of a studio tool of the library, logged; `refused` makes the words of what it said when it did not do it. */
+async function libraryPy(tool: string, w: Writer, folder: string, args: string[], refused: (said: string) => string): Promise<void> {
+  const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'blender', tool), ...args], studioDir());
   const said = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n').slice(0, 2000);
   const ok = r.code === 0 && !r.signal;
-  await w.ran(`tools/blender/model.py ${args.slice(0, 2).join(' ')}`, w.show(folder), ok ? undefined : `failed: ${said.split('\n').pop()}`);
-  if (!ok) throw new WorkshopError(r.signal === 'SIGALRM' ? 'model.py did not finish within a minute' : `The model was not made. ${said || `model.py ended with ${r.code}`}`, 422);
+  await w.ran(`tools/blender/${tool} ${args.slice(0, 2).join(' ')}`, w.show(folder), ok ? undefined : `failed: ${said.split('\n').pop()}`);
+  if (!ok) throw new WorkshopError(r.signal === 'SIGALRM' ? `${tool} did not finish within a minute` : refused(said || `${tool} ended with ${r.code}`), 422);
 }
+const modelPy = (w: Writer, folder: string, args: string[]): Promise<void> => libraryPy('model.py', w, folder, args, (said) => `The model was not made. ${said}`);
+/** universe.py's own words, as a sentence: "refused: Moon Radio has that name already" is "Moon Radio has that name already".
+ *  What it says when it breaks is for the log, not for the owner. */
+const universePy = (w: Writer, id: string, args: string[]): Promise<void> => libraryPy('universe.py', w, path.join(universesRoot(), id), args, (said) => (said.includes('Traceback (most recent call last)') ? 'It was not saved: the studio’s tool for universes stopped with an error. Ask Alma to run it.' : said).replace(/^refused: /gm, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()));
 
 async function ready(recipe: string): Promise<void> {
   if (!(await libraryReachable())) throw new LibraryUnavailable();
@@ -154,6 +166,8 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
   await ready(recipe);
   const style = (await modelStyles()).find((s) => s.id === input.style);
   if (!style) throw new WorkshopError('choose a style');
+  const universe = input.universe ? (await readUniverses()).universes.find((u) => u.id === input.universe) : undefined;
+  if (input.universe && !universe) throw new WorkshopError('The universe it should go into is not there any more. Nothing was made: look again', 409);
   // the page warned of it and the owner went on: said to Alma, so that nobody asks them again
   const chose = heightWarning(input.height, input.start === 'build' ? style.heights : style.received, input.start) ? 'That height is outside the ones such characters pass their checks at: the page said so and the user chose it all the same, so put that in the brief and do not ask again. ' : '';
   const gone = input.pending ? await missingPending(input.pending.id, input.pending.files) : [];
@@ -178,6 +192,8 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
     const file = base ? path.relative(folder, base.to) : refs?.failed.find((f) => isModelFile(f.file))?.at;
     await w.replaceWhole(startFile(folder), startText({ from: input.from }), startText({ ...(file ? { file } : {}), from: input.from }));
   }
+  // the model stands without it: one that could not be put in is in none, with a line in the log
+  const belongs = !!universe && await universePy(w, universe.id, ['set', universe.id, `--in=${id}`]).then(() => true, () => false);
   const m = (await getModel(id))!;
   const others = refs?.moved.filter((f) => f !== base) ?? [];
   const pictures = [
@@ -185,7 +201,7 @@ export async function newModel(input: NewModel, recipe: string = MODEL_RECIPE): 
     refs?.failed.length ? `These could not be copied there and are still where the app kept them: ${refs.failed.map((f) => f.at || f.file).join(', ')}. ` : '',
   ].join('');
   const untold = await tell(tag('new-model', { model: id, name: input.name }) + defuse(
-    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, ${STARTED[input.start]}. The app made the model and its bench. ${chose}${await firstWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
+    `The user started a new model on the Workshop page: ${input.name}, a character ${input.height} m tall in the style ${input.style}, ${STARTED[input.start]}. The app made the model and its bench. ${belongs ? `It belongs to the universe ${universe!.name}. ` : ''}${chose}${await firstWords(m, recipe)} ${pictures}The idea, in the user's words:\n\n${input.idea}`));
   return { view: await viewOf(m), ...(untold ? { untold } : {}) };
 }
 
@@ -426,5 +442,49 @@ export async function discard(id: string, on: boolean): Promise<Done> {
 }
 
 export async function remove(id: string): Promise<void> {
-  await deleteModel(id, writer(`delete ${id}`));
+  const its = universesWith(id, (await readUniverses()).universes);
+  const w = writer(`delete ${id}`);
+  await deleteModel(id, w);
+  // it is gone by now: a universe that still names it is a line in the log, and skips it
+  for (const u of its) await universePy(w, u.id, ['set', u.id, `--out=${id}`]).catch(() => undefined);
+}
+
+/** The fields of a universe's form that were sent, checked: `style` null is "not yet". */
+function universeFields(b: Record<string, unknown>): { name?: string; style?: string | null; ids: (key: string) => string[] } {
+  const name = b.name === undefined ? undefined : typeof b.name === 'string' ? projectName(b.name) : '';
+  if (name !== undefined && (!name || [...name].length > UNIVERSE_NAME_MAX)) throw new WorkshopError(name ? `The name is longer than ${UNIVERSE_NAME_MAX} characters` : 'It needs a name');
+  if (b.style !== undefined && b.style !== null && !(typeof b.style === 'string' && LIBRARY_ID.test(b.style))) throw new WorkshopError('choose a style, or none yet');
+  const ids = (key: string): string[] => {
+    const v = b[key] ?? [];
+    if (!Array.isArray(v) || v.length > 1000 || !v.every((x): x is string => typeof x === 'string' && LIBRARY_ID.test(x))) throw new WorkshopError(`${key} is a list of models`);
+    return v;
+  };
+  return { ...(name !== undefined ? { name } : {}), ...(b.style !== undefined ? { style: b.style as string | null } : {}), ids };
+}
+
+const universeNow = async (id: string): Promise<{ universe: Universe }> => {
+  const universe = (await readUniverses()).universes.find((u) => u.id === id);
+  if (!universe) throw new WorkshopError('It is not there any more: look again', 404);
+  return { universe };
+};
+
+/** New universe: {name, style?, characters?}. Its id is made from its name, as a model's is. */
+export async function newUniverse(b: Record<string, unknown>): Promise<{ universe: Universe }> {
+  const { name, style, ids } = universeFields({ name: '', ...b });
+  const characters = ids('characters');
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  const id = freeId(name!, universesRoot(), 'universe');
+  await universePy(writer(`new universe ${id}`), id, ['new', id, `--name=${name}`, ...(style ? [`--style=${style}`] : []), ...characters.map((x) => `--in=${x}`)]);
+  return universeNow(id);
+}
+
+/** Change: {name?, style?, in?, out?}, only what is to be another than it was. */
+export async function changeUniverse(id: string, b: Record<string, unknown>): Promise<{ universe: Universe }> {
+  const { name, style, ids } = universeFields(b);
+  const args = [...(name !== undefined ? [`--name=${name}`] : []), ...(style !== undefined ? [`--style=${style ?? 'none'}`] : []), ...ids('in').map((x) => `--in=${x}`), ...ids('out').map((x) => `--out=${x}`)];
+  if (!args.length) throw new WorkshopError('Nothing to change was sent');
+  if (!(await libraryReachable())) throw new LibraryUnavailable();
+  if (!LIBRARY_ID.test(id) || !taken(path.join(universesRoot(), id))) throw new WorkshopError('There is no such universe', 404);
+  await universePy(writer(`change universe ${id}`), id, ['set', id, ...args]);
+  return universeNow(id);
 }

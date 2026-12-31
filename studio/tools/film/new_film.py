@@ -20,16 +20,17 @@ refused before anything is made. A Blender film's brief also gets "- fal budget:
 "- Budget:" line: the most its paid models, rigs and voices on fal.ai may cost (HARNESS_FAL_BUDGET_EUR, else €10;
 tools/fal/README.md), which the user may change in the brief. No --video, or --video higgsfield, is a Higgsfield film: no
 Video line and no fal budget line, as every film before."""
-import argparse, datetime, json, os, re, sys, unicodedata
+import argparse, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 STUDIO = os.path.dirname(TOOLS)
 sys.path.insert(0, os.path.join(TOOLS, 'blender'))
 sys.path.insert(0, os.path.join(TOOLS, 'fal'))
+sys.path.insert(0, os.path.join(TOOLS, 'lib'))
 import film_video, style, fallib
+from project import PROJECT_MAX, project_name
 DEFAULT_BUDGET = 2000
-PROJECT_MAX = 80   # as in the app's src/lib/project.ts
 
 # The tree of Flow v3.5 - 1 Setup and story, step 3, with generations/ in place of blocks/ (script.md, refs/README.md,
 # refs/characters/SOURCES.md and video/ come with the steps that fill them).
@@ -56,15 +57,6 @@ def write_new(path, text, made, kept):
         made.append(path)
     except FileExistsError:
         kept.append(path)
-
-
-def project_name(raw):
-    """The name as the app keeps it (projectName in src/lib/project.ts): one line, single spaces, no invisible characters,
-    no stars round it; '' for "none" or the template's "<name>"."""
-    kinds = [(c, unicodedata.category(c)) for c in raw]
-    shown = [' ' if k == 'Cc' or k[0] == 'Z' else c for c, k in kinds if k != 'Cf' or c in '\u200c\u200d']
-    name = ' '.join(''.join(shown).split()).strip(' *')
-    return '' if name.lower() in ('none', '<name>') else name
 
 
 def main():

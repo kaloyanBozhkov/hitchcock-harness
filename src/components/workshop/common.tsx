@@ -1,6 +1,6 @@
 'use client';
-// Pieces shared by the Workshop's list and a model's page: the status word, the checks in one line, the file route's
-// address, a read that stays fresh while Alma works, and a press of one of its buttons.
+// Pieces shared by the Workshop's list, its forms and a model's page: the status word, the checks in one line, a choice in a form, the
+// file route's address, a read that stays fresh while Alma works, and a press of one of its buttons.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { almaFetch } from '@/components/data/almaOutbox';
 import { forgetGet } from '@/components/lib/sharedGet';
@@ -23,6 +23,22 @@ export function StatusChip({ status, className }: { status: ModelStatus; classNa
     </span>
   );
 }
+
+/** The small ring of something that waits for the owner. */
+export const WaitRing = ({ className }: { className?: string }) => <span aria-hidden="true" className={cn('box-border size-[7px] flex-none rounded-full border-[1.5px] border-ink bg-bg', className)} />;
+
+/** One of a few choices, as a pressed chip. */
+export function Choice({ on, className, children, ...rest }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'aria-pressed' | 'type'> & { on: boolean }) {
+  return (
+    <button type="button" aria-pressed={on} {...rest}
+      className={cn('inline-flex h-8 cursor-pointer items-center rounded-lg border px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:border-dashed disabled:text-mute max-[760px]:h-10', on ? 'border-sub bg-raised text-ink' : 'border-edge text-sub hover:text-ink', className)}>
+      {children}
+    </button>
+  );
+}
+
+/** A text field of the Workshop's forms, but for its border and size. */
+export const FIELD = 'w-full rounded-lg border bg-well text-ink outline-none transition-colors duration-150 placeholder:text-mute focus:border-edge-strong';
 
 const TONE: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', unknown: 'border border-dashed border-sub' };
 /** A check's mark: green passed, amber a warning, red failed, a dashed ring for not checked or not known. */

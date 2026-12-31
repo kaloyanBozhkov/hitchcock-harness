@@ -73,6 +73,7 @@ const M = 'assets/library/models/baker/meta.json';
 
 // [what, the call, a piece of the reason]
 const REFUSED: [string, object, string][] = [
+  ['an approval behind a universe\'s command', bash(`.venv/bin/python tools/blender/universe.py set sunny-bakery --in baker && .venv/bin/python tools/blender/model.py ${YES}`), APPROVES],
   // meta.json, by Write and Edit
   ['Write to meta.json', write(path.join(baker, 'meta.json')), META],
   ['Edit of meta.json', edit(path.join(baker, 'meta.json'), 'b'), META],
@@ -289,6 +290,10 @@ const ALLOWED: [string, object][] = [
   ['a commit that names the assistant\'s command', bash('git commit -m "model.py approve: the docs"')],
   ['notes that name it', write('/tmp/notes.md', 'The user\'s own assistant may run model.py approve.')],
   ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
+  // who belongs to which universe: there is nothing to approve in one
+  ['a universe made, with who is in it', bash('.venv/bin/python tools/blender/universe.py new sunny-bakery --name "Sunny Bakery" --style cute --in baker')],
+  ['…changed and looked at', bash('.venv/bin/python tools/blender/universe.py set sunny-bakery --in baker --out dog --moment bakery-outro && .venv/bin/python tools/blender/universe.py show sunny-bakery; python3 tools/blender/universe.py check')],
+  ['…its brand, a film put in it, and it put aside', bash('.venv/bin/python tools/blender/universe.py brand sunny-bakery --web sunnybakery.example --logo /tmp/logo.png --note "Friendly"; .venv/bin/python tools/blender/universe.py film the-last-bun --in sunny-bakery; .venv/bin/python tools/blender/universe.py remove sunny-bakery')],
   // looking
   ['cat', bash(`cat ${M}`)],
   ['jq through a pipe', bash(`jq '.approvals' ${M} | head -5`)],

@@ -13,6 +13,9 @@ from the studio folder with `.venv/bin/python`.
   `movement.py use <name> --film <film> [--replace]`. Tested by `test_movement.py` and the app's `scripts/blender-movements-test.ts`.
 - `moment.py`: things that worked in a film, found by what they say (Moments, below). `moment.py find "messages pouring in"`, `list`, `show <id>`, `check`,
   `clip <id> --from <video> --at 40.9 --to 45.2`. Tested by `test_moment.py` and the app's `scripts/blender-moments-test.ts`.
+- `universe.py`: which characters, films and moments belong together, with their usual style and brand (Universes, below). `universe.py list`,
+  `show <id> | --film <film>`, `new`, `set`, `brand`, `film`, `remove`, `check`. Tested by `test_universe.py` and the app's `scripts/blender-universe-test.ts`
+  and `scripts/universes-test.ts`.
 - `movement_check.py`: a movement tried on a cute, a blocky and an adult body before it goes into the library (Movements, below).
   `movement_check.py <name | path> [--on cute,blocky] [--no-clips]`, and `movement_check.py body <cute | blocky | adult> --film <film> --tag <TAG>`. Tested by `test_movement_check.py`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
@@ -462,6 +465,67 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
   `check` there before a card is pushed.
 - `moment.py clip` cuts from the frame at `--at` up to the one at `--to`, which is the first that is not in it: give it two cuts and no frame of another shot is in it. `--top` takes the
   top of an upright film, without its captions; `--down 0.14` begins a little lower. Look at the clip afterwards.
+
+## Universes
+
+A universe is a page or a show with its own characters, films, usual style, brand and private moments. "We're in Sunny Bakery" is enough to know who may play:
+
+```bash
+.venv/bin/python tools/blender/universe.py show sunny-bakery          # or --film the-last-bun: the one that film is in; --json for a program
+```
+
+```
+Sunny Bakery (sunny-bakery)
+  usual style: cute
+  characters:
+    grumpy-baker · Grumpy Baker · cute · approved v2, 1.1 m · <…>/v2/turntable.png
+    tired-cat · Tired Cat · blocky · v1 waits for approval · also in Moon Radio · another style than cute: not in one film with the others
+  films:
+    the-last-bun · The Last Bun · Blender, cute · assets/films/the-last-bun · places: bakery
+  brand: sunnybakery.example · crust #C98B3C · logo <path> · outro bakery-outro · "Friendly, never loud."
+  moments: bakery-outro
+```
+
+"Approved" is `model.py`'s word; whether a film may use the version is the app's (Library models, below).
+
+| Command | Does |
+|---|---|
+| `list` | a line each: how many characters and films |
+| `new <id> --name "Sunny Bakery" [--style cute] [--in <model> …]` | makes one |
+| `set <id> [--name …] [--style cute\|none] [--in <model> …] [--out <model> …] [--moment <m> …] [--no-moment <m> …]` | changes it, all in one write or nothing |
+| `brand <id> [--web …] [--colour "crust=#C98B3C" …] [--logo <file>] [--outro <m>] [--note …]` | only what is given; `none` takes that part away, and `--colour` gives all the colours at once. A logo (png, jpg, webp, up to 5 MB) is copied in, never over another; `--outro` puts the moment on the list, too |
+| `film <film> --in <id> \| --out [--replace]` | writes, changes or takes away the brief's `- Project:` line, all else as it was. A film with another project is refused without `--replace` |
+| `remove <id>` | puts its folder aside as `universes/.removed-<id>-<time>/`; characters and films stay |
+| `check [<id>]` | `ok: 2 universes`, or every fault, a line each |
+
+Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, film, model or moment.
+
+**The file** is `<library>/universes/<id>/universe.json`, with `brand/` beside it for pictures. `universe.py` alone writes it, one writer at a time; the app reads it
+(`src/server/library/universes.ts`) and runs the tool for its form in the Workshop.
+
+```json
+{"format": 1, "id": "sunny-bakery", "name": "Sunny Bakery", "was": ["The Bakery"], "style": "cute",
+ "characters": ["grumpy-baker", "tired-cat"], "moments": ["bakery-outro"],
+ "brand": {"web": "sunnybakery.example", "colours": [{"name": "crust", "hex": "#C98B3C"}], "logo": "logo.png", "outro": "bakery-outro", "note": "Friendly, never loud."}}
+```
+
+| Key | Rule |
+|---|---|
+| `id` | the folder's name, as a model's id; it never changes |
+| `name` | 1 to 60 characters on one line. No other universe has it, or had it before; other capitals are the same name |
+| `was` | its names before. Taking an old one back takes it off the list |
+| `style` | its usual style; left out: not yet. A new character made there starts in it, and may have any other |
+| `characters` | ids of library models. **A universe lists its characters; nothing about it is written into the model.** One may be on two lists |
+| `moments` | private ones (with a card in the library), each in one universe only |
+| `brand` | every part may be left out; up to 8 colours, `outro` one of `moments`, `note` up to 400 characters |
+
+- **A film's universe is its brief's `- Project:` line:** the name of a universe, or one it had before, so a renamed one keeps its films. A project that is no universe's name stays what
+  it was. The line's rules are `tools/lib/project.py`, and the app's `src/lib/project.ts`.
+- A character or a moment that is gone is skipped when a universe is read, and named by `check`. A file that can't be read,
+  or a folder that is a link to another place, is left out, and named.
+- `fixtures/universe-cases.json` holds the tool and the app to the same answers: a brief's project, whose film that is, and which file can be read.
+- A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
+- Nothing in a universe is approved, and each change is undone by another.
 
 ## Models
 

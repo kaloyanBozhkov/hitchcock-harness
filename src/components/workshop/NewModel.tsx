@@ -12,19 +12,8 @@ import { dropPending, newPendingId, uploadChipId, type Attached } from '@/compon
 import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { euros, FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, heightHint, heightWarning, isModelFile, isPicture, MODEL_FILES, NAME_MAX, startHeight, WORDS_MAX, type Start } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
-import { press } from './common';
-
-const box = 'w-full rounded-lg border bg-well text-ink outline-none transition-colors duration-150 placeholder:text-mute focus:border-edge-strong';
-
-/** One of a few choices, as a pressed chip. */
-function Choice({ on, disabled, title, onClick, children }: { on: boolean; disabled?: boolean; title?: string; onClick?: () => void; children: React.ReactNode }) {
-  return (
-    <button type="button" aria-pressed={on} disabled={disabled} title={title} onClick={onClick}
-      className={cn('inline-flex h-8 cursor-pointer items-center rounded-lg border px-3 text-[13px] font-medium disabled:cursor-not-allowed disabled:border-dashed disabled:text-mute max-[760px]:h-10', on ? 'border-sub bg-raised text-ink' : 'border-edge text-sub hover:text-ink')}>
-      {children}
-    </button>
-  );
-}
+import type { Universe } from '@/lib/universe';
+import { Choice, FIELD, press } from './common';
 
 /** What a generated try costs: from a picture when one is attached, else from the words. */
 const tryPrice = (g: GenerateStart, picture: boolean) => (picture ? g.image ?? g.text : g.text ?? g.image);
@@ -41,14 +30,16 @@ function StartWords({ start, g }: { start: Start; g: GenerateStart }) {
   );
 }
 
-export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () => void }) {
+/** `universe`: the one picked on the page. The new model goes into it, and starts in its usual style until another is chosen here. */
+export function NewModel({ list, universe, onClose }: { list: WorkshopList; universe?: Universe; onClose: () => void }) {
   const router = useRouter();
   const id = useId();
   const [start, setStart] = useState<Start>('build');
   const [from, setFrom] = useState('');
   const [name, setName] = useState('');
   const [idea, setIdea] = useState('');
-  const [style, setStyle] = useState(list.styles[0]?.id ?? '');
+  const [picked, setPicked] = useState<string>();
+  const style = picked ?? (list.styles.find((s) => s.id === universe?.style) ?? list.styles[0])?.id ?? '';
   // until the owner types a height it is the style's own, and changes with it
   const [typed, setTyped] = useState<string>();
   const chosen = list.styles.find((s) => s.id === style);
@@ -76,7 +67,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
     if (!ready) return;
     setBusy(true);
     setError(undefined);
-    const r = await press('/api/workshop', { name, idea, style, height: h, start, ...(refine ? { from } : {}), ...(attached.length ? { pending, attachments: attached.map((f) => f.file) } : {}) }, true);
+    const r = await press('/api/workshop', { name, idea, style, height: h, start, ...(universe ? { universe: universe.id } : {}), ...(refine ? { from } : {}), ...(attached.length ? { pending, attachments: attached.map((f) => f.file) } : {}) }, true);
     if (!r.view) { setError(r.error ?? 'The model was not made'); setBusy(false); return; }
     // its page says so when Alma did not get the message, with the button that sends it again
     router.push(`/workshop/${r.view.id}`);
@@ -92,6 +83,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
     <Card aria-label="New model">
       <CardHead label="New model" right={start === 'generate' && price ? `about ${euros(price.eur)} a try` : 'costs nothing'} />
       <div className="flex flex-col gap-4 p-4">
+        {universe && <p data-into={universe.id} className="m-0 text-[13px] leading-normal text-ink-2 [overflow-wrap:anywhere]">It goes into {universe.name}.</p>}
         <div className="flex flex-col gap-1.5" role="group" aria-label="How it starts">
           <span className="lbl">How it starts</span>
           <div className="flex flex-wrap gap-1.5">
@@ -107,7 +99,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           <textarea id={`${id}-idea`} autoFocus value={idea} maxLength={WORDS_MAX} rows={4} {...drop.props}
             onChange={(e) => { setIdea(e.target.value); setError(undefined); }} onPaste={(e) => { pasteFiles(e, files.attach); }}
             placeholder={refine ? 'A grumpy baker. Give him a flat cap and a belt' : start === 'generate' ? 'A grumpy baker with a flat cap, a white shirt and dark trousers' : 'A grumpy baker with a flat cap, a big moustache and a round belly'}
-            className={cn(box, 'scroll min-h-[96px] resize-y px-3.5 py-3 text-[14px] leading-[1.6] max-[760px]:text-[16px]', drop.over ? 'border-ink' : 'border-edge')} />
+            className={cn(FIELD, 'scroll min-h-[96px] resize-y px-3.5 py-3 text-[14px] leading-[1.6] max-[760px]:text-[16px]', drop.over ? 'border-ink' : 'border-edge')} />
           <AttachStatus s={files} />
           <div className="flex items-start gap-2">
             <AttachedChips chips={chips} onRemove={removeAttached} className="flex-1 pt-[5px]" />
@@ -121,7 +113,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-from`} className="lbl">Where is the file from?</label>
             <input id={`${id}-from`} value={from} maxLength={FROM_MAX} aria-describedby={`${id}-from-hint`} placeholder="I made it, or the address of the page you got it from" onChange={(e) => { setFrom(e.target.value); setError(undefined); }}
-              className={cn(box, 'h-10 border-edge px-3 text-[14px] max-[760px]:text-[16px]')} />
+              className={cn(FIELD, 'h-10 border-edge px-3 text-[14px] max-[760px]:text-[16px]')} />
             <span id={`${id}-from-hint`} className="text-[12px] leading-normal text-sub">A model from a website has a licence. Alma reads it: some ask for a credit in the film, and some do not allow a film you earn from.</span>
           </div>
         )}
@@ -129,12 +121,12 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-name`} className="lbl">Name</label>
             <input id={`${id}-name`} value={name} maxLength={NAME_MAX} placeholder="Grumpy baker" onChange={(e) => { setName(e.target.value); setError(undefined); }}
-              className={cn(box, 'h-10 border-edge px-3 text-[14px] max-[760px]:text-[16px]')} />
+              className={cn(FIELD, 'h-10 border-edge px-3 text-[14px] max-[760px]:text-[16px]')} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-height`} className="lbl">Height, in metres</label>
             <input id={`${id}-height`} value={height} inputMode="decimal" aria-invalid={heightBad} aria-describedby={`${id}-height-hint`} onChange={(e) => setTyped(e.target.value.replace(/[^\d.,]/g, '').slice(0, 6))}
-              className={cn(box, 'h-10 px-3 text-[14px] tabular-nums max-[760px]:text-[16px]', heightBad ? 'border-bad' : 'border-edge')} />
+              className={cn(FIELD, 'h-10 px-3 text-[14px] tabular-nums max-[760px]:text-[16px]', heightBad ? 'border-bad' : 'border-edge')} />
           </div>
           <span id={`${id}-height-hint`} className="-mt-2 flex flex-col gap-1 text-[12px] leading-normal text-sub min-[761px]:col-span-2">
             {heightHint(chosen?.name ?? '', heights, start)}
@@ -144,7 +136,7 @@ export function NewModel({ list, onClose }: { list: WorkshopList; onClose: () =>
         <div className="flex flex-wrap gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5" role="group" aria-label="Style">
             <span className="lbl">Style</span>
-            <div className="flex flex-wrap gap-1.5">{list.styles.map((s) => <Choice key={s.id} on={style === s.id} onClick={() => setStyle(s.id)}>{s.name}</Choice>)}</div>
+            <div className="flex flex-wrap gap-1.5">{list.styles.map((s) => <Choice key={s.id} on={style === s.id} onClick={() => setPicked(s.id)}>{s.name}</Choice>)}</div>
           </div>
           <div className="flex flex-col gap-1.5" role="group" aria-label="What it is">
             <span className="lbl">What it is</span>
