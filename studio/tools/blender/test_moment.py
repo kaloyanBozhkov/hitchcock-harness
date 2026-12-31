@@ -1,6 +1,6 @@
 """Offline tests of the moments, tools/blender/moment.py: the shipped cards hold, against the kit's code as it is; the searches everybody has to
-answer alike (moments/search-cases.json; the app's page reads them, too); what is wrong with a card is said in one line; a private one wins;
-and a clip that is cut on whole frames, whole or not at all.
+answer alike (moments/search-cases.json; the app's page reads them, too); what is wrong with a card is said in one line; a private one wins,
+and may be only for one universe; and a clip that is cut on whole frames, whole or not at all.
     PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tools/blender/test_moment.py [-v]
 Each case has a library of its own under the studio's scratch.nosync/; it is removed after. The clips need ffmpeg."""
 import copy, json, os, shutil, subprocess, sys, tempfile, unittest
@@ -22,6 +22,10 @@ class Moments(unittest.TestCase):
     def put(self, card, folder=None):
         d = os.path.join(self.lib, 'moments', folder or card['id']); os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, 'card.json'), 'w', encoding='utf-8') as fh: fh.write(card if isinstance(card, str) else json.dumps(card))
+
+    def universe(self, i, name, *moments, lib=None, **more):
+        d = os.path.join(lib or self.lib, 'universes', i); os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'universe.json'), 'w', encoding='utf-8') as fh: json.dump({'format': 1, 'id': i, 'name': name, 'moments': list(moments), **more}, fh)
 
     def run_(self, *args, code=0):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'moment.py'), *args], capture_output=True, text=True); self.assertEqual(r.returncode, code, r.stdout + r.stderr); return r.stdout + r.stderr
@@ -84,9 +88,27 @@ class Moments(unittest.TestCase):
         with mock.patch.dict(os.environ, HARNESS_LIBRARY=lib):
             self.assertEqual(M.own_names(), ['agnes', 'agnes marmalade', 'bram', 'the lost lid', 'spoon box'])
             ours = lambda **more: [p for p in M.problems(dict(CARD, use="nametag(HER, 'Ines', t=1.0)", **more), {'jam-jar': (CARD, os.path.join(M.SHIPPED, 'jam-jar')), 'thought-bubble': (None, '')}) if 'your own' in p]
-            self.assertEqual(ours(), []); self.assertEqual(ours(says=['who ate it, AGNES?', 'the bramble', 'a box']), ['says: "agnes" is a name of your own, and this card goes out with the app'])
+            self.assertEqual(ours(), []); self.assertEqual(ours(says=['who ate it, AGNES?', 'the bramble', 'a box']), ['says: "agnes" is a name of your own (one word: when the card only means the word, leave it), and this card goes out with the app'])
             self.assertEqual([p.split(' is ')[0] for p in ours(build='As in The Lost Lid.', knobs=[dict(name='t', does='when the Spoon-Box opens')])], ['knobs: "spoon box"', 'build: "the lost lid"'])
             self.assertEqual([p for p in M.problems(CARD, {'jam-jar': (CARD, d), 'thought-bubble': (None, '')}) if 'your own' in p], [])               # one's own card has Agnes in its call
+
+    def test_the_names_of_the_universes_stay_here_too(self):
+        """the ones they had before as well, and the folder's name of one that can't be read"""
+        self.universe('sunny-bakery', 'Sunny Bakery', was=['Bun & Co.']); self.universe('moon-radio', 'Moon Radio', format=2)
+        self.assertEqual(M.own_names(), ['sunny bakery', 'bun co', 'moon radio'])
+        ours = lambda **more: [p.split(' is ')[0] for p in M.problems(dict(CARD, **more), {'jam-jar': (CARD, os.path.join(M.SHIPPED, 'jam-jar')), 'thought-bubble': (None, '')})]
+        self.assertEqual(ours(), []); self.assertEqual(ours(when='At the end of every SUNNY-BAKERY reel.', says=['a bun', 'as in Bun & Co.'], build='From Moon Radio.'), ['says: "bun co"', 'when: "sunny bakery"', 'build: "moon radio"'])
+
+    def test_only_for_one_universe(self):
+        end = dict(CARD, name='The sign goes up', means='That was us.', says=['the end of a reel', 'how a reel ends']); self.put(dict(end, id='bakery-outro')); self.put(dict(end, id='any-outro', name='The curtain')); self.put(CARD)
+        self.universe('sunny-bakery', 'Sunny Bakery', 'bakery-outro', 'long-gone', 'thought-bubble'); self.universe('moon-radio', 'Moon Radio'); find = ('find', 'the', 'end', 'of', 'a', 'reel')
+        firsts = lambda out: [b.split(' · ')[0] for b in out.strip().split('\n\n')]
+        self.assertEqual(firsts(self.run_(*find))[:2], ['any-outro', 'bakery-outro']); self.assertIn('bakery-outro · The sign goes up\n  only for: Sunny Bakery\n  means: ', self.run_(*find)); self.assertEqual(self.run_(*find).count('only for'), 1)
+        its = firsts(self.run_(*find, '--universe', 'moon-radio')); self.assertEqual((its[0], 'bakery-outro' in its), ('any-outro', False)); self.assertEqual(self.run_('find', '--universe', 'sunny-bakery', *find[1:]), self.run_(*find))
+        line = 'bakery-outro: That was us.  (only for: Sunny Bakery)\n'; every = self.run_('list'); self.assertIn(line, every); self.assertEqual(self.run_('list', '--universe', 'sunny-bakery'), every); self.assertEqual(self.run_('list', '--universe', 'moon-radio'), every.replace(line, ''))
+        self.assertIn('\n  only for: Sunny Bakery\n', self.run_('show', 'bakery-outro')); self.assertNotIn('only for', self.run_('show', 'any-outro') + self.run_('show', 'thought-bubble'))      # a shipped one is for everybody, whatever a list says
+        for do in (find, ('list',)): self.assertIn('no universe gone: moon-radio, sunny-bakery', self.run_(*do, '--universe', 'gone', code=2))
+        self.universe('moon-radio', 'Moon Radio', format=2); self.assertIn('moon-radio/universe.json cannot be read', self.run_('list')); self.assertNotIn('looked for', self.run_('list')); self.assertIn('; its names are not looked for in the cards\n', self.run_('check')); self.assertIn('cannot be read', self.run_('list', '--universe', 'moon-radio', code=1)); self.assertIn('ok: ', self.run_('check'))
 
     def test_films_in_another_place_than_the_library(self):
         os.makedirs(os.path.join(self.lib, 'films', 'the-lost-lid'))
@@ -122,7 +144,7 @@ class Moments(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(FF) and shutil.which(PROBE), 'needs ffmpeg')
 class Clip(Moments):
-    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_a_way_to_tell_it = test_no_name_of_the_owners_goes_out = test_films_in_another_place_than_the_library = test_a_shipped_one_holds_by_itself = test_your_own_wins = None
+    test_the_shipped_ones_hold = test_the_searches_the_page_answers_alike = test_the_call_with_the_codes_own_defaults = test_what_is_wrong_with_a_card = test_a_broken_one_is_named_and_the_others_are_there = test_half_of_the_words = test_what_a_word_counts = test_a_way_to_tell_it = test_no_name_of_the_owners_goes_out = test_films_in_another_place_than_the_library = test_a_shipped_one_holds_by_itself = test_your_own_wins = test_the_names_of_the_universes_stay_here_too = test_only_for_one_universe = None
 
     def film(self, size='270x480', sound=True):
         """An upright film: a red second, a green one from frame 24 to 71, blue after that; its lower quarter is white, as captions are"""

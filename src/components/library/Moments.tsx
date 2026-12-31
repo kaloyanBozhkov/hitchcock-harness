@@ -9,7 +9,7 @@ import type { Moment, MomentShelf } from '@/server/library/moments';
 import { Tap } from '@/components/record/parts';
 import { IconPlay, IconSearch } from '@/components/shell/icons';
 import { cn } from '@/lib/utils';
-import { WayTile } from './Beats';
+import { OnlyFor, WayTile } from './Beats';
 import { Loop } from './Loop';
 import { MomentView } from './MomentView';
 import { shelfWalk } from './shelfWalk';
@@ -51,6 +51,7 @@ function Tile({ m, stills, rest, onRefused, onOpen }: { m: Moment; stills: boole
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[15px] font-medium leading-snug text-ink [overflow-wrap:anywhere]">{m.name}</span>
           {clip && <span className="text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">{m.means}</span>}
+          <OnlyFor m={m} />
         </span>
       </button>
       {clip && stills && (

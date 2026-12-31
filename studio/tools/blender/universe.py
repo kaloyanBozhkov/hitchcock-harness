@@ -373,7 +373,7 @@ def about(u, universes):
     others, logo = [o for o in universes if o['id'] != u['id']], os.path.join(folder(u['id']), 'brand', u['brand'].get('logo') or '')
     return {'id': u['id'], 'name': u['name'], 'was': u['was'], 'style': u.get('style'), 'folder': rel(folder(u['id']), styles.STUDIO),
             'characters': [_character(i, u, others) for i in u['characters'] if model_there(i)], 'films': [_film(d, b) for d, b in films_of(u, universes)],
-            'brand': {**{k: v for k, v in u['brand'].items() if k != 'logo'}, **({'logo': rel(logo, styles.STUDIO)} if os.path.isfile(logo) else {})}, 'moments': [m for m in u['moments'] if moment_there(m)]}
+            'brand': {**{k: v for k, v in u['brand'].items() if k != 'logo' and (k != 'outro' or moment_there(v))}, **({'logo': rel(logo, styles.STUDIO)} if os.path.isfile(logo) else {})}, 'moments': [m for m in u['moments'] if moment_there(m)]}
 
 
 def shown(a):

@@ -9,6 +9,7 @@ import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { IconCheck, IconPlus } from '@/components/shell/icons';
 import { andWords, UNIVERSE_NAME_MAX, universeOf, universesWith, type Universe } from '@/lib/universe';
 import { cn } from '@/lib/utils';
+import { Brand } from './Brand';
 import { bringIntoView, Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
 
 /** Whether a model is the owner's to decide on: a version, or a price. */
@@ -65,7 +66,7 @@ function UniverseFilms({ list, u }: { list: WorkshopList; u: Universe }) {
   );
 }
 
-/** The picked one, above its characters: its name, how many it has, its usual style, its films. */
+/** The picked one, above its characters: its name, how many it has, its usual style, its films, its brand. */
 export function UniverseHead({ list, u, n, onChange, changing }: { list: WorkshopList; u: Universe; n: number; onChange: () => void; changing: boolean }) {
   return (
     <div data-universe-head={u.id} className="flex flex-col gap-3">
@@ -77,6 +78,7 @@ export function UniverseHead({ list, u, n, onChange, changing }: { list: Worksho
         <Btn disabled={changing} onClick={onChange} className="flex-none max-[760px]:h-11 max-[760px]:px-4">Change</Btn>
       </div>
       <UniverseFilms list={list} u={u} />
+      <Brand u={u} />
     </div>
   );
 }

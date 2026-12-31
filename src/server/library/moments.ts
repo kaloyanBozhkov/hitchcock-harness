@@ -5,6 +5,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { harnessConfig } from '../config';
 import { asNumber, asRecord, asString } from '../films/util';
+import { mediaPath } from './store';
+import { readUniverses } from './universes';
 
 export interface Beat { what: string; seconds?: number[]; moment?: string }
 export interface Moment {
@@ -29,6 +31,8 @@ export interface Moment {
   goes_with: string[];
   /** The owner's own, not the app's. */
   own?: true;
+  /** The name of the universe it is only for: one of the owner's own on that one's list. */
+  universe?: string;
   /** For the media route; `v` changes with the file. */
   clip?: { path: string; v: number; bytes: number; /** How long it is. */ seconds?: number; /** It has none to hear. */ silent?: true };
 }
@@ -85,9 +89,8 @@ const folders = async (dir: string): Promise<string[]> => (await fs.readdir(dir,
 export async function readMoments(): Promise<MomentShelf> {
   const { filmRepo, library = path.join(/*turbopackIgnore: true*/ filmRepo, 'assets', 'library') } = harnessConfig();
   const [shipped, own] = [path.join(/*turbopackIgnore: true*/ filmRepo, 'moments'), path.join(/*turbopackIgnore: true*/ library, 'moments')];
-  /** Where a file of the library is for the media route: from the studio on, where it lies in there. */
-  const place = (file: string): string => { const rel = path.relative(filmRepo, file); return rel.startsWith('..') || path.isAbsolute(rel) ? file : rel; };
-  const [ours, theirs] = await Promise.all([folders(shipped), folders(own)]);
+  const [ours, theirs, { universes }] = await Promise.all([folders(shipped), folders(own), readUniverses()]);
+  const only = new Map(universes.flatMap((u) => u.moments.map((m) => [m, u.name])));
   const broken: MomentShelf['broken'] = [];
   const read = async (id: string): Promise<Moment | undefined> => {
     // the library's folder of a shipped moment has its clip, and most often no card
@@ -100,7 +103,7 @@ export async function readMoments(): Promise<MomentShelf> {
         if (st.size > MOST_BYTES) throw new Error('it is too large for a card');
         const clip = path.join(own, id, 'clip.mp4');
         const cs = await fs.lstat(clip).catch(() => undefined);
-        return { ...cardOf(id, await fs.readFile(file, 'utf8')), ...(dir === own ? { own: true as const } : {}), ...(cs?.isFile() && cs.size ? { clip: { path: place(clip), v: Math.round(cs.mtimeMs), bytes: cs.size, ...(await aboutClip(path.join(own, id, 'clip.json'))) } } : {}) };
+        return { ...cardOf(id, await fs.readFile(file, 'utf8')), ...(dir === own ? { own: true as const, ...(only.has(id) ? { universe: only.get(id) } : {}) } : {}), ...(cs?.isFile() && cs.size ? { clip: { path: mediaPath(clip), v: Math.round(cs.mtimeMs), bytes: cs.size, ...(await aboutClip(path.join(own, id, 'clip.json'))) } } : {}) };
       } catch (e) { broken.push({ id, why: (e as Error).message }); return undefined; }
     }
     return undefined;

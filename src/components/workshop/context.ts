@@ -14,7 +14,7 @@ export interface WorkshopContext { pinned: string; chip?: Chip }
 
 /** What the picked universe is, before its models: all Alma needs to ask for the rest, and to know that others are left out. */
 const universeLine = (u: Universe, others: number): string =>
-  `Universe: ${one(u.name)} (${u.id}) · ${u.style ? `usual style ${u.style}` : 'no usual style yet'}. The user looks at its characters only${others ? `; ${others === 1 ? '1 other is' : `${others} others are`} not listed` : ''}. All of it: .venv/bin/python tools/blender/universe.py show ${u.id}`;
+  `Universe: ${one(u.name)} (${u.id}) · ${u.style ? `usual style ${u.style}` : 'no usual style yet'}. The user looks at its characters only${others ? `; ${others === 1 ? '1 other is' : `${others} others are`} not listed` : ''}. All of it: .venv/bin/python tools/blender/universe.py show ${u.id}. Its brand is changed with .venv/bin/python tools/blender/universe.py brand ${u.id}: only what is given of --web <address>, --colour "crust=#C98B3C" (all of them at once), --logo <file>, --outro <moment>, --note <words>; none takes a part away`;
 
 /** `picked`: the universe the page shows, when it does not show them all. */
 export function listContext(data: WorkshopList | undefined, picked?: Universe): WorkshopContext {

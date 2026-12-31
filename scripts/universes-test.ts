@@ -2,7 +2,7 @@
 // The app's side of the universes (src/server/library/universes.ts, src/lib/universe.ts, /api/universes) on a temp library, with the studio's own
 // universe.py and model.py: what the app reads and the tool reads alike (studio/tools/blender/fixtures/universe-cases.json); made and changed by a page's
 // click only, in the tool's own words when it refuses; a file that can't be read is named and the rest shows; a new model goes into the picked one, and one
-// that is gone is refused before anything is made; a model deleted for good is in none; what Alma is told with a universe picked, and that without one every
+// that is gone is refused before anything is made; a model deleted for good is in none; its brand, whole and with parts missing; what Alma is told with a universe picked, and that without one every
 // word is as before. Every meta.json keeps its bytes. The temp folder is deleted after.
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -10,6 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 // Next's server sets this before any of its modules load; the routes below run in a stand-in request scope
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;
@@ -131,11 +133,43 @@ async function main(): Promise<void> {
     assert.deepEqual((await workshopView('tired-cat'))!.universes, ['Moon Radio', 'Sunny Bakery']);
     const [moon, sunny] = list.universes;
     const lines = listContext(list, moon).chip!.ref!.split('\n');
-    assert.deepEqual(lines, ['Universe: Moon Radio (moon-radio) · no usual style yet. The user looks at its characters only; 1 other is not listed. All of it: .venv/bin/python tools/blender/universe.py show moon-radio', `Folder: ${list.root}`, '- tired-cat: Tired Cat · blocky · draft · round 1']);
+    assert.deepEqual(lines, ['Universe: Moon Radio (moon-radio) · no usual style yet. The user looks at its characters only; 1 other is not listed. All of it: .venv/bin/python tools/blender/universe.py show moon-radio. Its brand is changed with .venv/bin/python tools/blender/universe.py brand moon-radio: only what is given of --web <address>, --colour "crust=#C98B3C" (all of them at once), --logo <file>, --outro <moment>, --note <words>; none takes a part away', `Folder: ${list.root}`, '- tired-cat: Tired Cat · blocky · draft · round 1']);
     assert.equal(listContext(list, moon).pinned, 'Workshop · Moon Radio · 1 model');
     assert.match(listContext(list, sunny).chip!.ref!, /^Universe: Sunny Bakery \(sunny-bakery\) · usual style cute\. The user looks at its characters only\. All of it: /);
     assert.ok(!/universe/i.test(JSON.stringify(listContext(list))), 'All: as without one');
     assert.match(modelContext(await workshopView('tired-cat'), 'tired-cat').chip!.ref!, /\nIn the universes: Moon Radio, Sunny Bakery\n/);
+  });
+
+  await ok('its brand: all of it, with parts missing, and none; a file that is gone takes only itself away', async () => {
+    const { Brand } = await import('../src/components/workshop/Brand');
+    const { resolveMedia } = await import('../src/server/media');
+    const sunny = async () => (await readUniverses()).universes.find((u) => u.id === 'sunny-bakery')!;
+    const drawn = async () => renderToStaticMarkup(createElement(Brand, { u: await sunny() })).replaceAll('&amp;', '&');
+    const brand = (...args: string[]) => { const r = spawnSync(pythonBin(), [path.join(STUDIO, 'tools', 'blender', 'universe.py'), 'brand', 'sunny-bakery', ...args], { cwd: STUDIO, encoding: 'utf8', env: process.env }); assert.equal(r.status, 0, r.stderr); };
+    const kept = raw('sunny-bakery');
+    assert.match(await drawn(), /data-brand="none".*No brand yet\. Tell Alma the web address and the colours, and attach the logo\./);
+    const card = put(path.join(library, 'moments', 'bakery-outro', 'card.json'), { id: 'bakery-outro', name: 'The sign goes up' });
+    const logo = path.join(root, 'logo.png');
+    writeFileSync(logo, Buffer.from('89504e470d0a1a0a', 'hex'));
+    brand('--web', 'sunnybakery.example', '--colour', 'crust=#C98B3C', 'milk=#FFF8E7', '--logo', logo, '--outro', 'bakery-outro', '--note', 'Friendly, never loud.');
+    const full = (await sunny()).brand;
+    assert.deepEqual([full.web, full.colours?.length, full.outro, full.note], ['sunnybakery.example', 2, { id: 'bakery-outro', name: 'The sign goes up' }, 'Friendly, never loud.']);
+    const there = path.join(path.dirname(file('sunny-bakery')), 'brand', 'logo.png');
+    assert.equal((await resolveMedia(full.logo!.path)).real, there, 'the media route finds it');
+    const shown = await drawn();
+    for (const part of ['data-brand-logo', 'href="https://sunnybakery.example"', '>crust<', 'background:#FFF8E7', 'href="/library?tab=moments&m=bakery-outro"', 'The sign goes up', 'Friendly, never loud.', 'To change any of this, tell Alma.']) assert.ok(shown.includes(part), part);
+    rmSync(there);
+    assert.deepEqual((await sunny()).brand, { web: full.web, colours: full.colours, note: full.note, outro: full.outro });
+    writeFileSync(card, '{');
+    assert.deepEqual((await sunny()).brand.outro, { id: 'bakery-outro', name: 'bakery-outro' }, 'a card that cannot be read: by its id');
+    rmSync(path.dirname(card), { recursive: true });
+    brand('--colour', 'none', '--note', 'none');
+    assert.deepEqual((await sunny()).brand, { web: 'sunnybakery.example' });
+    const one = await drawn();
+    assert.ok(one.includes('sunnybakery.example') && !/data-brand-logo|<ul|data-brand-outro/.test(one), one);
+    brand('--web', 'https://photos.example/bun/');
+    assert.match(await drawn(), /href="https:\/\/photos\.example\/bun\/".*>photos\.example\/bun</);
+    put(file('sunny-bakery'), kept);
   });
 
   await ok('a new model goes into the picked one, and Alma is told; one that is gone is refused before anything is made', async () => {
