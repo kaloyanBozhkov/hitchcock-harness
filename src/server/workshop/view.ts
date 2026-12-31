@@ -5,7 +5,7 @@
 // said to be so. Nothing here needs a film.
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { deletable, getModel, handedInAs, isDiscarded, listModels, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
+import { deletable, getModel, handedInAs, isDiscarded, listModels, madeForYou, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
 import { libraryReachable, libraryRoot } from '../library/store';
 import { readJson } from '../library/sources';
 import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
@@ -13,13 +13,14 @@ import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
 import { HARNESS_ROOT } from '../recipes';
 import { falSettings, type FalSettings } from '../fal';
+import { assistantNow } from './assistant';
 import { clicks, voiceClicks, type ApprovalLine } from './click';
 import { modelJobs, type ModelJobs } from './jobs';
 import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { voiceView, type WorkshopVoice } from './voice';
 import { runInPlace } from '../films/optional';
-import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Gate, type Heights, type Measure, type Start } from '../../lib/workshop';
+import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Assistant, type ForYou, type Gate, type Heights, type Measure, type Start } from '../../lib/workshop';
 
 export interface SheetFile { file: string; kind: 'image' | 'video'; label: string; w?: number; h?: number; poster?: string }
 export interface SheetItem { key: string; title: string; files: SheetFile[]; missing?: string }
@@ -45,6 +46,8 @@ export interface WorkshopVersion {
   /** Approved at any time; `current` is the one films get. */
   approved: boolean;
   current: boolean;
+  /** The approved one, when an assistant approved it for the owner. */
+  forYou?: ForYou;
   /** The approved one, with the owner's last press not behind it (ready.ts). */
   noClick?: boolean;
   /** Why it is not what was handed in: "changed since it was handed in: model.json". */
@@ -81,6 +84,8 @@ export interface WorkshopRow {
   picture?: string;
   gates?: Pick<Gate, 'title' | 'result'>[];
   approved: number | null;
+  /** The assistant that approved it for the owner; absent when they did. */
+  forYou?: string;
   /** Why the approved version cannot go into a film (ready.ts). */
   notReady?: string;
   /** The newest version was handed in after the last approval, or nothing is approved: it is the owner's turn. */
@@ -102,6 +107,8 @@ export interface WorkshopList {
   unreadable: string[];
   styles: ModelStyle[];
   generate: GenerateStart;
+  /** The switch "Let my assistant approve for me". */
+  assistant: Assistant;
   /** Why no model can be made or changed now, in plain words; absent when one can. */
   blocked?: string;
   note?: string;
@@ -252,9 +259,10 @@ async function versionOf(m: ModelEntry, x: ModelVersion, r: ModelRound, noClick 
   const rig = obj(record.rig);
   const face = obj(record.face);
   const files = handedInAs(m, x.v);
+  const a = m.approved === x.v ? madeForYou(m.meta) : undefined;
   return {
     v: x.v, round: r.n, asked: r.asked, by: r.by, askedAt: r.at, handed: r.handed ?? '', approved: x.approved, current: m.approved === x.v,
-    ...(files ? { files } : {}), ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
+    ...(files ? { files } : {}), ...(a ? { forYou: { name: a.name, looked: a.looked, at: a.at } } : {}), ...(noClick ? { noClick: true } : {}), ...(changed ? { changed } : {}),
     ...(notes ? { notes } : {}), ...(r.no_sheet ? { noSheet: r.no_sheet } : {}),
     ...(sheet.items ? { items: sheet.items } : {}), ...(sheet.problem ? { sheetProblem: sheet.problem } : {}),
     gates: own || gatesOfRecord(record), ...(own ? {} : { gatesFromRecord: true }),
@@ -294,7 +302,7 @@ async function rowOf(m: ModelEntry, pressed: ApprovalLine[]): Promise<WorkshopRo
   const picture = (pictures.find((f) => f.label === 'front') ?? pictures[0])?.file;
   return {
     id: m.meta.id, name: m.meta.name, type: m.meta.type, style: m.meta.style, status: m.status, rounds: m.meta.rounds.length, at: last.handed ?? last.at,
-    asked: m.meta.rounds[0].asked, approved: m.approved, waits: waitsFor(m), ...(ready?.why ? { notReady: ready.why } : {}),
+    asked: m.meta.rounds[0].asked, approved: m.approved, waits: waitsFor(m), ...(madeForYou(m.meta) ? { forYou: madeForYou(m.meta)!.name } : {}), ...(ready?.why ? { notReady: ready.why } : {}),
     ...(v ? { v: v.v, gates: v.gates?.map(({ title, result }) => ({ title, result })) } : {}),
     ...(v && picture ? { picture: `v${v.v}/review/${picture}` } : {}),
     ...(prices.length ? { paid: { n: prices.length, eur: prices.reduce((n, j) => n + j.eur, 0) } } : {}),
@@ -352,13 +360,13 @@ export function generateStart(f: FalSettings = falSettings()): GenerateStart {
 
 export async function workshopList(): Promise<WorkshopList> {
   const root = modelsRoot();
-  const [models, bad, styles, up, pressed] = await Promise.all([listModels(), unreadableModels(), modelStyles(), libraryReachable(), clicks()]);
+  const [models, bad, styles, up, pressed, assistant] = await Promise.all([listModels(), unreadableModels(), modelStyles(), libraryReachable(), clicks(), assistantNow()]);
   // one model that cannot be read never takes the others with it
   const read = await Promise.all(models.map(async (m) => ({ id: m.meta.id, off: isDiscarded(m.meta), row: await rowOf(m, pressed).catch(() => undefined) })));
   const rows = read.flatMap(({ row, off }) => (row ? [{ row, off }] : []));
   const unreadable = [...bad, ...read.filter((r) => !r.row).map((r) => r.id)];
   const blocked = up ? blockedWhy() : STUDIO_MISSING;
-  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, generate: generateStart(), ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
+  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, generate: generateStart(), assistant, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
 }
 
 export async function viewOf(m: ModelEntry): Promise<WorkshopView> {

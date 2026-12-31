@@ -97,6 +97,15 @@ export function againstApproving(v: { gates?: Gate[]; sheet: boolean; noSheet?: 
   return parts.length ? parts.join(' ') : undefined;
 }
 
+/** "Let my assistant approve for me" (server/workshop/assistant.ts): whether it is on, and what the assistant is called. */
+export interface Assistant { on: boolean; name: string }
+export const ASSISTANT_NAME_MAX = 40;
+/** An approval an assistant made for the owner: who, what it looked at, when. */
+export interface ForYou { name: string; looked: string; at: string }
+/** What the switch allows and what it does not, in the page's words. */
+export const ASSISTANT_MAY = 'It may approve a character’s new version for you, once every check has passed and it has looked at the review sheet. It can’t spend money, choose a paid voice, delete anything or put a character into a film.';
+export const TAKEN_BACK = (v: number): string => `v${v} waits for you again. Films that already have it keep theirs.`;
+
 /** Where a model stands, in one line for its page's title (`next`), its bar (`bar`) and its card on the list. The version
  *  films get is always the approved one, which need not be the newest. */
 export interface Standing { newest?: number; open?: { v: number; round: number; mine: boolean }; approved?: number; notReady?: boolean; newestApproved?: boolean; waits: boolean; rounds: number }
