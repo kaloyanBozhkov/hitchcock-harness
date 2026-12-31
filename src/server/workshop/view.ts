@@ -8,6 +8,7 @@ import path from 'node:path';
 import { deletable, getModel, handedInAs, isDiscarded, listModels, madeForYou, modelFile, modelsRoot, notAsHandedIn, presetOf, unreadableModels, type ModelEntry, type ModelPreset, type ModelRound, type ModelStatus, type ModelType, type ModelVersion } from '../library/models';
 import { libraryReachable, libraryRoot } from '../library/store';
 import { readJson } from '../library/sources';
+import { readUniverses } from '../library/universes';
 import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
 import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
@@ -20,6 +21,7 @@ import { readyOf, type Ready } from './ready';
 import { capped } from './rounds';
 import { voiceView, type WorkshopVoice } from './voice';
 import { runInPlace } from '../films/optional';
+import { universesWith, type BrokenUniverse, type Universe } from '../../lib/universe';
 import { gateResult, HEIGHT_MAX, HEIGHT_MIN, type Assistant, type ForYou, type Gate, type Heights, type Measure, type Start } from '../../lib/workshop';
 
 export interface SheetFile { file: string; kind: 'image' | 'video'; label: string; w?: number; h?: number; poster?: string }
@@ -105,6 +107,9 @@ export interface WorkshopList {
   discarded: WorkshopRow[];
   /** Models whose files cannot be read, by their folders' names. */
   unreadable: string[];
+  /** The owner's universes, by their ids, and those whose file cannot be read. */
+  universes: Universe[];
+  brokenUniverses: BrokenUniverse[];
   styles: ModelStyle[];
   generate: GenerateStart;
   /** The switch "Let my assistant approve for me". */
@@ -141,6 +146,8 @@ export interface WorkshopView {
   preset?: ModelPreset & Ready;
   /** Its default voice and what can be chosen instead (voice.ts); a prop has none. */
   voice?: WorkshopVoice;
+  /** The names of the universes it is in. */
+  universes: string[];
   discarded: boolean;
   deletable: boolean;
   blocked?: string;
@@ -360,13 +367,13 @@ export function generateStart(f: FalSettings = falSettings()): GenerateStart {
 
 export async function workshopList(): Promise<WorkshopList> {
   const root = modelsRoot();
-  const [models, bad, styles, up, pressed, assistant] = await Promise.all([listModels(), unreadableModels(), modelStyles(), libraryReachable(), clicks(), assistantNow()]);
+  const [models, bad, { universes, broken }, styles, up, pressed, assistant] = await Promise.all([listModels(), unreadableModels(), readUniverses(), modelStyles(), libraryReachable(), clicks(), assistantNow()]);
   // one model that cannot be read never takes the others with it
   const read = await Promise.all(models.map(async (m) => ({ id: m.meta.id, off: isDiscarded(m.meta), row: await rowOf(m, pressed).catch(() => undefined) })));
   const rows = read.flatMap(({ row, off }) => (row ? [{ row, off }] : []));
   const unreadable = [...bad, ...read.filter((r) => !r.row).map((r) => r.id)];
   const blocked = up ? blockedWhy() : STUDIO_MISSING;
-  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, styles, generate: generateStart(), assistant, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
+  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, universes, brokenUniverses: broken, styles, generate: generateStart(), assistant, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
 }
 
 export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
@@ -384,7 +391,7 @@ export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
     versions: versions.reverse(),
     ...(m.status === 'draft' ? { open: { v: m.lockedThrough + 1, round: last.n, asked: last.asked, by: last.by, at: last.at } } : {}),
     start: m.meta.rounds[0].start ?? 'build', jobs: await modelJobs(m).then((j) => (isDiscarded(m.meta) ? { ...j, prices: [], answered: [] } : j)),
-    ...(preset ? { preset: { ...preset, ...ready } } : {}), ...(m.meta.type === 'character' ? { voice: await voiceView(m, await voiceClicks()) } : {}), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
+    ...(preset ? { preset: { ...preset, ...ready } } : {}), ...(m.meta.type === 'character' ? { voice: await voiceView(m, await voiceClicks()) } : {}), universes: universesWith(m.meta.id, (await readUniverses()).universes).map((u) => u.name), discarded: isDiscarded(m.meta), deletable: deletable(m.meta), ...(blocked ? { blocked } : {}),
     source: (await fs.readdir(path.join(m.dir, 'source')).catch(() => [] as string[])).filter((n) => !n.startsWith('.')).sort(),
   };
 }

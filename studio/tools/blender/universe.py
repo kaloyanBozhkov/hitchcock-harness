@@ -180,7 +180,7 @@ def _called(raw, others):
     if not name: raise Refused(f'refused: "{raw}" is no name')
     if len(name) > NAME_MAX: raise Refused(f'refused: the name is longer than {NAME_MAX} characters')
     its = universe_of(name, others)
-    if its: raise Refused(f'refused: {its["name"]} ({its["id"]}) ' + ('has that name already' if project.same_key(its['name']) == project.same_key(name) else f'was called {name} before, and its films may still say so'))
+    if its: raise Refused(f'refused: {its["name"]} ' + ('has that name already' if project.same_key(its['name']) == project.same_key(name) else f'was called {name} before, and its films may still say so'))
     return name
 
 

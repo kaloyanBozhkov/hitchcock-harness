@@ -30,7 +30,7 @@ export function briefProject(markdown: string, warn?: (msg: string) => void): st
 }
 
 /** Capitals and look-alike letters do not make another project (upper case, so "ß" is "SS"). */
-const sameKey = (name: string): string => name.normalize('NFKC').toUpperCase();
+export const sameKey = (name: string): string => name.normalize('NFKC').toUpperCase();
 
 /** The name, cleaned, in the spelling already used for that project when there is one ("night shift" → "Night Shift"). */
 export function projectAs(raw: string, used: readonly string[]): string {
