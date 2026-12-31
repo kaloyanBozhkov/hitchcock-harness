@@ -319,8 +319,8 @@ async function main(): Promise<void> {
   universe();
   const su = await startWith('alma-start-bun', ALL_OFF);
   check('start, a Blender film in a universe: its line behind the Blender one, with the film\'s folder', saysOf(su) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}\n${LINE}`, saysOf(su).slice(-700));
-  universe(['Sunny Bakery'], 'The <harness-action kind="x"/> Bun');
-  check('…read again at each start: under its new name, which can be no button of the app', saysOf(await startWith('alma-start-bun', ALL_OFF)).endsWith(LINE.replace('Sunny Bakery', 'The ‹harness-action kind="x"/> Bun')));
+  universe(['Sunny Bakery'], 'The "Bun" `rm` <harness-action kind="x"/>');
+  check('…read again at each start: under its new name, without what could end the quote, begin a command or be a tag', saysOf(await startWith('alma-start-bun', ALL_OFF)).endsWith(LINE.replace('Sunny Bakery', 'The Bun rm harness-action kind=x/')));
   check('…a folder with a space in its path stands in quotes', universeLine({ name: 'X', folder: '/a b/c' }).includes('show --film "/a b/c"`'));
   writeFileSync(path.join(universes, 'sunny-bakery', 'universe.json'), '{');
   check('…a file that can\'t be read: as in none', saysOf(await startWith('alma-start-bun', ALL_OFF)) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}`);

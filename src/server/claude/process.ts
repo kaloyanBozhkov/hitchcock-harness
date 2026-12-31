@@ -69,11 +69,12 @@ export function almaShellEnv(reserveKey?: string, base: NodeJS.ProcessEnv = proc
 /** The standing line of a film whose own route is Blender, and of no other thread (one Blender scene is not enough): the recipe that takes the place of Higgsfield's steps. */
 export const BLENDER_FILM_LINE = `This film is made in Blender: its brief says so on a "Video:" line. Before you plan, cast, stage or render anything on it, read the recipe ${RECIPES.blender}. It has the whole way to the finished 1080p, with its commands, and it says which steps of the flow, the other recipes and the app's messages such a film does not have: never offer, quote or ask for one of those.`;
 
-/** …and of one that is in a universe of the user's: who and what belongs together, asked for when it is needed, since the user can change it. */
+/** …and of one that is in a universe of the user's: who and what belongs together, asked for when it is needed, since the user can change it.
+ *  The name stands in quotes and before a command: what could end either, or begin a tag, is left out of it. */
 export const universeLine = (u: { name: string; folder: string }): string => {
   const inside = path.relative(studioDir(), u.folder);
   const folder = inside.startsWith('..') ? u.folder : inside;
-  return `This film belongs to the user's universe "${defuse(u.name)}". Who is in it, its usual style, its brand and its other films: \`.venv/bin/python tools/blender/universe.py show --film ${/^[\w./-]+$/.test(folder) ? folder : `"${folder}"`}\`. Run it before you plan or cast, as the user can change it at any time. Use somebody or something of another universe only when the user asks for it by name.`;
+  return `This film belongs to the user's universe "${u.name.replace(/["`<>]/g, '')}". Who is in it, its usual style, its brand and its other films: \`.venv/bin/python tools/blender/universe.py show --film ${/^[\w./-]+$/.test(folder) ? folder : `"${folder}"`}\`. Run it before you plan or cast, as the user can change it at any time. Use somebody or something of another universe only when the user asks for it by name.`;
 };
 
 /** Alma's standing text for a start: almaAppendPrompt(), the line of each switch that is on (the foreground cap, her

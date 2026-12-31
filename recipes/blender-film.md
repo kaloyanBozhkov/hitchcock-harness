@@ -41,7 +41,7 @@ The New film form has no choice for it, so the user says it in the idea (the fir
 
 A film that has begun is changed the same way; what was made for it on Higgsfield stays in its folder, unused.
 
-**The film's universe:** a page or a show of the user's, with its own characters, usual style and brand. `.venv/bin/python tools/blender/universe.py show --film $FILM` says which one the film is in and what belongs to it, or that it is in none. Characters and places come from there first: `show` has who is ready, and the places of its other films. Take somebody or something of another universe only when the user asks for it by name. A film that exists is put in one when the user says so: `.venv/bin/python tools/blender/universe.py film $FILM --in <universe>` (`universe.py list` has them).
+**The film's universe:** a page or a show of the user's, with its own characters, usual style and brand. `.venv/bin/python tools/blender/universe.py show --film $FILM` says which one the film is in and what belongs to it, or that it is in none. Characters and places come from there first: `show` has who is in it, which version of each is approved, and the places of its other films. Who can be cast into this film is the Characters page's word alone (3). Take somebody or something of another universe only when the user asks for it by name. A film that exists is put in one when the user says so: `.venv/bin/python tools/blender/universe.py film $FILM --in <universe>` (`universe.py list` has them).
 
 ## 2. Story and script
 
@@ -53,7 +53,7 @@ The flow note 1 Setup and story, with these in mind:
 
 ## 3. The characters
 
-**Casting is the user's own press.** At the lock, send them to [the Character page](page:character): **Cast from the Workshop** lists who fits the film and says why another one does not; for a film in a universe, its own characters, with the others behind one line at the foot. Your shell refuses the command behind it. Say who is ready for each part, and end your turn.
+**Casting is the user's own press.** At the lock, send them to [the Character page](page:character): **Cast from the Workshop** lists who fits the film and says why another one does not; for a film in a universe, its own characters, with the others behind one line at the foot. Your shell refuses the command behind it. Say whom you would take for each part, and that the page has the last word on who can be cast; then end your turn.
 
 - Nobody fits: the character is made first, in the Workshop (it is in the menu), and approved there. That is another thread's work, by `recipes/model.md`.
 - The same model may play two people, and they will look alike: say so.

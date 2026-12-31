@@ -58,7 +58,7 @@ function UniverseFilms({ list, u }: { list: WorkshopList; u: Universe }) {
   const films = useFilms().films.filter((f) => !f.supersededBy && universeOf(f.project, list.universes)?.id === u.id);
   if (!films.length) return null;
   return (
-    <nav data-universe-films={films.length} aria-label={`Films of ${u.name}`} className="no-scrollbar flex items-center gap-2 overflow-x-auto min-[761px]:flex-wrap max-[760px]:-mx-4 max-[760px]:px-4">
+    <nav data-universe-films={films.length} aria-label={`Films of ${u.name}`} className="no-scrollbar -my-1 flex items-center gap-2 overflow-x-auto py-1 min-[761px]:flex-wrap max-[760px]:-mx-4 max-[760px]:px-4">
       <span className="lbl flex-none">{films.length === 1 ? 'Film' : 'Films'}</span>
       {films.map((f) => <Link key={f.slug} href={`/films/${f.slug}`} title={f.title} className="inline-flex h-8 max-w-[280px] flex-none items-center rounded-lg border border-edge px-3 text-[13px] font-medium text-ink no-underline transition-colors hover:bg-raised max-[760px]:h-11"><span className="truncate">{f.title}</span></Link>)}
     </nav>

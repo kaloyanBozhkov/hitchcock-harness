@@ -20,8 +20,8 @@ import { Header } from '@/components/shell/Header';
 import { PageBody, StageTitle } from '@/components/shell/StageTitle';
 import { Badge, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { CODE_RE, RESERVED_SLUGS, SETUP_DEFAULTS, TITLE_PLACEHOLDER, codeOf, isNoTitle, slugOf, type Ratio } from '@/lib/newFilm';
-import { PROJECT_MAX, projectAs, projectsOf } from '@/lib/project';
-import type { Universe } from '@/lib/universe';
+import { PROJECT_MAX, projectAs, projectName, projectsOf } from '@/lib/project';
+import { universeOf, type Universe } from '@/lib/universe';
 import { cn } from '@/lib/utils';
 import { StepIntro } from '@/components/intro/StepIntro';
 import { dropPending, newPendingId, uploadChipId, type Attached } from '@/components/lib/uploads';
@@ -91,6 +91,9 @@ export function IdeaPage() {
   const universe = universes.find((u) => u.id === (chosen ?? pick));
   const usual = universe?.style && (known?.styles.find((s) => s.id === universe.style)?.name ?? universe.style);
   const belongs = universe?.name ?? project;
+  // Start waits until it is known what the pick is, or that it can't be known
+  const read = !!known || !!noAnswer;
+  const puts = universe ? undefined : universeOf(projectName(project), universes);
   const [idea, setIdea] = useState('');
   const [ratio, setRatio] = useState<Ratio>(SETUP_DEFAULTS.ratio);
   const [codeEdit, setCodeEdit] = useState<string>();          // set once the user changes the code by hand
@@ -121,7 +124,7 @@ export function IdeaPage() {
   // no title (or only a stand-in for one): the server names the film from the idea at Start
   const named = !isNoTitle(title);
   const slug = named ? slugOf(title) : '';
-  const projects = projectsOf(films.films);   // the names used before
+  const projects = projectsOf(films.films).filter((p) => !universeOf(p, universes));   // the names used before; a universe has its own chip
   const takenCodes = useMemo(() => new Map((taken?.codes ?? []).map((c) => [c.code, c.film])), [taken]);
   const code = codeEdit ?? (named ? codeOf(title, takenCodes.keys()) : '');
   const codeOwner = code ? takenCodes.get(code) : undefined;
@@ -139,7 +142,7 @@ export function IdeaPage() {
     folderTaken ? `assets/films/${slug} already exists; new_film.py never overwrites a film, so give this one another title` :
     codeBad ? (codeOwner ? `The code ${code} is already ${codeOwner}'s` : 'The code must be 2 to 6 capitals or digits') :
     undefined;
-  const ready = !!taken && !problem && !busy && files.uploading === 0;
+  const ready = !!taken && read && !problem && !busy && files.uploading === 0;
 
   async function start() {
     if (!ready) return;
@@ -213,7 +216,7 @@ export function IdeaPage() {
               </div>
             )}
             {/* kept out of sight, with its room, until it is known whether there is a universe in its place */}
-            {!universe && <div className={cn('flex flex-col gap-1.5', !known && !noAnswer && 'invisible')}>
+            {!universe && <div className={cn('flex flex-col gap-1.5', !read && 'invisible')}>
               <label htmlFor="film-project" className="lbl">Project</label>
               {/* leaving the field shows the spelling used before, when there is one */}
               <input id="film-project" list="film-projects" value={project} maxLength={PROJECT_MAX} autoComplete="off"
@@ -222,6 +225,8 @@ export function IdeaPage() {
                 className="h-10 w-full rounded-lg border border-edge bg-well px-3 text-[15px] text-ink outline-none max-[760px]:text-[16px] placeholder:text-mute focus:border-edge-strong" />
               <datalist id="film-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
               <span id="film-project-sub" className="text-[12px] text-sub">One name for films that belong together. It is not the Higgsfield project.</span>
+              {puts && <span role="status" data-puts={puts.id} className="text-[12.5px] leading-normal text-ink-2 [overflow-wrap:anywhere]">This puts it in {puts.name}.</span>}
+              {!known && !!noAnswer && !!pick && <span role="status" data-universes-lost="" className="text-[12.5px] leading-normal text-warn">Your universes could not be read, so this film goes into none.</span>}
             </div>}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="film-idea" className="lbl">The idea</label>
