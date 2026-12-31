@@ -1,7 +1,8 @@
 // The project a film belongs to: one optional line in its brief, "- Project: Night Shift", above its first "## " heading (the
 // story and the decisions below are free text, where "Project: ..." may be a line of dialogue). No line: no project.
 // Read here only; every page takes FilmRef.project from the registry, where one project has one spelling.
-// studio/tools/film/new_film.py --project writes the line and cleans the name the same way.
+// studio/tools/lib/project.py reads and writes the same line for the studio's tools (new_film.py --project, universe.py film). A
+// project that is a universe's name puts the film in it (universe.ts).
 // Client-safe: no node imports.
 
 /** The longest name, in letters. */

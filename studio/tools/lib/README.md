@@ -18,6 +18,9 @@ location.
   of a scene means, a tag or a name (`whose`), whether two are one (`same`), the tag (`tag`). "Jim" is never "Lil Jimmy Jim-Jam". Every tool that compares names asks here: `blender/dialogue.py`,
   `blender/cast_model.py`, `blender/judge_pack.py`, `blender/take_check.py`, `previz/kit/film.py` (`Film.tag()`), `script_md.py`. The app's own is
   `src/lib/person.ts`. Tested by `blender/test_names.py`.
+- `project.py`: the project a film belongs to, its brief's `- Project:` line: a name as it is kept (`project_name`), the line read (`brief_project`), and written with
+  all the rest of the brief as it was (`with_project`). Used by `film/new_film.py` and `blender/universe.py`; the app's own is `src/lib/project.ts`. Tested by
+  `blender/test_universe.py`.
 - `filehash.py`: `sha1(path)`, a file's SHA-1 hex digest, read a megabyte at a time. Used by `film/land.py`,
   `higgsfield/upload.py`, `fal/fallib.py` and `blender/dialogue.py`.
 - `scene_id.py`: scene ids as the Hitchcock Harness reads them (`S2`, `S2b`, and a part `S2.1`: a scene split off S2):
