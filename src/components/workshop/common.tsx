@@ -9,6 +9,7 @@ import { Dot } from '@/components/shell/atoms';
 import type { ModelStatus } from '@/server/library/models';
 import type { WorkshopVersion, WorkshopView } from '@/server/workshop/view';
 import type { Tone, Verdict } from '@/lib/workshop';
+import { fmtDate } from '@/components/lib/format';
 import { cn } from '@/lib/utils';
 
 const STATUS: Record<ModelStatus, { word: string; dot: 'running' | 'waiting' | 'done' }> = {
@@ -124,16 +125,23 @@ export function Question({ label, back, onNo, children, className, ...rest }: { 
   );
 }
 
+/** " at 22:54", with its day when that was not today. */
+export function whenAt(at?: string): string {
+  if (!at) return '';
+  const d = new Date(at);
+  return ` at ${d.toTimeString().slice(0, 5)}${d.toDateString() === new Date().toDateString() ? '' : `, ${fmtDate(at)}`}`;
+}
+
 export interface Pressed { view?: WorkshopView; untold?: string; deleted?: boolean; error?: string }
 /** A press of one of the Workshop's buttons. `tells`: the ones that message Alma, so her column says "Sending" at once. */
-export async function press(url: string, body: object = {}, tells = false): Promise<Pressed> {
-  const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+export async function press<T extends object = Pressed>(url: string, body: object = {}, tells = false, method: 'POST' | 'PUT' = 'POST'): Promise<T & { error?: string }> {
+  const init = { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
   try {
     const r = await (tells ? almaFetch('library', url, init) : fetch(url, init));
-    const j = (await r.json().catch(() => ({}))) as Pressed;
-    return r.ok ? j : { error: j.error ?? `It did not work (${r.status})` };
+    const j = (await r.json().catch(() => ({}))) as T & { error?: string };
+    return r.ok ? j : { ...({} as T), error: j.error ?? `It did not work (${r.status})` };
   } catch {
-    return { error: NO_ANSWER };
+    return { ...({} as T), error: NO_ANSWER };
   }
 }
 

@@ -1,7 +1,8 @@
 'use client';
 // The Workshop: every model of the library, made with Alma outside any film, the newest round first. Each card: its
 // front picture, name, style and status, the newest version's checks in one line, and "Waiting for you" when that version
-// needs the owner. New model opens the form. Discarded models are folded away at the foot. Read from /api/workshop.
+// needs the owner. New model opens the form. Discarded models are folded away at the foot, and the switch that lets the
+// owner's own assistant approve for them stands there. Read from /api/workshop.
 import Link from 'next/link';
 import { useState } from 'react';
 import type { WorkshopList, WorkshopRow } from '@/server/workshop/view';
@@ -14,6 +15,7 @@ import { IconChevronDown, IconPlus } from '@/components/shell/icons';
 import { fmtDate } from '@/components/lib/format';
 import { euros, standing, verdict } from '@/lib/workshop';
 import { cn } from '@/lib/utils';
+import { AssistantSwitch } from './AssistantSwitch';
 import { LostLine, modelFileUrl, StatusChip, useFresh, VerdictLine } from './common';
 import { listContext } from './context';
 import { NewModel } from './NewModel';
@@ -42,6 +44,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
         <span className="truncate text-[12px] text-sub" title={facts}>{facts}</span>
         {m.v && <VerdictLine v={verdict(m.gates)} className="text-[12px] leading-snug" />}
         {older && <span className="text-[12px] leading-snug text-ink-2">{standing({ newest: m.v, approved: m.approved ?? undefined, waits: false, rounds: m.rounds }).bar}</span>}
+        {m.forYou && m.approved && <span data-for-you="" className="text-[12px] leading-snug text-ink-2 [overflow-wrap:anywhere]">{m.approved === m.v ? 'Approved' : `v${m.approved} approved`} by {m.forYou}, for you</span>}
         {m.notReady && <span data-not-ready="" className="text-[12px] leading-snug text-bad">Not ready: {m.notReady}</span>}
         {!!m.paid && <span data-paid={m.paid.n} className="text-[12px] leading-snug text-ink-2">{m.paid.n === 1 ? 'A price' : `${m.paid.n} prices`} to answer: {euros(m.paid.eur)}</span>}
         {waits && (
@@ -57,7 +60,7 @@ function ModelCard({ m, styles, dim }: { m: WorkshopRow; styles: WorkshopList['s
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3 max-[760px]:grid-cols-2 max-[760px]:gap-2.5 max-[420px]:grid-cols-1';
 
 export function WorkshopPage() {
-  const { data, error, lost } = useFresh<WorkshopList>('/api/workshop');
+  const { data, error, lost, again } = useFresh<WorkshopList>('/api/workshop');
   const [making, setMaking] = useState(false);
   const [showOld, setShowOld] = useState(false);
   useWorkshopContext(listContext(data), 'Ask Alma about a model…');
@@ -97,6 +100,7 @@ export function WorkshopPage() {
             <Reveal open={showOld}><div className={cn(GRID, 'pt-2')}>{data.discarded.map((m) => <ModelCard key={m.id} m={m} styles={data.styles} dim />)}</div></Reveal>
           </div>
         )}
+        {data && !data.note && <AssistantSwitch list={data} again={again} />}
       </PageBody>
     </>
   );
