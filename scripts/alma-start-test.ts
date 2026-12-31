@@ -155,7 +155,7 @@ async function main(): Promise<void> {
     JSON.stringify(shop).replace(/\|\| \{ .*?exit 2; \}/, '|| { ') === JSON.stringify({ hooks: { PreToolUse: [{ matcher: st.WORKSHOP_TOOLS, hooks: [{ type: 'command', command: `${script('workshop-approve-hook.py')} '${lib}' '${repo}' '${path.join(hdir, 'workshop-guard.log')}' || { `, timeout: 10, onFailure: 'block' }] }] } }), shop);
   const five = { cap: true, agents: true, card: true, blender: true, workshop: 'full' as const };
   const light = read(st.almaSettingsArgs(hdir, { ...NONE, workshop: 'light' }));
-  check('workshop, off Blender: one literal look at her shell commands, no script', light.hooks.PreToolUse.length === 1 && light.hooks.PreToolUse[0].matcher === '^(Bash|Monitor)$' && /^if grep -qiE 'api\/workshop/.test(light.hooks.PreToolUse[0].hooks[0].command), light);
+  check('workshop, off Blender: one literal look at her shell commands and her writes, no script', light.hooks.PreToolUse.length === 1 && light.hooks.PreToolUse[0].matcher === '^(Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit)$' && /^if grep -qiE 'api\/workshop/.test(light.hooks.PreToolUse[0].hooks[0].command), light);
   check('all five: the Workshop\'s hook is the last PreToolUse entry', JSON.stringify(read(st.almaSettingsArgs(hdir, five)).hooks.PreToolUse) === JSON.stringify([...four.hooks.PreToolUse, shop.hooks.PreToolUse[0]]));
   check('every script named is there', ['foreground-cap-hook.py', 'agents-background-hook.py', 'flow-card-hook.py', 'blender-code-guard-hook.py', 'workshop-approve-hook.py'].every((n) => existsSync(path.join(REPO, 'scripts', n))));
   const files = readdirSync(hdir).sort();
@@ -247,7 +247,7 @@ async function main(): Promise<void> {
 
   // real starts through the stand-in: one --settings each, holding what applies
   // the guard and the Workshop's tripwire, the last two: G off Blender (the light one), GB on it
-  const W = JSON.stringify('^(Bash|Monitor)$');
+  const W = JSON.stringify('^(Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit)$');
   const WB = JSON.stringify(st.WORKSHOP_TOOLS);
   const GB = `${JSON.stringify(st.BLENDER_TOOLS)},${WB}`;
   const G = `${JSON.stringify(st.BLENDER_TOOLS)},${W}`;
@@ -258,6 +258,7 @@ async function main(): Promise<void> {
     matchers(hooksOf(s0)[0] ?? { hooks: {} }) === `[${W}]` && s0.argv[s0.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT && !['HARNESS_FOREGROUND_CAP_MS', 'HARNESS_FLOW_CARD', 'BASH_MAX_TIMEOUT_MS', 'HARNESS_BLENDER_ROOTS'].some((k) => k in s0.env), { argv: s0.argv.filter((x) => x.length < 200), keys: Object.keys(s0.env) });
   const sg = await startWith('alma-start-f', { ...ALL_OFF, HARNESS_BLENDER_GUARD: undefined });
   const jg = hooksOf(sg);
+  check('start: her shell and her sub-agents\' says it is the app\'s own, so model.py approve is not for them', s0.env.HARNESS_AGENT === 'app' && sg.env.HARNESS_AGENT === 'app');
   check('start, a Higgsfield film with no model chosen: no --model, no --fallback-model, no model variables', noModel(sg), modelOf(sg));
   check('start, a Higgsfield film with the other hooks off: one --settings with the guard and the Workshop\'s hook alone, no folders for the guard, the prompt is ALMA_APPEND_PROMPT',
     jg.length === 1 && JSON.stringify(jg[0]) === JSON.stringify({ hooks: { PreToolUse: [guard.hooks.PreToolUse[0], light.hooks.PreToolUse[0]] } }).split(hdir).join(path.join(root, 'harness')) && noRoots(sg) && sg.argv[sg.argv.indexOf('--append-system-prompt') + 1] === ALMA_APPEND_PROMPT, jg);

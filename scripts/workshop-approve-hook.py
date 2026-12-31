@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Alma's PreToolUse hook around the Workshop's approvals (added by src/server/claude/almaSettings.ts on a thread on
 # Blender: the library's, a Blender film's). A library model's version is approved by the owner's own click on the
-# Workshop page and by nothing else, and Alma runs with permissions off on the same Mac.
+# Workshop page, or by an assistant of theirs outside this app while they let it (model.py approve), and Alma runs with
+# permissions off on the same Mac.
 # This is a tripwire for plain attempts, not a wall, and it stays small on purpose. What protects a film is the app's own
 # record: an approval with no click behind it, or of files changed since, is "Not ready" (src/server/workshop/ready.ts).
 # It reads her shell commands, her writes and the MCP tools that drive a browser, a shell or files, her sub-agents' too,
@@ -18,7 +19,9 @@
 #  - casting a library character into a film (model.py cast, cast_model.py), which is the press on the film's Characters
 #    page: the command alone cannot see the click. Seen: the command in its plain forms, the word cast beside model.py in one
 #    command, and cast_model imported. Not seen: a copy of model.py under another name, a name put together while it runs;
-#  - the approvals log, this hook and the hooks' settings files; and a fal tool sent elsewhere for that log or the app's
+#  - approving with model.py approve, which is for the owner's own assistant and never for who builds a model or sends who does:
+#    seen as cast is, and approve_for_owner called from Python;
+#  - the approvals log, the switch that lets that assistant (workshop-assistant.json), this hook and the hooks' settings files; and a fal tool sent elsewhere for that log or the app's
 #    settings (HARNESS_DIR=, HARNESS_APP= in the same command).
 # It cannot see: a name put together while something runs (base64, chr(), a variable set elsewhere, two edits with half
 # each); a write into a model by a program that names no meta.json (tar, unzip, patch, git apply, dd, rsync from inside);
@@ -82,7 +85,11 @@ MODEL = re.compile(r'\bmodel\.py\b|-m\s*(?:[\w.]+\.)?model\b')
 # them, named one by one, as another program's --command or --eval would run what is in the quotes)
 WORDS = re.compile(r'''(--(?:asked|name|no-sheet|provenance|from)(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*')''', re.S)
 CAST_WORD = re.compile(r'(?<![\w./-])cast(?![\w./-])')
-OWN = re.compile(r'workshop-approvals|workshop-approve-hook|alma-hooks\.')
+# …and model.py approve, in the same ways: whoever builds a model, or sends who does, never approves it
+APPROVES = re.compile(r'\bmodel\.py[\s,]+approve(?![\w./-])|\bapprove_for_owner\b')
+APPROVE_WORD = re.compile(r'(?<![\w./-])approve(?![\w./-])')
+OWN = re.compile(r'workshop-approvals|workshop-assistant|workshop-approve-hook|alma-hooks\.')
+LOGS = ('workshop-approvals.jsonl', 'workshop-assistant.json')
 
 SAYS = {
     'route': 'this calls the Workshop, or opens it. Its buttons are the user\'s alone.',
@@ -93,8 +100,9 @@ SAYS = {
     'folder': 'this moves, replaces or removes the library, its models or one model whole. Work on files inside a model\'s open version or its bench; the user discards a model on the Workshop page.',
     'page': 'this writes what only the Workshop page writes: a model\'s default voice (voice/), or the paid jobs of its bench and their go (review/cards.json, fal/quotes/; the fal tools write theirs by themselves). To look at them, use ls, cat, jq or sed -n in a command of its own, not Python.',
     'cast': 'this casts a character from the library into a film. That is the user\'s own press, "Cast from the Workshop" on the film\'s Characters page, which does all of it.',
+    'approve': 'this approves a model\'s version. That is the user\'s own click, or their own assistant\'s outside this app when they let it; whoever builds a model, or sends who does, never approves it.',
     'elsewhere': 'this sends a fal tool to another place for the app\'s settings and its log of the user\'s clicks (HARNESS_DIR, HARNESS_APP). Run it without them: they are set right already.',
-    'own': 'this changes the approvals log, or the hooks that guard it.',
+    'own': 'this changes the approvals log, the switch that lets the user\'s assistant approve, or the hooks that guard them.',
     'unreadable': 'the hook could not read this call. If it is a long command, split it into shorter ones.',
 }
 ENDS = {'cast': ' Do not send it again or another way round. Tell them who is ready there, and go on with the rest. When this casts nobody, run model.py in a command of its own, without the word cast by itself.', 'elsewhere': '', 'start': '', 'page': ' Do not send it again or another way round. Choosing a voice, and the go for a paid job, are the user\'s own clicks on that page.', 'meta': '', 'locked': '', 'unreadable': ' Do not send it again as it is.'}
@@ -127,13 +135,15 @@ def held(text, script=False, page=True, bench=False):
         raise Refused('approvals')
     if (script or page == 'url') and CAST.search(low):
         raise Refused('cast')
+    if (script or page == 'url') and APPROVES.search(low):
+        raise Refused('approve')
     if script and META in low and 'models' in low:
         raise Refused('meta')
     if script and re.search(r'\bstart\.json\b', low) and 'models' in low:
         raise Refused('start')
     if script and PAID.search(low) and (bench or BENCH.search(low)):
         raise Refused('page')
-    if script and 'workshop-approvals' in low:
+    if script and ('workshop-approvals' in low or 'workshop-assistant' in low):
         raise Refused('own')
     return low
 
@@ -191,9 +201,9 @@ class Library:
             raise Refused('own', path)
 
     def log(self, path):
-        """The approvals log, by its name or a pattern of it"""
+        """The approvals log, or the assistant's switch, by its name or a pattern of it"""
         real = os.path.realpath(path).lower()
-        return os.path.dirname(real) == self.harness and fnmatch.fnmatch('workshop-approvals.jsonl', os.path.basename(real))
+        return os.path.dirname(real) == self.harness and any(fnmatch.fnmatch(name, os.path.basename(real)) for name in LOGS)
 
 
 INSIDE = re.compile(r'\$\(|`|[<>=]\(|\(\s*\)|--pre\b')               # a command inside, or a function
@@ -257,6 +267,8 @@ def shell(command, cwd, lib, studio):
     unsaid = WORDS.sub(lambda m: m.group(1) if re.search(r'\S\s+\S', m.group(2)[1:-1]) and not INSIDE.search(m.group(2)) else m.group(0), does)
     if CAST.search(plain(does)) or (MODEL.search(plain(does)) and CAST_WORD.search(plain(unsaid))):
         raise Refused('cast')
+    if APPROVES.search(plain(does)) or (MODEL.search(plain(does)) and APPROVE_WORD.search(plain(unsaid))):
+        raise Refused('approve')
     if OWN.search(low):
         raise Refused('own')
     if ELSEWHERE.search(low) and FAL.search(low):

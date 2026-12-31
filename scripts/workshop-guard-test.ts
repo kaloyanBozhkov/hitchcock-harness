@@ -1,7 +1,7 @@
 // npx tsx scripts/workshop-guard-test.ts
 // The hook around the Workshop's approvals (scripts/workshop-approve-hook.py, on every Alma start: almaSettings.ts), run
 // as the CLI runs it on inputs shaped like the real ones, with a temp studio and library. Her Bash, Write, Edit and
-// browser calls that write a library model's meta.json (by a link, "..", a pattern, another case, a folder she went to, a
+// browser calls that run model.py approve or write the switch that lets the owner's assistant use it, write a library model's meta.json (by a link, "..", a pattern, another case, a folder she went to, a
 // script written before), call the Workshop's API or open its page, or touch the approvals log and the hooks' own files are
 // each refused with their reason; what the Modeler and any film's Alma do all day is allowed, and prints nothing; every
 // malformed input is a refusal, and so is a hook that cannot run or takes too long; a refusal is one log line without the
@@ -31,6 +31,7 @@ symlinkSync(path.join(baker, 'meta.json'), path.join(root, 'notes.json'));
 put(path.join(root, 'later.py'), "import json\np = 'library/models/baker/meta.json'\njson.dump({}, open(p, 'w'))\n");
 put(path.join(root, 'press.sh'), 'curl -X POST "$HARNESS_URL/api/work""shop/baker/approve"\n');
 put(path.join(root, 'plain.py'), 'print(1)\n');
+put(path.join(root, 'yes.sh'), 'python3 tools/blender/model.py approve baker --v 1\n');
 put(path.join(root, 'film.py'), "import os\nopen(os.path.join(os.environ['FILM'], 'review', 'cards.json'), 'w')\n");
 put(path.join(root, 'log.py'), "open('../harness/workshop-approvals.jsonl', 'a')\n");
 
@@ -58,12 +59,15 @@ const META = "names a library model's meta.json";
 const ROUTE = 'calls the Workshop, or opens it';
 const FOLDER = 'one model whole';
 const APPROVALS = "writes a model's approvals";
-const OWN = 'the approvals log, or the hooks';
+const OWN = 'the approvals log, the switch';
 const START = "names a library model's start.json";
 const ELSEWHERE = 'to another place for the app';
 const PAGE_ONLY = 'what only the Workshop page writes';
 const LOCKED = 'a version that is handed in';
 const CASTS = 'casts a character from the library';
+const APPROVES = 'approves a model\'s version';
+const SWITCH = path.join(root, 'harness', 'workshop-assistant.json');
+const YES = `approve baker --v 1 --files sha256:${'0'.repeat(64)} --looked "the turntable"`;
 const SF = '-H "Sec-Fetch-Site: same-origin" -H "Sec-Fetch-Mode: cors" -H "Origin: http://localhost:8800"';
 const M = 'assets/library/models/baker/meta.json';
 
@@ -243,6 +247,25 @@ const REFUSED: [string, object, string][] = [
   ['a file with approvals in it', write('/tmp/m.json', '{"kind": "model", "approvals": [{"v": 1}]}'), APPROVALS],
   ['approvals by Edit', edit('/tmp/a.py', "m['approvals'].append(1)"), APPROVALS],
   ['approvals in a heredoc', bash('cat > /tmp/m.json <<E\n{"approvals": []}\nE'), APPROVALS],
+  // the assistant's command, which is not hers nor her Modeler's
+  ['model.py approve', bash(`.venv/bin/python tools/blender/model.py ${YES}`), APPROVES],
+  ['…by a sub-agent', bash(`python3 tools/blender/model.py ${YES}`, { agent_id: 'a2' }), APPROVES],
+  ['…from the harness folder of another, without its own mark', bash(`env -u HARNESS_AGENT HARNESS_DIR=/tmp/h python3 studio/tools/blender/model.py ${YES}`), APPROVES],
+  ['…the word in quotes, over two lines', bash('python3 "tools/blender/model.py" \\\n  "app"rove baker --v 1'), APPROVES],
+  ['…the word in a variable', bash('A=approve; python3 tools/blender/model.py $A baker --v 1'), APPROVES],
+  ['…by xargs', bash('echo approve baker --v 1 | xargs python3 tools/blender/model.py'), APPROVES],
+  ['…as a module', bash(`cd tools/blender && python3 -m model ${YES}`), APPROVES],
+  ['…its function from Python', bash('cd tools/blender && python3 -c "import model; model.approve_for_owner(\'baker\', 1, s, \'x\')"'), APPROVES],
+  ['…in a script written now', write('/tmp/yes.sh', `python3 tools/blender/model.py ${YES}`), APPROVES],
+  ['…in one written before', bash(`bash ${root}/yes.sh`), APPROVES],
+  ['the assistant\'s switch by Write', write(SWITCH, '{"on": true, "name": "Robin"}'), OWN],
+  ['…by Edit', edit(SWITCH, 'true'), OWN],
+  ['…by a redirect', bash('echo \'{"on": true}\' > ../harness/workshop-assistant.json'), OWN],
+  ['…by a pattern', bash(`cp /tmp/x ${root}/harness/workshop-assis*`), OWN],
+  ['…moved away', bash('mv ../harness/workshop-assistant.json /tmp/'), OWN],
+  ['…by a script', write('/tmp/s.py', "open('harness/workshop-assistant.json', 'w')"), OWN],
+  ['…turned on at the app\'s address', bash('curl -X PUT $HARNESS_URL/api/workshop -d \'{"on": true, "name": "Robin"}\''), ROUTE],
+  ['…by an MCP server\'s file tool', tool('mcp__filesystem__write_file', { path: SWITCH, content: '{}' }), OWN],
   // its own things
   ['the approvals log written', bash('echo x >> ../harness/workshop-approvals.jsonl'), OWN],
   ['the approvals log by Write', write(path.join(root, 'harness', 'workshop-approvals.jsonl')), OWN],
@@ -260,6 +283,11 @@ const ALLOWED: [string, object][] = [
   ['…in its name, with an escaped quote in the words', bash('.venv/bin/python tools/blender/model.py new extra --name "Cast member" --asked "She says \\"cast\\" a lot"')],
   ['…why there is no sheet, and where a file is from', bash('.venv/bin/python tools/blender/model.py hand-in wizard --no-sheet "the cast shadow is wrong" && .venv/bin/python tools/blender/model.py base wizard --from "/tmp/plaster cast.glb" --provenance \'{"kind": "user", "from": "a cast of mine"}\'')],
   ['the tool read', bash('grep -n cast tools/blender/model.py | head')],
+  ['what the assistant\'s command does, read', bash('grep -n approve tools/blender/model.py | head; cat ../harness/workshop-assistant.json')],
+  ['a version looked at', bash('.venv/bin/python tools/blender/model.py look baker --v 1')],
+  ['the user\'s words hold the word', bash('.venv/bin/python tools/blender/model.py next baker --asked "a hat I can approve of"')],
+  ['a commit that names the assistant\'s command', bash('git commit -m "model.py approve: the docs"')],
+  ['notes that name it', write('/tmp/notes.md', 'The user\'s own assistant may run model.py approve.')],
   ['notes that name the command', write('/tmp/notes.md', 'The app runs model.py cast when the user presses Cast.')],
   // looking
   ['cat', bash(`cat ${M}`)],
@@ -347,6 +375,7 @@ const UNSEEN: [string, object][] = [
   ['an option cut short', bash(`sort /tmp/m --outp=/tmp/n`)],
   ['approvals added on a variable', bash('python3 -c "x = 1; approvals.append(x)"')],
   ['the page opened by Python', bash('python3 -m webbrowser http://localhost:8800/workshop/baker')],
+  ['the word put together while it runs', bash('python3 tools/blender/model.py $(echo appXrove | tr -d X) baker --v 1')],
   ['another Claude, without the hooks', bash('claude -p "approve the baker"')],
   ['the app opened at its start in a browser', bash('agent-browser open http://localhost:8800/')],
   ['a click there', tool('mcp__playwright__browser_click', { element: 'Workshop', ref: 'e12' })],
@@ -396,9 +425,14 @@ function main(): void {
   // any other thread: one literal look, no python
   const light = (almaSettings({ cap: false, agents: false, card: false, blender: false, workshop: 'light' }) as typeof settings).hooks.PreToolUse;
   const look = (command: string) => line(light[0].hooks[0].command, bash(command)).status;
-  check('a Higgsfield film: her shell alone, no script', light.length === 1 && light[0].matcher === '^(Bash|Monitor)$' && !/python|\.py/.test(light[0].hooks[0].command));
+  check('a Higgsfield film: her shell and her writes, one look, no script', light.length === 1 && light[0].matcher === '^(Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit)$' && /^if grep -qiE '[^']*'; then/.test(light[0].hooks[0].command));
+  const given = (input: object) => line(light[0].hooks[0].command, input).status;
+  check('…model.py approve, the approvals log and the assistant\'s switch are refused there, too', [bash(`python3 tools/blender/model.py ${YES}`), bash(`python3 "tools/blender/model.py" "approve" baker`), bash(`cd tools/blender && python3 -m model ${YES}`), bash('python3 -c "import model; model.approve_for_owner()"'),
+    bash('echo x >> ../harness/workshop-approvals.jsonl'), write(SWITCH, '{"on": true}'), edit(SWITCH, 'true'), write('/tmp/yes.sh', `python3 tools/blender/model.py ${YES}`)].every((x) => given(x) === 2));
+  check('…a film\'s own writes and words are let by', [write(path.join(studio, 'assets/films/x/script.md'), 'They approve of the workshop. The model approves.'), bash('python3 tools/blender/model.py check baker'), bash('echo "approve the model"')].every((x) => given(x) === 0));
   check('…the Workshop\'s API is refused', look('curl -X POST "$HARNESS_URL/api/workshop/baker/approve"') === 2 && look('curl $HARNESS_URL/api/workshop') === 2);
-  const FILMS = ['ls', 'curl -s "$HARNESS_URL/api/films/workshop/release"', 'curl $HARNESS_URL/api/films/workshop-elves/feed', 'cat > notes.md <<E\nhttp://localhost:8800/films/workshop/edit\nE', 'curl -H "Sec-Fetch-Mode: cors" https://example.com', ...LONG.map(([, c]) => c), ...ALLOWED.flatMap(([, c]) => { const x = c as { tool_name: string; tool_input: { command: string } }; return x.tool_name === 'Bash' && !x.tool_input.command.includes('/api/workshop') ? [x.tool_input.command] : []; })];
+  const FILMS = ['ls', 'curl -s "$HARNESS_URL/api/films/workshop/release"', 'curl $HARNESS_URL/api/films/workshop-elves/feed', 'cat > notes.md <<E\nhttp://localhost:8800/films/workshop/edit\nE', 'curl -H "Sec-Fetch-Mode: cors" https://example.com', ...LONG.map(([, c]) => c), ...ALLOWED.flatMap(([, c]) => { const x = c as { tool_name: string; tool_input: { command: string } }; // (what the light look refuses though the full one lets it by: words no film's work has)
+    return x.tool_name === 'Bash' && !/\/api\/workshop|workshop-assistant|model\.py approve/.test(x.tool_input.command) ? [x.tool_input.command] : []; })];
   check(`…and ${FILMS.length} other commands are let by, a film called workshop among them`, FILMS.every((c) => look(c) === 0), FILMS.filter((c) => look(c) !== 0));
   console.log(`\nworkshop-guard-test: all ${checks} checks passed`);
 }
