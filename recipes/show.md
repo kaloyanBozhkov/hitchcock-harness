@@ -391,7 +391,7 @@ What an experiment may spend, and when one of its jobs needs a go card or a stil
 
 ## The Workshop: models for Blender films
 
-The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, saying yes to a price, approving, choosing its voice, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it).
+The Workshop page (left menu, `/workshop`, and `/workshop/<id>` for one model) shows the library's models outside any film; you answer there in the library's thread. Its buttons are the user's alone: making a model, giving notes, saying yes to a price, approving, choosing its voice, discarding. You never call them, open the page to press them, or write a model's `meta.json`; a hook refuses it, and a yes in the chat is no approval: tell the user the button is on the page (`[Grumpy baker](/workshop/grumpy-baker)` links it). A version may say "Approved by <name>, for you": that is an assistant of the user's own, outside this app, whom they let approve with a switch on that page. It is never you or anyone you send: `model.py approve` and the switch are refused to you.
 
 What reaches you from it, each with what to do in its text:
 
