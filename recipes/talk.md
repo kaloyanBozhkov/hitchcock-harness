@@ -71,7 +71,15 @@ Ask about a word marked `(?)` only when it is in a passage you want. A name that
 
 ## 4. Two or three ways to show it
 
-First read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give it a face, or let them talk about it. Then look at what is there already:
+**For which universe?** A universe is a page or a show of the owner's, with its own characters, usual style, brand and films. `python3 tools/blender/universe.py list` has them, and this one tells you who and what belongs to it:
+
+```sh
+python3 tools/blender/universe.py show moon-radio
+```
+
+Offer from there: its characters, its usual style, the places of its films. Somebody or something of another one only when the owner asks for it by name. When there is more than one and they named none, take the one that fits the talk, and say in the offer which one you took. With no universe there, go by the list below.
+
+Then read `recipes/blender-film.md`: it says what a Blender film can show today: people who talk and react, to us or to each other. Nobody holds a thing yet, so give it a face, or let them talk about it. After that, look at what is there already:
 
 - **characters:** `assets/library/models/<id>/meta.json` has each one's `name` and `style`; one with an entry in `approvals` can be used. Its version's folder (`v1/`…) has a picture, `turntable.png`, and its `height` in `model.json`: two in one frame should be near each other in it. A film has one style, so everyone in it comes from the same one;
 - **places:** in the folders of earlier films (`assets/films/`), a room in `places/<name>/` that has its `built/`, or a picture in `locations/`. Without either, the place has to be made: say so;
@@ -124,7 +132,7 @@ Everything in a chosen passage or a new line that can be wrong is looked up befo
 
 Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Their passages need no new recording when they start and end at a pause: say so, and that the record page has the last word on it. Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
 
-After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. Its `Moments:` line has what you take from the shelf and where it comes, and why anything is new; `Moments: none` is an answer, too. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
+After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. "The way" names the universe, too, when there is one. Its `Moments:` line has what you take from the shelf and where it comes, and why anything is new; `Moments: none` is an answer, too. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
 
 ```markdown
 # The First Bug · plan
@@ -138,7 +146,7 @@ After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape
 - **Left out:** the first job (P01 0:00-0:50), the printer (P02 0:10-3:40; a reel of its own), Grace Hopper (P01 1:30-1:44, a fact)
 
 ## The way
-The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Agnes stays calm. 22 seconds, one scene, 9:16, style cute.
+The moth answers back. lil jimmy jim-jam tells it, unseen; the moth protests; Agnes stays calm. 22 seconds, one scene, 9:16, style cute, for Moon Radio.
 
 Moments: thought-bubble (V02), word-letter-by-letter (V05); new: the light goes out on the moth (V06), as nothing on the shelf ends on the dark
 
@@ -179,7 +187,7 @@ The last heading is filled in when the folder is there.
 
 The plan takes the place of a story, so there is no other round of drafts.
 
-1. **The film,** in the style of its characters: `python3 tools/film/new_film.py assets/films/the-first-bug --title "The First Bug" --code BUG --video blender --style cute`. Of what it prints, the Higgsfield steps are not for a Blender film; take the Higgsfield words out of the brief's `- Setup defaults:` line. It also adds the film to `films.txt`, the owner's own list: never commit that. Write the folder into the plan. The commands below take the film from the shell: put `FILM=$PWD/assets/films/the-first-bug` in front of each.
+1. **The film,** in the style of its characters and in its universe, by that one's name (leave `--project` out for a film in none): `python3 tools/film/new_film.py assets/films/the-first-bug --title "The First Bug" --code BUG --video blender --style cute --project "Moon Radio"`. Of what it prints, the Higgsfield steps are not for a Blender film; take the Higgsfield words out of the brief's `- Setup defaults:` line. It also adds the film to `films.txt`, the owner's own list: never commit that. Write the folder into the plan. The commands below take the film from the shell: put `FILM=$PWD/assets/films/the-first-bug` in front of each.
 2. **The script:** `$FILM/script.md` in the form of `templates/script.md`: the ID table, a `## Story` that names the plan's path, and `## Script` with its scenes, lines and the timing table. The rest of the template is for other films. Copy every passage and every new line from the plan, letter by letter. Its version line is their yes: `*v1, LOCKED by the user on 2026-12-29, in the chat: "yes, the moth. go"*`. That holds only while script and plan have the same words.
 3. **An unseen narrator** is a character with an ID and no model: `C01 Narrator, heard only` in the ID table, and `**NARRATOR** *(off)*: "…"` for each of their lines, just so. The rest is in `recipes/blender-film.md`, "A narrator nobody sees".
 4. **The lines:** `$FILM/voices/spec.py` from `tools/voices/spec_template.py`: the same lines, the same words, the same order. `SPEC` is for the AI voices alone.

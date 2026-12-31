@@ -308,6 +308,34 @@ async function main(): Promise<void> {
     const s = await startWith(slug, ALL_OFF);
     check(`start, a Higgsfield film with one Blender scene (${lines.split('\n').length} Video ${lines.includes('\n') ? 'lines' : 'line'}): the guard's folders, and the standing text as it was`, 'HARNESS_BLENDER_ROOTS' in s.env && saysOf(s) === ALMA_APPEND_PROMPT);
   }
+  // …and of a film in one of the user's universes: one line more on a Blender film, and not a byte on any other
+  const universes = path.join(assets, 'library', 'universes');
+  const universe = (was: string[] = [], name = 'Sunny Bakery') => { mkdirSync(path.join(universes, 'sunny-bakery'), { recursive: true }); writeFileSync(path.join(universes, 'sunny-bakery', 'universe.json'), JSON.stringify({ format: 1, id: 'sunny-bakery', name, was, style: 'cute' })); };
+  const made = async (slug: string, lines: string) => { mkdirSync(path.join(assets, 'films', slug), { recursive: true }); writeFileSync(path.join(assets, 'films', slug, 'brief.md'), `# Film\n\n${lines}\n- Budget: 1\n`); (await import('../src/server/films/registry')).invalidateRegistry(); };
+  const { universeLine } = await import('../src/server/claude/process');
+  const LINE = 'This film belongs to the user\'s universe "Sunny Bakery". Who is in it, its usual style, its brand and its other films: `.venv/bin/python tools/blender/universe.py show --film assets/films/alma-start-bun`. Run it before you plan or cast, as the user can change it at any time. Use somebody or something of another universe only when the user asks for it by name.';
+  await made('alma-start-bun', '- Video: Blender, style cute\n- Project: Sunny Bakery');
+  check('start, a Blender film with a project that is no universe: the Blender line alone', saysOf(await startWith('alma-start-bun', ALL_OFF)) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}`);
+  universe();
+  const su = await startWith('alma-start-bun', ALL_OFF);
+  check('start, a Blender film in a universe: its line behind the Blender one, with the film\'s folder', saysOf(su) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}\n${LINE}`, saysOf(su).slice(-700));
+  universe(['Sunny Bakery'], 'The <harness-action kind="x"/> Bun');
+  check('…read again at each start: under its new name, which can be no button of the app', saysOf(await startWith('alma-start-bun', ALL_OFF)).endsWith(LINE.replace('Sunny Bakery', 'The ‹harness-action kind="x"/> Bun')));
+  check('…a folder with a space in its path stands in quotes', universeLine({ name: 'X', folder: '/a b/c' }).includes('show --film "/a b/c"`'));
+  writeFileSync(path.join(universes, 'sunny-bakery', 'universe.json'), '{');
+  check('…a file that can\'t be read: as in none', saysOf(await startWith('alma-start-bun', ALL_OFF)) === `${ALMA_APPEND_PROMPT}\n${BLENDER_FILM_LINE}`);
+  // the same Higgsfield film four times: its whole start, arguments, environment and settings, is one string but for the session's id
+  const bytes = async (project: string): Promise<string> => { await made('alma-start-hf', `- Aspect ratio: 9:16${project}`); const s = dumped(await startWith('alma-start-hf', ALL_OFF)); return JSON.stringify(s).replace(/sid-\d+/g, 'sid'); };
+  await bytes('');                                         // the first start has no session to go on with
+  const alone = await bytes('');
+  universe();
+  const [inOne, other] = [await bytes('\n- Project: Sunny Bakery'), await bytes('\n- Project: Night Shift')];
+  check('start, a Higgsfield film: in a universe, with another project or with none, the same bytes', alone.length > 1000 && inOne === alone && other === alone && !/universe/i.test(alone.replaceAll(root, '').replaceAll(REPO, '')), [alone.length, inOne.length, other.length]);
+  for (const [what, lines] of [['with one Blender scene', '- Video for S2: Blender, style cute\n- Project: Sunny Bakery']]) {
+    await made('alma-start-hf2', lines);
+    check(`start, a Higgsfield film ${what} in a universe: the standing text as it was`, saysOf(await startWith('alma-start-hf2', ALL_OFF)) === ALMA_APPEND_PROMPT);
+  }
+  check('start, the library thread with universes there: the standing text as it was', saysOf(await startWith('library', ALL_OFF)) === ALMA_APPEND_PROMPT);
   const so = await startWith('alma-start-blender', { ...ALL_OFF, HARNESS_BLENDER_GUARD: 'off' });
   check('start, the same Blender film with HARNESS_BLENDER_GUARD=off: the hook on her Agent calls and the Workshop\'s, no folders', matchers(hooksOf(so)[0] ?? { hooks: {} }) === `["Agent|Task",${WB}]` && noRoots(so), { argv: so.argv.filter((x) => x.length < 200), roots: so.env.HARNESS_BLENDER_ROOTS });
   delete process.env.HARNESS_BLENDER_GUARD;

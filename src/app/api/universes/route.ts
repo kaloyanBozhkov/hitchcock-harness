@@ -1,4 +1,5 @@
-// GET /api/universes → {universes, broken} (src/server/library/universes.ts): the owner's universes, and those whose file cannot be read.
+// GET /api/universes → {universes, broken, styles: [{id, name}]} (src/server/library/universes.ts): the owner's universes, those whose file
+// cannot be read, and what the styles are called.
 // POST {name, style?, characters?} → 201 {universe}: a new one (workshop/actions.ts, which runs the studio's universe.py).
 // The owner's own click, as every button of the Workshop (workshop/click.ts): 403 without a page's own headers. 400 a bad field · 409 the
 // sample server · 422 universe.py's refusal, in its words · 503 no library.
@@ -8,10 +9,12 @@ import { readUniverses } from '@/server/library/universes';
 import { newUniverse } from '@/server/workshop/actions';
 import { notAClick } from '@/server/workshop/click';
 import { failure } from '@/server/workshop/failure';
+import { modelStyles } from '@/server/workshop/view';
 
 export async function GET(): Promise<Response> {
   await connection();
-  return Response.json(await readUniverses(), { headers: { 'cache-control': 'no-store' } });
+  const [read, styles] = await Promise.all([readUniverses(), modelStyles()]);
+  return Response.json({ ...read, styles: styles.map(({ id, name }) => ({ id, name })) }, { headers: { 'cache-control': 'no-store' } });
 }
 
 export async function POST(req: Request): Promise<Response> {

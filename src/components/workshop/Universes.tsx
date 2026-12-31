@@ -1,11 +1,13 @@
 'use client';
 // The owner's universes on the Workshop's page (src/lib/universe.ts): the row that picks one, the head of the picked one, and the form that makes or
 // changes one. Written by POST and PUT /api/universes, which the studio's universe.py answers; what the form sends is only what was changed.
+import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { WorkshopList, WorkshopRow } from '@/server/workshop/view';
+import { useFilms } from '@/components/data/films';
 import { Btn, Card, CardHead, Dot } from '@/components/shell/atoms';
 import { IconCheck, IconPlus } from '@/components/shell/icons';
-import { andWords, UNIVERSE_NAME_MAX, universesWith, type Universe } from '@/lib/universe';
+import { andWords, UNIVERSE_NAME_MAX, universeOf, universesWith, type Universe } from '@/lib/universe';
 import { cn } from '@/lib/utils';
 import { bringIntoView, Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
 
@@ -51,15 +53,30 @@ export function UniverseRow({ list, picked, onPick, onNew, making }: { list: Wor
 
 const styleName = (list: WorkshopList, id: string): string => list.styles.find((s) => s.id === id)?.name ?? id;
 
-/** The picked one, above its characters: its name, how many it has, its usual style. */
+/** Its films, each a link; a draft that another film carried on is that film's. */
+function UniverseFilms({ list, u }: { list: WorkshopList; u: Universe }) {
+  const films = useFilms().films.filter((f) => !f.supersededBy && universeOf(f.project, list.universes)?.id === u.id);
+  if (!films.length) return null;
+  return (
+    <nav data-universe-films={films.length} aria-label={`Films of ${u.name}`} className="no-scrollbar flex items-center gap-2 overflow-x-auto min-[761px]:flex-wrap max-[760px]:-mx-4 max-[760px]:px-4">
+      <span className="lbl flex-none">{films.length === 1 ? 'Film' : 'Films'}</span>
+      {films.map((f) => <Link key={f.slug} href={`/films/${f.slug}`} title={f.title} className="inline-flex h-8 max-w-[280px] flex-none items-center rounded-lg border border-edge px-3 text-[13px] font-medium text-ink no-underline transition-colors hover:bg-raised max-[760px]:h-11"><span className="truncate">{f.title}</span></Link>)}
+    </nav>
+  );
+}
+
+/** The picked one, above its characters: its name, how many it has, its usual style, its films. */
 export function UniverseHead({ list, u, n, onChange, changing }: { list: WorkshopList; u: Universe; n: number; onChange: () => void; changing: boolean }) {
   return (
-    <div data-universe-head={u.id} className="flex items-center justify-between gap-4">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{u.name}</h2>
-        <p className="m-0 text-[13px] leading-normal text-sub">{n === 0 ? 'no characters yet' : n === 1 ? '1 character' : `${n} characters`} · {u.style ? `usual style ${styleName(list, u.style)}` : 'no usual style yet'}</p>
+    <div data-universe-head={u.id} className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="m-0 text-[17px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{u.name}</h2>
+          <p className="m-0 text-[13px] leading-normal text-sub">{n === 0 ? 'no characters yet' : n === 1 ? '1 character' : `${n} characters`} · {u.style ? `usual style ${styleName(list, u.style)}` : 'no usual style yet'}</p>
+        </div>
+        <Btn disabled={changing} onClick={onChange} className="flex-none max-[760px]:h-11 max-[760px]:px-4">Change</Btn>
       </div>
-      <Btn disabled={changing} onClick={onChange} className="flex-none max-[760px]:h-11 max-[760px]:px-4">Change</Btn>
+      <UniverseFilms list={list} u={u} />
     </div>
   );
 }
