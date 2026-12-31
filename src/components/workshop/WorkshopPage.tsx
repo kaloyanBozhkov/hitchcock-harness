@@ -90,6 +90,13 @@ export function WorkshopPage() {
   const show = (u?: Universe) => setForm((f) => ({ open: true, u, n: f.n + 1 }));
   const close = () => setForm((f) => ({ ...f, open: false }));
   useWorkshopContext(listContext(data, picked), 'Ask Alma about a model…');
+  const pickOne = (id: string) => { pickUniverse(id); if (form.u && form.u.id !== id) close(); };
+  /** The form where it was asked for: a new one under the row, Change under the head. */
+  const formOf = (change: boolean) => (
+    <Reveal open={form.open && !!form.u === change}>
+      {data && !!form.u === change && <UniverseForm key={form.n} list={data} u={form.u} onClose={close} onDone={(id) => { if (!form.u) pickUniverse(id); again(); close(); }} />}
+    </Reveal>
+  );
   const open = making && !!data && !data.blocked;
   const isIn = (m: WorkshopRow) => !!picked?.characters.includes(m.id);
   const inNone = (m: WorkshopRow) => !!data && !universesWith(m.id, data.universes).length;
@@ -101,13 +108,14 @@ export function WorkshopPage() {
         <StageTitle kicker="Hitchcock Harness · across all films" title="Workshop"
           sub="Characters made with Alma, one version at a time. Look at each version, send notes, and approve the one your Blender films may use."
           right={data && !data.blocked && !open && <Btn primary onClick={() => setMaking(true)}><IconPlus size={13} />New model</Btn>} />
-        {data && !data.note && <UniverseRow list={data} picked={picked} onPick={pickUniverse} onNew={() => show()} making={form.open && !form.u} />}
-        <Reveal open={form.open}>{data && <UniverseForm key={form.n} list={data} u={form.u} onClose={close} onDone={(id) => { if (!form.u) pickUniverse(id); again(); close(); }} />}</Reveal>
+        {data && !data.note && <UniverseRow list={data} picked={picked} onPick={pickOne} onNew={() => show()} making={form.open && !form.u} />}
+        {formOf(false)}
         <StepIntro step="workshop" />
         <LostLine lost={lost} />
         {data?.blocked && <p role="status" data-blocked="" className="m-0 max-w-[720px] rounded-[9px] border border-dashed border-edge-strong px-4 py-3 text-[12.5px] leading-normal text-sub">New models can’t be made now. {data.blocked}</p>}
         <Reveal open={open}>{data && <NewModel list={data} universe={picked} onClose={() => setMaking(false)} />}</Reveal>
         {data && picked && <UniverseHead list={data} u={picked} n={models!.length} onChange={() => show(picked)} changing={form.open && form.u?.id === picked.id} />}
+        {formOf(true)}
         {!data || !models ? (
           <Loading error={error ?? 'Reading the Workshop…'} />
         ) : picked && !models.length ? (

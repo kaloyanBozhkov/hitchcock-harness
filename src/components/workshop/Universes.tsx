@@ -20,8 +20,11 @@ export function UniverseRow({ list, picked, onPick, onNew, making }: { list: Wor
   const at = picked?.id ?? '';
   // the picked one is in view, also when the page opens on one far to the right
   useEffect(() => {
-    const chip = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (chip && row.current) row.current.scrollLeft = Math.max(0, chip.offsetLeft - row.current.offsetLeft - 48);
+    const line = row.current;
+    const chip = line?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!line || !chip) return;
+    const from = chip.offsetLeft - line.offsetLeft;
+    if (from < line.scrollLeft || from + chip.offsetWidth > line.scrollLeft + line.clientWidth) line.scrollLeft = from - 48;
   }, [at]);
   if (!list.universes.length && !list.brokenUniverses.length) {
     return (
@@ -66,7 +69,7 @@ function Member({ m, list, on, also, disabled, onFlip }: { m: WorkshopRow; list:
   return (
     <button type="button" role="switch" aria-checked={on} data-member={m.id} disabled={disabled} onClick={onFlip}
       className={cn('flex min-h-[60px] w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed', on ? 'border-sub bg-raised' : 'border-edge bg-panel hover:border-edge-strong')}>
-      <span className="relative size-11 flex-none overflow-hidden rounded-md bg-tile">
+      <span className="relative box-border size-11 flex-none overflow-hidden rounded-md border border-line bg-tile">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {m.picture && <img src={modelFileUrl(m.id, m.picture, 160)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
       </span>
