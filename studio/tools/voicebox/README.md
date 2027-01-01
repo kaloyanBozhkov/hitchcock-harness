@@ -25,7 +25,7 @@ person's voice. One reader of such a set may be used to compare with, never in t
 | What | Licence | Where it is |
 |---|---|---|
 | Chatterbox, its code and its model `s3gen.safetensors` (Resemble AI) | MIT | downloaded to the Mac by `install`, not in this repo |
-| The voices `warm-girl`, `easy-man`, `gentleman`, `deep-man`, `storyteller` | Apache-2.0 model (Kokoro-82M v1.0, hexgrad) | `voices/`, in this repo |
+| The voices `warm-girl`, `easy-man`, `gentleman`, `deep-man`, `storyteller`, `soft-dreamer` | Apache-2.0 model (Kokoro-82M v1.0, hexgrad) | `voices/`, in this repo |
 
 **Why the samples may be here:** they are sound that Kokoro made from words written for it. Its model and its voices are under
 Apache-2.0, which allows any use, selling included, and says nothing against sharing what the model makes. No recording of a

@@ -38,5 +38,13 @@
   "source": "a computer voice: am_fenrir of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
   "converter": "chatterbox",
   "steps": 10
+ },
+ "soft-dreamer": {
+  "name": "Soft dreamer",
+  "file": "soft-dreamer.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: af_nicole of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
  }
 }
