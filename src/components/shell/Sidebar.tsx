@@ -1,5 +1,5 @@
 'use client';
-// Films (in progress, delivered), the library with counts, the Workshop (on a computer with Blender), Experiments and Settings pinned at the bottom, studio folder
+// The posts by universe, once there is one (PostsMenu.tsx), films (in progress, delivered), the library with counts, the Workshop (on a computer with Blender), Experiments and Settings pinned at the bottom, studio folder
 // and Alma status.
 // Each group lists the film that moved last first, as ChatGPT and Claude list their chats: a film moves when the user
 // writes in it or something new needs them, never for Alma working in the background. The
@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { useNotify } from '@/components/notify/NotifyProvider';
 import { byRecent, holdOrder, rowMark, rowMarkLabel } from './recent';
 import { RowMark } from './RowMark';
+import { PostsMenu } from '@/components/posts/PostsMenu';
 import { LAST_PAGE_EVENT, readLastPages, switchHref } from './lastPage';
 import { keptState } from '@/components/data/keptStates';
 
@@ -165,6 +166,9 @@ export function Sidebar({ current, onNavigate, onCollapse }: { current?: string;
       </div>
 
       <div onScroll={(e) => { const on = e.currentTarget.scrollTop > 2; if (on !== scrolled) setScrolled(on); }} className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 pb-3 pt-2">
+
+      {/* the posts ready for Instagram, above the films, whose list is long; out of the way of a search, which is for films */}
+      {!q && <PostsMenu onNavigate={onNavigate} />}
 
       {/* nothing until the registry has answered, then the lists fade in whole: drawn empty first, "Delivered" and
           "Library" jumped down as the films arrived */}

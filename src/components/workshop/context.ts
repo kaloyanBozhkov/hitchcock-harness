@@ -8,7 +8,8 @@ import { verdict } from '@/lib/workshop';
 export const WORKSHOP_CHIP = 'keep:workshop';
 /** The list's rows told to Alma at most; the rest are counted. */
 const LIST_MAX = 12;
-const one = (s: string, n = 90): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** A text on one line, and no longer than `n`. */
+export const one = (s: string, n = 90): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 export interface WorkshopContext { pinned: string; chip?: Chip }
 
