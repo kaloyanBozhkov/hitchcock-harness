@@ -18,7 +18,7 @@ Three rounds for the whole film, counted on from the script to the cut: one on t
   - the folder: the film's, `assets/films/<film>/`; for a plan the talk's, `assets/talks/<slug>/`;
   - the stage: `script` (an idea, a script or a plan) or `cut` (anything that plays);
   - the round: one more than the newest `review/attention-*-r<n>.md`, else 1. A plan's rounds count for its film;
-  - what to review: the script, or the files of the video in their order, with the planned shots and their times (the plan, the scene scripts) the real length of each line (`audio/lines.json`; for a talk `transcript.json`), and whether its subtitles are still to come. A plan that isn't written down yet goes into the brief whole;
+  - what to review: the script, or the files of the video in their order, with the planned shots and their times (the plan, the scene scripts), the real length of each line (`audio/lines.json`; for a talk `transcript.json`), and whether its subtitles are still to come. A plan that isn't written down yet goes into the brief whole;
   - the user's own words for the idea, word for word: what they wrote, said and changed;
   - what has to stay: every word the user wrote or recorded, and what the film can't show (on a Blender film: `recipes/blender-film.md`, its first paragraph);
   - who watches: strangers, unless the user said otherwise;
@@ -27,10 +27,10 @@ Three rounds for the whole film, counted on from the script to the cut: one on t
 ## When the review is in (Alma)
 
 1. **Mend every 💀 and 👎 yourself, before you show anything.** On the script: the order, the pictures, the cuts and their lengths, the lines that are yours. Read the file again right before you write it: the user may have changed it on the page meanwhile. On a cut: what the edit or the scene script can do without cost.
-2. **Never the meaning of the user's words, and not their wording either.** Words they wrote or recorded stay as they are; a passage may be split over two shots, or come earlier. A better wording for one of them you show beside it, and they decide.
+2. **Never the meaning of the user's words, and not their wording either.** Words they wrote or recorded stay as they are; a passage may be split over two shots, or come earlier. A line they wrote goes out only on their yes. A better wording for one of them you show beside it, and they decide.
 3. **The opening:** one made from what is there (a later line first, a nearer face, another picture) you put in. One that needs new words from the user you offer, in a sentence.
 4. **The flow wins.** Where it forbids what the critic asks for (words on the screen nobody asked for, a long take cut up), leave it and say so. A take made again, anything that costs, and a change to a locked script or plan wait for the user's word as always.
-5. **Tell the user in two or three plain sentences:** the score of the hook, the longest shot, and what you changed. "The opening gets 8 out of 10, now that the question comes first. No shot is longer than 2.9 seconds; I split two. I also cut the line that said the same thing twice." The review itself stays in its file unless they ask for it.
+5. **Tell the user in two or three plain sentences:** the score of the hook, the longest shot, and what you changed. "The opening gets 8 out of 10, now that the question comes first. No shot is longer than 2.9 seconds; I split two. I also cut a line of mine that said the same thing twice." The review itself stays in its file unless they ask for it.
 6. **After round 3** you stop mending: show what is still open, and what you would do about it.
 
 ## The brief (Alma pastes this, with the blanks filled)
