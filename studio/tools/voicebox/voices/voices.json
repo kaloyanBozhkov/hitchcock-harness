@@ -14,5 +14,37 @@
   "source": "a computer voice: am_michael of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
   "converter": "chatterbox",
   "steps": 10
+ },
+ "gentleman": {
+  "name": "Gentleman",
+  "file": "gentleman.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: bm_george of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
+ },
+ "deep-man": {
+  "name": "Deep man",
+  "file": "deep-man.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: am_onyx of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
+ },
+ "storyteller": {
+  "name": "Storyteller",
+  "file": "storyteller.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: am_fenrir of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
+ },
+ "soft-dreamer": {
+  "name": "Soft dreamer",
+  "file": "soft-dreamer.wav",
+  "licence": "Apache-2.0",
+  "source": "a computer voice: af_nicole of Kokoro-82M v1.0 (hexgrad; its voice file from onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a), speaking words written here",
+  "converter": "chatterbox",
+  "steps": 10
  }
 }
