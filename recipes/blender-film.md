@@ -50,6 +50,7 @@ The flow note 1 Setup and story, with these in mind:
 - **15 to 30 seconds is one scene, `S1`.** Longer is more scenes, each 4 to 30 s, each through steps 6 to 8.
 - **It lives on talk.** Short lines, turn and turn about; what happens is said or shown on a face. Two in a scene read best; a third gets singles of their own.
 - Give every line its id (`V01`, `V02`…) and every character theirs (`C01`, `C02`…). A place gets its id too (`L01`), in the ID table and in each scene's heading; without it the app takes the film for one before a plain colour. With a plain colour behind them the script has no location: leave `L01` out of it, and the app says "a plain colour" and waits for no picture.
+- **On a 9:16 film, the attention review** before you show the script: the hook, no shot over 3 seconds, the ending (`recipes/reel-critic.md`).
 
 ## 3. The characters
 
@@ -165,6 +166,8 @@ Bring the timeline up to date (the edit recipe, "The timeline from day one"), an
 ```
 
 Watch it whole: mouths, eyes, hands, the heads clear of what is behind them, nothing grey. Mend what you see in the scene script and go through 1 to 4 again. For a colour or a light that is in doubt, `tools/previz/look_check.py` makes measured stills in a minute or two (`tools/previz/README.md`, The look).
+
+On a 9:16 film, once every scene has its look: the attention review again, on all of them in their order (`recipes/reel-critic.md`), before you ask for the yes.
 
 ## 7. The one yes
 

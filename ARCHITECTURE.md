@@ -22,7 +22,7 @@ Browser (Next.js pages)  ⇄  Harness server (Node, this Mac)  ⇄  claude -p   
 | `src/components/` | The UI: the shell (sidebar, header), one folder per page family (`edit/`, `release/`, `characters/`, `go/`, `qc/` …) |
 | `src/server/` | Everything that touches disk or a process: config, the Alma process, the film readers, the edit engine |
 | `src/fixtures/` | One invented sample film for the sample-data mode (`MOCK=boards`), to try the app without a film of your own |
-| `recipes/` | Instructions Alma reads for the harness's own file formats (cards, cut drops, release file, QC reports); `talk.md` is not hers: it is for whoever directs a film from the chat, starting from a recorded talk |
+| `recipes/` | Instructions Alma reads for the harness's own file formats (cards, cut drops, release file, QC reports), and the briefs of her critics (`qc-critic.md`; `reel-critic.md`, whether a vertical film holds attention); `talk.md` is not hers: it is for whoever directs a film from the chat, starting from a recorded talk |
 | `docs/` | Notes for maintainers: `places.md`, the one rule for which place of its scene a shot stands for; `edit-controls.md`, every control of the Edit page and what it does to the cut; `place-engine.md` and `take-holds.md`, how a take's pieces are filed; `keeper.md` and `built-app.md`, the two optional ways of running |
 | `scripts/` | `caption-cards.py` (the render's captions) and developer tests (`npm run <name>:test`) |
 | `studio/` | The film workspace: Alma's working folder, the rules (`flow/`), the tools, the films (`assets/`) |

@@ -42,7 +42,8 @@ The user presses "Story settled" on the page, which reaches you as `<harness-act
 
 1. Start `script.md` as the stage 1 note says. Its `## Story` section is that settled version, word for word, dated, with the line "settled in the harness as story/v<n>.md".
 2. Write the script from it: pass 1, the audit, the cut into generations, the timings, the flagged lines. All of that is the stage 1 note's, unchanged.
-3. Send the first numbered draft. The script lock is still the user's, and still the go for the first round of assets. The harness shows the draft under "Waiting for you" with a button to the Story page, where the user locks it; do not write a card that asks for the lock (show.md).
+3. On a 9:16 film, have the draft reviewed for attention first, and mend it (`recipes/reel-critic.md`).
+4. Send the first numbered draft. The script lock is still the user's, and still the go for the first round of assets. The harness shows the draft under "Waiting for you" with a button to the Story page, where the user locks it; do not write a card that asks for the lock (show.md).
 
 A settle the user gives in words is recorded by the script itself: once the script is written from that version (its `## Story` heading names `story/v<n>.md`) and the user locks it, the harness shows that version as settled. You still do not write `story/settled.json`.
 

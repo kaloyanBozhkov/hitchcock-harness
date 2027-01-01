@@ -138,6 +138,7 @@ async function main(): Promise<void> {
   await r.addReserveSpend(-1, new Date(2026, 10, 20));
   const spent = r.readReserve().spent;
   check('the spend adds up by month', spent['2026-11'] === 1.75 && spent['2026-12'] === 2 && Object.keys(spent).length === 2, spent);
+  const thisMonth = spent[r.monthOf()] ?? 0;               // (0 in every month but the two above)
 
   // the limit words
   for (const t of ["You've hit your weekly limit · resets 3pm (Europe/London)", "You've hit your session limit", 'Claude AI usage limit reached|1763380800', "you've hit your Opus limit", "You've hit your usage limit"]) check(`limit words: ${t}`, isUsageLimitText(t));
@@ -158,7 +159,7 @@ async function main(): Promise<void> {
   await until(() => !alma.busy && starts().length === 2);
   const second = starts()[1];
   check('the next message resumes the same session on the key', !!second && second.onKey && second.resumed && second.sid === first.sid && !second.passedReserveName, second);
-  check('the turn on the key is counted for this month', await until(() => (r.readReserve().spent[r.monthOf()] ?? 0) > 1.75), r.readReserve().spent);
+  check('the turn on the key is counted for this month', await until(() => (r.readReserve().spent[r.monthOf()] ?? 0) > thisMonth), r.readReserve().spent);
   const before = r.readReserve().spent[r.monthOf()];
 
   // busy: the flip waits for the end of the turn

@@ -28,4 +28,5 @@ export const RECIPES = {
   release: path.join(HARNESS_ROOT, 'recipes', 'release.md'),
   model: path.join(HARNESS_ROOT, 'recipes', 'model.md'),
   blender: path.join(HARNESS_ROOT, 'recipes', 'blender-film.md'),
+  reel: path.join(HARNESS_ROOT, 'recipes', 'reel-critic.md'),
 } as const;

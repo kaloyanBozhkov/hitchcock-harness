@@ -22,7 +22,7 @@ You direct a film from the chat, and it starts with a **talk**: the owner has to
 | 7 | show the plan, then write it down | says yes |
 | 8 | make the film's files, send the record page | records what is still missing |
 
-Commands run in the studio folder. Everything of a talk is in `assets/talks/<slug>/`: you write `plan.md` there and nothing else.
+Commands run in the studio folder. Everything of a talk is in `assets/talks/<slug>/`: you write `plan.md` there, a reviewer its `review/`, and nothing else.
 
 ## 1. The link
 
@@ -117,6 +117,7 @@ They may mix them, or want none: make the next offer from their words. **Whateve
 - **A scene is 4 to 30 whole seconds.** A longer reel is `S1`, `S2`…, and going from one to the next is a cut like any other. Fill a scene up to its whole second with the look on a face.
 - **New lines** are short, sound like the person, and say only what the talk has or you have looked up.
 - **Whose voice:** the owner's for what they tell, an AI voice for the others (a few cents, on a card), or the owner's again. Anybody else's only when that person has agreed and records the lines themselves.
+- **Then have it reviewed for attention** (`recipes/reel-critic.md`, stage `script`, with the whole draft of the plan in the brief), and mend what it finds: another passage, another order, another cut, never a word of theirs.
 
 ## 6. Facts
 
@@ -130,7 +131,7 @@ Everything in a chosen passage or a new line that can be wrong is looked up befo
 
 ## 7. The plan
 
-Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Their passages need no new recording when they start and end at a pause: say so, and that the record page has the last word on it. Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
+Show the whole plan in the chat, short: the lines in order, who says each, which are in the talk and which are new, what we see in a few sentences, how long it is, and what has to be made and what that costs. Say what the attention review gave: the hook's score and the longest shot. Their passages need no new recording when they start and end at a pause: say so, and that the record page has the last word on it. Ask for one yes. The yes is to the words too, so **every new line stands in it word for word.**
 
 After the yes, and not before, write `assets/talks/<slug>/plan.md` in this shape. "The way" names the universe, too, when there is one. Its `Moments:` line has what you take from the shelf and where it comes, and why anything is new; `Moments: none` is an answer, too. What changes later is shown and agreed to in the same way, and gets a line of its own under "The yes".
 
