@@ -350,6 +350,27 @@ if (/^## /m.test(readFileSync(path.resolve('studio', 'take-faults-owner.md'), 'u
 for (const [name, command] of [['talk.md', /universe\.py show/], ['talk.md', /new_film\.py [^\n`]*--project/], ['blender-film.md', /universe\.py show --film/], ['model.md', /universe\.py set <universe> --in <id>/]] as const)
   if (!command.test(readFileSync(path.join(path.dirname(RECIPES.blender), name), 'utf8'))) fail(`${name} does not say ${command.source}`);
 
+// a reel's attention review (recipes/reel-critic.md): the recipes send to it where it is due, its jobs' names light the step they are about,
+// what it points to is there, and its brief keeps every check with its numbers
+{
+  const reel = readFileSync(RECIPES.reel, 'utf8');
+  const beside = (name: string): string => path.join(path.dirname(RECIPES.reel), name);
+  checkTools('reel-critic.md', reel);
+  for (const [name, times] of [['story.md', 1], ['blender-film.md', 2], ['talk.md', 1]] as const)
+    if (readFileSync(beside(name), 'utf8').split('`recipes/reel-critic.md`').length - 1 < times) fail(`${name} does not send to recipes/reel-critic.md ${times === 1 ? 'once' : 'twice'}`);
+  for (const [name, step] of [['script attention · round 1', 'story'], ['cut attention · round 2', 'edit']] as const)
+    if (!reel.includes(`\`${name}\``) || node(name) !== step) fail(`reel-critic.md: "${name}" is not named, or lights ${node(name) ?? 'nothing'}`);
+  for (const [, r, part] of reel.matchAll(/`recipes\/([\w-]+\.md)`(?:, "([^"\n]+)")?/g))
+    if (!existsSync(beside(r)) || (part && !readFileSync(beside(r), 'utf8').includes(`**${part}`))) fail(`reel-critic.md sends to recipes/${r}${part ? `, "${part}"` : ''}, which is not there`);
+  const brief = reel.split('\n').filter((l) => l.startsWith('>')).join('\n');
+  for (const line of ['**1. The hook (the first 3 seconds).**', '**first frame**', '**sound off**', 'Under 8 you offer **3 to 5 other openings**', '**No shot longer than 3.0 seconds.**', 'Time every line.', 'Always give the **full shot list**',
+    '**3. The middle.**', '**4. The ending.**', '**Loop:**', '**5. Words.**', '💀 **Terrible:**', '👎 **Bad:**', '💡 **Suggestion:**', '**the fix, ready to use**', 'Never promise views, never invent numbers.',
+    'needs a source you opened in this review', 'no 💀 and no 👎 left and a hook of 8 or more', '`review/attention-<stage>-r<n>.md`'])
+    if (!brief.includes(line)) fail(`reel-critic.md's brief does not say: ${line}`);
+  for (const line of ['Three rounds for the whole film', '**before the user is asked for their yes to it**', '(16:9) is reviewed only then', "**Never the meaning of the user's words, and not their wording either.**", '**The flow wins.**'])
+    if (!reel.includes(line)) fail(`reel-critic.md does not say: ${line}`);
+}
+
 // what a Blender film takes from the shelf (#273): the recipes send whoever plans to it first, story.md too; and each `Moments:` line they
 // show names moments that are there, with a reason for what is new. (precheck.py reads such a line: test_precheck.py)
 {

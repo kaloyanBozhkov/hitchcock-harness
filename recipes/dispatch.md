@@ -40,7 +40,7 @@ Write every sub-agent's description as `<job> · <target>`. The harness lights t
 
 | Step | A job word that lights it | Example |
 |---|---|---|
-| Story | script, story, brief, research | `script · table read notes`, `research · lighthouse lamps` |
+| Story | script, story, brief, research | `script · table read notes`, `research · lighthouse lamps`, `script attention · round 1` |
 | Locations | location, style image, master, prop | `location · L01 style images` |
 | Views | view, plate, angle | `views · L01 reverse angle` |
 | Shots | shot list, shots, scene file | `shot list · S3`, `scene files · S1-S5` |
@@ -51,7 +51,7 @@ Write every sub-agent's description as `<job> · <target>`. The harness lights t
 | Voices | voice | `voices · C02 options` |
 | Elements | element | `element · C01 clip` |
 | Scenes | prompt, take, scene, generation, redo, pick-up, speed | `take · S4 take 2`, `pick-up · FIX-S3-grin`, `speeds · S2 pacing` |
-| Edit | edit, cut, stitch, proxy, timeline, render, draft | `cut · v12 trims`, `render · v14 480p` |
+| Edit | edit, cut, stitch, proxy, timeline, render, draft | `cut · v12 trims`, `render · v14 480p`, `cut attention · round 2` |
 | Finish | 1080, finish, upscale, upscaled, caption, subtitle, title card | `upscale · S5 take 3`, `captions · final` |
 | Sound | music, score, sound, mix, sfx, loudness, lufs, mux, stem, table read, clone, voice fix | `music · score take 3`, `voice fix · C02 "island"`, `stems · S3 music out` |
 | Release | release, kit, social, deliver, post, thumbnail | `social · platform texts`, `post · TikTok`, `thumbnails · round 2` |
