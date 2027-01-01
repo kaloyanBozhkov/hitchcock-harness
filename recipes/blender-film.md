@@ -222,6 +222,7 @@ Take 2 does not go into the cut by itself: put it there with the take tool (the 
 - Music: their own file, free. A song made on Higgsfield costs credits and has its own go (11 Sound and music).
 - **Render master** makes the finished 1080p, with subtitles and without. Then its one yes and the delivery, as on any film.
 - **The outro,** once the user has said yes to the film, and only when its universe has one: `.venv/bin/python tools/blender/universe.py show --film $FILM` names it after `outro`, and `.venv/bin/python tools/blender/moment.py show <outro>` says how it goes behind a film. Offer it in one sentence, once. A no, or no answer, is a no: don't ask again, and never put it there unasked.
+- **A post for Instagram,** only when the user wants the finished film as one: `.venv/bin/python tools/blender/post.py new <id> --title "…" --video <mp4> --cover <png|jpg> --caption-file <txt> --tags "a b c" --universe <id>` (leave `--universe` out for a film in none; `--help` has the rest). The cover, the caption without hashtags and the 3 tags are ones they said yes to. It is on [Posts](/posts) a moment later, and they post it themselves: mark one as posted (`post.py set <id> --posted today`) only when they say that it is.
 - Before the release texts, `.venv/bin/python tools/blender/model.py credits --film $FILM` says whom to credit for a model.
 
 ## When a tool says no

@@ -16,6 +16,8 @@ from the studio folder with `.venv/bin/python`.
 - `universe.py`: which characters, films and moments belong together, with their usual style and brand (Universes, below). `universe.py list`,
   `show <id> | --film <film>`, `new`, `set`, `brand`, `film`, `remove`, `check`. Tested by `test_universe.py` and the app's `scripts/blender-universe-test.ts`
   and `scripts/universes-test.ts`.
+- `post.py`: a finished video with its cover, caption and 3 tags, ready for Instagram (Posts, below). `post.py list`, `show <id>`, `new`, `set`, `remove`,
+  `check`. Tested by `test_post.py` and the app's `scripts/blender-post-test.ts` and `scripts/posts-test.ts`.
 - `movement_check.py`: a movement tried on a cute, a blocky and an adult body before it goes into the library (Movements, below).
   `movement_check.py <name | path> [--on cute,blocky] [--no-clips]`, and `movement_check.py body <cute | blocky | adult> --film <film> --tag <TAG>`. Tested by `test_movement_check.py`.
 - `prompt.py`: the prompt for a model in a style, or for the picture behind it.
@@ -531,6 +533,54 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
 - Casting a character on a film's page offers the universe's own first, and any other behind one line. It puts nobody into a universe.
 - A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
 - Nothing in a universe is approved, and each change is undone by another.
+
+## Posts
+
+A post is a finished video with a cover, a caption and 3 tags, ready for Instagram. The app's page Posts shows them by universe; the user saves the files and copies the
+text on the phone, posts by hand, and says that it is posted. Nothing is published from here.
+
+```bash
+.venv/bin/python tools/blender/post.py new the-last-bun --title "The Last Bun" --video bun.mp4 --cover cover.png --caption-file text.txt \
+    --tags "baking smallshop cartoon" --universe sunny-bakery
+```
+
+A post is whole or it is not there: all of these but the universe are needed. It is on the page within 15 seconds.
+
+| Command | Does |
+|---|---|
+| `list [--universe <id>\|none] [--json]` | a line each: id, title, universe, `to post` or the day. Still to post first, the newest first; then the posted ones, the latest day first |
+| `show <id> [--json]` | all of it, with its files' paths, its `rev` and the text as it is copied |
+| `new <id> --title … --video <mp4> --cover <png\|jpg> --caption … \| --caption-file <txt> --tags "a b c" [--universe <id>] [--posted <day>]` | makes one; everything is checked before a folder is there |
+| `set <id>` with any of these, `--universe none`, `--posted today\|<day>\|none`, `[--rev <r>]` | all in one write, or nothing. With `--rev` only while the post is still that one |
+| `remove <id>` | puts its folder aside as `posts/.removed-<id>-<time>/` |
+| `check [<id>]` | `ok: 3 posts`, or every fault, a line each: a missing file, a universe that is gone |
+
+Exit 0 ok, 1 refused or faults, 2 no such post or universe.
+
+**The file** is `<library>/posts/<id>/post.json`, with the video and the cover beside it, copied in. `post.py` alone writes it, one writer at a time; the app reads it
+(`src/server/library/posts.ts`) and runs the tool for the page's form and for **I posted it**.
+
+```json
+{"format": 1, "id": "the-last-bun", "title": "The Last Bun", "universe": "sunny-bakery", "video": "the-last-bun.mp4", "cover": "the-last-bun-cover.png",
+ "caption": "One bun. Two bakers.\n\nWho gets it?", "tags": ["baking", "smallshop", "cartoon"], "created": "2027-01-01T18:40:00+02:00", "posted": "2027-01-02"}
+```
+
+| Key | Rule |
+|---|---|
+| `id` | the folder's name, as a universe's id; it never changes |
+| `title` | 1 to 80 characters on one line |
+| `universe` | its id; left out: in none. One that is gone counts as none |
+| `video` | an mp4 of up to 300 MB. It should start with its index, so that it plays at once over a phone's line: `ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4` |
+| `cover` | a png or jpg of up to 10 MB; no webp, which Instagram may refuse |
+| `caption` | 1 to 2,000 characters, line breaks kept, and no hashtag in it, so that the post has its 3 and no more. "#1" is fine |
+| `tags` | exactly 3, without the `#`: letters of any alphabet, digits and `_`, with a letter in it, up to 60. Other capitals are the same tag |
+| `created` | when it was made |
+| `posted` | the day; left out: still to post |
+
+- The text that is copied is the caption, an empty line, and `#baking #smallshop #cartoon`.
+- Nothing is deleted or overwritten: a new video or cover gets a free name (`the-last-bun-2.mp4`), and the old file stays beside it.
+- A file that can't be read, or a folder that is a link to another place, is left out, and named.
+- `fixtures/post-cases.json` holds the tool and the app to the same answers.
 
 ## Models
 

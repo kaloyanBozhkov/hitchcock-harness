@@ -147,7 +147,7 @@ export function PostCard({ post, universe }: { post: Post; universe?: string }) 
   }
   return (
     <Card as="article" data-post={post.id} aria-label={post.title} className="@container p-4 max-[760px]:p-3.5">
-      <div className="grid gap-5 @min-[540px]:grid-cols-[minmax(260px,400px)_minmax(240px,1fr)]">
+      <div className="grid gap-5 @min-[540px]:grid-cols-[minmax(260px,400px)_minmax(240px,1fr)] @min-[540px]:grid-rows-[auto_1fr]">
         <div className="flex flex-col gap-0.5 @min-[540px]:col-start-2">
           <h2 className="m-0 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{post.title}</h2>
           {universe && <p data-in="" className="m-0 text-[13px] leading-normal text-sub [overflow-wrap:anywhere]">{universe}</p>}

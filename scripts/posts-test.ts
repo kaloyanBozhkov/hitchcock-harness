@@ -1,14 +1,17 @@
 // npx tsx scripts/posts-test.ts
 // The app's side of the posts (src/server/library/posts.ts, src/lib/post.ts, /api/posts) on a temp library, with the studio's own post.py: what the app
 // reads and the tool reads alike (studio/tools/blender/fixtures/post-cases.json); changed by a page's click only, in the tool's own words when it
-// refuses, and never over a newer text; a missing file, a broken post and a universe that is gone take only themselves away; the video comes in parts.
-// The temp folder is deleted after.
+// refuses, and never over a newer text; a missing file, a broken post and a universe that is gone take only themselves away; the video comes in parts;
+// without a post the menu is as it was; what Alma is told of the page; and how a file gets to the phone (src/components/posts/save.ts), with a browser
+// made up here. The temp folder is deleted after.
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { Post, PostList } from '../src/lib/post';
 
 // Next's server sets this before any of its modules load; the routes below run in a stand-in request scope
@@ -151,6 +154,94 @@ async function main(): Promise<void> {
     assert.equal((await change('the-last-bun', { posted: null })).status, 503);
     process.env.HARNESS_LIBRARY = library;
     assert.ok(!existsSync(path.join(root, 'away')));
+  });
+
+  await ok('the menu: with no post the same markup as without the page, and with one a part at its top, a row each', async () => {
+    const { PathnameContext, SearchParamsContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime');
+    const { Sidebar } = await import('../src/components/shell/Sidebar');
+    const { takePosts } = await import('../src/components/data/posts');
+    const at = (query: string) => renderToStaticMarkup(createElement(PathnameContext.Provider, { value: '/posts' }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, createElement(Sidebar))));
+    const before = at('');
+    const list = await get();
+    takePosts({ ...list, posts: [] });
+    assert.equal(at(''), before, 'universes alone draw nothing');
+    takePosts(list);
+    const part = /<div data-posts-menu="".*?<\/div><\/div>/;
+    const now = at('universe=sunny-bakery');
+    assert.equal(now.replace(part, ''), before);
+    const rows = [...part.exec(now)![0].matchAll(/<a [^>]*>/g)].map(([a]) => [/aria-label="([^"]*)"/.exec(a)![1], /href="([^"]*)"/.exec(a)![1], a.includes('aria-current="page"')]);
+    assert.deepEqual(rows, [['Posts, All, 1 to post', '/posts', false], ['Posts, Moon Radio', '/posts?universe=moon-radio', false], ['Posts, Sunny Bakery, 1 to post', '/posts?universe=sunny-bakery', true], ['Posts, In no universe', '/posts?universe=none', false]]);
+    assert.match(at('universe=gone'), /aria-label="Posts, All, 1 to post"[^>]*aria-current="page"|aria-current="page"[^>]*aria-label="Posts, All, 1 to post"/, 'one that is gone: all of them');
+  });
+
+  await ok('what Alma is told: whose posts are shown, up to 12 of them, and the command', async () => {
+    const { postsContext } = await import('../src/components/posts/context');
+    const list = await get();
+    assert.deepEqual(postsContext(undefined, '', ''), { pinned: 'Posts' });
+    assert.deepEqual(postsContext(list, 'sunny-bakery', 'Sunny Bakery'), { pinned: 'Posts · Sunny Bakery · 1 to post', chip: { id: 'keep:posts', label: 'Posts · 1', ref: 'The Posts page: finished videos for Instagram. The user looks at the universe Sunny Bakery (sunny-bakery).\nOnly post.py makes or changes a post, and only the user posts it: .venv/bin/python tools/blender/post.py --help\n- the-last-bun: the last bun · to post' } });
+    assert.match(postsContext(list, '', 'All posts').chip!.ref!, /all of them[^]*- night-shift: night shift · posted 2027-01-02/);
+    const { pageHref } = await import('../src/components/shell/AlmaText');
+    assert.deepEqual(['/posts', '/posts?universe=sunny-bakery', '/posts/x'].map((to) => pageHref('library', to)?.href), ['/posts', '/posts?universe=sunny-bakery', undefined], 'the links she may give');
+    assert.match(postsContext({ ...list, posts: Array.from({ length: 14 }, (_, i) => ({ ...list.posts[0], id: `p-${i}` })) }, '', 'All posts').chip!.ref!, /- p-11: [^\n]*\n- and 2 more$/);
+  });
+
+  await ok('saving: fetched whole and shared at once; a second tap where the first is too old; closed, broken off, stopped, and a phone that takes no file', async () => {
+    const { megabytes, saver, saveWay } = await import('../src/components/posts/save');
+    type State = import('../src/components/posts/save').SaveState;
+    const bytes = 3000;
+    const fail = (name: string) => Object.assign(new Error(name), { name });
+    /** A saver with a browser whose share sheet answers in turn: '' is a file saved. */
+    const made = (answers: string[], { got = bytes, can = true, hang = false } = {}) => {
+      const shown: string[] = [];
+      const shared: string[] = [];
+      let fetched = 0;
+      const b = {
+        fetch: async (_: string, { signal }: { signal: AbortSignal }) => {
+          fetched++;
+          if (hang) return new Promise<Response>((_, no) => { signal.addEventListener('abort', () => no(fail('AbortError'))); });
+          return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(got - 1000)); c.enqueue(new Uint8Array(1000)); c.close(); } }));
+        },
+        canShare: () => can,
+        share: async (d: { files: File[] }) => { shared.push(`${Object.keys(d).join()} ${d.files[0].name} ${d.files[0].type} ${d.files[0].size}`); const no = answers.shift(); if (no) throw fail(no); },
+      };
+      const s = saver({ url: '/x', name: 'the-last-bun.mp4', type: 'video/mp4', bytes }, b, (x: State) => { if (shown.at(-1) !== x.step) shown.push(x.step); });
+      return { s, shown, shared, fetched: () => fetched, tap: async () => { s.tap(); await new Promise((r) => setTimeout(r, 15)); } };
+    };
+    const whole = 'files the-last-bun.mp4 video/mp4 3000';
+    const quick = made(['', '']);
+    await quick.tap();
+    assert.deepEqual([quick.shown, quick.shared], [['fetching', 'idle'], [whole]], 'one tap, files only');
+    await quick.tap();
+    assert.deepEqual([quick.shared.length, quick.fetched()], [2, 1], 'the file is kept: a second time is at once');
+    const big = made(['NotAllowedError', 'AbortError']);
+    await big.tap();
+    assert.equal(big.shown.at(-1), 'ready');
+    await big.tap();
+    assert.deepEqual([big.shown.at(-1), big.shared, big.fetched()], ['idle', [whole, whole], 1], 'the sheet was closed: as at the start');
+    const never = made(['NotAllowedError', 'NotAllowedError']);
+    await never.tap(); await never.tap();
+    assert.equal(never.shown.at(-1), 'link', 'refused straight from a tap');
+    const short = made([], { got: 2000 });
+    await short.tap();
+    assert.deepEqual([short.shown.at(-1), short.shared], ['broken', []]);
+    const odd = made([], { can: false });
+    await odd.tap();
+    assert.equal(odd.shown.at(-1), 'link');
+    const slow = made([], { hang: true });
+    await slow.tap();
+    assert.equal(slow.shown.at(-1), 'fetching');
+    await slow.tap();
+    assert.equal(slow.shown.at(-1), 'idle', 'Stop');
+    await slow.tap();
+    await made(['']).tap();
+    assert.equal(slow.shown.at(-1), 'idle', 'another one stops it');
+    await slow.tap();
+    slow.s.drop();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(slow.shown.at(-1), 'idle', 'the page is left');
+    const b = { fetch: async () => new Response(), share: async () => {}, canShare: () => true };
+    assert.deepEqual([saveWay(true, 'video/mp4', b), saveWay(true, 'video/mp4', { ...b, canShare: () => false }), saveWay(true, 'video/mp4', { fetch: b.fetch }), saveWay(false, 'video/mp4', b)], ['share', 'files', 'files', 'computer']);
+    assert.deepEqual([megabytes(37_200_000), megabytes(12_400_000, 37_200_000), megabytes(1_240_000), megabytes(20_000)], ['37', '12', '1.2', '0.1']);
   });
 
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
