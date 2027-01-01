@@ -44,7 +44,7 @@ function Tile({ post, file, what }: { post: Post; file?: PostFile; what: 'video'
   );
 }
 
-/** The caption as it was written, folded when it is long, and the tags. */
+/** The caption as it was written, folded when it is long, and the tags. Folded by height: in a line-clamp the iPhone selects badly. */
 function Text({ post }: { post: Post }) {
   const p = useRef<HTMLParagraphElement>(null);
   const [all, setAll] = useState(false);
@@ -60,22 +60,57 @@ function Text({ post }: { post: Post }) {
   }, [all, post.caption]);
   return (
     <div className="flex flex-col items-start gap-2 text-[14px] leading-relaxed">
-      <p ref={p} dir="auto" data-caption="" className={cn('m-0 w-full whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]', !all && 'line-clamp-8')}>{post.caption}</p>
+      <p ref={p} dir="auto" data-caption="" className={cn('m-0 w-full select-text whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]', !all && 'max-h-[8lh] overflow-hidden')}>{post.caption}</p>
       {(long || all) && <Btn ghost aria-expanded={all} onClick={() => setAll(!all)} className="-mx-2.5 h-11 text-[14px]">{all ? 'Show less' : 'Show all'}</Btn>}
-      <p data-tags="" className="m-0 w-full text-sub [overflow-wrap:anywhere]">{tagLine(post.tags)}</p>
+      <p data-tags="" className="m-0 w-full select-text text-sub [overflow-wrap:anywhere]">{tagLine(post.tags)}</p>
     </div>
+  );
+}
+
+/** Copies by way of a text field that is there for a moment: where the page has no clipboard (opened over http, or inside another app). */
+function copyByField(text: string): boolean {
+  const field = document.createElement('textarea');
+  field.value = text;
+  // not for the keyboard; 16px, or the phone zooms in
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px';
+  const back = document.activeElement;
+  document.body.append(field);
+  try {
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch { return false; } finally {
+    field.remove();
+    if (back instanceof HTMLElement) back.focus({ preventScroll: true });
+  }
+}
+async function copyText(text: string): Promise<boolean> {
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText(text); return true; } } catch { /* refused: the other way */ }
+  return copyByField(text);
+}
+
+/** The whole text in a field of its own, chosen already: one tap on the phone's own Copy. */
+function ByHand({ text }: { text: string }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const choose = () => field.current?.setSelectionRange(0, text.length);
+  useEffect(() => { field.current?.focus(); field.current?.setSelectionRange(0, text.length); bringIntoView(field.current); }, [text]);
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span role="alert" className="text-[13px] leading-normal text-sub">The browser did not allow the copy. Tap the text, then Copy.</span>
+      <textarea ref={field} data-by-hand="" readOnly value={text} dir="auto" rows={6} onClick={choose} className={cn(FIELD, 'block resize-none border-edge px-3 py-2.5 text-[16px] leading-normal')} />
+    </label>
   );
 }
 
 function Copy({ post }: { post: Post }) {
   const [state, setState] = useState<{ done: boolean }>();
   useEffect(() => { if (!state?.done) return; const t = setTimeout(() => setState(undefined), 3000); return () => clearTimeout(t); }, [state]);
-  const copy = () => { Promise.resolve(navigator.clipboard?.writeText(postText(post)) ?? Promise.reject(new Error('no clipboard'))).then(() => setState({ done: true }), () => setState({ done: false })); };
   return (
     <>
-      <Btn primary data-copy="" onClick={copy} className={cn(BUTTON, 'w-full')}>{state?.done ? 'Copied' : 'Copy caption and tags'}</Btn>
+      <Btn primary data-copy="" onClick={() => void copyText(postText(post)).then((done) => setState({ done }))} className={cn(BUTTON, 'w-full')}>{state?.done ? 'Copied' : 'Copy caption and tags'}</Btn>
       <span role="status" className="sr-only">{state?.done && 'Copied'}</span>
-      {state?.done === false && <Refused>It could not be copied. Hold the text to select it.</Refused>}
+      {state?.done === false && <ByHand text={postText(post)} />}
     </>
   );
 }
