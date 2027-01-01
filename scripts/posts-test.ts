@@ -165,6 +165,8 @@ async function main(): Promise<void> {
     const list = await get();
     takePosts({ ...list, posts: [] });
     assert.equal(at(''), before, 'universes alone draw nothing');
+    takePosts({ ...list, posts: [], broken: [{ id: 'x', why: 'it is no JSON' }] });
+    assert.match(at(''), /aria-label="Posts, All"/, 'the only one can\'t be read: the page that says so stays in the menu');
     takePosts(list);
     const part = /<div data-posts-menu="".*?<\/div><\/div>/;
     const now = at('universe=sunny-bakery');
@@ -218,6 +220,13 @@ async function main(): Promise<void> {
     assert.equal(big.shown.at(-1), 'ready');
     await big.tap();
     assert.deepEqual([big.shown.at(-1), big.shared, big.fetched()], ['idle', [whole, whole], 1], 'the sheet was closed: as at the start');
+    const left = made(['NotAllowedError', '']);
+    await left.tap();
+    assert.equal(left.shown.at(-1), 'ready');
+    left.s.drop();
+    assert.equal(left.shown.at(-1), 'idle', 'the page was left: as at the start, also when it comes back');
+    await left.tap();
+    assert.deepEqual([left.shown.at(-1), left.fetched(), left.shared.length], ['idle', 2, 2], 'and fetched again');
     const never = made(['NotAllowedError', 'NotAllowedError']);
     await never.tap(); await never.tap();
     assert.equal(never.shown.at(-1), 'link', 'refused straight from a tap');

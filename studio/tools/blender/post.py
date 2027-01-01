@@ -37,7 +37,7 @@ MB = 1024 * 1024
 VIDEO_MAX, COVER_MAX = 300 * MB, 10 * MB
 AT = re.compile(r'(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)', re.A)
 BOM = chr(0xfeff)
-HASHTAG = re.compile(r'(?:^|\s)(#\w*[^\W\d_]\w*)')
+HASHTAG = re.compile(r'(?:^|\W)(#\w*[^\W\d_]\w*)')
 
 
 # ---- the text
@@ -306,6 +306,11 @@ def faults_of(p):
     return [f'{k}: {p[k]} is missing' for k in ('video', 'cover') if not os.path.isfile(os.path.join(folder(p['id']), p[k]))] + gone
 
 
+def left_over():
+    """The folders of posts that were never finished: the Mac went off while one was made"""
+    return sorted(d for d in (os.listdir(root()) if os.path.isdir(root()) else ()) if d.startswith('.new-'))
+
+
 def _said(p): return f'ok: {p["title"]} ({p["id"]}): ' + (f'in {p["universe"]}' if p.get('universe') else 'in no universe') + ', ' + (f'posted {p["posted"]}' if p.get('posted') else 'to post')
 
 
@@ -355,6 +360,7 @@ def run(A):
     else:
         if A.id and A.id not in [i for i, _ in broken]: one(A.id)
         out = [f'{_shown(file_of(i))}: {f}' for i, faults in [*broken, *((p['id'], faults_of(p)) for p in posts)] if not A.id or i == A.id for f in faults]
+        if not A.id: out += [f'{_shown(folder(d))}: left over from a post that was not finished; delete it, unless one is being made right now' for d in left_over()]
         n = 1 if A.id else len(posts)
         print('\n'.join(out) or f'ok: {n} post{"" if n == 1 else "s"}')
         return 1 if out else 0

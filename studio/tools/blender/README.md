@@ -553,7 +553,7 @@ A post is whole or it is not there: all of these but the universe are needed. It
 | `new <id> --title … --video <mp4> --cover <png\|jpg> --caption … \| --caption-file <txt> --tags "a b c" [--universe <id>] [--posted <day>]` | makes one; everything is checked before a folder is there |
 | `set <id>` with any of these, `--universe none`, `--posted today\|<day>\|none`, `[--rev <r>]` | all in one write, or nothing. With `--rev` only while the post is still that one |
 | `remove <id>` | puts its folder aside as `posts/.removed-<id>-<time>/` |
-| `check [<id>]` | `ok: 3 posts`, or every fault, a line each: a missing file, a universe that is gone |
+| `check [<id>]` | `ok: 3 posts`, or every fault, a line each: a missing file, a universe that is gone, a folder left over from a post that was not finished |
 
 Exit 0 ok, 1 refused or faults, 2 no such post or universe.
 
@@ -572,7 +572,7 @@ Exit 0 ok, 1 refused or faults, 2 no such post or universe.
 | `universe` | its id; left out: in none. One that is gone counts as none |
 | `video` | an mp4 of up to 300 MB. It should start with its index, so that it plays at once over a phone's line: `ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4` |
 | `cover` | a png or jpg of up to 10 MB; no webp, which Instagram may refuse |
-| `caption` | 1 to 2,000 characters, line breaks kept, and no hashtag in it, so that the post has its 3 and no more. "#1" is fine |
+| `caption` | 1 to 2,000 characters, line breaks kept, and no hashtag in it, so that the post has its 3 and no more, also not right after an emoji, a bracket or a full stop. "#1" and "C#" are fine |
 | `tags` | exactly 3, without the `#`: letters of any alphabet, digits and `_`, with a letter in it, up to 60. Other capitals are the same tag |
 | `created` | when it was made |
 | `posted` | the day; left out: still to post |

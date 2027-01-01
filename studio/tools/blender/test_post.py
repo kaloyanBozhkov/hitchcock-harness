@@ -124,6 +124,10 @@ class Posts(unittest.TestCase):
         self.assertIn('it is missing', self.run_('show', 'the-last-bun')); self.run_('set', 'the-last-bun', '--video', self.video, '--universe', 'sunny-bakery'); self.assertEqual(self.run_('check'), 'ok: 2 posts')
         self.put('assets', 'library', 'universes', 'sunny-bakery', 'universe.json', data='{'); self.assertIn('universe: sunny-bakery cannot be read', self.run_('check', code=1)); self.refused('set', 'night', '--universe', 'sunny-bakery', said='cannot be read')
 
+    def test_check_names_what_was_left_over(self):
+        self.bun(); self.put('assets', 'library', 'posts', '.new-night-77', 'night.mp4'); self.assertIn('posts/.new-night-77: left over from a post that was not finished', self.run_('check', code=1))
+        self.assertEqual(self.run_('check', 'the-last-bun'), 'ok: 1 post'); self.assertEqual(len(self.run_('list').split('\n')), 1); shutil.rmtree(self.at('.new-night-77')); self.assertEqual(self.run_('check'), 'ok: 1 post')
+
     def test_broken_ones_and_links_are_named(self):
         self.bun(); self.put('assets', 'library', 'posts', 'night', 'post.json', data='{'); self.put('assets', 'library', 'posts', 'empty', 'note.txt'); os.symlink(self.at('the-last-bun'), self.at('linked'))
         out = self.run_('list'); self.assertIn('the-last-bun · The Last Bun', out); self.assertIn('night/post.json cannot be read: not JSON', out); self.assertIn('linked/post.json cannot be read: its folder is a link', out)

@@ -26,7 +26,8 @@ export const typeOf = (name: string): string => (/\.mp4$/i.test(name) ? 'video/m
 /** One fetch at a time: another one stops it. */
 let stopGoing: (() => void) | undefined;
 
-/** One file's button. `tap`: save it, or stop while it comes. `drop`: the page is left, so nothing is fetched or kept any more. */
+/** One file's button. `tap`: save it, or stop while it comes. `drop`: the page is left, so nothing is fetched or kept any more, and the button
+ *  is as at the start: the app may bring the same page back. */
 export function saver(what: SaveWhat, b: SaveBrowser, show: (s: SaveState) => void): { tap: () => void; drop: () => void } {
   let file: File | undefined;
   let going: AbortController | undefined;
@@ -85,6 +86,6 @@ export function saver(what: SaveWhat, b: SaveBrowser, show: (s: SaveState) => vo
   };
   return {
     tap: () => { if (going) stop(); else void (file ? hand(true) : get()); },
-    drop: () => { if (going) stop(); file = undefined; },
+    drop: () => { stop(); file = undefined; },
   };
 }

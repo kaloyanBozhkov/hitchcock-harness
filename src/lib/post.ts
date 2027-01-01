@@ -36,8 +36,8 @@ export const lengthOf = (s: string): number => [...s].length;
 export const titleOf = (raw: string): string => projectName(raw).normalize('NFC');
 /** A caption as it is kept: its line breaks, no other invisible controls, nothing empty round it. */
 export const captionOf = (raw: string): string => raw.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/(?!\n)\p{Cc}|\ufeff/gu, '').normalize('NFC').trim();
-/** The first hashtag in a caption, which has none: the tags stand apart. "#1" is no hashtag. */
-export const hashtagIn = (caption: string): string | undefined => /(?:^|\s)(#[\p{L}\p{N}_]*[\p{L}\p{Nl}\p{No}][\p{L}\p{N}_]*)/u.exec(caption)?.[1];
+/** The first hashtag in a caption, which has none: the tags stand apart. "#1" is none, and neither is a # after a letter, a digit or _. */
+export const hashtagIn = (caption: string): string | undefined => /(?:^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]*[\p{L}\p{Nl}\p{No}][\p{L}\p{N}_]*)/u.exec(caption)?.[1];
 /** Letters of any alphabet, digits and _, with a letter in it. */
 export const isTag = (t: string): boolean => lengthOf(t) <= TAG_MAX && t.normalize('NFC') === t && /^[\p{L}\p{M}\p{N}_]+$/u.test(t) && /\p{L}/u.test(t);
 
@@ -59,4 +59,6 @@ export function postsOf(list: Pick<PostList, 'posts' | 'universes'>, pick: strin
   const there = (p: Post): boolean => list.universes.some((u) => u.id === p.universe);
   return list.posts.filter((p) => (pick === IN_NONE ? !there(p) : p.universe === pick));
 }
+/** Whether the menu has its part for them: also when the only one can't be read, which the page then says. */
+export const hasPosts = (list: Pick<PostList, 'posts' | 'broken'>): boolean => list.posts.length + list.broken.length > 0;
 export const toPost = (posts: readonly Post[]): number => posts.filter((p) => !p.posted).length;

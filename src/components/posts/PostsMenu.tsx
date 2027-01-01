@@ -3,7 +3,7 @@
 // The pick is the page's address, so that Back works and a link can name it.
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { IN_NONE, postsOf, toPost } from '@/lib/post';
+import { hasPosts, IN_NONE, postsOf, toPost } from '@/lib/post';
 import { usePosts } from '@/components/data/posts';
 import { cn } from '@/lib/utils';
 
@@ -13,7 +13,7 @@ export function PostsMenu({ onNavigate }: { onNavigate?: () => void }) {
   const { data } = usePosts();
   const here = usePathname() === '/posts';
   const asked = useSearchParams()?.get('universe') ?? '';
-  if (!data?.posts.length) return null;
+  if (!data || !hasPosts(data)) return null;
   const rows = [{ id: '', name: 'All' }, ...data.universes, ...(postsOf(data, IN_NONE).length ? [{ id: IN_NONE, name: 'In no universe' }] : [])];
   const at = rows.some((r) => r.id === asked) ? asked : '';
   return (

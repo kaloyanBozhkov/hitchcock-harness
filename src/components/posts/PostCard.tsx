@@ -110,7 +110,7 @@ function Edit({ post, onDone }: { post: Post; onDone: () => void }) {
     <form data-edit={was.id} onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1.5">
         <span className="lbl">Caption</span>
-        <textarea ref={box} value={caption} dir="auto" rows={6} onChange={(e) => { setCaption(e.target.value); setError(undefined); }} className={cn(FIELD, 'block resize-none overflow-hidden border-edge px-3 py-2.5 text-[16px] leading-normal')} />
+        <textarea ref={box} autoFocus readOnly={busy} value={caption} dir="auto" rows={6} onChange={(e) => { setCaption(e.target.value); setError(undefined); }} className={cn(FIELD, 'block resize-none overflow-hidden border-edge px-3 py-2.5 text-[16px] leading-normal')} />
         {length >= 1800 && <span data-count="" className={cn('text-[12.5px] tabular-nums', length > CAPTION_MAX ? 'text-bad' : 'text-sub')}>{length.toLocaleString('en-GB')} of {CAPTION_MAX.toLocaleString('en-GB')}</span>}
       </label>
       <div role="group" aria-label={`The ${TAGS} tags`} className="flex flex-col gap-2">
@@ -118,7 +118,7 @@ function Edit({ post, onDone }: { post: Post; onDone: () => void }) {
         {tags.map((t, i) => (
           <span key={i} className="relative block">
             <span aria-hidden="true" className="absolute left-3 top-0 flex h-11 items-center text-[16px] text-sub">#</span>
-            <input value={t} aria-label={`Tag ${i + 1}`} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="done"
+            <input readOnly={busy} value={t} aria-label={`Tag ${i + 1}`} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="done"
               onChange={(e) => { const v = e.target.value.replaceAll('#', ''); setTags(tags.map((x, k) => (k === i ? v : x))); setError(undefined); }} className={cn(FIELD, 'h-11 border-edge pl-7 pr-3 text-[16px]')} />
           </span>
         ))}
@@ -137,6 +137,10 @@ export function PostCard({ post, universe }: { post: Post; universe?: string }) 
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // the keyboard goes back to the button that opened the form
+  const edit = useRef<HTMLButtonElement>(null);
+  const was = useRef(false);
+  useEffect(() => { if (was.current && !editing) bringIntoView(edit.current, true); was.current = editing; }, [editing]);
   async function mark(posted: string | null) {
     setBusy(true);
     setError(undefined);
@@ -164,7 +168,7 @@ export function PostCard({ post, universe }: { post: Post; universe?: string }) 
               {post.posted && <p role="status" data-posted={post.posted} className="m-0 pt-1 text-[14px] leading-normal">Posted on {longDay(post.posted)}</p>}
               <div className="flex gap-2">
                 <Btn data-mark="" disabled={busy} onClick={() => void mark(post.posted ? null : dayHere())} className={cn(BUTTON, 'flex-1')}>{post.posted ? 'Undo' : 'I posted it'}</Btn>
-                <Btn data-edit-open="" disabled={busy} onClick={() => { setError(undefined); setEditing(true); }} className={cn(BUTTON, 'flex-1')}>Edit</Btn>
+                <Btn ref={edit} data-edit-open="" disabled={busy} onClick={() => { setError(undefined); setEditing(true); }} className={cn(BUTTON, 'flex-1')}>Edit</Btn>
               </div>
               {error && <Refused>{error}</Refused>}
             </div>

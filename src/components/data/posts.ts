@@ -1,6 +1,6 @@
 'use client';
-// The posts, for the page and for the menu alike, so that a number in the menu is never another one than the page's. Read at the start, when the app
-// comes back into view, every 15 s while it is seen, and after each press.
+// The posts, for the page and for the menu alike, so that a number in the menu is never another one than the page's. Read at the start, when the
+// page is opened, when the app comes back into view, every 15 s while it is seen, and after each press.
 import { useEffect, useSyncExternalStore } from 'react';
 import { inOrder, type Post, type PostList } from '@/lib/post';
 import { NO_ANSWER } from '@/components/pages/postCommon';
