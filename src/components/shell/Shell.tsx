@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { FilmsProvider } from '@/components/data/films';
 import { FilmProvider, useFilm } from '@/components/data/film';
 import { ThreadProvider, useThread } from '@/components/data/thread';
+import { useReadingPosts } from '@/components/data/posts';
 import { UIProvider } from '@/components/data/ui';
 import { Sidebar } from './Sidebar';
 import { ThreadColumn } from './ThreadColumn';
@@ -173,7 +174,7 @@ function useLastPage() {
 }
 
 /** `borrowed`: the thread shown is another place's Alma on a page outside it (a film's on the Experiments pages, the
- *  library's in the Workshop): the films list marks no film (and no library section) as open, the film's "Done picking" bar is not drawn, and `threadHead` says in the thread's header
+ *  library's in the Workshop and on the Posts page): the films list marks no film (and no library section) as open, the film's "Done picking" bar is not drawn, and `threadHead` says in the thread's header
  *  whose Alma it is. */
 function Frame({ film, thread, borrowed, threadHead, threadWho, wrapThread, foot, children }: {
   film?: string; thread?: React.ReactNode; borrowed?: boolean; threadHead?: React.ReactNode; threadWho?: string;
@@ -235,6 +236,7 @@ function Frame({ film, thread, borrowed, threadHead, threadWho, wrapThread, foot
   const navW = ready ? sidebarW : 'var(--hh-nav-w, 248px)';
   const threadFrame = ready ? (hiddenThread ? RAIL : threadWidth) : 'var(--hh-thread-frame, min(384px, 60vw))';
   useNewFilmKey();
+  useReadingPosts();
   return (
     <NavCtx.Provider value={{ openNav: () => setNav(true) }}>
       <div className="flex h-dvh overflow-hidden bg-bg text-ink">
@@ -315,15 +317,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const library = !film && (pathname === '/library' || pathname?.startsWith('/library/'));
   // the Workshop's Alma is the library's: its models live there (blenderGuard.ts gives that thread their folder)
   const workshop = !film && (pathname === '/workshop' || pathname?.startsWith('/workshop/'));
+  // and the Posts page's: the posts are in the library too
+  const posts = !film && pathname === '/posts';
   const settings = !film && pathname === '/settings';
   // the record page and a talk are held in the hand: no films list and no Alma round them, and the window itself scrolls
   if (pathname && /^\/(record\/|talk(\/|$))/.test(pathname)) return children;
   return (
     <FilmsProvider>
-      {library || workshop ? (
+      {library || workshop || posts ? (
         <ThreadProvider film={LIBRARY_THREAD}>
           <UIProvider film={LIBRARY_THREAD}>
-            <Frame film={LIBRARY_THREAD} borrowed={workshop}>{children}</Frame>
+            <Frame film={LIBRARY_THREAD} borrowed={workshop || posts}>{children}</Frame>
           </UIProvider>
         </ThreadProvider>
       ) : settings ? (

@@ -144,7 +144,7 @@ function freeId(name: string, root: string = modelsRoot(), bare = 'model'): stri
 }
 
 /** One run of a studio tool of the library, logged; `refused` makes the words of what it said when it did not do it. */
-async function libraryPy(tool: string, w: Writer, folder: string, args: string[], refused: (said: string) => string): Promise<void> {
+export async function libraryPy(tool: string, w: Writer, folder: string, args: string[], refused: (said: string) => string): Promise<void> {
   const r = await runTool('perl', ['-e', 'alarm 60; exec @ARGV', pythonBin(), path.join(studioDir(), 'tools', 'blender', tool), ...args], studioDir());
   const said = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n').slice(0, 2000);
   const ok = r.code === 0 && !r.signal;
@@ -152,9 +152,10 @@ async function libraryPy(tool: string, w: Writer, folder: string, args: string[]
   if (!ok) throw new WorkshopError(r.signal === 'SIGALRM' ? `${tool} did not finish within a minute` : refused(said || `${tool} ended with ${r.code}`), 422);
 }
 const modelPy = (w: Writer, folder: string, args: string[]): Promise<void> => libraryPy('model.py', w, folder, args, (said) => `The model was not made. ${said}`);
-/** universe.py's own words, as a sentence: "refused: Moon Radio has that name already" is "Moon Radio has that name already".
+/** A tool's own words, as a sentence: "refused: Moon Radio has that name already" is "Moon Radio has that name already".
  *  What it says when it breaks is for the log, not for the owner. */
-const universePy = (w: Writer, id: string, args: string[]): Promise<void> => libraryPy('universe.py', w, path.join(universesRoot(), id), args, (said) => (said.includes('Traceback (most recent call last)') ? 'It was not saved: the studio’s tool for universes stopped with an error. Ask Alma to run it.' : said).replace(/^refused: /gm, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()));
+export const toolWords = (what: string) => (said: string): string => (said.includes('Traceback (most recent call last)') ? `It was not saved: the studio’s tool for ${what} stopped with an error. Ask Alma to run it.` : said).replace(/^refused: /gm, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+const universePy = (w: Writer, id: string, args: string[]): Promise<void> => libraryPy('universe.py', w, path.join(universesRoot(), id), args, toolWords('universes'));
 
 async function ready(recipe: string): Promise<void> {
   if (!(await libraryReachable())) throw new LibraryUnavailable();

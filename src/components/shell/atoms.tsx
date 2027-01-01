@@ -60,7 +60,7 @@ export function Switch({ on, className, ...rest }: Omit<React.ButtonHTMLAttribut
   );
 }
 
-export function Btn({ children, primary, ghost, className, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; ghost?: boolean }) {
+export function Btn({ children, primary, ghost, className, ...rest }: React.ComponentProps<'button'> & { primary?: boolean; ghost?: boolean }) {
   return (
     <button
       type="button"
