@@ -104,6 +104,33 @@ async function main(): Promise<void> {
   put('odd-4', 'voices/cast.json', { C01: { voice_type: 'own' } });
   check('…also when only the film says so', (await recordView('odd-4')).sheet!.characters.find((c) => c.id === 'C01')?.own === true);
 
+  // ---- the voices of its universe (universe.py voice), which the film starts with
+  const { chooseSound, chooseWhose } = await import('../src/server/record/state');
+  const universe = (voices: object) => { const f = path.join(root, 'assets/library/universes/sunny-bakery/universe.json'); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify({ format: 1, id: 'sunny-bakery', name: 'Sunny Bakery', characters: ['agnes'], voices })); };
+  const agnes = path.join(root, 'assets/library/models/agnes/meta.json');
+  mkdirSync(path.dirname(agnes), { recursive: true });
+  writeFileSync(agnes, JSON.stringify({ id: 'agnes', kind: 'model', name: 'Agnes', type: 'character', style: 'cute', made: '2026-12-31', tags: [], rounds: [], approvals: [] }));
+  put('../../tools/voicebox/voices', 'voices.json', { gentleman: { name: 'Gentleman', file: 'gentleman.wav' } });
+  film('at-home');
+  put('at-home', 'brief.md', '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n- Project: Sunny Bakery\n');
+  universe({ agnes: { voice: 'gentleman', how: 'studio' } });
+  make('at-home');
+  const who = async () => { const v = await recordView('at-home'); const c = v.sheet!.characters.find((x) => x.id === 'C02')!; return { rev: v.rev, ...c }; };
+  let c02 = await who();
+  check('the film has its universe\'s voice, the owner speaks it, and the page knows where it is from', c02.own === true && c02.as === 'gentleman' && c02.how === 'studio' && JSON.stringify(c02.home) === '{"universe":"Sunny Bakery","how":"studio","as":"gentleman","same":true}', c02);
+  check('…and says nothing of it for one who has none there', (await recordView('at-home')).sheet!.characters[0].home === undefined);
+  await chooseSound('at-home', { character: 'C02', how: 'raw', rev: c02.rev });
+  c02 = await who();
+  check('another edit in the film: only there, and the universe\'s stays to go back to', c02.how === 'raw' && c02.home?.same === undefined && c02.home?.how === 'studio', c02);
+  await chooseWhose('at-home', { character: 'C02', whose: 'own', rev: c02.rev });
+  make('at-home');
+  c02 = await who();
+  check('the owner\'s own voice is a choice as well: the next list leaves it', c02.as === undefined && c02.how === 'raw' && c02.home?.as === 'gentleman', c02);
+  universe({ agnes: { voice: 'own', how: 'raw' } });
+  check('the universe has the same by now', (await who()).home?.same === true);
+  universe({ agnes: { voice: 'gone' } });
+  check('a voice that is not there any more is none', (await who()).home === undefined);
+
   // ---- a list that is not one
   check('the tool\'s own list reads', !!parseSheet(made));
   const with_ = (f: (s: { characters: Record<string, unknown>[]; scenes: (Record<string, unknown> & { lines: Record<string, unknown>[] })[]; [k: string]: unknown }) => void) => { const s = structuredClone(made) as Parameters<typeof f>[0]; f(s); return s; };

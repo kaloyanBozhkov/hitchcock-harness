@@ -1,4 +1,4 @@
-// PUT /api/universes/<id> {name?, style?: a style or null, in?, out?} → {universe}: only what is to change, so that two devices don't undo each
+// PUT /api/universes/<id> {name?, style?: a style or null, in?, out?}, or {voice: {of, voice, how?}} → {universe}: only what is to change, so that two devices don't undo each
 // other (workshop/actions.ts changeUniverse). The owner's own click, and the same answers as ../route.ts; 404 for no such universe.
 import { connection } from 'next/server';
 import { isMock } from '@/fixtures/mock';

@@ -9,13 +9,16 @@
 // the app stopped halfway. A change says which `rev` it saw; one that saw an older page is refused, and that page looks again.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_HOW, isHow, type How } from '@/lib/how';
 import { personOf } from '@/lib/person';
+import { universeOf } from '@/lib/universe';
 import { asNumber, asRecord, asString, exists, readText } from '../films/util';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
+import { readUniverses } from '../library/universes';
 import { uploadPath } from '../uploads';
 import { hearing, listenTo, toBeHeard, type Check } from './check';
-import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, isHow, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type How, type LineSound } from './hear';
+import { buildAgain, chosen, differs, hearLine, howOf, isBuilding, readChoices, saveChoices, thenBuild, tryAgain, type Edit, type LineSound } from './hear';
 import { alive, sinceStart } from './alive';
 import { cutEach, isCut, placeOf, toCome, whyNot, type NotTaken } from './fromTalk';
 import { isTalking } from './queue';
@@ -44,7 +47,8 @@ export interface RecordLine extends Omit<ListLine, 'fold'> { step: Step; was?: s
   /** How it is to sound, and before and after that. */ how: How; sound?: LineSound; /** In the film it sounds as before: it is being built again, or could not be. own: it is there in the owner's own voice, as other words came
    *  out in the one chosen (`came`), or it could not be made. kept: it is there in the voice chosen, with the edit from before, as the new one could
    *  not be made, or came out with other words (`came`). */ film?: 'changing' | 'old' | 'own' | 'kept'; came?: string; /** Nobody checked the words that the film's line says in the voice chosen. */ unheard?: true }
-export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** How their lines sound, but for one with a choice of its own. */ how: How; /** The voice of the voice box their lines are said in (voices.ts); none: the owner's own. */ as?: string; /** So many of their lines are being made in it, in about so many seconds altogether (none: nobody measured it). */ making?: { lines: number; about?: number }; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true }
+export interface RecordCharacter { id: string; name: string; language?: string; /** The owner speaks them. */ own?: true; picture?: string; /** How their lines sound, but for one with a choice of its own. */ how: How; /** The voice of the voice box their lines are said in (voices.ts); none: the owner's own. */ as?: string; /** So many of their lines are being made in it, in about so many seconds altogether (none: nobody measured it). */ making?: { lines: number; about?: number }; /** They were to be the owner's, are to have an AI voice now, and nobody was told yet. */ untold?: true;
+  /** The voice they have in the film's universe, when they have one there (`as` and `how` as above). `same`: it is the one they have here. */ home?: { universe: string; how: How; as?: string; same?: true } }
 export interface RecordScene { id: string; /** "S2.1", as every page of the film names it. */ label: string; title: string; happens: string; people: string[]; /** The place's picked background. */ picture?: string; /** The newest quick look at the scene, a 480p clip with sound (take.py --look). */ clip?: string; lines: RecordLine[] }
 export interface RecordSheet { characters: RecordCharacter[]; scenes: RecordScene[]; /** script.md or voices/spec.py is not the one the list was made from. */ changed?: true; /** What was sent is being put in now. */ filing?: true; /** Its checks wait for a part of a talk that is being written down. */ talk?: true; /** Alma did not hear of the last lines. */ unheard?: true; /** How the lines sound can't be read or changed. */ unread?: true;
   /** The voices of the voice box, where it is or was on this Mac, or one of them is chosen. */ voices?: BoxVoice[]; /** None can be made: the voice box is not here (any more), or has to be put right. */ boxless?: 'none' | 'broken' }
@@ -231,8 +235,20 @@ function notTakenOf(film: FilmTarget, list: List, l: ListLine): Pick<RecordLine,
 const toCut = (film: FilmTarget, list: List, page: PageFile, madeOf: (line: string) => string | undefined, mine: ReadonlySet<string>): ListLine[] =>
   list.scenes.flatMap((s) => s.lines).filter((l) => mine.has(l.character) && toCome(film, list, l, page.lines[l.id], madeOf(l.id)));
 
+/** Each character's voice in the film's universe, where the list says who they are there (record_page.py make); none for one that is gone. */
+async function homeVoices(film: FilmTarget, list: List, choices: Parameters<typeof howOf>[0], voices: BoxVoice[]): Promise<Map<string, RecordCharacter['home']>> {
+  const universe = film.project && list.characters.some((c) => c.member) ? universeOf(film.project, (await readUniverses()).universes) : undefined;
+  return new Map(list.characters.flatMap(({ id, member }) => {
+    const v = member !== undefined && universe && Object.hasOwn(universe.voices, member) ? universe.voices[member] : undefined;
+    if (!v || (v.voice !== 'own' && !voices.some((x) => x.id === v.voice))) return [];
+    const [as, how] = [v.voice === 'own' ? undefined : v.voice, v.how ?? DEFAULT_HOW];
+    return [[id, { universe: universe!.name, how, ...(as ? { as } : {}), ...(as === choices.voices?.[id] && how === howOf(choices, id, id) ? { same: true as const } : {}) }] as const];
+  }));
+}
+
 async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choices, sounds, came, kept, unheard, madeOf, built, building }: Read): Promise<RecordSheet> {
-  const [has, old, here, voices] = await Promise.all([filmNow(film, list), isOld(film, list), boxHere(film), boxVoices(film)]);
+  const [has, old, here, voices] = await Promise.all([filmNow(film, list), isOld(film, list), boxHere(), boxVoices()]);
+  const homes = await homeVoices(film, list, choices, voices);
   const told = new Set(sent.at(-1)?.ai);
   const theirs = (c: ListCharacter): boolean => c.own || has.own(c.id);
   const mine = spokenBy(list, page, has.own);
@@ -263,7 +279,7 @@ async function sheetOf(film: FilmTarget, list: List, { page, sent, stand, choice
     characters: list.characters.map((c) => {
       const picture = has.face(c.id);
       const { id, name, language } = c;
-      return { id, name, ...(language ? { language } : {}), how: howOf(choices, c.id, c.id), ...(choices.voices?.[c.id] ? { as: choices.voices[c.id] } : {}), ...(making.get(c.id) ? { making: making.get(c.id) } : {}), ...(mine.has(c.id) ? { own: true as const } : theirs(c) && !told.has(personOf(c.id)) ? { untold: true as const } : {}), ...(picture ? { picture } : {}) };
+      return { id, name, ...(language ? { language } : {}), how: howOf(choices, c.id, c.id), ...(choices.voices?.[c.id] ? { as: choices.voices[c.id] } : {}), ...(making.get(c.id) ? { making: making.get(c.id) } : {}), ...(mine.has(c.id) ? { own: true as const } : theirs(c) && !told.has(personOf(c.id)) ? { untold: true as const } : {}), ...(homes.has(c.id) ? { home: homes.get(c.id) } : {}), ...(picture ? { picture } : {}) };
     }),
     scenes: list.scenes.map((s) => {
       const picture = has.background(s.id);
@@ -436,19 +452,23 @@ async function soundsAnew(slug: string, film: FilmTarget, list: List, press: Par
 
 /** Whose voice a character's lines are said in: the owner's own, or one of the voice box's (voices.ts), after the edit. As with the edit,
  *  lines that are in the film already are built again behind the answer. The one that is chosen already: another try at what could not
- *  be made. */
-export function chooseWhose(slug: string, input: { character?: unknown; whose?: unknown; rev?: unknown }): Promise<RecordView> {
+ *  be made. `how`: with that edit. Their own voice is a choice, too: it is written down with its edit, so that the universe's doesn't come in its place. */
+export function chooseWhose(slug: string, input: { character?: unknown; whose?: unknown; how?: unknown; rev?: unknown }): Promise<RecordView> {
   return inTurn(slug, async () => {
     const { film, list, page, choices, save } = await readFor(slug, input.rev);
     const c = list.characters.find((x) => x.id === input.character);
-    const whose = input.whose === 'own' ? undefined : (await boxVoices(film)).find((v) => v.id === input.whose);
-    if (!c || (input.whose !== 'own' && !whose)) throw new RecordRefused('That choice does not read. Look again.', 400, true);
-    const here = whose ? await boxHere(film) : 'here';
+    const whose = input.whose === 'own' ? undefined : (await boxVoices()).find((v) => v.id === input.whose);
+    const how = input.how;
+    if (!c || (input.whose !== 'own' && !whose) || (how !== undefined && !isHow(how))) throw new RecordRefused('That choice does not read. Look again.', 400, true);
+    const here = whose ? await boxHere() : 'here';
     if (here !== 'here') throw new RecordRefused(here === 'none' ? 'The other voices are not on your Mac yet.' : 'The other voices on your Mac have to be put right first. Tell whoever gave you the link.', 409);
-    const voices = { ...choices.voices };
-    for (const x of list.characters) if (personOf(x.id) === personOf(c.id)) { if (whose) voices[x.id] = whose.id; else delete voices[x.id]; }
+    const [voices, hows] = [{ ...choices.voices }, { ...choices.hows }];
+    for (const x of list.characters) if (personOf(x.id) === personOf(c.id)) {
+      if (whose) voices[x.id] = whose.id; else delete voices[x.id];
+      if (how || !whose) hows[x.id] = how ?? howOf(choices, x.id, x.id);
+    }
     return soundsAnew(slug, film, list, { changed: (l) => speaks(list, l) === personOf(c.id) }, async () => {
-      await saveChoices(film, choices, choices.hows, `${c.id}: ${whose?.id ?? 'the owner’s own voice'}`, voices);
+      await saveChoices(film, choices, hows, `${c.id}: ${whose?.id ?? 'the owner’s own voice'}`, voices);
       tryAgain(film);
       await save({ ...page, rev: page.rev + 1 }, `${personOf(c.id)} speaks as ${whose?.id ?? 'the owner'}`);
     });

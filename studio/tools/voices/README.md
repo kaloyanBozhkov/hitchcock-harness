@@ -152,6 +152,8 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
 ```
 
 - **The choice** is in `voices/polish.json` beside the edit: `{"C01": {"how": "studio", "voice": "warm-girl"}, "V05": "raw"}`.
+- **A character that isn't in that file** has no choice yet, and gets the voice its universe has for it with the next `record_page.py make` (The record page, below). `voice C01 own` is a choice, too, and is written
+  down with its edit: `"C01": "clean"`.
 - **The length stays, and the sound is laid where the line's was,** so the scene and the shots stay as they are.
 - **The mouth** goes by the line in the person's own voice, `audio/plain/<VID>-<name>.wav`, which `lines.json` names as `plain`: it is
   said at the same moments, and heard more clearly. When a voice was chosen for a line that a scene has already, run `dialogue.py`
@@ -191,11 +193,14 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
   without the user's word.
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
+- **A film in a universe** (`tools/blender/universe.py voice`) needs no `--own` for the characters who have a voice there: they are the person's to speak, and start with that voice and its edit, written into `voices/polish.json`
+  as if chosen on the page. The run says who got which. Whoever has a choice in the film already keeps it, also an AI voice picked for it (`voices/cast.json`), and so does whoever has a recording in it: the run names them, and the page offers
+  the universe's with one press. With `--own`, nobody else is the person's.
 - `--talk 2026-12-29-k7qd`: the film is made from that talk, and what the person said there needs no recording (Lines out of a talk, below).
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
 - `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,
   `gap`: seconds from the last word of the line before to its first, `words`, `fold`: the words as they are compared, and `read`: with
-  their `(beat)`s and `[directions]`; and `talk`: `recording`, `part`, `first`, `last`, `start`, `end`, the place of a line that is in the talk, and `why` when it is to be recorded all the same), `characters[]` (`id`, `name`, `language` of those who speak), `own`, `goes_on`,
+  their `(beat)`s and `[directions]`; and `talk`: `recording`, `part`, `first`, `last`, `start`, `end`, the place of a line that is in the talk, and `why` when it is to be recorded all the same), `characters[]` (`id`, `name`, of those who speak `language`, and `member`: who they are in the film's universe), `own`, `goes_on`,
   `equiv` (`EQUIV`), `sums` of the two files, `made`, `version`.
 - **What they send** the app files by itself: it writes `voices/record/submitted-<n>.json` and runs `record_page.py file --submission <n>`,
   which hands each recording (`audio/own/V05-page-<n>.m4a`) to `own_voice.py` and writes `voices/record/filed-<n>.json`, after each line and

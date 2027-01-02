@@ -6,7 +6,7 @@ import type { RecordCharacter, RecordSheet } from '@/server/record/state';
 import { Media } from '@/components/media/Media';
 import { Card } from '@/components/shell/atoms';
 import { cn } from '@/lib/utils';
-import { CharacterSound, inWords, WhoseVoice } from './HowItSounds';
+import { FromUniverse, HowChoice, inWords, WhoseVoice } from './HowItSounds';
 import { Choice, plural, Tap } from './parts';
 import type { RecordStore } from './useRecord';
 
@@ -37,7 +37,8 @@ function Character({ who: c, sheet: { voices, boxless, unread }, store, off }: {
         <span className="min-w-0 flex-[1_1_100px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
         <Choice name={`Who speaks ${c.name}`} options={VOICES} value={c.own ? 'own' : 'ai'} off={off} onPick={(voice) => void store.choose(c.id, voice)} className="flex-none" />
       </div>
-      {c.own && <CharacterSound who={c} store={store} off={off || !!unread} />}
+      {c.own && <FromUniverse who={c} store={store} off={off || !!unread || (!!boxless && !!c.home?.as)} />}
+      {c.own && <HowChoice who={c.name} how={c.how} off={off || !!unread} onPick={(how) => void store.sound({ character: c.id }, how)} />}
       {/* without the voice box there is nothing to choose for one who sounds like the owner */}
       {c.own && voices && (c.as || !boxless) && <WhoseVoice who={c} voices={voices} boxless={boxless} store={store} off={off || !!unread} />}
       {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}

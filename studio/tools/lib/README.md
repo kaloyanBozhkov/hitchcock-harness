@@ -21,6 +21,8 @@ location.
 - `project.py`: the project a film belongs to, its brief's `- Project:` line: a name as it is kept (`project_name`), the line read (`brief_project`), and written with
   all the rest of the brief as it was (`with_project`). Used by `film/new_film.py` and `blender/universe.py`; the app's own is `src/lib/project.ts`. Tested by
   `blender/test_universe.py`.
+- `voice_choice.py`: what was chosen for a film's own recordings, `voices/polish.json`: read (`settings`) and written (`keep`), with the edits there are and the voices of the voice box by name. Used by
+  `voices/polish.py`, `voices/record_page.py` and `blender/universe.py`; the app's own is `src/server/record/hear.ts`. Tested by `voices/test_polish.py` and `voices/test_record_page.py`.
 - `filehash.py`: `sha1(path)`, a file's SHA-1 hex digest, read a megabyte at a time. Used by `film/land.py`,
   `higgsfield/upload.py`, `fal/fallib.py` and `blender/dialogue.py`.
 - `scene_id.py`: scene ids as the Hitchcock Harness reads them (`S2`, `S2b`, and a part `S2.1`: a scene split off S2):

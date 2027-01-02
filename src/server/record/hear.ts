@@ -10,6 +10,7 @@
 //                spec.py: so only for a press, never for a look, and only while spec.py is the one the list was made from.
 // Without any of it the page works as before: Listen plays the recording as it came.
 import path from 'node:path';
+import { DEFAULT_HOW, isHow, type How } from '@/lib/how';
 import type { FilmTarget } from '../actions/film';
 import { Writer } from '../actions/writes';
 import { harnessConfig } from '../config';
@@ -18,11 +19,6 @@ import { pokeFilm } from '../films/watcher';
 import { inQueue, RANK, voiceTool } from './queue';
 import { shared } from './shared';
 import { RecordRefused } from './sheet';
-
-export const HOWS = ['raw', 'clean', 'studio'] as const;
-export type How = (typeof HOWS)[number];
-export const isHow = (x: unknown): x is How => HOWS.includes(x as How);
-const DEFAULT: How = 'clean';
 
 /** `rating` and `words`: is the recording good enough, in a sentence for who made it. */
 export type LineSound = { state: 'preparing' | 'failed' } | { state: 'ready'; before: string; after: string; seconds: number; rating: 'good' | 'fine' | 'again'; words: string; /** What the edit did, in words. */ did: string[];
@@ -60,7 +56,7 @@ export async function readChoices(film: FilmTarget): Promise<Choices> {
 }
 
 export const chosen = ({ hows }: Choices, line: string, character: string): How | undefined => hows[line] ?? hows[character];
-export const howOf = (c: Choices, line: string, character: string): How => chosen(c, line, character) ?? DEFAULT;
+export const howOf = (c: Choices, line: string, character: string): How => chosen(c, line, character) ?? DEFAULT_HOW;
 
 /** How a line in the film was built. `as`: the voice it was to be in; `came`: the words that came out in it, which were others; `failed`: it could
  *  not be made. Either way the line has the owner's own voice. `kept`: the edit it could not be built with, and the
@@ -68,7 +64,7 @@ export const howOf = (c: Choices, line: string, character: string): How => chose
 export interface Edit { how: How; as?: string; came?: string; failed?: true; kept?: { how: How; came?: string }; unheard?: true }
 /** Whether a line is in the film with another edit, or in another voice, than it is to have (record.py wanted()). `edit`: the one it
  *  was built with; none for a line from before there was a choice, which stays as it is until somebody chooses. */
-export const differs = (c: Choices, line: string, character: string, edit: Edit | undefined): boolean => (chosen(c, line, character) ?? (edit && DEFAULT)) !== edit?.how || c.voices?.[character] !== edit?.as;
+export const differs = (c: Choices, line: string, character: string, edit: Edit | undefined): boolean => (chosen(c, line, character) ?? (edit && DEFAULT_HOW)) !== edit?.how || c.voices?.[character] !== edit?.as;
 
 export async function saveChoices(film: FilmTarget, { text, broken, voices: had = {} }: Choices, hows: Record<string, How>, note: string, voices = had): Promise<void> {
   if (broken) throw new RecordRefused('How your lines sound can’t be changed: the file with the choices is broken. Tell Alma, or whoever gave you the link.', 409);

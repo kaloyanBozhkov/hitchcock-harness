@@ -14,7 +14,7 @@ from the studio folder with `.venv/bin/python`.
 - `moment.py`: things that worked in a film, found by what they say (Moments, below). `moment.py find "messages pouring in" [--universe <id>]`, `list`, `show <id>`, `check`,
   `clip <id> --from <video> --at 40.9 --to 45.2`. Tested by `test_moment.py` and the app's `scripts/blender-moments-test.ts`.
 - `universe.py`: which characters, films and moments belong together, with their usual style and brand (Universes, below). `universe.py list`,
-  `show <id> | --film <film>`, `new`, `set`, `brand`, `film`, `remove`, `check`. Tested by `test_universe.py` and the app's `scripts/blender-universe-test.ts`
+  `show <id> | --film <film>`, `new`, `set`, `brand`, `voice`, `film`, `remove`, `check`. Tested by `test_universe.py` and the app's `scripts/blender-universe-test.ts`
   and `scripts/universes-test.ts`.
 - `post.py`: a finished video with its cover, caption and 3 tags, ready for Instagram (Posts, below). `post.py list`, `show <id>`, `new`, `set`, `remove`,
   `check`. Tested by `test_post.py` and the app's `scripts/blender-post-test.ts` and `scripts/posts-test.ts`.
@@ -474,7 +474,7 @@ python3 tools/blender/moment.py find "something is lost piece by piece"
 
 ## Universes
 
-A universe is a page or a show with its own characters, films, usual style, brand and private moments. "We're in Sunny Bakery" is enough to know who may play:
+A universe is a page or a show with its own characters and their voices, films, usual style, brand and private moments. "We're in Sunny Bakery" is enough to know who may play:
 
 ```bash
 .venv/bin/python tools/blender/universe.py show sunny-bakery          # or --film the-last-bun: the one that film is in; --json for a program
@@ -486,6 +486,9 @@ Sunny Bakery (sunny-bakery)
   characters:
     grumpy-baker · Grumpy Baker · cute · approved v2, 1.1 m · <…>/v2/turntable.png
     tired-cat · Tired Cat · blocky · v1 waits for approval · also in Moon Radio · another style than cute: not in one film with the others
+  voices:
+    grumpy-baker · Gentleman, studio
+    narrator · the person's own voice, clean
   films:
     the-last-bun · The Last Bun · Blender, cute · assets/films/the-last-bun · places: bakery
   brand: sunnybakery.example · crust #C98B3C · logo <path> · outro bakery-outro · "Friendly, never loud."
@@ -500,6 +503,7 @@ Sunny Bakery (sunny-bakery)
 | `new <id> --name "Sunny Bakery" [--style cute] [--in <model> …]` | makes one |
 | `set <id> [--name …] [--style cute\|none] [--in <model> …] [--out <model> …] [--moment <m> …] [--no-moment <m> …]` | changes it, all in one write or nothing |
 | `brand <id> [--web …] [--colour "crust=#C98B3C" …] [--logo <file>] [--outro <m>] [--note …]` | only what is given; `none` takes that part away, and `--colour` gives all the colours at once. A logo (png, jpg, webp, up to 5 MB) is copied in, never over another; `--outro` puts the moment on the list, too |
+| `voice <id> <character\|narrator> <voice\|own\|none> [--how raw\|clean\|studio]` | whose voice the lines are in that a person records for one of its characters, or for the narrator: their own, or one of the voice box's (`tools/voices/voice_box.py voices`), with its edit (left out: clean). `none` takes it away. Every film made from then on starts with it |
 | `film <film> --in <id> \| --out [--replace]` | writes, changes or takes away the brief's `- Project:` line, all else as it was. A film with another project is refused without `--replace` |
 | `remove <id>` | puts its folder aside as `universes/.removed-<id>-<time>/`; characters and films stay |
 | `check [<id>]` | `ok: 2 universes`, or every fault, a line each |
@@ -512,6 +516,7 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
 ```json
 {"format": 1, "id": "sunny-bakery", "name": "Sunny Bakery", "was": ["The Bakery"], "style": "cute",
  "characters": ["grumpy-baker", "tired-cat"], "moments": ["bakery-outro"],
+ "voices": {"grumpy-baker": {"voice": "gentleman", "how": "studio"}, "narrator": {"voice": "own"}},
  "brand": {"web": "sunnybakery.example", "colours": [{"name": "crust", "hex": "#C98B3C"}], "logo": "logo.png", "outro": "bakery-outro", "note": "Friendly, never loud."}}
 ```
 
@@ -522,6 +527,7 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
 | `was` | its names before. Taking an old one back takes it off the list |
 | `style` | its usual style; left out: not yet. A new character made there, and a Blender film whose idea names none, start in it; both may have any other |
 | `characters` | ids of library models. **A universe lists its characters; nothing about it is written into the model.** One may be on two lists |
+| `voices` | by a character's id, or `narrator`: `voice` (`own`, or a voice of the voice box) and `how` (`raw`, `clean`, `studio`; left out: clean). One for somebody who is not in it, or that is not there any more, is passed over, and named by `check`. Who is taken out of the universe takes theirs along |
 | `moments` | private ones (with a card in the library), each in one universe only |
 | `brand` | every part may be left out; up to 8 colours, `outro` one of `moments`, `note` up to 400 characters |
 
@@ -531,6 +537,8 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
   or a folder that is a link to another place, is left out, and named.
 - `fixtures/universe-cases.json` holds the tool and the app to the same answers: a brief's project, whose film that is, and which file can be read.
 - Casting a character on a film's page offers the universe's own first, and any other behind one line. It puts nobody into a universe.
+- **A film starts with the voices** when its record page is made (`tools/voices/record_page.py make`): a character by the library model its cast has pinned, else by its name; one called Narrator has the narrator's. What was
+  chosen in the film stays, and nothing that is recorded changes its voice by itself.
 - A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
 - Nothing in a universe is approved, and each change is undone by another.
 

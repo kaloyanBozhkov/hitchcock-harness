@@ -3,8 +3,9 @@
 // studio/tools/blender/fixtures/universe-cases.json. A file that can't be read is left out, and named. A character, a moment or a logo that is gone is skipped.
 import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
+import { isHow } from '../../lib/how';
 import { projectName } from '../../lib/project';
-import { UNIVERSE_NAME_MAX, type Brand, type BrokenUniverse, type Universe } from '../../lib/universe';
+import { NARRATOR, UNIVERSE_NAME_MAX, type Brand, type BrokenUniverse, type Universe } from '../../lib/universe';
 import { isFile } from '../actions/writes';
 import { asRecord, asString } from '../films/util';
 import { modelsRoot } from './models';
@@ -38,7 +39,8 @@ const BRAND: Record<keyof Brand, Rule> = {
   outro: id,
   note: text(400),
 };
-const KEYS: Record<string, Rule> = { format: (v) => v === 1, id, name, was: each(name), style: id, characters: each(id), moments: each(id), brand: (v) => !!asRecord(v) };
+const voices: Rule = (v) => { const all = asRecord(v); return !!all && Object.entries(all).every(([who, x]) => { const r = asRecord(x); return id(who) && !!r && id(r.voice) && Object.keys(r).every((k) => k === 'voice' || k === 'how') && (!('how' in r) || isHow(r.how)); }); };
+const KEYS: Record<string, Rule> = { format: (v) => v === 1, id, name, was: each(name), style: id, characters: each(id), voices, moments: each(id), brand: (v) => !!asRecord(v) };
 
 /** What is wrong with a file of the folder `folder`; undefined when it can be read. */
 function wrong(u: Record<string, unknown> | undefined, folder: string): string | undefined {
@@ -93,7 +95,7 @@ export async function readUniverses(): Promise<{ universes: Universe[]; broken: 
       there(x.characters ?? [], (m) => path.join(/*turbopackIgnore: true*/ modelsRoot(), m, 'meta.json')),
       there(x.moments ?? [], cardOf),
     ]);
-    return { id: x.id, name: x.name, was: x.was ?? [], ...(x.style ? { style: x.style } : {}), characters, moments, brand: await brandOf(x, moments) };
+    return { id: x.id, name: x.name, was: x.was ?? [], ...(x.style ? { style: x.style } : {}), characters, voices: Object.fromEntries(Object.entries(x.voices ?? {}).filter(([who]) => who === NARRATOR || characters.includes(who))), moments, brand: await brandOf(x, moments) };
   }));
   return { universes: read.filter((u): u is Universe => !('why' in u)), broken: read.filter((u): u is BrokenUniverse => 'why' in u) };
 }

@@ -11,6 +11,7 @@ import { andWords, UNIVERSE_NAME_MAX, universeOf, universesWith, type Universe }
 import { cn } from '@/lib/utils';
 import { Brand } from './Brand';
 import { bringIntoView, Choice, FIELD, modelFileUrl, press, WaitRing } from './common';
+import { Voices } from './Voices';
 
 /** Whether a model is the owner's to decide on: a version, or a price. */
 export const waitsForOwner = (m: WorkshopRow): boolean => m.waits || !!m.paid;
@@ -66,8 +67,8 @@ function UniverseFilms({ list, u }: { list: WorkshopList; u: Universe }) {
   );
 }
 
-/** The picked one, above its characters: its name, how many it has, its usual style, its films, its brand. */
-export function UniverseHead({ list, u, n, onChange, changing }: { list: WorkshopList; u: Universe; n: number; onChange: () => void; changing: boolean }) {
+/** The picked one, above its characters: its name, how many it has, its usual style, its films, its brand, its voices. */
+export function UniverseHead({ list, u, n, onChange, changing, onSaved }: { list: WorkshopList; u: Universe; n: number; onChange: () => void; changing: boolean; onSaved: () => void }) {
   return (
     <div data-universe-head={u.id} className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
@@ -79,6 +80,7 @@ export function UniverseHead({ list, u, n, onChange, changing }: { list: Worksho
       </div>
       <UniverseFilms list={list} u={u} />
       <Brand u={u} />
+      <Voices key={u.id} list={list} u={u} onSaved={onSaved} />
     </div>
   );
 }

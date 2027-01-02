@@ -86,7 +86,7 @@ class Universes(unittest.TestCase):
             'Sunny Bakery (sunny-bakery)', '  usual style: cute', '  characters:',
             f'    grumpy-baker · Grumpy Baker · cute · approved v1, 1.1 m · {lib}/grumpy-baker/v1/turntable.png',
             f'    tired-cat · Tired Cat · blocky · v1 waits for approval · {lib}/tired-cat/v1/turntable.png · also in Moon Radio · another style than cute: not in one film with the others',
-            '  films:', '    the-last-bun · The Last Bun · Blender, cute · assets/films/the-last-bun · places: bakery', '  brand: none yet', '  moments: none'])
+            '  voices: none yet', '  films:', '    the-last-bun · The Last Bun · Blender, cute · assets/films/the-last-bun · places: bakery', '  brand: none yet', '  moments: none'])
         self.assertEqual(self.run_('show', '--film', 'the-last-bun'), self.run_('show', 'sunny-bakery'))
         a = json.loads(self.run_('show', '--film', 'assets/films/the-last-bun', '--json'))
         self.assertEqual([c['id'] for c in a['characters']], ['grumpy-baker', 'tired-cat']); self.assertEqual(a['films'][0]['places'], ['bakery'])
@@ -117,6 +117,20 @@ class Universes(unittest.TestCase):
         self.run_(*s, '--name', 'sunny bakery'); self.assertEqual((self.file()['name'], self.file()['was']), ('sunny bakery', ['Bun', 'Loaf']))    # an old one taken back
         shutil.rmtree(os.path.join(self.lib, 'models', 'tired-cat')); self.assertIn('tired-cat: this character is not in the library', self.run_('check', code=1))
         self.assertIn('nobody yet', self.run_('show', 'sunny-bakery')); self.run_(*s, '--out', 'tired-cat'); self.assertEqual(self.run_('check'), 'ok: 1 universe')
+
+    def test_the_voices(self):
+        self.bakery('--in', 'grumpy-baker', 'tired-cat'); v = ('voice', 'sunny-bakery'); before = self.raw()
+        self.assertEqual(self.run_(*v, 'grumpy-baker', 'gentleman', '--how', 'studio'), 'ok: Sunny Bakery (sunny-bakery): grumpy-baker: Gentleman, studio')
+        self.assertEqual(self.run_(*v, 'narrator', 'own'), "ok: Sunny Bakery (sunny-bakery): narrator: the person's own voice, clean")
+        self.assertEqual(self.file()['voices'], {'grumpy-baker': {'voice': 'gentleman', 'how': 'studio'}, 'narrator': {'voice': 'own'}})
+        self.assertIn("  voices:\n    grumpy-baker · Gentleman, studio\n    narrator · the person's own voice, clean\n  films:", self.run_('show', 'sunny-bakery')); self.assertEqual(self.run_('check'), 'ok: 1 universe')
+        self.refused(*v, 'nobody', 'own', said='nobody is no character of Sunny Bakery', code=2); self.refused(*v, 'narrator', 'gone', said='there is no voice gone: own, or warm-girl', code=2)
+        self.model('flour-mouse', 'Flour Mouse', 'cute'); self.refused(*v, 'flour-mouse', 'own', said='it goes in with: set sunny-bakery --in flour-mouse', code=2)
+        self.refused(*v, 'narrator', 'none', '--how', 'raw', said='none has no --how'); self.refused(*v, 'narrator', 'own', '--how', 'loud', said='invalid choice', code=2)
+        u = self.file(); u['voices'].update({'flour-mouse': {'voice': 'own'}, 'tired-cat': {'voice': 'gone'}}); self.put('assets', 'library', 'universes', 'sunny-bakery', 'universe.json', data=u); out = self.run_('check', code=1)
+        self.assertIn('voices.flour-mouse: flour-mouse is not one of its characters', out); self.assertIn('voices.tired-cat: there is no voice gone', out)
+        self.run_(*v, 'flour-mouse', 'none'); self.run_('set', 'sunny-bakery', '--out', 'tired-cat'); self.assertEqual(list(self.file()['voices']), ['grumpy-baker', 'narrator'])       # who goes takes the voice along
+        self.run_(*v, 'grumpy-baker', 'none'); self.run_(*v, 'narrator', 'none'); self.run_('set', 'sunny-bakery', '--in', 'tired-cat'); self.assertEqual(self.raw(), before)               # a file without the key, as before
 
     def test_the_brand(self):
         self.bakery(); self.moment('bakery-outro'); self.moment('bun-song'); b = ('brand', 'sunny-bakery'); logo = self.put('My logo!.PNG', data=PNG); it = lambda: self.file()['brand']

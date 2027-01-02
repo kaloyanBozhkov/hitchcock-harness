@@ -122,7 +122,7 @@ export function WorkshopPage() {
         <LostLine lost={lost} />
         {data?.blocked && <p role="status" data-blocked="" className="m-0 max-w-[720px] rounded-[9px] border border-dashed border-edge-strong px-4 py-3 text-[12.5px] leading-normal text-sub">New models can’t be made now. {data.blocked}</p>}
         <Reveal open={open}>{data && <NewModel list={data} universe={picked} onClose={() => setMaking(false)} />}</Reveal>
-        {data && picked && <UniverseHead list={data} u={picked} n={models!.length} onChange={() => show(picked)} changing={form.open} />}
+        {data && picked && <UniverseHead list={data} u={picked} n={models!.length} onChange={() => show(picked)} changing={form.open} onSaved={again} />}
         {formOf(true)}
         {!data || !models ? (
           <Loading error={error ?? 'Reading the Workshop…'} />

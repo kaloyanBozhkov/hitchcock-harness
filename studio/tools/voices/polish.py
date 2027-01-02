@@ -27,10 +27,9 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import numpy as np
 import film, speech
+from voice_choice import DEFAULT, HOW, keep, settings
 from measure import level_of, samples, speech_level
 
-HOW = ('raw', 'clean', 'studio')
-DEFAULT = 'clean'
 VERSION = 4                              # of what these settings make: a new one makes the previews again
 LEVEL = -20.0                            # dBFS over the voice, when no AI line is there to match
 RATE = speech.RATE
@@ -391,26 +390,6 @@ def previews():
 
 # ---- the choice, and how loud the film's lines are
 
-def settings(F):
-    """voices/polish.json, {line or character: how}, and {character: voice} of those in another voice: {"C01": {"how": "studio", "voice":
-    "warm-girl"}}, the how only when one was chosen. ValueError for one that does not read: it holds somebody's choices, so it is
-    neither passed over nor written over."""
-    p = os.path.join(F, 'voices', 'polish.json')
-    try:
-        with open(p, encoding='utf-8') as fh: got = json.load(fh)
-    except FileNotFoundError:
-        return {}, {}
-    except (OSError, ValueError) as e:
-        raise ValueError(f'voices/polish.json can\'t be read ({e}). It holds the edits chosen: put it right by hand, or delete it to begin again')
-    if not isinstance(got, dict): raise ValueError('voices/polish.json has to be a list of choices, {"C01": "studio", "V05": "raw"}: put it right by hand')
-    both = {k: v if isinstance(v, dict) and v and not set(v) - {'how', 'voice'} and isinstance(v.get('voice', ''), str) else {'how': v} for k, v in got.items()}
-    hows = {k: v['how'].lower() if isinstance(v['how'], str) else v['how'] for k, v in both.items() if 'how' in v}; bad = [f'"{k}": {json.dumps(v)}' for k, v in hows.items() if not isinstance(v, str) or v not in HOW]
-    alone = [k for k, v in both.items() if 'voice' in v and not re.match(r'C\d', k)]
-    if alone: raise ValueError(f'voices/polish.json has a voice for {", ".join(alone)}: a voice is a character\'s (C01), for all its lines: put it right by hand')
-    if bad: raise ValueError(f'voices/polish.json has {", ".join(bad)}, which is none of {", ".join(HOW)}: put it right by hand')
-    return hows, {k: v['voice'] for k, v in both.items() if v.get('voice')}
-
-
 def choices(F): return settings(F)[0]
 
 
@@ -449,21 +428,16 @@ def choose(F, ids, how):
     """Keeps the choice of lines or characters in voices/polish.json; 'default' takes it back."""
     hows, voices = settings(F); hows = {k: v for k, v in hows.items() if k not in ids}
     if how != 'default': hows.update({i: how for i in ids})
-    _keep(F, hows, voices)
+    keep(F, hows, voices)
 
 
 def choose_voice(F, ids, voice):
-    """Keeps whose voice characters speak in; None: the person's own."""
+    """Keeps whose voice characters speak in; None: the person's own, which is a choice as well: their edit is written down with it, so that
+    no universe's voice comes in its place (record_page.py make)."""
     hows, voices = settings(F); voices = {k: v for k, v in voices.items() if k not in ids}
     if voice: voices.update({i: voice for i in ids})
-    _keep(F, hows, voices)
-
-
-def _keep(F, hows, voices):
-    got = {k: {**({'how': hows[k]} if k in hows else {}), 'voice': voices[k]} if k in voices else hows[k] for k in {**hows, **voices}}
-    p = os.path.join(F, 'voices', 'polish.json'); os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
-    os.replace(p + '.tmp', p)
+    else: hows = {**{i: DEFAULT for i in ids}, **hows}
+    keep(F, hows, voices)
 
 
 def film_level(F, lines):
