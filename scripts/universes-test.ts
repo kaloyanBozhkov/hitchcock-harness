@@ -32,7 +32,7 @@ const ok = async (what: string, f: () => Promise<void> | void): Promise<void> =>
 const file = (id: string): string => path.join(library, 'universes', id, 'universe.json');
 const raw = (id: string): string => readFileSync(file(id), 'utf8');
 const meta = (id: string): string => path.join(library, 'models', id, 'meta.json');
-interface Answer { status: number; body: { universe?: { id: string; name: string; was: string[]; style?: string; characters: string[] }; universes?: { id: string }[]; broken?: { id: string; why: string }[]; error?: string; view?: { id: string; universes: string[] } } }
+interface Answer { status: number; body: { universe?: { id: string; name: string; was: string[]; style?: string; characters: string[]; voices: object }; universes?: { id: string }[]; broken?: { id: string; why: string }[]; error?: string; view?: { id: string; universes: string[] } } }
 
 async function main(): Promise<void> {
   const { pythonBin } = await import('../src/server/config');
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   await ok('what the tool answers too: a brief\'s project, whose film it is, and which file can be read', async () => {
     const cases = JSON.parse(readFileSync(path.join(STUDIO, 'tools', 'blender', 'fixtures', 'universe-cases.json'), 'utf8')) as { briefs: { what: string; brief: string; project: string | null }[]; universes: { id: string; name: string; was?: string[] }[]; of: { project: string | null; id: string | null }[]; files: { what: string; file?: unknown; text?: string; hex?: string; ok: boolean }[] };
     for (const c of cases.briefs) assert.equal(briefProject(c.brief) ?? null, c.project, c.what);
-    const universes = cases.universes.map((u) => ({ was: [], characters: [], moments: [], brand: {}, ...u }));
+    const universes = cases.universes.map((u) => ({ was: [], characters: [], voices: {}, moments: [], brand: {}, ...u }));
     for (const c of cases.of) assert.equal(universeOf(c.project, universes)?.id ?? null, c.id, JSON.stringify(c));
     for (const c of cases.files) {
       put(file('x'), c.text ?? JSON.stringify(c.file ?? null));
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
 
   await ok('new: its id is made from its name, and what is wrong is said', async () => {
     const r = await post({ name: ' Sunny   Bakery ', style: 'cute', characters: ['grumpy-baker', 'tired-cat'] });
-    assert.deepEqual([r.status, r.body.universe], [201, { id: 'sunny-bakery', name: 'Sunny Bakery', was: [], style: 'cute', characters: ['grumpy-baker', 'tired-cat'], moments: [], brand: {} }]);
+    assert.deepEqual([r.status, r.body.universe], [201, { id: 'sunny-bakery', name: 'Sunny Bakery', was: [], style: 'cute', characters: ['grumpy-baker', 'tired-cat'], voices: {}, moments: [], brand: {} }]);
     for (const [body, status] of [[{}, 400], [{ name: 'None' }, 400], [{ name: 'x'.repeat(61) }, 400], [{ name: 'X', style: 5 }, 400], [{ name: 'X', characters: 'tired-cat' }, 400], [{ name: 'X', characters: ['../x'] }, 400], ['nonsense', 400], [{ name: 'X', style: 'gone' }, 422], [{ name: 'X', characters: ['nobody'] }, 422]] as [unknown, number][]) assert.equal((await post(body)).status, status, JSON.stringify(body));
     const taken = await post({ name: 'SUNNY bakery' });
     assert.deepEqual([taken.status, taken.body.error], [422, 'Sunny Bakery has that name already']);
@@ -125,6 +125,21 @@ async function main(): Promise<void> {
     const now = (await change('moon-radio', { style: null, name: 'Moon Radio' })).body.universe!;
     assert.deepEqual([now.name, now.was, now.style, now.characters], ['Moon Radio', ['Moon Radio Two'], undefined, ['tired-cat']]);
     for (const [id, body, status] of [['moon-radio', {}, 400], ['moon-radio', { in: 'tired-cat' }, 400], ['gone', { name: 'X' }, 404], ['..', { name: 'X' }, 404], ['moon-radio', { name: 'Sunny Bakery' }, 422], ['moon-radio', { in: ['tired-cat'], out: ['tired-cat'] }, 422]] as [string, object, number][]) assert.equal((await change(id, body)).status, status, JSON.stringify(body));
+  });
+
+  await ok('its voices: one at a time, in the tool\'s own words when it refuses; who goes takes theirs along', async () => {
+    const kept = raw('moon-radio');
+    const voice = (of: unknown, v: unknown, how?: unknown) => change('moon-radio', { voice: { of, voice: v, how } });
+    assert.deepEqual((await voice('tired-cat', 'gentleman', 'studio')).body.universe?.voices, { 'tired-cat': { voice: 'gentleman', how: 'studio' } });
+    assert.deepEqual((await voice('narrator', 'own')).body.universe?.voices, { 'tired-cat': { voice: 'gentleman', how: 'studio' }, narrator: { voice: 'own' } });
+    for (const [of, v, how, status] of [['tired-cat', 'gone', undefined, 422], ['grumpy-baker', 'own', undefined, 422], ['tired-cat', 'own', 'loud', 400], ['tired-cat', null, 'raw', 400], ['--name=x', 'own', undefined, 400], ['tired-cat', 5, undefined, 400], [undefined, 'own', undefined, 400]] as const) assert.equal((await voice(of, v, how)).status, status, `${of} ${v} ${how}`);
+    assert.equal((await change('moon-radio', { name: 'Other', voice: { of: 'narrator', voice: 'own' } })).status, 400);
+    assert.match((await voice('tired-cat', 'gone')).body.error!, /^there is no voice gone/i);
+    assert.deepEqual((await change('moon-radio', { out: ['tired-cat'] })).body.universe?.voices, { narrator: { voice: 'own' } });
+    await change('moon-radio', { in: ['tired-cat'] });
+    assert.deepEqual((await voice('narrator', null)).body.universe?.voices, {});
+    assert.equal(raw('moon-radio'), kept);
+    assert.ok((await workshopList()).voices.some((v) => v.id === 'gentleman' && v.sample === '/api/voices/gentleman'));
   });
 
   await ok('the Workshop: whose each is, and what Alma is told of the picked one', async () => {

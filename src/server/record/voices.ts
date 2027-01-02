@@ -4,37 +4,36 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { FilmTarget } from '../actions/film';
 import { harnessConfig } from '../config';
 import { asNumber, asRecord, asString, readText } from '../films/util';
 
 /** `sample`: the address of a few seconds in it. */
 export interface BoxVoice { id: string; name: string; sample: string }
 
-const box = (film: FilmTarget): string => path.join(film.repo, 'tools', 'voicebox');
+const box = (): string => path.join(harnessConfig().filmRepo, 'tools', 'voicebox');
 const home = (): string => process.env.HARNESS_VOICE_BOX || path.join(harnessConfig().harnessDir, 'voice-box');
 const read = async (file: string): Promise<Record<string, unknown>> => { try { return asRecord(JSON.parse((await readText(file)) ?? '')) ?? {}; } catch { return {}; } };
 
-const list = async (film: FilmTarget): Promise<[string, Record<string, unknown>][]> => Object.entries(await read(path.join(box(film), 'voices', 'voices.json'))).flatMap(([id, v]) => { const r = asRecord(v); return r ? [[id, r]] : []; });
+const list = async (): Promise<[string, Record<string, unknown>][]> => Object.entries(await read(path.join(box(), 'voices', 'voices.json'))).flatMap(([id, v]) => { const r = asRecord(v); return r ? [[id, r]] : []; });
 
-export async function boxVoices(film: FilmTarget): Promise<BoxVoice[]> {
-  return (await list(film)).map(([id, v]) => ({ id, name: asString(v.name) ?? id, sample: `/api/record/${encodeURIComponent(film.slug)}/sample/${encodeURIComponent(id)}` }));
+export async function boxVoices(): Promise<BoxVoice[]> {
+  return (await list()).map(([id, v]) => ({ id, name: asString(v.name) ?? id, sample: `/api/voices/${encodeURIComponent(id)}` }));
 }
 
 /** The file of a voice's sample; undefined for a voice there is not. */
-export async function sampleOf(film: FilmTarget, id: string): Promise<string | undefined> {
-  const file = asString((await list(film)).find(([k]) => k === id)?.[1].file);
-  return file && path.basename(file) === file ? path.join(box(film), 'voices', file) : undefined;
+export async function sampleOf(id: string): Promise<string | undefined> {
+  const file = asString((await list()).find(([k]) => k === id)?.[1].file);
+  return file && path.basename(file) === file ? path.join(box(), 'voices', file) : undefined;
 }
 
 /** Whether the voice box is on this Mac, whole and with the parts that belong to it now, as voice_box.py missing() has it. broken: it was
  *  here, and has to be put right with its installer. */
-export async function boxHere(film: FilmTarget): Promise<'here' | 'none' | 'broken'> {
+export async function boxHere(): Promise<'here' | 'none' | 'broken'> {
   const text = await readText(path.join(home(), 'installed.json'));
   if (text === undefined) return 'none';
   const got = await read(path.join(home(), 'installed.json'));
   const converter = path.basename(asString(got.converter) ?? '-');
-  const [parts, model] = await Promise.all([fs.readFile(path.join(box(film), converter, 'requirements.txt')).catch(() => undefined), read(path.join(box(film), converter, 'model.json'))]);
+  const [parts, model] = await Promise.all([fs.readFile(path.join(box(), converter, 'requirements.txt')).catch(() => undefined), read(path.join(box(), converter, 'model.json'))]);
   const size = await fs.stat(path.join(home(), converter, asString(model.name) ?? '-')).then((s) => s.size, () => undefined);
   return parts && got.parts === createHash('sha256').update(parts).digest('hex') && got.model === model.sha256 && size !== undefined && size === model.size ? 'here' : 'broken';
 }

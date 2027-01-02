@@ -5,7 +5,7 @@
 // - Read again when the page comes back into view, every few seconds while the Mac does not answer, and while it listens to a
 //   recording, prepares its sound or puts lines in.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { How } from '@/server/record/hear';
+import type { How } from '@/lib/how';
 import type { RecordLine, RecordView } from '@/server/record/state';
 import { sendUpload } from '@/components/lib/uploads';
 import { freeSound } from '@/components/media/Sound';
@@ -132,8 +132,8 @@ export function useRecord(slug: string) {
     answer: (line: string, answer: 'mine' | 'script' | 'none') => press('answer', { line, answer }),
     /** How a character's lines sound in the film, or one line. */
     sound: (of: { character: string } | { line: string }, how: How) => press('sound', { ...of, how }),
-    /** In whose voice a character's lines are said: the owner's own, or one of the voice box's. */
-    whose: (character: string, whose: string) => press('whose', { character, whose }),
+    /** In whose voice a character's lines are said: the owner's own, or one of the voice box's; `how`: with that edit. */
+    whose: (character: string, whose: string, how?: How) => press('whose', { character, whose, how }),
     /** Another go at a line's sound that could not be made, on the page and in the film. */
     sayAgain: (line: string) => press('again', { line }),
     send: () => press('send', {}),

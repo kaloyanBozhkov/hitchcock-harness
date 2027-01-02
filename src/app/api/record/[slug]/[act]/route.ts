@@ -2,7 +2,7 @@
 // POST /api/record/<film>/voice {character, voice: own | ai, rev}: who speaks a character.
 // POST /api/record/<film>/answer {line, answer: mine | script | none, rev}: what the owner says to a line said in other words; none takes it back.
 // POST /api/record/<film>/sound {character | line, how: raw | clean | studio, rev}: how those lines sound in the film (hear.ts).
-// POST /api/record/<film>/whose {character, whose: own | <voice>, rev}: in whose voice those lines are said (voices.ts).
+// POST /api/record/<film>/whose {character, whose: own | <voice>, how?, rev}: in whose voice those lines are said (voices.ts), and with which edit.
 // POST /api/record/<film>/again {line, rev}: another go at a sound that could not be made, on the page and in the film.
 // POST /api/record/<film>/send {rev} → 202: everything recorded and not in the film yet goes in, behind the answer (send.ts).
 // Each answers the page's new state (RecordView), or {error, stale?, sound?}: 400 a bad field · 403 not a press on the page (which only

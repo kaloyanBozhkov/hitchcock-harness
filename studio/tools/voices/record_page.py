@@ -9,6 +9,10 @@ that file: it never runs spec.py. Run it again whenever a line or a scene change
                         made from the chat. Kept by the next run that does not say it
     --talk SLUG         the film is made from this talk (talk.py): the person's lines that are in it word for word are looked up there, and
                         the page has them as recorded already (talk_lines.py). The run says which. Kept by the next run that does not say it
+A film in a universe starts with its voices (tools/blender/universe.py voice): each character of it who has one there is the person's to speak, when
+--own doesn't say who, and gets that voice and its edit in voices/polish.json, as if chosen on the page. Not one who has a choice in this film already
+(an AI voice picked for it, or lines built with one, too), nor one with a recording here: what is recorded never changes its voice by itself. The run says
+who got which, and who none.
 Each line of spec.py is put in its scene by its words and its speaker, in the script's order. When the two files do not hold
 the same lines, each one that differs is named, nothing is written, and the exit code is 1. Refused (exit 1): a film that is
 not made in Blender, and an episode of a series.
@@ -50,14 +54,15 @@ A line the person says was only heard wrong ("answer": "script") goes through ow
                       among the part's in transcript.json), start, end, and why it is to be recorded all the same (talk.py span()), or
                       "unmeasured" when that shows only when it is cut}
     in_the_talk(slug, lines, eq) -> {line id: that}
+                      In the list a character of the film's universe has `member`: who it is there (universe.py who_is_who())
     match(ours, script) -> {our place: the script's}            the longest run of the same lines in the same order
-    sheet(F, own, goes_on) -> the list
+    sheet(F, own, goes_on, talk) -> (the list, give(list) -> [line]: gives it the universe's voices, and says so)
 Tested by tools/voices/test_record_page.py."""
 import argparse, ast, fcntl, hashlib, json, os, re, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'lib')]
-import film, person, scene_id, script_md
+import film, person, scene_id, script_md, voice_choice
 
 WHO = ('alma', 'director')
 SOURCES = ('script.md', 'voices/spec.py')
@@ -209,6 +214,58 @@ def own_people(cast):
     return {base(c) for c, row in cast.items() if isinstance(row, dict) and film.own(row)}
 
 
+def ai_picked(row):
+    """Whether voices/cast.json has an AI voice that was picked for this film; the default one that came along with a model of the Workshop is none."""
+    return isinstance(row, dict) and not film.own(row) and bool(row.get('voice_id') or row.get('preview') or row.get('fal')) and not str(row.get('source')).startswith('library: model ')
+
+
+def read_or_stop(F, rel, empty):
+    """A file of the film, or empty when there is none. ValueError for one that does not read: it may hold what has to stay."""
+    try:
+        with open(os.path.join(F, rel), encoding='utf-8') as fh: d = json.load(fh)
+    except FileNotFoundError: return empty
+    except (OSError, ValueError) as e: raise ValueError(f"{rel} can't be read ({e})") from None
+    if not isinstance(d, type(empty)): raise ValueError(f"{rel} can't be read: it is no {'list' if isinstance(empty, list) else 'object'}")
+    return d
+
+
+def in_universe(F, names):
+    """(the film's universe or None, {person: who they are there}, [what is to be said]); names: {person: their name in the film}"""
+    at = os.path.join(os.path.dirname(HERE), 'blender')
+    if at not in sys.path: sys.path.append(at)
+    import universe                                                           # here, not at the top: only make needs it
+    there, broken = universe.read_universes(); u = universe.of_film(F, there)
+    if u: return u, universe.who_is_who(F, names, u), []
+    project = universe.project_of(F) if broken else None
+    return None, {}, [f'the project of this film is {project}, and no universe that can be read has that name. Not read: ' + '; '.join(f'{i} ({", ".join(faults)})' for i, faults in broken) + '. Mend it, then run this again: no voice was taken'] if project else []
+
+
+def has_already(F, who):
+    """What the film has by now, by person: an edit or a voice chosen (and both as they are in voices/polish.json), a recording of the person's own, an AI
+    voice that was picked or that lines are built with. who: {line id: character}. ValueError when one of its files does not read."""
+    hows, voices = voice_choice.settings(F)
+    page, cast, built = (read_or_stop(F, rel, empty) for rel, empty in (('voices/record/page.json', {}), ('voices/cast.json', {}), ('audio/lines.json', [])))
+    taken, rows = page.get('lines', {}), [l for l in built if isinstance(l, dict)]
+    if not isinstance(taken, dict): raise ValueError("voices/record/page.json can't be read: its lines are no object")
+    return dict(hows=hows, voices=voices, chosen={base(c) for c in [*hows, *voices]}, recorded={base(who[i]) for i in taken if i in who} | {base(l.get('character')) for l in rows if l.get('own')},
+                ai={base(c) for c, row in cast.items() if ai_picked(row)} | {base(l.get('character')) for l in rows if not l.get('own')})
+
+
+def give_voices(F, S, u, has):
+    """The universe's voices for who speaks in the list S and has none in this film yet (has_already()): written down, and said; and who gets none, and why."""
+    C = {c['id']: c for c in S['characters'] if 'language' in c}; open_ = [c for c in C if base(c) not in has['chosen']]
+    its = {c: u['voices'][C[c]['member']] for c in open_ if C[c].get('member') in u['voices']}; names = voice_choice.box_voices(); own = lambda v: v['voice'] == 'own'
+    recorded = [c for c in its if base(c) in has['recorded']]; ai = [c for c in its if base(c) in has['ai'] and c not in recorded]
+    new = {c: v for c, v in its.items() if c not in recorded + ai and (own(v) or v['voice'] in names)}; gone = [c for c in its if c not in new and c not in recorded + ai]
+    if new: voice_choice.keep(F, {**has['hows'], **{c: v.get('how', voice_choice.DEFAULT) for c, v in new.items()}}, {**has['voices'], **{c: v['voice'] for c, v in new.items() if not own(v)}})
+    none = [c for c in open_ if c not in its and base(c) not in has['recorded'] | has['ai']]; of = u['name']
+    called = lambda L: ', '.join(dict.fromkeys(C[c]['name'] for c in L)); voiced = lambda L: '; '.join(dict.fromkeys(f'{C[c]["name"]}: {"their own" if own(new[c]) else names[new[c]["voice"]]}, {new[c].get("how", voice_choice.DEFAULT)}' for c in L))
+    said = ((f'voices of {of}: ', voiced([c for c in new if c in S['own']])), (f'voices of {of}, if the person speaks them too (--own): ', voiced([c for c in new if c not in S['own']])),
+            ('recorded here already, so the voice stays as it is: ', called(recorded)), ('with an AI voice here already, so it stays: ', called(ai)), (f'{of} has a voice that is not there any more for: ', called(gone)),
+            (f'no voice in {of} for: ', called([c for c in none if 'member' in C[c]])), (f'no voice in {of}, as they are not in it, or two there have that name: ', called([c for c in none if 'member' not in C[c]])))
+    return [head + L for head, L in said if L]
+
+
 def sha(F, rel):
     with open(os.path.join(F, rel), 'rb') as fh: return 'sha256:' + hashlib.sha256(fh.read()).hexdigest()
 
@@ -238,7 +295,12 @@ def sheet(F, own=None, goes_on=None, talk=None):
     unknown = [c for c in own or () if base(c) not in map(base, speak)]
     if unknown: raise Differs(f'nobody speaks as {", ".join(unknown)}: the lines are of {", ".join(f"{c} {name(c)}" for c in speak)}')
     kept = before.get('own') if isinstance(before.get('own'), list) else []
-    theirs = {base(c) for c in (kept if own is None else own)} | own_people(cast)
+    u, member, notes = in_universe(F, {base(c): names.get(base(c)) or name(c) for c in speak})
+    were = {base(l['character']) for s in before.get('scenes', []) for l in s['lines']} if kept else set()       # whoever was in the last list stays as it was there
+    try: has = has_already(F, {l['id']: l['character'] for l in ours}) if u else None
+    except ValueError as e: has = None; notes.append(f'no voice was taken from {u["name"]}: {e}')
+    told = {c for c, m in member.items() if m in u['voices'] and c not in were | has['ai']} if has and own is None else set()
+    theirs = {base(c) for c in (kept if own is None else own)} | own_people(cast) | told
     mine = [c for c in speak if base(c) in theirs]                    # every look of a person has their voice
     slug = talk or (before.get('talk') if isinstance(before.get('talk'), str) else None)
     if slug:
@@ -258,7 +320,7 @@ def sheet(F, own=None, goes_on=None, talk=None):
         out.append(dict(id=s['gen'], title=s['title'] or s['placed'], place=s['place'], happens=happens(s['action']), people=who, lines=L))
     people = list(dict.fromkeys(speak + [c for s in out for c in s['people']]))
     return dict(version=VERSION, made=time.strftime('%Y-%m-%dT%H:%M:%S%z'), goes_on=goes_on or (before.get('goes_on') if before.get('goes_on') in WHO else WHO[0]),
-                own=mine, **({'talk': slug} if slug else {}), sums=sums, equiv=eq, characters=[dict(id=c, name=name(c), **(dict(language=film.language_of(spec, c)) if c in speak else {})) for c in people], scenes=out)
+                own=mine, **({'talk': slug} if slug else {}), sums=sums, equiv=eq, characters=[dict(id=c, name=name(c), **(dict(language=film.language_of(spec, c)) if c in speak else {}), **(dict(member=member[base(c)]) if c in speak and base(c) in member else {})) for c in people], scenes=out), lambda S: notes + (give_voices(F, S, u, has) if has else [])
 
 
 def write_whole(p, data):
@@ -448,14 +510,16 @@ def main():
         if A.do == 'check':
             signal.signal(signal.SIGALRM, give_up); signal.alarm(CHECK_SECONDS)
             print(json.dumps(check(F, A.take, A.line), ensure_ascii=False)); return
-        S = sheet(F, A.own, A.goes_on, A.talk)
+        S, give = sheet(F, A.own, A.goes_on, A.talk)
     except Differs as e:
         sys.exit(f'{e}\nNothing was written.')
+    voices = give(S)
     write_whole(path_of(F), S)
     name = {c['id']: c['name'] for c in S['characters']}; n = sum(l['character'] in S['own'] for s in S['scenes'] for l in s['lines'])
     print(f'voices/record/sheet.json: {sum(len(s["lines"]) for s in S["scenes"])} lines in {len(S["scenes"])} scenes; '
           + (f'{n} for the person to speak, as {" and ".join(name[c] for c in S["own"])}' if S['own'] else 'nobody is spoken by a person yet (--own C01)')
           + f'; then {S["goes_on"]} goes on')
+    if voices: print('\n'.join(voices))
     if S.get('talk'):
         mine = [l for s in S['scenes'] for l in s['lines'] if l['character'] in S['own'] and l['fold']]
         where = lambda why: ', '.join(f'{l["id"]} (part {l["talk"]["part"]}, {int(l["talk"]["start"]) // 60}:{int(l["talk"]["start"]) % 60:02d})' for l in mine if 'talk' in l and l['talk'].get('why') == why)

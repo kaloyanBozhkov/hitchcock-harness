@@ -628,8 +628,8 @@ async function main(): Promise<void> {
   check('a broken polish.json: said, and never written over', v.sheet!.unread === true && a.status === 409 && readFileSync(path.join(films, 'sound/voices/polish.json'), 'utf8') === '{"C01": "raw",}', a);
 
   console.log('\n== in another voice (#223)');
-  const { GET: sendSample } = await import('../src/app/api/record/[slug]/sample/[id]/route');
-  const sample = (slug: string, id: string) => scoped(() => sendSample(new Request('https://my-mac.example'), { params: Promise.resolve({ slug, id }) } as never));
+  const { GET: sendSample } = await import('../src/app/api/voices/[id]/route');
+  const sample = (id: string) => scoped(() => sendSample(new Request('https://my-mac.example'), { params: Promise.resolve({ id }) } as never));
   const heardOf = (slug: string) => readFileSync(path.join(films, slug, 'heard.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { how: string });
   const see = async (what: string, ok: (x: View) => boolean): Promise<View> => { for (let i = 0; i < 1000; i++) { const x = await look('girl'); if (ok(x)) return x; await new Promise((done) => setTimeout(done, 20)); } throw new Error(`never: ${what}`); };
   const box = path.join(root, 'tools/voicebox');
@@ -653,8 +653,8 @@ async function main(): Promise<void> {
   installed('abc');
   writeFileSync(path.join(homeOf, 'speed.json'), JSON.stringify({ use: 'mps', devices: { mps: { load: 9, a_line: 2, a_second: 5 } }, listen: 3 }));
   v = await see('its own sound', (x) => line(x, 'V01').sound?.state === 'ready');
-  check('with it: the voices, each with a sample', JSON.stringify(v.sheet!.voices?.map((x) => x.name)) === '["Warm girl","Sly"]' && (await (await sample('girl', 'warm-girl')).text()) === 'a warm girl', v.sheet);
-  for (const [f, id] of [['girl', 'sly'], ['girl', '../voices.json'], ['nobody', 'warm-girl']]) check(`…and no other file: ${f}, ${id}`, (await sample(f, id)).status === 404);
+  check('with it: the voices, each with a sample', JSON.stringify(v.sheet!.voices?.map((x) => x.name)) === '["Warm girl","Sly"]' && (await (await sample('warm-girl')).text()) === 'a warm girl', v.sheet);
+  for (const id of ['sly', '../voices.json', 'nobody']) check(`…and no other file: ${id}`, (await sample(id)).status === 404);
   for (const whose of ['nobody', undefined, 'constructor']) check(`a voice there is not is refused: ${whose}`, (await press('girl', 'whose', { character: 'C01', whose, rev: v.rev })).status === 400);
   put('girl', 'hold-voice', '');
   a = await press('girl', 'whose', { character: 'C01', whose: 'warm-girl', rev: v.rev });

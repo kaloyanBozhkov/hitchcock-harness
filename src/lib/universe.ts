@@ -1,6 +1,7 @@
-// A universe: a page or a show with its own characters, films, usual style, brand and private moments (<library>/universes/<id>/universe.json, which
+// A universe: a page or a show with its own characters and their voices, films, usual style, brand and private moments (<library>/universes/<id>/universe.json, which
 // studio/tools/blender/universe.py alone writes). It lists its characters, and a character may be in two. A film is in one by the project its brief
 // names: the universe's name, or one it had before. Client-safe: no node imports.
+import type { How } from './how';
 import { sameKey } from './project';
 
 /** Every part may be missing, and one whose file is gone is. */
@@ -13,6 +14,10 @@ export interface Brand {
   outro?: { id: string; name: string };
   note?: string;
 }
+/** Whose voice the lines are in that the owner records for a character: theirs, or one of the voice box's. `how`: its edit; none chosen without. */
+export interface UniverseVoice { voice: 'own' | (string & {}); how?: How }
+/** Whom the voices have beside the characters. */
+export const NARRATOR = 'narrator';
 export interface Universe {
   id: string;
   name: string;
@@ -22,6 +27,8 @@ export interface Universe {
   style?: string;
   /** Library models, by their ids: those that are there. */
   characters: string[];
+  /** By the character's id, or `narrator`: what a new film starts with. */
+  voices: Record<string, UniverseVoice>;
   /** The owner's own moments that are only for this one. */
   moments: string[];
   brand: Brand;

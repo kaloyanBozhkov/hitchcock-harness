@@ -23,9 +23,11 @@ import { FROM_MAX, HEIGHT_MAX, HEIGHT_MIN, isModelFile, isPicture, MODEL_FILES, 
 import { pythonBin, studioDir } from '../config';
 import { latin } from '@/lib/latin';
 import { projectName } from '@/lib/project';
+import { isHow } from '@/lib/how';
 import { UNIVERSE_NAME_MAX, universesWith, type Universe } from '@/lib/universe';
 import { runTool } from '../actions/newFilm';
 import { Writer } from '../actions/writes';
+import { asRecord } from '../films/util';
 import { addNotes, approveModel, deleteModel, discardModel, getModel, handedInAs, isDiscarded, madeForYou, ModelRefused, modelsRoot, notAsHandedIn, ownFile, setVoice, takeBack, type ModelEntry } from '../library/models';
 import { readJson } from '../library/sources';
 import { LIBRARY_ID, libraryId, libraryReachable, LibraryUnavailable } from '../library/store';
@@ -479,13 +481,22 @@ export async function newUniverse(b: Record<string, unknown>): Promise<{ univers
   return universeNow(id);
 }
 
-/** Change: {name?, style?, in?, out?}, only what is to be another than it was. */
+/** {voice: {of: a character or narrator, voice: own | <voice> | null, how?}}, as universe.py voice takes it. Whom and what there is, it knows. */
+function voiceArgs(id: string, raw: unknown): string[] {
+  const { of, voice, how } = asRecord(raw) ?? {};
+  const named = (x: unknown): x is string => typeof x === 'string' && LIBRARY_ID.test(x);
+  if (!named(of) || !(voice === null || named(voice)) || !(how === undefined || (isHow(how) && voice !== null))) throw new WorkshopError('That choice does not read');
+  return ['voice', id, of, voice ?? 'none', ...(how ? [`--how=${how}`] : [])];
+}
+
+/** Change: {name?, style?, in?, out?}, only what is to be another than it was; or one voice (voiceArgs). */
 export async function changeUniverse(id: string, b: Record<string, unknown>): Promise<{ universe: Universe }> {
   const { name, style, ids } = universeFields(b);
-  const args = [...(name !== undefined ? [`--name=${name}`] : []), ...(style !== undefined ? [`--style=${style ?? 'none'}`] : []), ...ids('in').map((x) => `--in=${x}`), ...ids('out').map((x) => `--out=${x}`)];
-  if (!args.length) throw new WorkshopError('Nothing to change was sent');
+  if (b.voice !== undefined && Object.keys(b).length > 1) throw new WorkshopError('A voice is changed by itself, with nothing else');
+  const args = b.voice !== undefined ? voiceArgs(id, b.voice) : ['set', id, ...(name !== undefined ? [`--name=${name}`] : []), ...(style !== undefined ? [`--style=${style ?? 'none'}`] : []), ...ids('in').map((x) => `--in=${x}`), ...ids('out').map((x) => `--out=${x}`)];
+  if (args.length < 3) throw new WorkshopError('Nothing to change was sent');
   if (!(await libraryReachable())) throw new LibraryUnavailable();
   if (!LIBRARY_ID.test(id) || !taken(path.join(universesRoot(), id))) throw new WorkshopError('There is no such universe', 404);
-  await universePy(writer(`change universe ${id}`), id, ['set', id, ...args]);
+  await universePy(writer(`change universe ${id}`), id, args);
   return universeNow(id);
 }

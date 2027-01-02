@@ -199,6 +199,84 @@ class TheList(Film):
         os.remove(os.path.join(self.film, 'script.md')); self.assertIn('no script.md yet', self.make(code=1))
 
 
+class TheUniverse(Film):
+    """A film starts with the voices of its universe (tools/blender/universe.py voice); what was chosen or recorded in it stays."""
+    def setUp(self):
+        super().setUp(); self.lib = os.path.join(self.root, 'library')
+        for i, name in (('spoon-boy', 'Spoon Boy'), ('agnes', 'Agnes'), ('agnes-2', 'AGNES')):
+            d = os.path.join(self.lib, 'models', i); os.makedirs(d)
+            with open(os.path.join(d, 'meta.json'), 'w') as fh: json.dump({'id': i, 'kind': 'model', 'name': name, 'type': 'character', 'style': 'cute', 'made': '2026-12-31', 'tags': [], 'rounds': [{'n': 1, 'at': '2026-12-31T08:00:00Z', 'by': 'owner', 'asked': 'x'}], 'approvals': []}, fh)
+        os.makedirs(os.path.join(self.film, 'blender'))
+
+    def universe(self, voices, characters=('spoon-boy', 'agnes')):
+        os.makedirs(os.path.join(self.lib, 'universes', 'sunny-bakery'), exist_ok=True)
+        with open(os.path.join(self.lib, 'universes', 'sunny-bakery', 'universe.json'), 'w') as fh: json.dump({'format': 1, 'id': 'sunny-bakery', 'name': 'Sunny Bakery', 'characters': list(characters), 'voices': voices}, fh)
+        self.put('brief.md', BRIEF + '- Project: Sunny Bakery\n')
+
+    def pin(self): self.put('blender/cast.json', json.dumps({'cast': {'JIMMY': {'cid': 'C01', 'version': 1, 'from': 'library:spoon-boy@v3'}}}))
+    def made(self, *args): return self.make(*args, HARNESS_LIBRARY=self.lib)
+    def chosen(self):
+        """voices/polish.json; None while nobody chose"""
+        p = os.path.join(self.film, 'voices', 'polish.json')
+        if not os.path.exists(p): return None
+        with open(p, encoding='utf-8') as fh: return json.load(fh)
+
+    def test_a_film_starts_with_them(self):
+        """by the model the cast has pinned, else by the name; they are the person's to speak with no --own"""
+        self.pin(); self.universe({'spoon-boy': {'voice': 'gentleman', 'how': 'studio'}, 'agnes': {'voice': 'own'}, 'narrator': {'voice': 'own'}}); out = self.made(); S = self.sheet()
+        self.assertEqual((S['own'], [c.get('member') for c in S['characters']]), (['C01', 'C02'], ['spoon-boy', 'agnes', None]))
+        self.assertEqual(self.chosen(), {'C01': {'how': 'studio', 'voice': 'gentleman'}, 'C02': 'clean'})
+        self.assertIn('voices of Sunny Bakery: lil jimmy jim-jam: Gentleman, studio; Agnes: their own, clean', out)
+        self.universe({'spoon-boy': {'voice': 'deep-man'}}); self.assertNotIn('voices of', self.made()); self.assertEqual(self.chosen()['C01'], {'how': 'studio', 'voice': 'gentleman'})      # the film's by now
+
+    def test_a_narrator_and_a_look(self):
+        self.put('script.md', SCRIPT.replace('C02 Agnes', 'C02 Narrator, heard only · C01a lil jimmy jim-jam, wet').replace('AGNES', 'NARRATOR')); self.put('voices/spec.py', SPEC.replace("('V04', 'C01'", "('V04', 'C01a'"))
+        self.pin(); self.universe({'spoon-boy': {'voice': 'deep-man'}, 'narrator': {'voice': 'own', 'how': 'raw'}}); self.made()
+        self.assertEqual(self.chosen(), {'C01': {'how': 'clean', 'voice': 'deep-man'}, 'C01a': {'how': 'clean', 'voice': 'deep-man'}, 'C02': 'raw'})
+
+    def test_a_choice_of_the_films_own_stays(self):
+        self.universe({'agnes': {'voice': 'gentleman'}}); self.put('voices/polish.json', '{"C02": "clean", "V05": "raw"}'); self.made(); self.assertEqual(self.chosen(), {'C02': 'clean', 'V05': 'raw'})
+        self.put('voices/polish.json', '{"V05": "raw"}'); self.made(); self.assertEqual(self.chosen(), {'C02': {'how': 'clean', 'voice': 'gentleman'}, 'V05': 'raw'})      # a line's is not its character's
+
+    def test_an_ai_voice_picked_for_the_film_stays(self):
+        self.universe({'agnes': {'voice': 'gentleman'}}); self.put('voices/cast.json', json.dumps({'C02': {'name': 'Agnes', 'voice_id': 'x', 'source': 'fal'}})); self.made(); self.assertEqual((self.sheet()['own'], self.chosen()), ([], None))
+        self.put('voices/cast.json', json.dumps({'C02': {'name': 'Agnes', 'voice_id': 'x', 'source': 'library: model agnes v1, its default voice'}})); self.made()                       # nobody picked that one
+        self.assertEqual((self.sheet()['own'], self.chosen()), (['C02'], {'C02': {'how': 'clean', 'voice': 'gentleman'}}))
+
+    def test_lines_built_with_an_ai_voice_stay_an_ai_s(self):
+        """also with the default one that came along with the model: who speaks doesn't change by itself"""
+        self.made(); self.universe({'agnes': {'voice': 'gentleman'}}); self.put('voices/cast.json', json.dumps({'C02': {'name': 'Agnes', 'voice_id': 'x', 'source': 'library: model agnes v1, its default voice'}}))
+        os.makedirs(os.path.join(self.film, 'audio')); self.put('audio/lines.json', json.dumps([{'id': 'V02', 'character': 'C02', 'text': 'Not me.'}]))
+        self.assertIn('with an AI voice here already, so it stays: Agnes', self.made()); self.assertEqual((self.sheet()['own'], self.chosen()), ([], None))
+
+    def test_who_has_none_is_said(self):
+        self.universe({'agnes': {'voice': 'gentleman'}}); self.assertIn('no voice in Sunny Bakery, as they are not in it, or two there have that name: lil jimmy jim-jam', self.made())
+        self.pin(); self.assertIn('no voice in Sunny Bakery for: lil jimmy jim-jam', self.made())
+        os.unlink(os.path.join(self.film, 'voices', 'polish.json')); out = self.made('--own', 'C01')                       # the other one is not the person's now
+        self.assertNotIn('voices of Sunny Bakery:', out); self.assertIn('voices of Sunny Bakery, if the person speaks them too (--own): Agnes: Gentleman, clean', out)
+        os.unlink(os.path.join(self.film, 'voices', 'polish.json')); self.universe({'agnes': {'voice': 'gentleman'}}, ('agnes', 'agnes-2')); out = self.made()
+        self.assertIn('two there have that name: lil jimmy jim-jam, Agnes', out); self.assertIsNone(self.chosen())                                        # a pin outside the universe, and two Agneses
+        self.put('blender/cast.json', json.dumps({'cast': {'X': {'version': 1}, 'AGNES': {'cid': 'C02b', 'version': 1, 'from': 'library:agnes@v1'}}})); self.made(); self.assertEqual(self.chosen(), {'C02': {'how': 'clean', 'voice': 'gentleman'}})      # the pin decides, a look's too; an entry that is none is passed over
+        with open(os.path.join(self.lib, 'universes', 'sunny-bakery', 'universe.json'), 'w') as fh: fh.write('{')
+        out = self.made(); self.assertIn('the project of this film is Sunny Bakery, and no universe that can be read has that name. Not read: sunny-bakery (', out)
+
+    def test_the_film_was_there_before_the_voices(self):
+        self.universe({}); self.made('--own', 'C01'); self.assertEqual((self.sheet()['characters'][1]['member'], self.chosen()), ('agnes', None))
+        self.put('voices/record/page.json', json.dumps({'version': 1, 'rev': 1, 'voices': {}, 'lines': {'V02': {'file': 'audio/own/V02-page-1.m4a'}}}))
+        self.universe({'agnes': {'voice': 'gentleman'}}); self.assertIn('recorded here already, so the voice stays as it is: Agnes', self.made()); self.assertEqual((self.sheet()['own'], self.chosen()), (['C01'], None))      # who speaks was said before, too
+        os.unlink(os.path.join(self.film, 'voices', 'record', 'page.json')); os.makedirs(os.path.join(self.film, 'audio')); self.put('audio/lines.json', json.dumps([{'id': 'V02', 'character': 'C02', 'own': True, 'text': 'Not me.'}]))
+        self.assertIn('recorded here already', self.made()); self.assertIsNone(self.chosen())
+        self.put('audio/lines.json', '[]'); self.made(); self.assertEqual(self.chosen(), {'C02': {'how': 'clean', 'voice': 'gentleman'}})
+
+    def test_what_does_not_fit_is_said_and_stops_nothing(self):
+        self.universe({'agnes': {'voice': 'gone'}}); self.assertIn('Sunny Bakery has a voice that is not there any more for: Agnes', self.made()); self.assertIsNone(self.chosen())
+        self.universe({'agnes': {'voice': 'gentleman'}}); self.put('voices/polish.json', '{'); self.assertIn('no voice was taken from Sunny Bakery: voices/polish.json can\'t be read', self.made())
+        os.unlink(os.path.join(self.film, 'voices', 'polish.json')); os.makedirs(os.path.join(self.film, 'audio'))
+        for rel, bad in (('voices/record/page.json', '{'), ('voices/record/page.json', '{"lines": []}'), ('voices/cast.json', '{'), ('audio/lines.json', '{'), ('audio/lines.json', '{}')):       # what it holds may be what has to stay
+            os.unlink(os.path.join(self.film, 'voices', 'record', 'sheet.json')); self.put(rel, bad); self.assertIn(f"no voice was taken from Sunny Bakery: {rel} can't be read", self.made()); self.assertEqual((self.sheet()['own'], self.chosen()), ([], None), rel); os.unlink(os.path.join(self.film, rel))
+        self.put('brief.md', BRIEF); self.made(); self.assertNotIn('member', self.sheet()['characters'][1])
+
+
 try:
     import numpy
 except ImportError:

@@ -21,7 +21,7 @@ export interface ListLine { id: string; character: string; feeling: string; word
  *  `why`: it can't be cut out cleanly, and is to be recorded: it runs on into the next word there · there is sound in it or beside it that no word stands for · a
  *  long pause is in it (the studio's talk.py span()). */
 export interface InTalk { recording: string; words: string; start: number; end: number; why?: 'runs on' | 'unwritten' | 'pause' }
-export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true }
+export interface ListCharacter { id: string; name: string; language?: string; /** The list has them as the owner's. */ own?: true; /** Who they are in the film's universe: a model of the library, or its narrator. */ member?: string }
 export interface ListScene { id: string; title: string; happens: string; /** Who is in it: characters' ids. */ people: string[]; /** The place's id. */ place?: string; lines: ListLine[] }
 export type GoesOn = 'alma' | 'director';
 export interface List { /** The talk the film is made from. */ talk?: string; characters: ListCharacter[]; scenes: ListScene[]; goesOn: GoesOn; /** Of script.md and voices/spec.py, as the list was made from them. */ sums: Record<string, string> }
@@ -63,8 +63,8 @@ export function parseSheet(raw: unknown): List | undefined {
   const talk = asString(top.talk) && TALK.test(top.talk as string) ? (top.talk as string) : undefined;
   const characters = top.characters.map((x): ListCharacter | undefined => {
     const c = asRecord(x);
-    const [id, name, language] = [asString(c?.id), asString(c?.name), asString(c?.language)];
-    return id && name && CHARACTER_ID.test(id) ? { id, name, ...(language ? { language } : {}), ...(own.has(id) ? { own: true as const } : {}) } : undefined;
+    const [id, name, language, member] = [asString(c?.id), asString(c?.name), asString(c?.language), asString(c?.member)];
+    return id && name && CHARACTER_ID.test(id) ? { id, name, ...(language ? { language } : {}), ...(own.has(id) ? { own: true as const } : {}), ...(member ? { member } : {}) } : undefined;
   });
   const known = new Set(characters.map((c) => c?.id));
   const lineIds = new Set<string>();

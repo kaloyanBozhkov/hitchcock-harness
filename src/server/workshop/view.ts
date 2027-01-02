@@ -9,6 +9,7 @@ import { deletable, getModel, handedInAs, isDiscarded, listModels, madeForYou, m
 import { libraryReachable, libraryRoot } from '../library/store';
 import { readJson } from '../library/sources';
 import { readUniverses } from '../library/universes';
+import { boxHere, boxVoices, type BoxVoice } from '../record/voices';
 import { contentTypeOf, limited, MediaError, type Resolved } from '../media';
 import { STUDIO_MISSING, studioDir } from '../config';
 import { blenderHere } from '../blenderSettings';
@@ -110,6 +111,9 @@ export interface WorkshopList {
   /** The owner's universes, by their ids, and those whose file cannot be read. */
   universes: Universe[];
   brokenUniverses: BrokenUniverse[];
+  /** The voices of the voice box, and why none can be made now, as on the record page (../record/voices.ts). */
+  voices: BoxVoice[];
+  boxless?: 'none' | 'broken';
   styles: ModelStyle[];
   generate: GenerateStart;
   /** The switch "Let my assistant approve for me". */
@@ -367,13 +371,13 @@ export function generateStart(f: FalSettings = falSettings()): GenerateStart {
 
 export async function workshopList(): Promise<WorkshopList> {
   const root = modelsRoot();
-  const [models, bad, { universes, broken }, styles, up, pressed, assistant] = await Promise.all([listModels(), unreadableModels(), readUniverses(), modelStyles(), libraryReachable(), clicks(), assistantNow()]);
+  const [models, bad, { universes, broken }, styles, up, pressed, assistant, voices, box] = await Promise.all([listModels(), unreadableModels(), readUniverses(), modelStyles(), libraryReachable(), clicks(), assistantNow(), boxVoices(), boxHere()]);
   // one model that cannot be read never takes the others with it
   const read = await Promise.all(models.map(async (m) => ({ id: m.meta.id, off: isDiscarded(m.meta), row: await rowOf(m, pressed).catch(() => undefined) })));
   const rows = read.flatMap(({ row, off }) => (row ? [{ row, off }] : []));
   const unreadable = [...bad, ...read.filter((r) => !r.row).map((r) => r.id)];
   const blocked = up ? blockedWhy() : STUDIO_MISSING;
-  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, universes, brokenUniverses: broken, styles, generate: generateStart(), assistant, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
+  return { root, models: rows.filter((r) => !r.off).map((r) => r.row), discarded: rows.filter((r) => r.off).map((r) => r.row), unreadable, universes, brokenUniverses: broken, voices, ...(box !== 'here' ? { boxless: box } : {}), styles, generate: generateStart(), assistant, ...(blocked ? { blocked } : {}), ...(up ? {} : { note: STUDIO_MISSING }) };
 }
 
 export async function viewOf(m: ModelEntry): Promise<WorkshopView> {
