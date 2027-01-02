@@ -66,7 +66,7 @@ export function Voices({ list, u, onSaved, className }: { list: WorkshopList; u:
       <div className="flex items-center justify-between gap-4 px-4 py-2.5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[14px] font-medium text-ink">Voices</span>
-          <span className="text-[13px] leading-normal text-sub">{n ? `${n} of ${people.length} chosen` : 'Not chosen yet'}. New films start with them.</span>
+          <span className="text-[13px] leading-normal text-sub">{n ? `${n} of ${people.length} chosen, for every new film` : 'Choose them once, for every new film'}</span>
         </div>
         <Btn aria-expanded={open} aria-controls={id} aria-label={open ? 'Close the voices' : 'Choose the voices'} onClick={() => setOpen(!open)} className="flex-none max-[760px]:h-11 max-[760px]:px-4">{open ? 'Close' : 'Choose'}</Btn>
       </div>
