@@ -153,7 +153,7 @@ sent anywhere. It comes after the clean-up, for all of a character's lines.
 
 - **The choice** is in `voices/polish.json` beside the edit: `{"C01": {"how": "studio", "voice": "warm-girl"}, "V05": "raw"}`.
 - **A character that isn't in that file** has no choice yet, and gets the voice its universe has for it with the next `record_page.py make` (The record page, below). `voice C01 own` is a choice, too, and is written
-  down with its edit: `"C01": "clean"`.
+  down with its edit: `"C01": "clean"`. `choose C01 default` after it takes that back.
 - **The length stays, and the sound is laid where the line's was,** so the scene and the shots stay as they are.
 - **The mouth** goes by the line in the person's own voice, `audio/plain/<VID>-<name>.wav`, which `lines.json` names as `plain`: it is
   said at the same moments, and heard more clearly. When a voice was chosen for a line that a scene has already, run `dialogue.py`

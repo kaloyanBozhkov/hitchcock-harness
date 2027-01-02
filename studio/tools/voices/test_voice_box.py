@@ -69,7 +69,7 @@ class InAVoice(InAFilm):
         self.assertEqual({i: self.read(new[i]['plain']) for i in ('V01',)}, {'V01': plain['V01']})       # the line in her own voice, for the mouth
         self.assertIn('0 built', self.tool('record.py', '--changed'))
         self.tool('polish.py', 'choose', 'C01', 'raw'); self.assertEqual(polish.settings(self.film), ({'C01': 'raw', 'V02': 'studio'}, {'C01': 'warm-girl'}))      # each keeps the other
-        self.tool('polish.py', 'choose', 'C01', 'V02', 'default'); self.tool('polish.py', 'voice', 'C01', 'own'); self.assertEqual(json.loads(self.read('voices/polish.json')), {})
+        self.tool('polish.py', 'choose', 'C01', 'V02', 'default'); self.tool('polish.py', 'voice', 'C01', 'own'); self.assertEqual(json.loads(self.read('voices/polish.json')), {'C01': 'clean'})      # a choice, too: no universe's voice comes in its place
         self.tool('record.py', '--changed'); self.assertEqual({i: self.read(f'audio/lines/{i}-agnes.wav') for i in plain}, plain); self.assertEqual(('plain' in self.lines()['V01'], os.listdir(os.path.join(self.film, 'audio', 'plain'))), (False, []))
 
     def test_other_words_are_not_used(self):
