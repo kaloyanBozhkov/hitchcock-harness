@@ -11,10 +11,10 @@ import { Card } from '@/components/shell/atoms';
 import { Loading } from '@/components/shell/StageTitle';
 import { personOf } from '@/lib/person';
 import { cn } from '@/lib/utils';
+import { Cast, People } from './Cast';
 import { soundOfLine } from './heard';
 import { OwnLine } from './OwnLine';
-import { CharacterSound, WhoseVoice } from './HowItSounds';
-import { Choice, isMic, LIT, MicNote, Note, plural, Tap, Words } from './parts';
+import { isMic, LIT, MicNote, Note, plural, Tap, Words } from './parts';
 import type { Recorder, RecorderState, Take } from './recorder';
 import { sceneWords } from './scene';
 import { SendBar } from './SendBar';
@@ -22,41 +22,8 @@ import { Clip, PlayScene, StopBar, useThrough, type Through } from './Through';
 import { useRecord, type RecordStore } from './useRecord';
 import { useMicBefore, useRecorder } from './useRecorder';
 
-type People = Map<string, RecordCharacter>;
+type Everyone = Map<string, RecordCharacter>;
 interface Tools { store: RecordStore; recorder: Recorder; mic: RecorderState }
-
-/** A character's picture, or the first letter of their name. The name always stands beside it. */
-function Face({ who, className }: { who: RecordCharacter; className?: string }) {
-  const box = cn('size-7 flex-none rounded-full border border-edge', className);
-  return who.picture
-    ? <Media path={who.picture} w={160} alt="" missingLabel="" className={box} />
-    : <span aria-hidden="true" className={cn(box, 'flex items-center justify-center bg-raised text-[13px] font-medium text-sub')}>{Array.from(who.name)[0]?.toUpperCase()}</span>;
-}
-
-const VOICES = [['own', 'My voice'], ['ai', 'AI voice']] as const;
-
-/** Who speaks, in whose voice and how it sounds: a choice for the whole character, since one with two voices sounds like two people. */
-function Characters({ speakers, sheet: { voices, boxless, unread }, store, off }: { speakers: RecordCharacter[]; sheet: RecordSheet; store: RecordStore; off: boolean }) {
-  return (
-    <Card aria-label="Characters">
-      <ul role="list" className="m-0 list-none p-0">
-        {speakers.map((c) => (
-          <li key={c.id} className="flex flex-col gap-2 border-b border-line px-4 py-3 last:border-b-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Face who={c} className="size-10" />
-              <span className="min-w-0 flex-[1_1_100px] text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{c.name}</span>
-              <Choice name={`Who speaks ${c.name}`} options={VOICES} value={c.own ? 'own' : 'ai'} off={off} onPick={(voice) => void store.choose(c.id, voice)} className="flex-none" />
-            </div>
-            {c.own && <CharacterSound who={c} store={store} off={off || !!unread} />}
-            {/* without the voice box there is nothing to choose for one who sounds like the owner */}
-            {c.own && voices && (c.as || !boxless) && <WhoseVoice who={c} voices={voices} boxless={boxless} store={store} off={off || !!unread} />}
-            {c.untold && <p className="m-0 text-[13px] leading-normal text-sub">Alma will ask before it costs anything. What you recorded is kept.</p>}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
 
 /** A line somebody else speaks, quiet; with a button to hear it when it has a sound, as the cue for the owner's. */
 function Line({ line, n, who, off, lit }: { line: RecordLine; n: number; who: RecordCharacter; off: boolean; lit: boolean }) {
@@ -80,7 +47,7 @@ function ScenePicture({ scene, people }: { scene: RecordScene; people: RecordCha
   return <div className="flex aspect-video overflow-hidden rounded-t-[8px]">{faces.map((c) => <Media key={c.id} path={c.picture} w={640} alt="" missingLabel="" className="h-full min-w-0 flex-1" />)}</div>;
 }
 
-function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: People; old: boolean; tools: Tools; through: Through }) {
+function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: Everyone; old: boolean; tools: Tools; through: Through }) {
   const off = tools.mic.phase !== 'idle';
   const people = scene.people.map((id) => all.get(id)!);
   const title = `scene-${scene.id}`;
@@ -90,11 +57,7 @@ function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: P
       <div className="flex flex-col gap-2 px-4 pb-3 pt-3">
         <h2 id={title} className="m-0 text-[17px] font-semibold leading-snug tracking-[-0.01em] [overflow-wrap:anywhere]">{sceneWords(scene)}{scene.title && ` · ${scene.title}`}</h2>
         {scene.happens && <p className="m-0 text-[15px] leading-normal text-sub [overflow-wrap:anywhere]">{scene.happens}</p>}
-        {people.length > 0 && (
-          <ul role="list" aria-label="In this scene" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-2 p-0">
-            {people.map((c) => <li key={c.id} className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3"><Face who={c} /><span className="min-w-0 [overflow-wrap:anywhere]">{c.name}</span></li>)}
-          </ul>
-        )}
+        {people.length > 0 && <People people={people} label="In this scene" />}
         <PlayScene scene={scene} off={off} through={through} />
       </div>
       {scene.lines.length > 0 && (
@@ -111,7 +74,7 @@ function Scene({ scene, all, old, tools, through }: { scene: RecordScene; all: P
 }
 
 /** "3 of 7 lines recorded". */
-function count(sheet: RecordSheet, all: People): string {
+function count(sheet: RecordSheet, all: Everyone): string {
   const mine = sheet.scenes.flatMap((s) => s.lines).filter((l) => all.get(l.character)?.own && l.words);
   const done = mine.filter((l) => l.step !== 'todo' && l.step !== 'nothing').length;
   return mine.length ? `${done} of ${plural(mine.length, 'line')} recorded` : 'No lines for you yet';
@@ -128,7 +91,7 @@ function MicFirst({ recorder, asking }: { recorder: Recorder; asking: boolean })
   );
 }
 
-function Sheet({ sheet, all, tools, through }: { sheet: RecordSheet; all: People; tools: Tools; through: Through }) {
+function Sheet({ sheet, all, tools, through }: { sheet: RecordSheet; all: Everyone; tools: Tools; through: Through }) {
   const { store, recorder, mic } = tools;
   const before = useMicBefore();
   const spoken = new Set(sheet.scenes.flatMap((s) => s.lines.map((l) => l.character)));
@@ -139,12 +102,12 @@ function Sheet({ sheet, all, tools, through }: { sheet: RecordSheet; all: People
   const trouble = before === 'none' ? before : mic.line === undefined && isMic(mic.problem) ? mic.problem : undefined;
   return (
     <>
+      <Cast speakers={speakers} sheet={sheet} store={store} off={mic.phase !== 'idle'} />
       {sheet.changed && <Note alert>The script changed since this list was made. Some of these lines may be old.</Note>}
       {sheet.unheard && <Note alert>Your lines are in, but Alma did not hear of it. Tell her in the chat.</Note>}
       {sheet.unread && <Note alert>How your lines are to sound can’t be read: the file with the choices is broken. Tell Alma, or whoever gave you the link, before you send.</Note>}
-      {!mine && <Note>Choose “My voice” for the character you want to speak.</Note>}
+      {!mine && <Note>Press Configure voices, and choose “My voice” for the character you want to speak.</Note>}
       {mine && (trouble ? <MicNote problem={trouble} onTry={() => void recorder.allow()} /> : before === 'ask' && !mic.used && <MicFirst recorder={recorder} asking={mic.phase === 'asking'} />)}
-      <Characters speakers={speakers} sheet={sheet} store={store} off={mic.phase !== 'idle'} />
       {sheet.scenes.map((s) => <Scene key={s.id} scene={s} all={all} old={!!sheet.changed} tools={tools} through={through} />)}
     </>
   );
@@ -167,7 +130,7 @@ export function RecordPage() {
   const tools = useMemo(() => ({ store, recorder, mic }), [store, recorder, mic]);
   if (!view) return <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-center p-4">{error ? <Note alert>{error}</Note> : <Loading error="Reading your lines…" />}</main>;
   const { film, sheet } = view;
-  const all: People = new Map(sheet?.characters.map((c) => [c.id, c]));
+  const all: Everyone = new Map(sheet?.characters.map((c) => [c.id, c]));
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col">
       <header className="sticky top-0 z-10 flex flex-col gap-0.5 border-b border-line bg-bg px-4 py-3">

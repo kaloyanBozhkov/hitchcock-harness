@@ -28,7 +28,7 @@ export function CharacterSound({ who, store, off }: { who: RecordCharacter; stor
 }
 
 /** "40 seconds", "1 minute". */
-const inWords = (s: number): string => (s < 10 ? plural(s, 'second') : s < 50 ? `${Math.round(s / 10) * 10} seconds` : plural(Math.max(1, Math.round(s / 60)), 'minute'));
+export const inWords = (s: number): string => (s < 10 ? plural(s, 'second') : s < 50 ? `${Math.round(s / 10) * 10} seconds` : plural(Math.max(1, Math.round(s / 60)), 'minute'));
 
 /** One row a voice, with a sample to hear: there may be several, and their names are too long to stand side by side. */
 export function WhoseVoice({ who, voices, boxless, store, off }: { who: RecordCharacter; voices: NonNullable<RecordSheet['voices']>; boxless: RecordSheet['boxless']; store: RecordStore; off: boolean }) {
