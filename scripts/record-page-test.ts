@@ -109,7 +109,7 @@ async function main(): Promise<void> {
   const universe = (voices: object) => { const f = path.join(root, 'assets/library/universes/sunny-bakery/universe.json'); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify({ format: 1, id: 'sunny-bakery', name: 'Sunny Bakery', characters: ['agnes'], voices })); };
   const agnes = path.join(root, 'assets/library/models/agnes/meta.json');
   mkdirSync(path.dirname(agnes), { recursive: true });
-  writeFileSync(agnes, JSON.stringify({ id: 'agnes', kind: 'model', name: 'Agnes', type: 'character', style: 'cute', made: '2026-12-31', tags: [], rounds: [], approvals: [] }));
+  writeFileSync(agnes, JSON.stringify({ id: 'agnes', kind: 'model', name: 'Agnes', type: 'character', style: 'cute', made: '2026-12-31', tags: [], rounds: [{ n: 1, at: '2026-12-31T08:00:00Z', by: 'owner', asked: 'x' }], approvals: [] }));
   put('../../tools/voicebox/voices', 'voices.json', { gentleman: { name: 'Gentleman', file: 'gentleman.wav' } });
   film('at-home');
   put('at-home', 'brief.md', '# The Spoon\n\n- Title: The Spoon\n- Video: Blender, style cute\n- Project: Sunny Bakery\n');

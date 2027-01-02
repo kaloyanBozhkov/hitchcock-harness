@@ -298,12 +298,13 @@ def brand(i, web=None, colours=None, logo=None, outro=None, note=None):
 
 
 def voice(i, who, its, how=None):
-    """The voice of one of its characters, or of its narrator, in every film from now on; None takes it away"""
+    """The voice of one of its characters, or of its narrator, in every film from now on; None takes it away. Without how, the edit it had stays"""
     def do(u, others):
+        edit = how or u['voices'].get(who, {}).get('how')
         if who != NARRATOR and who not in [*u['characters'], *u['voices']]:
             raise Missing(f'{who} is no character of {u["name"]}, whose voices are for {", ".join([*u["characters"], NARRATOR])}' + (f'; it goes in with: set {i} --in {who}' if model_there(who) else ''))
         if its not in (None, 'own', *voice_choice.box_voices()): raise Missing(f'there is no voice {its}: own, or {", ".join(voice_choice.box_voices())}')
-        return _checked({**u, 'voices': {**{k: v for k, v in u['voices'].items() if k != who}, **({who: {'voice': its, **({'how': how} if how else {})}} if its else {})}})
+        return _checked({**u, 'voices': {**{k: v for k, v in u['voices'].items() if k != who}, **({who: {'voice': its, **({'how': edit} if edit else {})}} if its else {})}})
     return change(i, do)
 
 
@@ -329,10 +330,15 @@ def _brief(film):
     with open(found[0], encoding='utf-8', errors='replace', newline='') as fh: return found[0], fh.read()
 
 
+def project_of(d):
+    """The project in the brief of the film in this folder, or None"""
+    brief = _brief(d)
+    return project.brief_project(brief[1]) if brief else None
+
+
 def of_film(d, universes):
     """The universe the film in this folder is in, or None"""
-    brief = _brief(d)
-    return universe_of(project.brief_project(brief[1]), universes) if brief else None
+    return universe_of(project_of(d), universes)
 
 
 def films():
@@ -371,16 +377,20 @@ def put_film(film, i, replace=False):
 
 
 def who_is_who(d, names, u):
-    """names: {CID: the character's name in the film}. By the library model the film's cast has pinned for it (a look's, C01b, is its person's),
-    else by the name; Narrator is the universe's narrator"""
+    """names: {CID: the character's name in the film}. By the library model the film's cast has pinned for it (a look's, C01b, is its person's, and a
+    person's that of all their looks when it is one), else by the name, when one character of the universe has it; Narrator is the universe's narrator"""
     try:
         with open(models.cast_file(d), encoding='utf-8') as fh: pins = list(json.load(fh)['cast'].values())
-        pinned = {p['cid']: m[1] for p in pins if (m := re.fullmatch(r'library:(.+)@v\d+', p.get('from') or ''))}
-    except (OSError, ValueError, LookupError, TypeError, AttributeError): pinned = {}
-    known = {i: _model_name(i) for i in u['characters'] if model_there(i)}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError): pins = []
+    pinned = {p['cid']: m[1] for p in pins if isinstance(p, dict) and isinstance(p.get('cid'), str) and (m := re.fullmatch(r'library:(.+)@v\d+', str(p.get('from'))))}
+    known = {i: _model_name(i) for i in u['characters'] if model_there(i)}; base = lambda cid: re.sub('[a-z]$', '', cid)
+    def named(name):
+        i = person.find(name, known)
+        return i if i and sum(person.spelt(n) == person.spelt(known[i]) for n in known.values()) == 1 else None
     def one_(cid, name):
-        its = pinned.get(cid) or pinned.get(re.sub('[a-z]$', '', cid))
-        return (its if its in u['characters'] else None) if its else NARRATOR if person.same(name, NARRATOR) else person.find(name, known)
+        looks = {i for c, i in pinned.items() if base(c) == cid}
+        its = pinned.get(cid) or pinned.get(base(cid)) or (looks.pop() if len(looks) == 1 else None)
+        return (its if its in u['characters'] else None) if its else NARRATOR if person.same(name, NARRATOR) else named(name)
     return {cid: who for cid, name in names.items() if (who := one_(cid, name))}
 
 
@@ -471,7 +481,7 @@ def main():
     p = sub.add_parser('brand', help='change its brand; none takes a part away'); p.add_argument('id'); p.add_argument('--web'); p.add_argument('--colour', dest='colours', metavar='NAME=#RRGGBB', help='all of them at once', **several)
     p.add_argument('--logo', help='a png, jpg or webp, copied in'); p.add_argument('--outro', help='a moment'); p.add_argument('--note')
     p = sub.add_parser('voice', help='whose voice a character has in every film'); p.add_argument('id'); p.add_argument('who', metavar='character|narrator')
-    p.add_argument('voice', metavar='voice|own|none', help='one of the voice box (tools/voices/voice_box.py voices), or the person\'s own'); p.add_argument('--how', type=str.lower, choices=voice_choice.HOW, help=f'how it sounds; left out: {voice_choice.DEFAULT}')
+    p.add_argument('voice', metavar='voice|own|none', help='one of the voice box (tools/voices/voice_box.py voices), or the person\'s own'); p.add_argument('--how', type=str.lower, choices=voice_choice.HOW, help=f'how it sounds; left out: as it was, at first {voice_choice.DEFAULT}')
     p = sub.add_parser('film', help='put a film in one, or take it out'); p.add_argument('film'); to = p.add_mutually_exclusive_group(required=True); to.add_argument('--in', dest='into', metavar='ID'); to.add_argument('--out', action='store_true')
     p.add_argument('--replace', action='store_true', help='also when it has another project')
     p = sub.add_parser('remove', help='put one aside; its characters and films stay'); p.add_argument('id')

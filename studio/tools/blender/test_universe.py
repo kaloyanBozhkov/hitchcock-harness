@@ -121,6 +121,7 @@ class Universes(unittest.TestCase):
     def test_the_voices(self):
         self.bakery('--in', 'grumpy-baker', 'tired-cat'); v = ('voice', 'sunny-bakery'); before = self.raw()
         self.assertEqual(self.run_(*v, 'grumpy-baker', 'gentleman', '--how', 'studio'), 'ok: Sunny Bakery (sunny-bakery): grumpy-baker: Gentleman, studio')
+        self.assertEqual(self.run_(*v, 'grumpy-baker', 'deep-man'), 'ok: Sunny Bakery (sunny-bakery): grumpy-baker: Deep man, studio'); self.run_(*v, 'grumpy-baker', 'gentleman')               # the edit stays
         self.assertEqual(self.run_(*v, 'narrator', 'own'), "ok: Sunny Bakery (sunny-bakery): narrator: the person's own voice, clean")
         self.assertEqual(self.file()['voices'], {'grumpy-baker': {'voice': 'gentleman', 'how': 'studio'}, 'narrator': {'voice': 'own'}})
         self.assertIn("  voices:\n    grumpy-baker · Gentleman, studio\n    narrator · the person's own voice, clean\n  films:", self.run_('show', 'sunny-bakery')); self.assertEqual(self.run_('check'), 'ok: 1 universe')

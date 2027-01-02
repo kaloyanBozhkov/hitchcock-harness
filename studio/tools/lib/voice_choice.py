@@ -35,8 +35,9 @@ def settings(F):
 def keep(F, hows, voices):
     got = {k: {**({'how': hows[k]} if k in hows else {}), 'voice': voices[k]} if k in voices else hows[k] for k in {**hows, **voices}}
     p = os.path.join(F, 'voices', 'polish.json'); os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.tmp', 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
-    os.replace(p + '.tmp', p)
+    part = f'{p}.{os.getpid()}.tmp'
+    with open(part, 'w', encoding='utf-8') as fh: json.dump(dict(sorted(got.items())), fh, indent=1)
+    os.replace(part, p)
 
 
 def box_voices():

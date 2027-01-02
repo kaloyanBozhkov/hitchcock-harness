@@ -503,7 +503,7 @@ Sunny Bakery (sunny-bakery)
 | `new <id> --name "Sunny Bakery" [--style cute] [--in <model> …]` | makes one |
 | `set <id> [--name …] [--style cute\|none] [--in <model> …] [--out <model> …] [--moment <m> …] [--no-moment <m> …]` | changes it, all in one write or nothing |
 | `brand <id> [--web …] [--colour "crust=#C98B3C" …] [--logo <file>] [--outro <m>] [--note …]` | only what is given; `none` takes that part away, and `--colour` gives all the colours at once. A logo (png, jpg, webp, up to 5 MB) is copied in, never over another; `--outro` puts the moment on the list, too |
-| `voice <id> <character\|narrator> <voice\|own\|none> [--how raw\|clean\|studio]` | whose voice the lines are in that a person records for one of its characters, or for the narrator: their own, or one of the voice box's (`tools/voices/voice_box.py voices`), with its edit (left out: clean). `none` takes it away. Every film made from then on starts with it |
+| `voice <id> <character\|narrator> <voice\|own\|none> [--how raw\|clean\|studio]` | whose voice the lines are in that a person records for one of its characters, or for the narrator: their own, or one of the voice box's (`tools/voices/voice_box.py voices`), with its edit (left out: as it was before, at first clean). `none` takes it away. Every film made from then on starts with it |
 | `film <film> --in <id> \| --out [--replace]` | writes, changes or takes away the brief's `- Project:` line, all else as it was. A film with another project is refused without `--replace` |
 | `remove <id>` | puts its folder aside as `universes/.removed-<id>-<time>/`; characters and films stay |
 | `check [<id>]` | `ok: 2 universes`, or every fault, a line each |
@@ -537,7 +537,7 @@ Exit 0 ok (a film in no universe too), 1 refused or faults, 2 no such universe, 
   or a folder that is a link to another place, is left out, and named.
 - `fixtures/universe-cases.json` holds the tool and the app to the same answers: a brief's project, whose film that is, and which file can be read.
 - Casting a character on a film's page offers the universe's own first, and any other behind one line. It puts nobody into a universe.
-- **A film starts with the voices** when its record page is made (`tools/voices/record_page.py make`): a character by the library model its cast has pinned, else by its name; one called Narrator has the narrator's. What was
+- **A film starts with the voices** when its record page is made (`tools/voices/record_page.py make`): a character by the library model its cast has pinned, else by its name, when only one character of the universe has it; one called Narrator has the narrator's. What was
   chosen in the film stays, and nothing that is recorded changes its voice by itself.
 - A character goes only into films of its own style, so one in two universes of different styles can be cast in one of them only. `show` says so.
 - Nothing in a universe is approved, and each change is undone by another.

@@ -194,8 +194,10 @@ python3 tools/voices/record_page.py make --film $FILM --own C01     # any python
 - `--own C01` says who the person speaks on the page; it writes nothing in `voices/cast.json`, so `pick.py C01 --own` is still what
   makes it so in the film. A character marked there is theirs on the page anyway.
 - **A film in a universe** (`tools/blender/universe.py voice`) needs no `--own` for the characters who have a voice there: they are the person's to speak, and start with that voice and its edit, written into `voices/polish.json`
-  as if chosen on the page. The run says who got which. Whoever has a choice in the film already keeps it, also an AI voice picked for it (`voices/cast.json`), and so does whoever has a recording in it: the run names them, and the page offers
-  the universe's with one press. With `--own`, nobody else is the person's.
+  as if chosen on the page. The run says who got which, and who has none there. Whoever has a choice in the film already keeps it, also an AI voice picked for it (`voices/cast.json`) or that its lines are built with, and so does whoever has a
+  recording in it; the page offers the universe's with one press. When one of the film's files can't be read, nobody gets a voice, and the run says which file.
+- **With `--own`,** nobody else is the person's: name all of them, also those with a voice in the universe, when they speak one more who has none there.
+- **In a film from before this,** Me pressed on the page after another voice left no trace: such a character counts as one with no choice yet, and the run says it when they get the universe's.
 - `--talk 2026-12-29-k7qd`: the film is made from that talk, and what the person said there needs no recording (Lines out of a talk, below).
 - `--goes-on` says who goes on once the lines are in: `alma`, or `director` for a film made from the chat.
 - `sheet.json`: `scenes[]` (`id`, `title`, `place`, `happens`, `people`, `lines[]` with `id`, `character`, `feeling`,

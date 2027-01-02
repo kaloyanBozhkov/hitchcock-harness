@@ -492,6 +492,7 @@ function voiceArgs(id: string, raw: unknown): string[] {
 /** Change: {name?, style?, in?, out?}, only what is to be another than it was; or one voice (voiceArgs). */
 export async function changeUniverse(id: string, b: Record<string, unknown>): Promise<{ universe: Universe }> {
   const { name, style, ids } = universeFields(b);
+  if (b.voice !== undefined && Object.keys(b).length > 1) throw new WorkshopError('A voice is changed by itself, with nothing else');
   const args = b.voice !== undefined ? voiceArgs(id, b.voice) : ['set', id, ...(name !== undefined ? [`--name=${name}`] : []), ...(style !== undefined ? [`--style=${style ?? 'none'}`] : []), ...ids('in').map((x) => `--in=${x}`), ...ids('out').map((x) => `--out=${x}`)];
   if (args.length < 3) throw new WorkshopError('Nothing to change was sent');
   if (!(await libraryReachable())) throw new LibraryUnavailable();

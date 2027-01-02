@@ -133,6 +133,7 @@ async function main(): Promise<void> {
     assert.deepEqual((await voice('tired-cat', 'gentleman', 'studio')).body.universe?.voices, { 'tired-cat': { voice: 'gentleman', how: 'studio' } });
     assert.deepEqual((await voice('narrator', 'own')).body.universe?.voices, { 'tired-cat': { voice: 'gentleman', how: 'studio' }, narrator: { voice: 'own' } });
     for (const [of, v, how, status] of [['tired-cat', 'gone', undefined, 422], ['grumpy-baker', 'own', undefined, 422], ['tired-cat', 'own', 'loud', 400], ['tired-cat', null, 'raw', 400], ['--name=x', 'own', undefined, 400], ['tired-cat', 5, undefined, 400], [undefined, 'own', undefined, 400]] as const) assert.equal((await voice(of, v, how)).status, status, `${of} ${v} ${how}`);
+    assert.equal((await change('moon-radio', { name: 'Other', voice: { of: 'narrator', voice: 'own' } })).status, 400);
     assert.match((await voice('tired-cat', 'gone')).body.error!, /^there is no voice gone/i);
     assert.deepEqual((await change('moon-radio', { out: ['tired-cat'] })).body.universe?.voices, { narrator: { voice: 'own' } });
     await change('moon-radio', { in: ['tired-cat'] });
